@@ -23,8 +23,12 @@ import (
 	"github.com/nickreck/guild/internal/paths"
 )
 
-// DefaultTimeout is how long one evalkit run may take before it is stopped.
-const DefaultTimeout = 60 * time.Second
+// DefaultTimeout is how long one evalkit run may take before it is stopped; ReportTimeout is how
+// long a whole period report, which is six runs, may take.
+const (
+	DefaultTimeout = 60 * time.Second
+	ReportTimeout  = 90 * time.Second
+)
 
 // unavailableError is why the forecast report cannot be made right now, in a sentence for the
 // owner. It is a problem with the machine or the engine, not with the request for the report.
@@ -53,9 +57,22 @@ const reportSchemaVersion = 1
 type Runner struct {
 	// Command is the evalkit_command words. Empty runs the copy built into Guild with python3.
 	Command []string
-	// Timeout stops a run that takes too long; zero means DefaultTimeout.
+	// Timeout stops work that takes too long: one Run, or a whole Evaluate. Zero means
+	// DefaultTimeout for a Run and ReportTimeout for an Evaluate.
 	Timeout time.Duration
 }
+
+// limit is the Timeout, or def when none is set.
+func (r Runner) limit(def time.Duration) time.Duration {
+	if r.Timeout != 0 {
+		return r.Timeout
+	}
+	return def
+}
+
+// engine is evalkit found once: the command and environment that run it. A report of several runs
+// finds it once.
+type engine struct{ argv, env []string }
 
 // Scores are the numeric scores evalkit gave each trial: trial id, then score name.
 type Scores map[string]map[string]float64
@@ -101,10 +118,19 @@ func findPython() (path, version string, err error) {
 
 // Run evaluates the bundle with evalkit and reads the report and the scores.
 func (r Runner) Run(b eval.Bundle) (Result, error) {
-	argv, env, err := r.invocation()
+	eng, err := r.engine()
 	if err != nil {
 		return Result{}, err
 	}
+	limit := r.limit(DefaultTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
+	return eng.run(ctx, limit, b)
+}
+
+// run evaluates the bundle. The subprocess is killed when ctx ends, and that is reported as taking
+// longer than limit.
+func (e engine) run(ctx context.Context, limit time.Duration, b eval.Bundle) (Result, error) {
 	dir, err := os.MkdirTemp("", "guild-evalkit-")
 	if err != nil {
 		return Result{}, unavailable("Could not make a folder for the forecast report: %v", err)
@@ -114,14 +140,8 @@ func (r Runner) Run(b eval.Bundle) (Result, error) {
 		return Result{}, unavailable("Could not write the forecasts for the forecast report: %v", err)
 	}
 	out := filepath.Join(dir, "out")
-	timeout := r.Timeout
-	if timeout == 0 {
-		timeout = DefaultTimeout
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], "eval", filepath.Join(dir, eval.SuiteFile), "--out", out)...)
-	cmd.Dir, cmd.Env = dir, env
+	cmd := exec.CommandContext(ctx, e.argv[0], append(e.argv[1:len(e.argv):len(e.argv)], "eval", filepath.Join(dir, eval.SuiteFile), "--out", out)...)
+	cmd.Dir, cmd.Env = dir, e.env
 	// A command that started children would keep its output open after being killed.
 	cmd.WaitDelay = 2 * time.Second
 	var stderr bytes.Buffer
@@ -129,7 +149,7 @@ func (r Runner) Run(b eval.Bundle) (Result, error) {
 	err = cmd.Run()
 	switch {
 	case ctx.Err() != nil:
-		return Result{}, unavailable("The forecast report took longer than %s and was stopped.", timeout)
+		return Result{}, unavailable("The forecast report took longer than %s and was stopped.", limit)
 	case err != nil:
 		return Result{}, unavailable("The forecast report could not be made: %s", failure(err, stderr.String()))
 	}
@@ -146,20 +166,21 @@ func failure(err error, stderr string) string {
 	return err.Error()
 }
 
-// invocation is the command that runs evalkit (without its arguments) and its environment.
-func (r Runner) invocation() (argv, env []string, err error) {
+// engine finds the command that runs evalkit (without its arguments): the owner's, or python3 with
+// the built-in copy unpacked.
+func (r Runner) engine() (engine, error) {
 	if len(r.Command) > 0 {
-		return append([]string(nil), r.Command...), os.Environ(), nil
+		return engine{argv: append([]string(nil), r.Command...), env: os.Environ()}, nil
 	}
 	python, _, err := findPython()
 	if err != nil {
-		return nil, nil, err
+		return engine{}, err
 	}
 	src, err := unpack()
 	if err != nil {
-		return nil, nil, unavailable("Could not unpack the forecast report engine: %v", err)
+		return engine{}, unavailable("Could not unpack the forecast report engine: %v", err)
 	}
-	return []string{python, "-m", "evalkit"}, append(withoutEnv(os.Environ(), "PYTHONPATH"), "PYTHONPATH="+src), nil
+	return engine{argv: []string{python, "-m", "evalkit"}, env: append(withoutEnv(os.Environ(), "PYTHONPATH"), "PYTHONPATH="+src)}, nil
 }
 
 func withoutEnv(env []string, key string) []string {

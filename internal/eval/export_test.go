@@ -73,7 +73,7 @@ func horizonsOf(t *testing.T, b eval.Bundle) map[string]string {
 	out := map[string]string{}
 	for _, tr := range lines(t, b.Trials) {
 		tags := tr["tags"].(map[string]any)
-		out[tr["task_id"].(string)+" "+tr["at"].(string)[11:16]+" "+tags["pair"].(string)] = tags["horizon"].(string)
+		out[tr["task_id"].(string)+" "+tr["at"].(string)[11:16]+" "+tr["id"].(string)] = tags["horizon"].(string)
 	}
 	return out
 }
@@ -346,21 +346,37 @@ func TestTheSuiteComparesOnlyPredictorsThatHaveTrials(t *testing.T) {
 	}
 }
 
-func TestAPairWithTrialsOnlyUnderRevisedIsNotCompared(t *testing.T) {
-	src, fs := recordedHistory(t)
-	piece := func(f record.Forecast) bool {
-		return f.Target == record.TargetPieceCost && f.WorkID == "w5" && f.PieceID == "p2"
+// trialsOf is the trials of a task, with each one's variant, horizon and pair tag ("" when it has
+// none).
+type trialInfo struct{ variant, horizon, pair string }
+
+func trialsOf(t *testing.T, b eval.Bundle, task string) []trialInfo {
+	t.Helper()
+	var out []trialInfo
+	for _, tr := range lines(t, b.Trials) {
+		if tr["task_id"] != task {
+			continue
+		}
+		tags := tr["tags"].(map[string]any)
+		pair, _ := tags["pair"].(string)
+		out = append(out, trialInfo{tr["variant"].(string), tags["horizon"].(string), pair})
 	}
+	return out
+}
+
+func TestEachPredictorHasItsOwnHeadlineEstimateAndTheHeadlinesArePaired(t *testing.T) {
+	src, fs := recordedHistory(t)
 	var base []record.Forecast
 	for _, f := range fs {
-		if piece(f) {
+		if f.Target == record.TargetPieceCost && f.WorkID == "w5" && f.PieceID == "p2" {
 			base = append(base, f)
 		}
 	}
 	if len(base) < 2 {
 		t.Fatalf("want at least two recorded forecasts of w5 p2, have %d", len(base))
 	}
-	// A re-priced forecast made after the piece started: a revision, so it is no headline.
+	// A re-priced forecast made only after the piece started: for its predictor it is the only
+	// estimate, so it is that predictor's headline although the recorded one has an earlier headline.
 	late := base[len(base)-1]
 	late.ID, late.Predictor, late.PredictorVersion = 9000, predict.RepricedPieceCost.Name, predict.RepricedPieceCost.Version
 	p := november
@@ -369,18 +385,40 @@ func TestAPairWithTrialsOnlyUnderRevisedIsNotCompared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := comparedIn(t, b); got != nil {
-		t.Errorf("a pair with trials only under revised compares %v, want nothing", got)
+	headlines, revised := map[string]int{}, 0
+	for _, tr := range trialsOf(t, b, "w5|p2|piece_cost_usd") {
+		switch {
+		case tr.horizon == "at_start" && tr.pair == "at_start":
+			headlines[tr.variant]++
+		case tr.horizon == "revised" && tr.pair == "":
+			revised++
+		default:
+			t.Errorf("trial %+v: a headline pairs on its horizon, a revised estimate on nothing", tr)
+		}
+	}
+	if want := map[string]int{"factory.estimate@1": 1, "factory.estimate.current_table@1": 1}; !reflect.DeepEqual(headlines, want) || revised != len(base)-1 {
+		t.Errorf("headlines %v and %d revised, want %v and %d", headlines, revised, want, len(base)-1)
+	}
+	if got, want := comparedIn(t, b), []any{[]any{"factory.estimate@1", "factory.estimate.current_table@1"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("compares %v, want %v", got, want)
+	}
+	validateBundle(t, b)
+}
+
+func TestFinishForecastsStillPairOnTheirTrigger(t *testing.T) {
+	p := november
+	p.Target = record.TargetRemainingSec
+	b, _ := historyExport(t, p)
+	for _, tr := range lines(t, b.Trials) {
+		if pair, _ := tr["tags"].(map[string]any)["pair"].(string); pair != "created" && !strings.HasPrefix(pair, "ledger:") {
+			t.Fatalf("finish trial %v pairs on %q, want its trigger", tr["id"], pair)
+		}
 	}
 }
 
-// A backtest's cost bundle holds only the re-priced estimate: recorded and reconstructed forecasts
-// are never exported together, so the recorded estimate cannot be compared with it there.
-func TestABacktestCostBundleHasOneVariantAndNoComparison(t *testing.T) {
-	e := asoftest.New(t)
-	asoftest.History(e)
-	src := load(t, e)
-	es := openRecords(t)
+// repriced is a backtest of the re-priced estimate over November, with its run's forecasts.
+func repriced(t *testing.T, src *asof.Source, es *record.Store) []record.Forecast {
+	t.Helper()
 	res, err := eval.Backtest(src, es, eval.BacktestParams{From: at(11, 1, 0, 0), To: at(12, 1, 0, 0), AsOf: asoftest.HistoryAsOf,
 		Predictors: []string{predict.RepricedPieceCost.Name},
 		CostTable:  &predict.CurrentTable{Estimates: factory.DefaultEstimates(), Prices: factory.CatalogPrices{}}}, asoftest.HistoryAsOf)
@@ -388,24 +426,107 @@ func TestABacktestCostBundleHasOneVariantAndNoComparison(t *testing.T) {
 		t.Fatal(err)
 	}
 	fs, err := es.List(record.Filter{RunID: res.Run.ID})
+	if err != nil || len(fs) == 0 {
+		t.Fatalf("the backtest's forecasts: %d, %v", len(fs), err)
+	}
+	return fs
+}
+
+func variantsOf(t *testing.T, b eval.Bundle) map[any]bool {
+	t.Helper()
+	out := map[any]bool{}
+	for _, tr := range lines(t, b.Trials) {
+		out[tr["variant"]] = true
+	}
+	return out
+}
+
+func TestABacktestsReEstimatesAreComparedWithTheRecordedOnes(t *testing.T) {
+	e := asoftest.New(t)
+	asoftest.History(e)
+	src := load(t, e)
+	es := openRecords(t)
+	captureEverything(t, src, es, asoftest.HistoryAsOf)
+	recorded, err := es.List(record.Filter{Provenance: record.ProvenanceRecorded})
 	if err != nil {
 		t.Fatal(err)
 	}
+	run := repriced(t, src, es)
 	p := november
 	p.Target = record.TargetPieceCost
-	b, _, err := eval.Export(src, fs, p)
+
+	// Alone, a backtest's bundle has one variant and nothing to compare.
+	alone, _, err := eval.Export(src, run, p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	variants := map[any]bool{}
-	for _, tr := range lines(t, b.Trials) {
-		variants[tr["variant"]] = true
+	if want := map[any]bool{"factory.estimate.current_table@1": true}; !reflect.DeepEqual(variantsOf(t, alone), want) || comparedIn(t, alone) != nil {
+		t.Errorf("alone: variants %v, compares %v", variantsOf(t, alone), comparedIn(t, alone))
 	}
-	if want := map[any]bool{"factory.estimate.current_table@1": true}; !reflect.DeepEqual(variants, want) {
-		t.Errorf("variants %v, want %v", variants, want)
+
+	// With the recorded estimates of the same pieces as the baseline, the pair is compared and each
+	// predictor has exactly one headline estimate per piece.
+	var baseline []record.Forecast
+	for _, f := range recorded {
+		if f.Target == record.TargetPieceCost {
+			baseline = append(baseline, f)
+		}
 	}
-	if got := comparedIn(t, b); got != nil {
-		t.Errorf("the suite compares %v, want nothing", got)
+	both, _, err := eval.Export(src, append(baseline, run...), p)
+	if err != nil {
+		t.Fatal(err)
 	}
-	validateBundle(t, b)
+	want := map[any]bool{"factory.estimate@1": true, "factory.estimate.current_table@1": true}
+	if !reflect.DeepEqual(variantsOf(t, both), want) {
+		t.Errorf("variants %v, want %v", variantsOf(t, both), want)
+	}
+	if got, want := comparedIn(t, both), []any{[]any{"factory.estimate@1", "factory.estimate.current_table@1"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("compares %v, want %v", got, want)
+	}
+	perTask := map[string]map[string]int{}
+	for _, tr := range lines(t, both.Trials) {
+		if tr["tags"].(map[string]any)["horizon"] == "at_start" {
+			task := tr["task_id"].(string)
+			if perTask[task] == nil {
+				perTask[task] = map[string]int{}
+			}
+			perTask[task][tr["variant"].(string)]++
+		}
+	}
+	for task, counts := range perTask {
+		if counts["factory.estimate@1"] != 1 || (counts["factory.estimate.current_table@1"] > 1) {
+			t.Errorf("%s: headlines per predictor %v, want one each", task, counts)
+		}
+	}
+	validateBundle(t, both)
+}
+
+func TestAPredictorIsNeverScoredFromTwoSources(t *testing.T) {
+	e := asoftest.New(t)
+	asoftest.History(e)
+	src := load(t, e)
+	es := openRecords(t)
+	captureEverything(t, src, es, asoftest.HistoryAsOf)
+	recorded, err := es.List(record.Filter{Provenance: record.ProvenanceRecorded, Target: record.TargetPieceCost})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := repriced(t, src, es)
+	p := november
+	p.Target = record.TargetPieceCost
+
+	twice := append([]record.Forecast(nil), recorded...)
+	again := recorded[0]
+	again.ID, again.Provenance, again.RunID = 99999, record.ProvenanceReconstructed, "somerun"
+	twice = append(twice, again)
+	if _, _, err := eval.Export(src, twice, p); !errors.Is(err, eval.ErrBadParams) || !strings.Contains(err.Error(), "factory.estimate@1") {
+		t.Errorf("one predictor recorded and reconstructed: err = %v, want ErrBadParams naming it", err)
+	}
+	otherRun := append([]record.Forecast(nil), run...)
+	extra := run[0]
+	extra.ID, extra.RunID = 99998, "anotherrun"
+	otherRun = append(otherRun, extra)
+	if _, _, err := eval.Export(src, otherRun, p); !errors.Is(err, eval.ErrBadParams) {
+		t.Errorf("one predictor from two runs: err = %v, want ErrBadParams", err)
+	}
 }

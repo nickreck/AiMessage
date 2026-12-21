@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/nickreck/guild/internal/daemon"
 	"github.com/nickreck/guild/internal/eval"
 	"github.com/nickreck/guild/internal/eval/kit"
+	"github.com/nickreck/guild/internal/eval/predict"
 	"github.com/nickreck/guild/internal/ipc"
 	"github.com/nickreck/guild/internal/paths"
 )
@@ -128,6 +130,17 @@ func TestTheForecastTextCoversTheEdges(t *testing.T) {
 	printForecasts(&b, exact)
 	if !strings.Contains(b.String(), "neither earlier nor later") {
 		t.Errorf("a zero bias:\n%s", b.String())
+	}
+}
+
+func TestACostRatioThatIsNotAboveZeroIsNotShown(t *testing.T) {
+	for _, ratio := range []float64{0, -0.5, math.NaN()} {
+		target := costTarget("request_cost_usd", "factory.estimate@1", 12, false)
+		target.Report.Variants[0].Overall.Forecast.TypicalRatio = f64(ratio)
+		got := costSentence("Cost", "requests", target, predict.RecordedRequestCost)
+		if got != "Cost: no requests with a known cost and an estimate yet." {
+			t.Errorf("ratio %v: %q", ratio, got)
+		}
 	}
 }
 

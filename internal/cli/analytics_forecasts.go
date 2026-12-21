@@ -136,7 +136,8 @@ const fewRequests = " Too few requests to be sure."
 // estimate (the report's typical ratio is estimate over actual) and how many landed in the range.
 func costSentence(label, noun string, t kit.TargetReport, p predict.Info) string {
 	v := variantOf(t, p)
-	if v == nil || v.Overall.Forecast == nil || v.Overall.Forecast.TypicalRatio == nil {
+	// A ratio of zero or less cannot be turned around into a multiple of the estimate.
+	if v == nil || v.Overall.Forecast == nil || v.Overall.Forecast.TypicalRatio == nil || !(*v.Overall.Forecast.TypicalRatio > 0) {
 		return label + ": no " + noun + " with a known cost and an estimate yet."
 	}
 	g := v.Overall

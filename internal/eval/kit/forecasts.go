@@ -2,6 +2,7 @@ package kit
 
 import (
 	"bytes"
+	"context"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"github.com/nickreck/guild/internal/analytics"
 	"github.com/nickreck/guild/internal/eval"
 	"github.com/nickreck/guild/internal/eval/asof"
+	"github.com/nickreck/guild/internal/eval/predict"
 	"github.com/nickreck/guild/internal/eval/record"
 )
 
@@ -107,15 +109,33 @@ func (e Evaluation) CSV() (string, error) {
 
 // Evaluate scores the forecasts the filter selects (the recorded ones, or those of one backtest
 // run) for the requests of the period w with evalkit, as known at now. A target with nothing to
-// score still gets a report, with zero counts.
+// score still gets a report, with zero counts. Evalkit is found once and the whole report has one
+// deadline (the Runner's Timeout, ReportTimeout when zero).
+//
+// A backtest of re-priced cost estimates is scored beside the estimates Guild recorded at the time,
+// as the baseline they are compared with. A backtest's finish forecasts are never mixed with
+// recorded ones.
 func Evaluate(r Runner, src *asof.Source, es *record.Store, forecastsOf record.Filter, w Window, now time.Time) (Evaluation, error) {
+	eng, err := r.engine()
+	if err != nil {
+		return Evaluation{}, err
+	}
+	limit := r.limit(ReportTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	defer cancel()
 	forecasts, err := es.List(forecastsOf)
 	if err != nil {
 		return Evaluation{}, err
 	}
+	byTarget, baseline, err := forecastsByTarget(es, forecasts, forecastsOf)
+	if err != nil {
+		return Evaluation{}, err
+	}
 	byID := make(map[int64]record.Forecast, len(forecasts))
-	for _, f := range forecasts {
-		byID[f.ID] = f
+	for _, fs := range byTarget {
+		for _, f := range fs {
+			byID[f.ID] = f
+		}
 	}
 	const day = "2006-01-02"
 	rep := ForecastReport{Period: w.Period, From: w.From.Format(day), To: w.To.AddDate(0, 0, -1).Format(day),
@@ -124,11 +144,11 @@ func Evaluate(r Runner, src *asof.Source, es *record.Store, forecastsOf record.F
 	ev := Evaluation{}
 	extras := map[string]eval.Extras{}
 	for _, target := range targets {
-		cur, ex, err := run(r, src, forecasts, target, w.From, w.To, now)
+		cur, ex, err := run(ctx, eng, limit, src, byTarget[target], target, w.From, w.To, now)
 		if err != nil {
 			return Evaluation{}, err
 		}
-		prev, _, err := run(r, src, forecasts, target, w.PreviousFrom, w.PreviousTo, now)
+		prev, _, err := run(ctx, eng, limit, src, byTarget[target], target, w.PreviousFrom, w.PreviousTo, now)
 		if err != nil {
 			return Evaluation{}, err
 		}
@@ -151,8 +171,39 @@ func Evaluate(r Runner, src *asof.Source, es *record.Store, forecastsOf record.F
 	rep.Counts.UnpricedExcluded = extras[record.TargetRequestCost].Counts.UnpricedExcluded
 	rep.Counts.PieceNotMergedExcluded = extras[record.TargetPieceCost].Counts.PieceNotMergedExcluded
 	rep.Notes = notes(rep.Counts, len(forecasts) == 0, forecastsOf.RunID != "")
+	if baseline {
+		rep.Notes = append(rep.Notes, "The cost numbers put the estimates Guild recorded at the time beside this backtest's re-priced ones. "+
+			"The re-priced ones use today's token table and prices; the recorded ones are what Guild said then.")
+	}
 	ev.Report = rep
 	return ev, nil
+}
+
+// forecastsByTarget is the forecasts to score for each target. For a backtest run that holds
+// re-priced estimates for a cost target, that target also gets the recorded estimates as the
+// baseline; baseline says whether any did.
+func forecastsByTarget(es *record.Store, forecasts []record.Forecast, forecastsOf record.Filter) (byTarget map[string][]record.Forecast, baseline bool, err error) {
+	byTarget = map[string][]record.Forecast{}
+	repriced := map[string]bool{}
+	for _, f := range forecasts {
+		byTarget[f.Target] = append(byTarget[f.Target], f)
+		repriced[f.Target] = repriced[f.Target] || f.Predictor == predict.RepricedPieceCost.Name
+	}
+	if forecastsOf.RunID == "" {
+		return byTarget, false, nil
+	}
+	for _, target := range []string{record.TargetRequestCost, record.TargetPieceCost} {
+		if !repriced[target] {
+			continue
+		}
+		recorded, err := es.List(record.Filter{Target: target, Provenance: record.ProvenanceRecorded, Predictor: predict.RecordedPieceCost.Name})
+		if err != nil {
+			return nil, false, err
+		}
+		byTarget[target] = append(byTarget[target], recorded...)
+		baseline = baseline || len(recorded) > 0
+	}
+	return byTarget, baseline, nil
 }
 
 // exported is an evalkit run of one export.
@@ -162,12 +213,12 @@ type exported struct {
 }
 
 // run exports one target's forecasts for a window and has evalkit score them.
-func run(r Runner, src *asof.Source, forecasts []record.Forecast, target string, from, to, asOf time.Time) (exported, eval.Extras, error) {
+func run(ctx context.Context, eng engine, limit time.Duration, src *asof.Source, forecasts []record.Forecast, target string, from, to, asOf time.Time) (exported, eval.Extras, error) {
 	b, ex, err := eval.Export(src, forecasts, eval.ExportParams{Target: target, From: from, To: to, AsOf: asOf})
 	if err != nil {
 		return exported{}, eval.Extras{}, fmt.Errorf("exporting %s forecasts: %w", target, err)
 	}
-	res, err := r.Run(b)
+	res, err := eng.run(ctx, limit, b)
 	if err != nil {
 		return exported{}, eval.Extras{}, err
 	}

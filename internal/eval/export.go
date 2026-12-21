@@ -116,7 +116,8 @@ const minUnits = 10
 // Export turns forecasts into an evalkit bundle for one target. The requests are those delivered
 // in the window plus those open at its end (or at AsOf, if earlier); each forecast's actual is what
 // was known at AsOf: final, or pending with a lower bound. Forecasts made after AsOf are left out.
-// The forecasts must be all recorded ones or all of one backtest run.
+// Each predictor's forecasts must be all recorded ones or all of one backtest run; predictors may
+// differ, so that a backtest's re-priced estimates can be scored beside the recorded ones.
 func Export(src *asof.Source, forecasts []record.Forecast, p ExportParams) (Bundle, Extras, error) {
 	cfg, ok := targetConfig[p.Target]
 	switch {
@@ -130,10 +131,13 @@ func Export(src *asof.Source, forecasts []record.Forecast, p ExportParams) (Bund
 	x := exporter{src: src, o: src.Outcomes(p.AsOf), p: p, refs: map[int64]asof.Outcome{}, unpriced: map[string]bool{}, notMerged: map[string]bool{}}
 	cohort := x.cohort()
 	byWork := map[string][]record.Forecast{}
+	source := map[string]string{} // variant -> where its forecasts come from
 	for _, f := range forecasts {
-		if f.Provenance != forecasts[0].Provenance || f.RunID != forecasts[0].RunID {
-			return Bundle{}, Extras{}, badParams("recorded forecasts and those of a backtest run are evaluated apart, never mixed")
+		variant, from := variantOf(f), f.Provenance+" "+f.RunID
+		if prev, seen := source[variant]; seen && prev != from {
+			return Bundle{}, Extras{}, badParams("%s has forecasts of more than one provenance or run; a predictor is scored from one source, never twice", variant)
 		}
+		source[variant] = from
 		if f.Target == p.Target && cohort[f.WorkID] && !f.MadeAt.After(p.AsOf) {
 			byWork[f.WorkID] = append(byWork[f.WorkID], f)
 		}
@@ -258,9 +262,15 @@ func (x *exporter) countExported(kept []record.Forecast) Counts {
 	return c
 }
 
+// variantOf is how evaluation names a forecast's predictor: "<name>@<version>".
+func variantOf(f record.Forecast) string {
+	return predict.Info{Name: f.Predictor, Version: f.PredictorVersion}.Variant()
+}
+
 // horizons tags each forecast with when it was made: the milestone reached by then for finish
 // forecasts; for cost, the headline estimate (the one in force at the first approval of the plan,
 // or when the piece first started; the first one when that never happened) and the revised others.
+// Each predictor has its own headline for a request or piece, chosen among its own forecasts.
 func (x *exporter) horizons(byWork map[string][]record.Forecast) map[int64]string {
 	out := map[int64]string{}
 	for id, fs := range byWork {
@@ -272,11 +282,14 @@ func (x *exporter) horizons(byWork map[string][]record.Forecast) map[int64]strin
 			continue
 		}
 		entries := x.o.View().Entries(id)
-		groups := map[string][]record.Forecast{}
+		type key struct{ piece, variant string }
+		groups := map[key][]record.Forecast{}
 		for _, f := range fs {
-			groups[f.PieceID] = append(groups[f.PieceID], f)
+			k := key{f.PieceID, variantOf(f)}
+			groups[k] = append(groups[k], f)
 		}
-		for piece, group := range groups {
+		for k, group := range groups {
+			piece := k.piece
 			sort.Slice(group, func(i, j int) bool {
 				if !group[i].MadeAt.Equal(group[j].MadeAt) {
 					return group[i].MadeAt.Before(group[j].MadeAt)
@@ -335,14 +348,23 @@ func (x *exporter) bundle(kept []record.Forecast, horizons map[int64]string, pct
 			output["quantiles"] = qs
 		}
 		tags := map[string]any{"horizon": horizons[f.ID], "guessed_type": x.src.At(f.MadeAt).GuessedType(f.WorkID),
-			"month": f.MadeAt.UTC().Format("2006-01"), "pair": f.TriggerRef}
+			"month": f.MadeAt.UTC().Format("2006-01")}
+		// Finish forecasts of two predictors are paired by the event that triggered them. Cost
+		// estimates of two predictors come from different entries, so each predictor's headline
+		// estimate of a request or piece pairs with the other's; revised ones pair with nothing.
+		switch {
+		case x.p.Target == record.TargetRemainingSec:
+			tags["pair"] = f.TriggerRef
+		case horizons[f.ID] != HorizonRevised:
+			tags["pair"] = horizons[f.ID]
+		}
 		for _, k := range []string{"model", "effort"} {
 			if s, _ := f.Inputs[k].(string); s != "" {
 				tags[k] = s
 			}
 		}
 		id := strconv.FormatInt(f.ID, 10)
-		trials = append(trials, map[string]any{"id": id, "task_id": taskID, "variant": predict.Info{Name: f.Predictor, Version: f.PredictorVersion}.Variant(),
+		trials = append(trials, map[string]any{"id": id, "task_id": taskID, "variant": variantOf(f),
 			"attempt": 1, "output": output, "at": f.MadeAt.UTC().Truncate(time.Second).Format(time.RFC3339), "tags": tags})
 		ref := x.refs[f.ID]
 		r := map[string]any{"trial_id": id, "status": ref.Status}
@@ -372,7 +394,7 @@ func (x *exporter) bundle(kept []record.Forecast, horizons map[int64]string, pct
 	counted := map[string]bool{}
 	for _, f := range kept {
 		if headline == "" || horizons[f.ID] == headline {
-			counted[predict.Info{Name: f.Predictor, Version: f.PredictorVersion}.Variant()] = true
+			counted[variantOf(f)] = true
 		}
 	}
 	var compare [][]string
