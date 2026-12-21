@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nickreck/guild/internal/cloud/ghauth"
@@ -44,6 +45,9 @@ type Server struct {
 	ping  time.Duration
 	hub   *hub
 	mux   *http.ServeMux
+
+	endFeeds sync.Once
+	ending   chan struct{} // closed by EndFeeds
 }
 
 // New opens the database and returns the server. Close it when done.
@@ -62,12 +66,13 @@ func New(o Options) (*Server, error) {
 		return nil, fmt.Errorf("open %s: %w", o.DB, err)
 	}
 	s := &Server{
-		store: st,
-		gh:    ghauth.NewChecker(o.GitHubAPI, o.Now),
-		now:   o.Now,
-		ping:  o.PingInterval,
-		hub:   newHub(),
-		mux:   http.NewServeMux(),
+		store:  st,
+		gh:     ghauth.NewChecker(o.GitHubAPI, o.Now),
+		now:    o.Now,
+		ping:   o.PingInterval,
+		hub:    newHub(),
+		mux:    http.NewServeMux(),
+		ending: make(chan struct{}),
 	}
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -99,8 +104,15 @@ func New(o Options) (*Server, error) {
 // ServeHTTP serves one request.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
 
-// Close closes the database.
-func (s *Server) Close() error { return s.store.close() }
+// EndFeeds ends every open feed and every feed opened later, so an http.Server shutting down
+// does not wait on them; its other requests run to the end.
+func (s *Server) EndFeeds() { s.endFeeds.Do(func() { close(s.ending) }) }
+
+// Close ends the feeds and closes the database.
+func (s *Server) Close() error {
+	s.EndFeeds()
+	return s.store.close()
+}
 
 // apiError is an error answered with its status and wire code.
 type apiError struct {

@@ -99,6 +99,8 @@ func (s *Server) feed(w http.ResponseWriter, r *http.Request) error {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-s.ending:
+			return nil
 		case <-wake:
 			err = f.catchUp(ctx)
 		case <-ping.C:

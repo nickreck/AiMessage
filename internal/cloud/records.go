@@ -35,12 +35,13 @@ func (s *Server) putRecord(w http.ResponseWriter, r *http.Request) error {
 	if in.Version <= 0 {
 		return fail(http.StatusBadRequest, wire.CodeBadRequest, "version must be positive")
 	}
-	body := bytes.TrimSpace(in.Body)
-	switch {
-	case len(body) == 0 && in.Deleted:
-		body = []byte("null")
-	case len(body) == 0:
-		return fail(http.StatusBadRequest, wire.CodeBadRequest, "body is required")
+	// A deleted record keeps no body: a session made private leaves nothing behind.
+	body := []byte("null")
+	if !in.Deleted {
+		body = bytes.TrimSpace(in.Body)
+		if len(body) == 0 || body[0] != '{' {
+			return fail(http.StatusBadRequest, wire.CodeBadRequest, "body must be a JSON object")
+		}
 	}
 	if _, err := s.ownMachine(r.Context(), c, in.MachineID); err != nil {
 		return err

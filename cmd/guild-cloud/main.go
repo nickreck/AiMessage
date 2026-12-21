@@ -62,8 +62,8 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	return 0
 }
 
-// serve runs the service on addr until ctx ends, then lets requests finish for shutdownGrace.
-// Feeds are told to end through their request contexts, which derive from ctx.
+// serve runs the service on addr until ctx ends, then ends the feeds and lets the other
+// requests finish for shutdownGrace.
 func serve(ctx context.Context, addr string, o cloud.Options, log *slog.Logger) error {
 	srv, err := cloud.New(o)
 	if err != nil {
@@ -80,9 +80,9 @@ func serve(ctx context.Context, addr string, o cloud.Options, log *slog.Logger) 
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second, // a feed lifts it for its own stream
 		IdleTimeout:       2 * time.Minute,
-		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
+	hs.RegisterOnShutdown(srv.EndFeeds)
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()
 	log.Info("guild-cloud listening", "addr", ln.Addr().String(), "db", o.DB)
