@@ -83,10 +83,13 @@ func (s scrubber) clean(body any) (json.RawMessage, string, error) {
 	if err := dec.Decode(&v); err != nil {
 		return nil, "", err
 	}
-	out, err := json.Marshal(s.cleanValue(v))
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false) // the placeholders' angle brackets stay as they are
+	if err := enc.Encode(s.cleanValue(v)); err != nil {
 		return nil, "", err
 	}
+	out := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
 	sum := sha256.Sum256(out)
 	return out, hex.EncodeToString(sum[:]), nil
 }
