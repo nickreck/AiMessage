@@ -445,7 +445,7 @@ func (s *Service) recordPreference(q dbq, args map[string]any, c recCtx) (any, e
 		if old == id {
 			continue
 		}
-		if _, err := q.Exec(`UPDATE nodes SET status='superseded' WHERE id=?`, old); err != nil {
+		if err := setStatus(q, old, "superseded"); err != nil {
 			return nil, err
 		}
 		if err := s.link(q, id, old, "SUPERSEDES", map[string]any{"reason": "newer preference on the same subject"}, true); err != nil {
@@ -889,7 +889,7 @@ func (s *Service) supersede(args map[string]any) (any, error) {
 				return fmt.Errorf("no memory with id %d", id)
 			}
 		}
-		if _, err := q.Exec(`UPDATE nodes SET status='superseded' WHERE id=?`, old); err != nil {
+		if err := setStatus(q, old, "superseded"); err != nil {
 			return err
 		}
 		return s.link(q, nw, old, "SUPERSEDES", map[string]any{"reason": first(args, "reason")}, true)
@@ -915,7 +915,8 @@ func (s *Service) flag(args map[string]any) (any, error) {
 		return nil, fmt.Errorf("node_id is required")
 	}
 	err := s.tx(func(q dbq) error {
-		res, err := q.Exec(`UPDATE nodes SET confidence=MIN(confidence,0.2), status='flagged' WHERE id=? AND label NOT IN ('Source')`, id)
+		res, err := q.Exec(`UPDATE nodes SET confidence=MIN(confidence,0.2), status='flagged', updated_at=MAX(?, updated_at+1)
+			WHERE id=? AND label NOT IN ('Source')`, time.Now().Unix(), id)
 		if err != nil {
 			return err
 		}
