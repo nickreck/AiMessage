@@ -55,7 +55,9 @@ func (s *Server) todoViews(repo string) ([]TodoView, error) {
 			view.Link = linkFor(row)
 			if !td.Done && strings.EqualFold(row.PRState, "merged") {
 				view.Done, view.DoneAt = true, time.Now()
-				_ = s.store.SaveTodo(view.Todo)
+				if s.store.SaveTodo(view.Todo) == nil {
+					s.followIssue(view.Todo)
+				}
 				changed = true
 			}
 		}
@@ -89,7 +91,9 @@ func (s *Server) setTodosDone(sessionID string, done bool) {
 		if done {
 			td.DoneAt = time.Now()
 		}
-		_ = s.store.SaveTodo(td)
+		if s.store.SaveTodo(td) == nil {
+			s.followIssue(td)
+		}
 	}
 }
 
@@ -111,7 +115,9 @@ func (s *Server) workTodoSync(workID string) {
 			continue
 		}
 		td.Done = true
-		_ = s.store.SaveTodo(td)
+		if s.store.SaveTodo(td) == nil {
+			s.followIssue(td)
+		}
 	}
 }
 
@@ -272,6 +278,9 @@ func (s *Server) updateTodo(w http.ResponseWriter, r *http.Request) {
 	if describe != "" {
 		go s.nameTodo(td.ID, td.Title, describe)
 	}
+	if body.Done != nil {
+		s.followIssue(td)
+	}
 	writeJSON(w, http.StatusOK, td)
 }
 
@@ -296,7 +305,7 @@ func (s *Server) runTodo(w http.ResponseWriter, r *http.Request) {
 	if prompt == "" {
 		prompt = strings.TrimSpace(td.Title + "\n\n" + td.Notes)
 	}
-	if td.IssueNumber > 0 && td.Prompt == "" {
+	if td.IssueNumber > 0 {
 		prompt += fmt.Sprintf("\n\nThis is GitHub issue #%d (%s). Reference it in the pull request, e.g. \"Closes #%d\".", td.IssueNumber, td.IssueURL, td.IssueNumber)
 	}
 	req := sessions.CreateRequest{

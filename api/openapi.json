@@ -7305,6 +7305,68 @@
         ],
         "type": "object"
       },
+      "Todo": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean"
+          },
+          "done_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "issue_number": {
+            "type": "integer"
+          },
+          "issue_state": {
+            "type": "string"
+          },
+          "issue_url": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "done",
+          "done_at",
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
       "TodoChange": {
         "properties": {
           "done": {
@@ -11373,7 +11435,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Commit, push and open a pull request for the session."
+        "summary": "Commit, push and open a pull request for the session. When the session works on a to-do with a GitHub issue, the pull request body gets a Closes #N line unless it already names #N."
       }
     },
     "/v1/sessions/{id}/ship/text": {
@@ -12218,7 +12280,44 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Change fields of a todo. priority is 0 (none) to 3 (high); session_id links a session."
+        "summary": "Change fields of a todo. priority is 0 (none) to 3 (high); session_id links a session. Setting done on a to-do with a GitHub issue closes the issue (reopening reopens it) in the background; issue_state follows once GitHub accepted it, and stays as it was when gh fails."
+      }
+    },
+    "/v1/todos/{id}/issue": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Todo"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Create a GitHub issue from the to-do (title: its title, body: its notes) in its repo and link it: issue_number, issue_url and issue_state OPEN are set and the to-do comes back. From then on finishing the to-do closes the issue, reopening reopens it, and a pull request of a session or commission started from it says Closes #N. 400 when the to-do has no repo or is done; 404 for an unknown to-do; 409 when it already has an issue; 502 with gh's message when GitHub refuses (the to-do is left as it was)."
       }
     },
     "/v1/todos/{id}/run": {
@@ -12265,7 +12364,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Start a session on the todo's prompt (or its title and notes) and link it. 409 with budget_warning when over budget; resend with confirm_budget true."
+        "summary": "Start a session on the todo's prompt (or its title and notes) and link it. A to-do with a GitHub issue tells the agent to reference it in the pull request (Closes #N). 409 with budget_warning when over budget; resend with confirm_budget true."
       }
     },
     "/v1/tools": {

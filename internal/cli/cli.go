@@ -774,7 +774,7 @@ Insight
   guild meetings ls|import FILE|clear
   guild memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
   guild prompts ls|add NAME TEXT|rm ID
-  guild todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
+  guild todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|issue ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
 
 Other
   guild doctor | update [--check] | quit [--when-idle|--cancel] | version
