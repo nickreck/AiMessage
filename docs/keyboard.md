@@ -42,7 +42,7 @@ The work page has three start buttons: **New commission** (a commission), **Quic
 | `gt` / `gT` | Next / previous commission or errand |
 | `cmd+1` to `cmd+9` | Jump to that row of the list |
 | `cw` | Rename the highlighted errand |
-| `shift+cmd+m` | Change model (offered for a commission's planner, which can only switch between Claude models; not for builders or reviewers) |
+| `shift+cmd+m` | Change model (offered for a commission's master, which can only switch between Claude models; not for builders or reviewers) |
 | `.` | Retry a stopped errand |
 | `dd` | Close the highlighted errand |
 | `p` or `shift+cmd+g` | Ship: commit, push, open a pull request |

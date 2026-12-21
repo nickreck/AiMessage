@@ -19,7 +19,7 @@ In the Mac app, choose **New**, then **New errand…** (or press `cmd+n`). A sho
 
 ## 2. Talk to the agent
 
-In the app an errand opens as a conversation: your messages on the right, the agent's replies on the left, and tool calls as small rows you can expand. When a tool call needs your approval you get an Allow or Deny card. Press `shift+cmd+e` to flip to the agent's own terminal and back; it is the same conversation.
+In the app an errand opens as a conversation: your messages on the right, the agent's replies on the left, and tool calls as small rows you can expand. When a tool call needs your approval you get an Allow or Deny card. Set `session_view` to `terminal` if you would rather start errands in the agent's own terminal.
 
 In the terminal you are attached to the agent directly. Press `ctrl+\` to detach. The errand keeps running under the daemon, and you can come back to it:
 
@@ -63,9 +63,9 @@ Useful variations, all described in [Shipping](../shipping.md):
 
 Review the pull request on GitHub as you would any other and merge it. An errand counts as done once its pull request merges or closes: it moves under **Earlier** on the work page. To stop an errand without shipping it, use `guild close rate`. Closing does not delete the worktree or the branch; `guild worktrees ls` and `guild worktrees prune` clean those up.
 
-## The fast lane
+## The quick errand
 
-For "here is a problem, go solve it", there is an even quicker way. In the app, turn on **Fast lane** in the New request sheet, describe the problem, attach screenshots or logs, pick the project and send it. From a terminal:
+For "here is a problem, go solve it", there is an even quicker way. In the app, choose **Quick errand** in the New menu, describe the problem, attach screenshots or logs, pick the project and start it. From a terminal:
 
 ```bash
 guild new --quick --attach error.png "the upload page shows a blank screen after login"

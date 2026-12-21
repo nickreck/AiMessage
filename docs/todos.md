@@ -4,13 +4,13 @@ A to-do list that can start agents. Write down what needs doing, then press one 
 
 ## The 30-second version
 
-1. Press `d` (or click the checklist icon) to open To-dos.
-2. Press `n`, type what needs doing, and click through. **Create & Run** starts a session on it right away.
+1. Press `gd` (or click the checklist icon) to open To-dos.
+2. Press `n`, type what needs doing, and click through. **Run** starts an errand on it right away.
 3. Merge the session's pull request. The to-do finishes itself.
 
 ## The list
 
-Open it with `d` or `shift+cmd+d`. Each row shows a priority (`!!!` high, `!!` medium, `!` low), the project and tags. Every open to-do offers two ways to start work: **Run as errand** (an agent works on it) and **Plan as commission…** (a master plans it first). Both are buttons on the row and items in its context menu.
+Open it with `gd` or `shift+cmd+d`. Each row shows a priority (`!!!` high, `!!` medium, `!` low), the project and tags. Every open to-do offers two ways to start work: **Run as errand** (an agent works on it) and **Plan as commission…** (a master plans it first). Both are buttons on the row and items in its context menu.
 
 | Do this | How |
 | --- | --- |
@@ -45,7 +45,7 @@ Run as errand starts a [quick session](sessions.md#quick-mode) in a fresh worktr
 
 ## Planning a to-do as a commission
 
-For a to-do that needs a plan first, press `w` on its row (or **Plan as commission…**). The New commission sheet opens with the to-do's prompt (or notes) as the request and its repo as the project filled in, so you only pick how involved you want to be, the master and the budget. When the commission is created the to-do links to it and its row shows a "Commission: title, stage" line. Click it to open the commission's page.
+For a to-do that needs a plan first, press `w` on its row (or **Plan as commission…**). The New commission start box opens with the to-do's prompt (or notes) as the request and its repo as the project filled in, so you only pick how involved you want to be, the master and the budget. When the commission is created the to-do links to it and its row shows a "Commission: title, stage" line. Click it to open the commission's page.
 
 Closing the work item, or the manager completing it, finishes the to-do. Cancelling the work leaves the to-do open, because nothing was done. As everywhere in to-dos, nothing is synced anywhere: the link lives only on this machine. See [Structured work](work.md).
 
@@ -66,6 +66,6 @@ guild todos --all --tag bug ls       # every repo, only #bug
 ## Related
 
 - [Sessions](sessions.md): what Run starts.
-- [Structured work](work.md): what Plan as work starts.
+- [Structured work](work.md): what Plan as commission starts.
 - [Analytics](analytics.md): to-dos created, finished and time to finish.
 - [Daemon API](api.md): `/v1/todos`.
