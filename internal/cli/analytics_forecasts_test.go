@@ -297,7 +297,7 @@ func TestBacktestCommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Backtest 0123456789abcdef: replayed 8 requests created before "+time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC).Local().Format(time.DateOnly)+",", "made 40 forecasts (delivery.expected_finish, delivery.remaining)",
+	for _, want := range []string{"Backtest 0123456789abcdef: replayed 8 requests created before " + time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC).Local().Format(time.DateOnly) + ",", "made 40 forecasts (delivery.expected_finish, delivery.remaining)",
 		"40 forecasts written. Repeating it over the same history writes none.", "2 requests skipped because they have no ledger.",
 		"These forecasts are reconstructed, not what Guild said at the time. How close they came: guild analytics forecasts --run 0123456789abcdef"} {
 		if !strings.Contains(out, want) {

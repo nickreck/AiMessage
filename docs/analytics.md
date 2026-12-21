@@ -123,6 +123,74 @@ The same Report sheet has a second view for a project manager: "Delivery" (the d
 - `cycle_by_type`: delivered count, p50 and p85 time to finish per type. `bottlenecks`: for requests delivered in the window, each stage's average time and share of the time to finish (planning, waiting for your approval, building, checking, waiting on your answers); `blocked_task_sec` is the time errands sat blocked on an open `piece_blocked` question.
 - `scope_quality`: average errands per request, errands added after approval (errands in the latest plan that were not in the plan version first approved), review rounds per errand, and the window's merge conflicts, failed errands, escalated errands and plan revisions (version 2 onwards).
 
+## Forecast accuracy
+
+How close are Guild's forecasts, and are they getting better? Guild makes three kinds: the **time to finish** of an open request (the Delivery tab's expected finish dates), the **cost of a request** and the **cost of a task** (the estimate the plan was approved with). Guild writes each one down when it is made, and when the real outcome is known it scores them with [evalkit](https://github.com/nickreck/Guild/tree/master/evalkit), a small standalone Python engine in this repository that does the arithmetic. Numbers are always scored by code, never by a model.
+
+### What is captured, and when
+
+Every forecast is a row in `~/.guild/eval/eval.db`, a database of its own (not `guild.db`) that refuses updates and deletes: a forecast is what was said at the time and is never rewritten. A row has the request (and task), the target (`remaining_sec`, `request_cost_usd`, `piece_cost_usd`), the predictor and its version, when it was made, the event that triggered it, a point value, a range or P50 and P85, and the inputs it used.
+
+- **Finish forecasts.** After every event in an open request's ledger (a phase change, an approval asked or given, a question asked or answered, a task started, merged or failed, a review, the plan graded) Guild records one forecast per predictor, as the request stands then. Repeating the capture for the same event adds nothing. Two predictors run:
+  - `delivery.expected_finish` version 1 is what the Delivery tab shows: the P50 and P85 of how long delivered requests took, less the request's age, never below zero. Its forecast says "how much is left", which is the date shown.
+  - `delivery.remaining` version 2 runs in shadow: it is captured and scored but is not shown on the Delivery tab. It knows the stage the request has reached (planning, awaiting approval, building, late in building, integrating) and compares the request with delivered requests that were at the same stage, counting only the time that was left from there.
+- **Cost forecasts.** These are read from the ledger, where every estimate Guild made was written down with its low, base and high: the `routing` entry of each task, the `plan_graded` entry (the request's total), and the `piece_started` and `piece_escalated` entries. At start the daemon reads the ledger of every request, closed ones too, so estimates made before this feature are scored as well. Estimates made before the base was recorded have a point value only where it can be derived exactly from the range, never otherwise.
+
+### Recorded and reconstructed
+
+A **recorded** forecast was made by Guild at the time. A **reconstructed** forecast was computed later by a [backtest](#backtests) from the history as it stood then. They are different things and are never mixed: the report scores only recorded forecasts (or, with `run`, the forecasts of one backtest). Time forecasts did not exist before this feature, so for older requests only a backtest can say what a forecast would have been; a request that started before capture began has no recorded finish forecast, and the report counts it.
+
+### One vote per request
+
+A request with hundreds of forecast updates must not outweigh one with two. Every number counts each request once: its forecasts share one vote. A request still in progress is **pending**, not a failure: its actual is not known, so its forecasts are not scored, except that a quantile already passed is a **known miss** (a P50 of "3 days left" made 5 days ago for a request that is still open has been missed whatever happens next). Cancelled requests are left out of every number and only counted, because nothing was delivered to compare with. A request with some work that has no price is left out of the cost numbers and counted.
+
+The cohort of a period is the requests delivered in it plus the requests open at its end. The actual of a finish forecast is the time from the forecast to the delivery. The actual cost of a request is the priced spend of its sessions up to delivery, split into planning, building, redoing work and checking; spend after delivery is shown apart and is not part of the actual. The actual cost of a task is the spend of its builders up to the merge.
+
+Cost is scored for the estimate in force when the plan was approved (requests) or the task started (tasks). Later revisions are kept and shown by stage, not in the headline numbers. Finish forecasts are scored at every event.
+
+### The metrics, and how to read them
+
+Errors are predicted minus actual, so **positive is too high**: for a finish forecast, too far in the future; for a cost forecast, too expensive. Segment tables and differences between groups are **correlations, not causes**: a type of work that is harder to predict may simply be rarer.
+
+| Metric | Meaning |
+| --- | --- |
+| bias | The average error. Positive: forecasts run high (pessimistic). Negative: they run low (optimistic). |
+| MAE | The typical miss in the target's unit (seconds, dollars), ignoring direction. |
+| RMSE | Like MAE but large misses weigh more. Much larger than MAE means a few bad misses. |
+| percentage error | MAE as a share of the actual, left out for actuals below a floor (one minute; fifty cents) because a small actual makes any miss look enormous. The median (mdape) is steadier than the mean. |
+| typical ratio | The geometric mean of forecast over actual. The headline for cost: the CLI says "requests came in at 1.4x the estimate" when the ratio is about 0.71 (the estimate was low). 1.0 is unbiased. |
+| range coverage | How often the real cost landed inside the stated low to high range. The range is meant to hold most outcomes. Shown with at least 10 requests. |
+| range width | The average width of the range, in dollars. Wide ranges are easier to hit. |
+| calibration | Whether a P50 held for half of the requests and a P85 for 85 in 100. Shown with its 95% interval (Wilson) and only with at least 10 requests, because few requests give a wide, unreliable interval. A P85 that holds 60 times in 100 is optimistic. |
+| pinball loss | How far a stated quantile was from the actual, weighted so that an optimistic P85 costs more than a pessimistic one. Lower is better. Compare predictors with it. |
+| comparison | A predictor against another on the same requests: for how many requests it was better, worse or the same (lower error is better) and a sign test. It is evidence only when there are enough requests; fewer than 10 are flagged. |
+
+Any group of fewer than 10 requests is marked low-sample and its calibration and coverage are left out. With a small history of delivered requests many numbers will be flagged for a while.
+
+The report breaks the numbers down by the stage the request was at when the forecast was made (`horizon`), type of work (the master's tag, or a guess from the task kinds for open requests), grade, number of tasks, size of the actual, model, effort and month made.
+
+### Judging the shadow predictor
+
+The new finish forecast (`delivery.remaining@2`) is paired with the current one (`delivery.expected_finish@1`) for each request and each event, and compared on the absolute error and on the pinball loss of the P50 and P85. Consider promoting it when, over a few months of requests, it is better for clearly more requests than it is worse (the comparison is not flagged low-sample and its sign test is small), its calibration is no worse than the current forecast's, and the stage table shows it is not winning only at one stage. A better average from a few large requests is not enough. Promoting it is a code change; the Delivery tab keeps showing version 1 until then.
+
+### Backtests
+
+`guild analytics backtest` replays history: for every request created in a window, at its creation and after every event, it runs the predictors on the history **as it stood then**: only ledger entries and spend dated up to that moment, only requests delivered by then, pieces rebuilt from the plan entries of that moment, and never the fields that change over time (the request's final type, phase, or task rows). The forecasts are saved as reconstructed under a run whose id comes from the parameters and the rows read, so the same backtest over the same history is the same run and writes nothing new. `--predictor factory.estimate.current_table` also re-prices every recorded estimate with today's token table.
+
+A backtest answers "what would this forecast have said, and how close would it have come" for a change to the forecasting code. Its limits: history is small (20 to 100 delivered requests), so the first requests have nothing to learn from; it replays the ledger, so anything the ledger did not record is not in it; and a reconstructed forecast is a computation, not what Guild said. Score a backtest with `guild analytics forecasts --run ID`.
+
+### Reading it
+
+- `guild analytics forecasts [--day|--week|--month|--quarter|--year] [-p N] [--run ID] [--csv|--json]` prints plain sentences with the number of requests behind each, for example "Cost: requests came in at 1.4x the estimate (12 requests). 7 of 12 landed inside the range." `--json` is the whole report; `--csv` is one row per scored forecast with the columns `work_id, piece_id, target, predictor, predictor_version, made_at, trigger, horizon, point, low, high, p50, p85, status, actual, error` (`status` is `final` or `pending`; `actual` and `error` are empty while pending).
+- `guild analytics backtest [--from DATE --to DATE] [--predictor NAME ...]` runs a backtest; `--list` lists them and `--run ID` shows one.
+- `GET /v1/analytics/forecasts`, `GET /v1/eval/forecasts`, `POST /v1/eval/backtests`, `GET /v1/eval/backtests` and `GET /v1/eval/backtests/{id}` are in the [API](api.md). The Mac app shows the report in Analytics, Forecasts.
+
+The report carries, for each target and window, evalkit's report (every metric above, per predictor, per segment) and each predictor's overall numbers for the window before; `cost_gap` (the mean estimate against the mean actual, with the actual split by stage); and `counts` of the requests that are finished, in progress, cancelled, without a forecast and without a price.
+
+### Python and `evalkit_command`
+
+The arithmetic runs in a Python process, one per target and window (a fraction of a second each), so the report needs **python3 3.9 or newer** on the machine. On macOS `/usr/bin/python3` comes with the Command Line Tools (`xcode-select --install`). Guild carries evalkit inside its binary, unpacks it once per version under `~/.guild/eval/evalkit/` and runs `python3 -m evalkit`; the standard library is all it needs. Without python3 (or when it is too old, or the run takes more than a minute, or fails) the report answers with a plain sentence saying so, while capture, the Delivery tab and everything else keep working; `guild doctor` shows whether python3 was found. To use an evalkit you installed yourself, set `evalkit_command` in [settings](settings.md) to its command line, for example `guild config set evalkit_command "/opt/venv/bin/evalkit"`.
+
 ## Commission events
 
 Every commission (see [Work](work.md)) leaves one time-ordered stream of events: what the master, the builders and the reviewers did, what you were asked and how you answered, and every work tool call an agent made. It is meant to be exported and fed to predictive analytics or an eval engine, so it is generous and its format is stable. Nothing is written twice: the stream is read from the ledger, the session history, the tool-call log and the usage rows, and a deleted session keeps its model and role because the ledger records them.
