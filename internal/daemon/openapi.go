@@ -182,12 +182,6 @@ func shapes() map[string]shape {
 		"POST /v1/work/{id}/resume":                {summary: "Resume a paused work item.", res: WorkDetail{}},
 		"POST /v1/work/{id}/cancel":                {summary: "Cancel: phase cancelled, the item closes, its sessions close and the manager's scratch worktree is force-removed.", res: WorkDetail{}},
 		"POST /v1/work/{id}/close":                 {summary: "Close the item: its sessions close and the manager's scratch worktree is force-removed.", res: WorkDetail{}},
-		"GET /v1/remote":                           {summary: "Remote access: whether it is on, the port phones connect to (the bound port while listening), whether it is listening and listen_error when it is on but cannot listen, the fingerprint of the certificate phones pin (lowercase hex SHA-256 of its DER bytes), the hosts a phone tries in order, and the GitHub accounts allowed to sign in (remote_github_logins, or the Mac's own gh account when that is empty).", res: RemoteStatus{}},
-		"POST /v1/remote":                          {summary: "Change remote access (fields left out are kept) and start or stop the TLS listener to match, without a restart. Changing github_logins forgets every cached GitHub check, so a removed account is locked out on its next request. 400 for an invalid port or account name, and when turning it on with no accounts while gh is not logged in (nothing is saved then). A port in use is saved and reported in listen_error.", req: RemoteSettingsRequest{}, res: RemoteStatus{}},
-		"POST /v1/remote/pairing":                  {summary: "Make a one-time pairing code (160 random bits, base32, valid five minutes); it replaces any live code. Returns it with the certificate fingerprint, port, hosts and the guild://pair link for a QR code. 409 unless remote access is listening.", res: RemotePairing{}},
-		"POST /v1/remote/pair":                     {summary: "Remote listener only (404 on the socket). A phone redeems the pairing code with its GitHub token in X-GitHub-Token; the account must be allowed. Returns the device token, once. 403 with part code for a wrong, expired or used code; 401 with part github when the GitHub sign-in does not pass; both count towards the five attempts that use up the code. 503 when GitHub cannot be reached.", req: RemotePairRequest{}, res: RemotePairReply{}},
-		"GET /v1/remote/devices":                   {summary: "The paired phones that are not revoked, newest first, with the GitHub account each signed in with and when it was last seen. Tokens are never returned.", res: RemoteDeviceList{}},
-		"DELETE /v1/remote/devices/{id}":           {summary: "Revoke a paired phone: its next request is refused and its open streams end at once. 404 for an unknown or revoked device."},
 		"POST /v1/work/{id}/handoff-session":       {summary: "Interim handoff: start an ordinary chat session in the item's repository (role quick, work_id set) whose first message is the current plan. 409 with budget_warning when over budget; 409 when there is no plan.", req: WorkHandoffRequest{}, res: sessions.Row{}},
 	}
 }
@@ -342,7 +336,7 @@ func OpenAPI() []byte {
 		"info": map[string]string{
 			"title":       "guild",
 			"version":     "1",
-			"description": "Local daemon API over ~/.guild/daemon/daemon.sock. With remote access on, paired phones reach an allowlisted subset over TLS with a device token and a GitHub token (docs/remote-access.md). Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/api.md.",
+			"description": "Local daemon API over ~/.guild/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/api.md.",
 		},
 		"paths":      pm,
 		"components": map[string]any{"schemas": gen.defs},

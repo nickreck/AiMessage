@@ -170,18 +170,7 @@ type Config struct {
 	// into the rubric file routing/Routing guide.md once at start and clears the setting; it is not
 	// read otherwise. Empty means none.
 	WorkRoutingGuide string `json:"work_routing_guide"`
-	// RemoteEnabled serves the remote API to paired phones on a TLS listener on RemotePort (all
-	// interfaces). Off by default. RemoteGitHubLogins are the GitHub accounts a phone may sign in
-	// with; empty means the Mac's own gh account. Changed through POST /v1/remote, which checks
-	// them and starts or stops the listener, never through POST /v1/settings. See
-	// docs/remote-access.md.
-	RemoteEnabled      bool     `json:"remote_enabled"`
-	RemotePort         int      `json:"remote_port"`
-	RemoteGitHubLogins []string `json:"remote_github_logins"`
 }
-
-// DefaultRemotePort is the port of the remote listener when remote_port is not set.
-const DefaultRemotePort = 7787
 
 // Defaults of the builder settings.
 const (
@@ -358,8 +347,6 @@ func Default() Config {
 		MemoryEnabled:       true,
 		Embedder:            "auto",
 		Repos:               []Repo{},
-		RemotePort:          DefaultRemotePort,
-		RemoteGitHubLogins:  []string{},
 	}
 }
 
@@ -466,9 +453,6 @@ func SetKey(c *Config, key, value string) error {
 		return err
 	}
 	field, sub, dotted := strings.Cut(key, ".")
-	if strings.HasPrefix(field, "remote_") {
-		return fmt.Errorf("change remote access in Settings > Remote access")
-	}
 	cur, ok := m[field]
 	if !ok {
 		return fmt.Errorf("unknown setting %q", field)
@@ -665,14 +649,6 @@ func Validate(c *Config) error {
 	if err := ValidateRubricLibrary(c.RubricLibrary); err != nil {
 		return err
 	}
-	if c.RemotePort < 0 || c.RemotePort > 65535 {
-		return fmt.Errorf("remote_port must be 0 to 65535")
-	}
-	for _, login := range c.RemoteGitHubLogins {
-		if !validGitHubLogin(login) {
-			return fmt.Errorf("remote_github_logins: %q is not a GitHub account name", login)
-		}
-	}
 	if c.TimesheetIdleMin < 0 {
 		return fmt.Errorf("timesheet_idle_min must be >= 0")
 	}
@@ -687,20 +663,6 @@ func Validate(c *Config) error {
 		}
 	}
 	return nil
-}
-
-// validGitHubLogin reports whether s can be a GitHub account name: 1 to 39 letters, digits and
-// single dashes, not starting or ending with a dash.
-func validGitHubLogin(s string) bool {
-	if s == "" || len(s) > 39 || s[0] == '-' || s[len(s)-1] == '-' || strings.Contains(s, "--") {
-		return false
-	}
-	for _, r := range s {
-		if !(r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z') {
-			return false
-		}
-	}
-	return true
 }
 
 // GetKey returns the JSON text of one field.

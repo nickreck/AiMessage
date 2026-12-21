@@ -470,4 +470,8 @@ var migrations = []string{
 	   last_seen_at INTEGER,
 	   revoked_at INTEGER
 	 )`,
+	// Remote access to paired phones is gone (the cloud replaced it), so its device table goes.
+	// The entry above stays: migrations are numbered by position, so a database that ran it must
+	// still skip it.
+	`DROP TABLE IF EXISTS remote_devices`,
 }
