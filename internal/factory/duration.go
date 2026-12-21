@@ -1,29 +1,14 @@
 package factory
 
-import (
-	"math"
-	"sort"
-	"time"
-)
+import "time"
 
-// Where a DurationEstimate comes from.
+// Where an estimate comes from.
 const (
-	// BasisHistory means the estimate learns from pieces this Mac has already built.
+	// BasisHistory means the estimate learns from commissions this Mac has already finished.
 	BasisHistory = "history"
-	// BasisDefaults means there was too little history, so it uses the shipped durations: a rough guess.
+	// BasisDefaults means there was too little history, so it uses the shipped first cut.
 	BasisDefaults = "defaults"
 )
-
-// MinDurationSamples is how many finished pieces a grade (or, failing that, all grades together)
-// needs before their durations replace the shipped defaults.
-const MinDurationSamples = 3
-
-// PieceDuration is how long one finished piece took, from its builder starting to its merge
-// (so it covers building, reviewing and merging, not the owner's waiting time).
-type PieceDuration struct {
-	Grade    int
-	Duration time.Duration
-}
 
 // DurationEstimate is how long a graph is likely (P50) and at the latest expected (P85) to take
 // once approved.
@@ -33,70 +18,24 @@ type DurationEstimate struct {
 	Basis string
 }
 
-// defaultDurations are the shipped P50 and P85 minutes of a piece, by grade (1 to 5).
-var defaultDurations = [5][2]time.Duration{
-	{10 * time.Minute, 25 * time.Minute},
-	{20 * time.Minute, 45 * time.Minute},
-	{40 * time.Minute, 90 * time.Minute},
-	{75 * time.Minute, 180 * time.Minute},
-	{120 * time.Minute, 300 * time.Minute},
-}
-
-// EstimateDuration is how long a graph takes to build and review once approved. Every piece takes
-// the P50 and P85 of the finished pieces of its grade in history, or of all grades when its grade
-// has fewer than MinDurationSamples, or the shipped defaults when history has fewer than that in
-// all. The pieces are then scheduled like Next does: dependencies first, at most maxBuilders at
-// once (at least one), the highest grade first. grades holds the final grade of each piece of the
-// graph, in order. finished are the pieces that are already done (merged or skipped): they take no
-// time and the pieces that depend on them can start at once; a piece in progress still counts in
-// full, so the estimate errs on the long side. It is pure: the same inputs always give the same
-// answer.
-func EstimateDuration(g Graph, grades []int, finished map[PieceID]bool, history []PieceDuration, maxBuilders int) DurationEstimate {
-	est := DurationEstimate{Basis: BasisDefaults}
-	if len(history) >= MinDurationSamples {
-		est.Basis = BasisHistory
+// EstimateDuration is how long a graph takes to build and review once approved. Piece i takes
+// p50[i] (and p85[i] at the late end; see PieceTimes). The pieces are scheduled like Next does:
+// dependencies first, at most maxBuilders at once (at least one), the highest grade first. grades
+// holds the final grade of each piece of the graph, in order. finished are the pieces that are
+// already done (merged or skipped): they take no time and the pieces that depend on them can start
+// at once; a piece in progress still counts in full, so the estimate errs on the long side. basis
+// says where the durations came from. It is pure: the same inputs always give the same answer.
+func EstimateDuration(g Graph, grades []int, finished map[PieceID]bool, p50, p85 []time.Duration, basis string, maxBuilders int) DurationEstimate {
+	fill := func(d []time.Duration) []time.Duration {
+		out := make([]time.Duration, len(g.Pieces))
+		copy(out, d)
+		return out
 	}
-	p50 := make([]time.Duration, len(g.Pieces))
-	p85 := make([]time.Duration, len(g.Pieces))
-	for i := range g.Pieces {
-		grade := 0
-		if i < len(grades) {
-			grade = grades[i]
-		}
-		p50[i], p85[i] = pieceDuration(grade, history)
+	return DurationEstimate{
+		P50:   scheduleLength(g, grades, finished, fill(p50), maxBuilders),
+		P85:   scheduleLength(g, grades, finished, fill(p85), maxBuilders),
+		Basis: basis,
 	}
-	est.P50 = scheduleLength(g, grades, finished, p50, maxBuilders)
-	est.P85 = scheduleLength(g, grades, finished, p85, maxBuilders)
-	return est
-}
-
-// pieceDuration is the P50 and P85 of a piece of this grade.
-func pieceDuration(grade int, history []PieceDuration) (p50, p85 time.Duration) {
-	grade = clampGrade(grade)
-	var same, all []time.Duration
-	for _, h := range history {
-		all = append(all, h.Duration)
-		if clampGrade(h.Grade) == grade {
-			same = append(same, h.Duration)
-		}
-	}
-	samples := same
-	if len(samples) < MinDurationSamples {
-		samples = all
-	}
-	if len(samples) < MinDurationSamples {
-		d := defaultDurations[grade-1]
-		return d[0], d[1]
-	}
-	return durationPercentile(samples, 0.5), durationPercentile(samples, 0.85)
-}
-
-// durationPercentile is the nearest-rank percentile (p from 0 to 1) of a non-empty list.
-func durationPercentile(ds []time.Duration, p float64) time.Duration {
-	s := append([]time.Duration(nil), ds...)
-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
-	rank := int(math.Ceil(p*float64(len(s)))) - 1
-	return s[min(max(rank, 0), len(s)-1)]
 }
 
 // scheduleLength is when the last piece finishes when every piece i takes d[i], a piece starts only

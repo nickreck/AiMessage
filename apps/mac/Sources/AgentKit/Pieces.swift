@@ -301,6 +301,8 @@ public struct PieceBoard: Equatable, Sendable {
     public let planGrade: Int
     public let estLowMicros: Int64
     public let estHighMicros: Int64
+    /// The likely cost (p50) of building and reviewing the graph, in micro-dollars; 0 from a daemon that sends no forecast.
+    public let estLikelyMicros: Int64
     /// How long the graph is likely (p50) and at the latest expected (p85) to take once approved, in
     /// seconds, and whether that comes from this Mac's history or the shipped defaults. All zero or
     /// empty on a daemon that does not estimate time.
@@ -320,6 +322,7 @@ public struct PieceBoard: Equatable, Sendable {
         planGrade = Int(j.int("plan_grade") ?? g.int("plan_grade") ?? 0)
         estLowMicros = g.int("est_low_micros") ?? rows.reduce(0) { $0 + $1.estLowMicros }
         estHighMicros = g.int("est_high_micros") ?? rows.reduce(0) { $0 + $1.estHighMicros }
+        estLikelyMicros = g.double("est_usd").map { Int64(($0 * 1_000_000).rounded()) } ?? 0
         estP50Sec = g.int("estimate_p50_sec") ?? 0
         estP85Sec = g.int("estimate_p85_sec") ?? 0
         timeBasis = g.str("estimate_time_basis")
@@ -387,19 +390,61 @@ public struct PieceBoard: Equatable, Sendable {
 // MARK: Budget
 
 public enum WorkBudgetText {
-    /// "Spent $1.20 of your $5.00 budget. Expected cost of all the pieces: $3.10 to $9.40. Likely done in about
-    /// 1 h, up to 3 h after you approve." Parts that are unknown are left out. `timeText` is the board's.
-    public static func line(spentMicros: Int64?, capMicros: Int64?, estLowMicros: Int64, estHighMicros: Int64, timeText: String = "") -> String {
+    /// "Spent $1.20 of your $5.00 budget. Expected cost to build and review: likely $5.20, $3.10 to $9.40. Likely
+    /// done in about 1 h, up to 3 h after you approve." Parts that are unknown are left out. `timeText` is the
+    /// board's. Without a likely cost (an older daemon) the range is of the pieces' builders only, and says so.
+    public static func line(spentMicros: Int64?, capMicros: Int64?, estLowMicros: Int64, estHighMicros: Int64, estLikelyMicros: Int64 = 0,
+                            timeText: String = "") -> String {
         var out: [String] = []
         if let spent = spentMicros {
             out.append(capMicros.map { $0 > 0 ? "Spent \(PieceText.money(spent)) of your \(PieceText.money($0)) budget." : "" }
                 ?? "Spent \(PieceText.money(spent)).")
         }
         let range = PieceText.costRange(lowMicros: estLowMicros, highMicros: estHighMicros)
-        if !range.isEmpty { out.append("Expected cost of all the pieces: \(range).") }
+        if !range.isEmpty {
+            out.append(estLikelyMicros > 0 ? "Expected cost to build and review: likely \(PieceText.money(estLikelyMicros)), \(range)."
+                : "Expected cost of all the pieces: \(range).")
+        }
         if let cap = capMicros, cap > 0, estHighMicros > cap { out.append("The high estimate is above the budget.") }
         if !timeText.isEmpty { out.append(timeText + ".") }
         return out.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+}
+
+// MARK: Planning estimate
+
+/// What planning a commission is expected to cost and take, made when it started from a quick guess of its size
+/// by the cheapest model and the commissions finished before (`planning_estimate` of the work detail).
+public struct PlanningEstimate: Equatable, Sendable {
+    public let lowMicros: Int64
+    public let likelyMicros: Int64
+    public let highMicros: Int64
+    public let p50Sec: Int64
+    public let p85Sec: Int64
+    /// "history" when it learnt from this Mac's commissions, else the shipped first cut.
+    public let basis: String
+
+    /// nil without an estimate.
+    public init?(_ j: JSON) {
+        guard let likely = j.int("p50_micros"), likely > 0 else { return nil }
+        likelyMicros = likely
+        lowMicros = j.int("low_micros") ?? likely
+        highMicros = j.int("high_micros") ?? likely
+        p50Sec = j.int("p50_sec") ?? 0
+        p85Sec = j.int("p85_sec") ?? 0
+        basis = j.str("basis")
+    }
+
+    /// "Planning is likely to cost $1.60 ($1.10 to $2.40) and take about 5 min, up to 12 min (rough guess)."
+    public var text: String {
+        var line = "Planning is likely to cost \(PieceText.money(likelyMicros))"
+        let range = PieceText.costRange(lowMicros: lowMicros, highMicros: highMicros)
+        if !range.isEmpty && range != PieceText.money(likelyMicros) { line += " (\(range))" }
+        if p50Sec > 0 {
+            let likely = PieceText.duration(seconds: p50Sec), longest = PieceText.duration(seconds: max(p85Sec, p50Sec))
+            line += " and take about \(likely)" + (likely == longest ? "" : ", up to \(longest)")
+        }
+        return line + (basis == "history" ? "." : " (rough guess).")
     }
 }
 

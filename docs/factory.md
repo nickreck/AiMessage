@@ -13,7 +13,7 @@ intake, plan, **grade**, **slice**, **route**, build, verify, deliver.
 1. The master investigates and keeps a versioned plan, as in [structured work](work.md).
 2. When the plan is stable it calls the manager tool `submit_plan_graph` with the **plan graph**: pieces, each with a yes or no answer to every fact of the rubric below.
 3. Code validates the graph (it returns every problem at once), grades every piece and the plan, routes every piece, stores the graph against the plan version and writes the ledger. The master never picks models.
-4. The master calls `submit_plan`. The approval request carries the estimated cost range, the estimated time and the plan grade.
+4. The master calls `submit_plan`. The approval request carries the [forecast](#forecasts) cost range, the estimated time and the plan grade.
 
 A graph is **required**: `submit_plan` is refused until a graph exists for the current plan version ("grade and slice first; a small change is one piece"). The single worker, which runs on `work_worker_model` and `work_worker_effort`, remains only for work that was already in flight, and for work items from before the graph was required.
 
@@ -258,20 +258,47 @@ A piece may prefer a builder model: the one your [routing script](#estimating-an
 
 ### Estimates
 
-The estimated cost of a piece is a token estimate times the model's price, with a range: the **low** is 0.6 times and the **high** 2.0 times the estimate.
+Routing compares candidates by a token estimate times the model's price, with a range: the **low** is 0.6 times and the **high** 2.0 times the estimate. That per-piece estimate counts the builder only and is what routing, the budget check and each piece's row use.
 
 The token estimate (`work_token_estimates`) is a table by grade: fresh input, output, cache-read tokens and the number of model requests, for a typical piece of that grade. It is scaled by kind (`kind_scale`, for example docs 0.5 and refactor 1.2), the output by effort (`effort_scale`: low 0.7, medium 1, high 1.4, xhigh 1.8, max 2.4) and the input and cache reads by context (`context_scale`: small 0.6, medium 1, large 2.5). The price uses the catalog rates at list price, including the **long-context** rate: it applies when one request's prompt (the usage divided by the number of requests) is above the model's threshold, not the whole run's.
+
+### Forecasts
+
+The cost you approve, and the time next to it, come from a **forecast** learnt from the commissions this Mac has finished (`internal/factory/forecast.go`). It is deterministic: code computes it from the plan, the models and the history, with no model involved after planning, so the same plan and history always give the same numbers.
+
+**What it counts.** Everything building the plan costs: each piece's builder, each piece's reviewer and the master's work after planning (answering consults, accepting pieces, the pull request). The old per-piece estimate counted builders only, which is about half of what a commission spends.
+
+**How a piece is priced.** Each amount is modelled on a log scale, fitted by least squares on the history:
+
+- **Builder dollars** from the number of rubric facts the planner answered yes, the piece's final grade, its blast radius score and the log of the builder model's price against Sonnet. The yes count is the best predictor in the history: it predicts both the cost and the size of the change (lines in the merged diff) better than the grade or the token table.
+- **Reviewer dollars** from the same piece features, times the reviewer model's price against Sonnet.
+- **Master dollars** after planning from the log of the number of pieces, times the master model's price against Sonnet.
+- **Piece minutes**, from the builder starting to the merge, from the same piece features.
+
+**How the range is set.** The history's spread around the fit sets the range, from 15% below to 15% above (P15 to P85). Each piece's spread is scaled by its **specificity**, from 0 (vague) to 1 (exact): the mean of the share of its scope that names exact files (not folders or globs), the share of its acceptance criteria that name something checkable (a path, a command, a test, code in backticks) and how settled the rubric's ambiguity category scores it. A fully specific piece gets 0.6 times the typical spread, a half-specific one 1 times and a vague one 1.4 times. The pieces miss partly independently (20% of a miss is shared by the whole plan), so a plan of many pieces has a relatively narrower range than one piece.
+
+**History or the first cut.** With at least 20 merged pieces (10 finished commissions for the master and planning parts) the forecast is fitted on this Mac's newest 200 pieces and 100 commissions; otherwise it uses the shipped first cut, which was fitted on every commission available when it was made, and the Mac app adds "(rough guess)" to the time. The history is kept for 5 minutes and read again at once when a piece merges.
+
+**How good the first cut was.** Leaving each commission out of the fit and forecasting it from the others (27 finished commissions): the actual cost of building fell inside the range for 20 of 27, against 7 of 27 for the old estimate; the typical miss of the likely cost was 1.34 times, against 2.81 times; the typical range was 2.5 times wide (high over low), against 3.3 times. The time was within its P85 for 21 of 27, with a typical miss of 1.45 times.
+
+The forecast is `est_low_micros`, `est_high_micros`, `est_low_usd`, `est_high_usd`, `est_usd` (the likely cost) and `forecast` (`{p50_micros, low_micros, high_micros, builders_micros, reviewers_micros, master_micros, specificity, basis}`) in `GET /v1/work/{id}/graph`, and `estimate_low_usd`, `estimate_high_usd`, `estimate_usd` and the `_micros` pair in the `plan_graded` entry, the handoff `approval_request` and the reply of `submit_plan_graph`. When a model of the plan has no price there is no forecast, and the range is the sum of the pieces' routing estimates (builders only).
+
+### Planning estimate
+
+When a commission starts, the cheapest Claude model (Haiku) reads its title and objective and guesses how many build pieces its plan will have. That guess is the only thing a model contributes. Code turns it into the planning phase's likely cost and range on the master's model, and its likely and P85 time until the plan is ready for approval, from a fit of past planning on the guessed number of pieces. If the guess fails the forecast assumes two pieces, the most common plan size. The forecast is written once, as a `planning_estimate` ledger entry, so it does not change afterwards, and it is `planning_estimate` in `GET /v1/work/{id}` (`{guess_pieces, sized_by, p50_micros, low_micros, high_micros, usd, low_usd, high_usd, p50_sec, p85_sec, basis}`). While the commission is planning the Mac app's Spend card shows it: "Planning is likely to cost $1.60 ($1.10 to $2.40) and take about 5 min, up to 12 min."
+
+The guess is what makes this useful: the number of pieces predicts planning cost and time much better than the length of the request. Leaving each of 30 commissions out, the planning cost fell inside its range for 21 of 30 (typical miss 1.67 times) and the planning time within its P85 for 25 of 30. Planning learns from this Mac's history once 10 commissions have a guess; before that it uses the first cut.
 
 ### Time estimate
 
 Next to the cost range you see how long the plan is likely to take: "Likely done in about 1 h, up to 3 h after you approve". It runs from the moment you approve and covers building and reviewing the pieces. The time you take to approve is not in it. The time a builder spends waiting for an answer during a piece is: it is part of how long past pieces took, so it is part of the estimate.
 
-Code works it out (`factory.EstimateDuration`, no model involved) from this Mac's past pieces:
+Code works it out (`factory.EstimateDuration`, no model involved):
 
-1. **How long one piece takes.** From the merged pieces of the same grade, the median (**P50**, the likely time) and the 85th percentile (**P85**, the time most pieces stay under), each measured from the first `piece_started` to `piece_merged` in the ledger. It reads the newest 200 merged pieces of all your requests. A grade with fewer than 3 merged pieces uses all grades together. With fewer than 3 merged pieces in all, it uses the shipped defaults, and the Mac app adds "(rough guess)". The defaults, in minutes (P50 / P85): grade 1: 10 / 25, grade 2: 20 / 45, grade 3: 40 / 90, grade 4: 75 / 180, grade 5: 120 / 300.
+1. **How long one piece takes.** The forecast's piece minutes (see [Forecasts](#forecasts)): the likely time (**P50**) and the time most pieces stay under (**P85**), which is closer to the P50 for a specific piece than for a vague one.
 2. **How long the plan takes.** The pieces are scheduled the way [execution](#execution-parallel-builders) runs them: a piece starts after the pieces it depends on, at most `work_max_builders` at once, the highest grade first. The plan's P50 is the finish of that schedule with every piece at its P50, and its P85 the same with every piece at its P85. Pieces that are already merged or skipped take no time and the pieces that waited for them can start at once; a piece that is being built counts in full, so once building has started the estimate is the time left, and errs on the long side (the Mac app then says "about 1 h more" instead of "after you approve").
 
-The estimate is recomputed whenever the graph is viewed and is not stored. The history it reads is kept for 5 minutes and read again at once when a piece merges. Once every piece is finished or failed there is nothing left to estimate and it is left out. It is `estimate_p50_sec`, `estimate_p85_sec` (seconds) and `estimate_time_basis` (`history` or `defaults`) in `GET /v1/work/{id}/graph`, in the `plan_graded` entry, in the handoff `approval_request` and in the reply of `submit_plan_graph`.
+The estimate is recomputed whenever the graph is viewed and is not stored. Once every piece is finished or failed there is nothing left to estimate and it is left out. It is `estimate_p50_sec`, `estimate_p85_sec` (seconds) and `estimate_time_basis` (`history` or `defaults`) in `GET /v1/work/{id}/graph`, in the `plan_graded` entry, in the handoff `approval_request` and in the reply of `submit_plan_graph`.
 
 ### Worked example
 
@@ -412,8 +439,9 @@ All routes are in [`api/openapi.json`](https://github.com/nickreck/Guild/blob/ma
 ## Ledger entries
 
 - **`routing`** (system to owner; from `owner` for an override): one per piece each time a graph is routed. `title` is "Piece api: sonnet/high (tier 4)", `body` the reason. `data`: `{piece, title, version, kind, inputs: {kind, grade, risk, context, computed_grade, mean}, grade, tier, tier_steps, status, model, effort, tool, overridden, est_low_micros, est_high_micros, est_low_usd, est_high_usd, reason, considered: [...], assignment}`; an override adds `previous: {model, effort, overridden}`.
-- **`plan_graded`** (system to owner): `title` "Plan graded 4 of 5". `data`: `{version, plan_grade, max_piece_grade, reasons?, estimate_low_usd, estimate_high_usd, estimate_low_micros, estimate_high_micros, estimate_p50_sec, estimate_p85_sec, estimate_time_basis, pieces, blocked_pieces, hash}`.
-- The **`approval_request`** of kind `handoff` gains `data.estimate_low_usd`, `data.estimate_high_usd` (and the `_micros` pair), `data.estimate_p50_sec`, `data.estimate_p85_sec`, `data.estimate_time_basis`, `data.plan_grade`, `data.pieces` and `data.blocked_pieces` when a graph exists for the plan version, whether it was submitted before or after `submit_plan`; an override refreshes them.
+- **`plan_graded`** (system to owner): `title` "Plan graded 4 of 5". `data`: `{version, plan_grade, max_piece_grade, reasons?, estimate_low_usd, estimate_high_usd, estimate_usd, estimate_low_micros, estimate_high_micros, estimate_p50_sec, estimate_p85_sec, estimate_time_basis, pieces, blocked_pieces, hash}`.
+- The **`approval_request`** of kind `handoff` gains `data.estimate_low_usd`, `data.estimate_high_usd`, `data.estimate_usd` (the [forecast](#forecasts); and the `_micros` pair), `data.estimate_p50_sec`, `data.estimate_p85_sec`, `data.estimate_time_basis`, `data.plan_grade`, `data.pieces` and `data.blocked_pieces` when a graph exists for the plan version, whether it was submitted before or after `submit_plan`; an override refreshes them.
+- **`planning_estimate`** (system): the [planning estimate](#planning-estimate), written once when the commission starts. `body` says it in words; `data` is as in `GET /v1/work/{id}`.
 - An **`owner_question`** with `data.kind` `piece_blocked` (`data.piece`, `data.reason`) asks what to do about a piece no candidate can take. It is withdrawn when the piece routes.
 - **`script_failed`** (system to owner): one of your [estimating or routing scripts](#estimating-and-routing-scripts) failed when a graph was submitted and was left out. `title` "Your routing script pick failed", `body` the reason and the end of its output. `data`: `{use, script, reason, output, version}`. The same failure on the same graph is recorded once.
 
