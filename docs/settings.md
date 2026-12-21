@@ -91,6 +91,9 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `embedder` | `auto`, `hash`, `onnx` | `auto` | Memory embedder, applied at daemon start and when changed. `hash` never uses ONNX; `auto` and `onnx` use it when the runtime and model are available. `GUILD_EMBEDDER=hash` overrides it |
 
 Validation: `tool` must be `auto`, `claude` or `grok`; `session_view` must be `chat` or `terminal`; `embedder` must be `auto`, `hash` or `onnx`; `tools` may only hold `claude` and `grok`; budgets and `timesheet_idle_min` cannot be negative. A budget of 0 means no limit.
+| `remote_enabled` | bool | `false` | Let a paired phone reach this Mac over the network. Set it in Settings > Remote access; see [Remote access](remote-access.md). `guild config` and the settings API refuse the `remote_*` keys |
+| `remote_port` | number | `7787` | Port the phone connects to |
+| `remote_github_logins` | list of text | empty | GitHub accounts allowed to use remote access. Empty means your own account from `gh` |
 
 ## Color schemes
 
@@ -184,4 +187,4 @@ guild config set claude_fallback sonnet
 
 ## Related
 
-[Models and budget](models-and-budget.md) for the budget keys, [Memory](memory.md) for the memory keys.
+[Models and budget](models-and-budget.md) for the budget keys, [Memory](memory.md) for the memory keys, [Remote access](remote-access.md) for the phone.

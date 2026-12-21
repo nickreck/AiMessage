@@ -4,7 +4,7 @@ The Mac app and the command line are both clients of one local HTTP API served b
 
 ## Transport and auth
 
-The API listens on a Unix socket, `~/.guild/daemon/daemon.sock` (`$GUILD_HOME/daemon/daemon.sock`). The folder is mode 0700 and the socket 0600, so only your user can connect. There are no tokens or passwords; file permissions are the whole access model, and nothing listens on a network port. Requests are ordinary HTTP/1.1 with JSON bodies (limited to 2 MB). Errors are `{"error": "message"}` with a 4xx or 5xx status.
+The API listens on a Unix socket, `~/.guild/daemon/daemon.sock` (`$GUILD_HOME/daemon/daemon.sock`). The folder is mode 0700 and the socket 0600, so only your user can connect. On this socket there are no tokens or passwords; file permissions are the whole access model. Nothing listens on a network port unless you turn on [remote access](remote-access.md), which serves a limited set of routes over TLS (see [Remote access](#remote-access) below). Requests are ordinary HTTP/1.1 with JSON bodies (limited to 2 MB). Errors are `{"error": "message"}` with a 4xx or 5xx status.
 
 ```bash
 curl --unix-socket ~/.guild/daemon/daemon.sock http://guild/v1/health
@@ -14,6 +14,34 @@ curl --unix-socket ~/.guild/daemon/daemon.sock http://guild/v1/health
 `quit_pending` is true while the daemon waits to quit once no session is busy. `POST /v1/quit` takes an optional body `{"when":"now"|"idle"|"cancel"}`: `now` (the default) stops the daemon; `idle` stops it at once if no session is working or waiting for approval, otherwise schedules it and replies `{"ok":true,"pending":true,"busy":N}`; `cancel` drops a scheduled quit. Creating, retrying or reopening a session also cancels it.
 
 The socket path must fit in 103 bytes on macOS, see [Troubleshooting](troubleshooting.md).
+
+## Remote access
+
+Off by default. When `remote_enabled` is on, the daemon also serves HTTPS (TLS 1.3, self-signed certificate) on `remote_port` (default 7787). Only an allowlist of routes is served; a route that is not on it, or that uses the wrong method, gets 404 before any auth check. Agent routes (`/v1/work/call`, `/v1/work/tools`), settings, tools, setup and skills are never served.
+
+Allowlist: `GET /v1/health`, `GET /v1/events`, `POST /v1/viewing`; sessions (`GET /v1/sessions`, `GET /v1/sessions/{id}`, its `chat` and `chat/messages`, `POST` of `chat/send`, `chat/interrupt` and `chat/permission`, `POST /v1/sessions`, `POST /v1/sessions/preflight`); `GET /v1/repos`, `GET /v1/models`; commissions, reading (`GET /v1/work`, `summaries`, `questions`, `policy`, and `/v1/work/{id}` with `entries`, `plans`, `plans/{version}`, `graph`, `questions`, `chat`, `pr`); commissions, acting (`POST /v1/work`, and `/v1/work/{id}/` `answer`, `approve`, `reject`, `message`, `pause`, `resume`, `cancel`, `chat/read`).
+
+Every remote request except `GET /v1/health` carries two headers:
+
+- `Authorization: Bearer <device token>`: the token from pairing.
+- `X-GitHub-Token: <github token>`: a GitHub token for an allowed account. The daemon checks it with `GET https://api.github.com/user`, and the login must be in `remote_github_logins` and match the device's.
+
+Errors:
+
+| Status | Body | Meaning |
+| --- | --- | --- |
+| 401 | `{"error","part":"device"}` | Unknown or revoked device token (also when `part` is missing) |
+| 401 | `{"error","part":"github"}` | GitHub token rejected, or its account is not allowed |
+| 403 | `{"error","part":"code"}` | Pairing: wrong, expired or used code |
+| 503 | `{"error":"cannot reach GitHub to check your sign-in"}` | GitHub unreachable and no cached pass; clients retry |
+
+The error never repeats a token. Clients that get a 401 stop retrying until the user signs in or pairs again.
+
+**Pairing.** `POST /v1/remote/pairing` (local socket only) makes a one-time code and returns `{code, expires_at, fingerprint, port, hosts, url}`. The `url` is `guild://pair?v=1&code=…&fp=…&port=…&h=host1,host2`; `fp` is the SHA-256 of the certificate as 64 lowercase hex characters. A phone calls `POST /v1/remote/pair` with `{code, device_name}` and only the `X-GitHub-Token` header, and gets `{device_id, token, github_login}`; the token is shown once. A failed GitHub check (401, part `github`) counts as an attempt; 5 failed attempts use up the code. GitHub being unreachable (503) does not count. On the local socket this route is 404.
+
+**Managing it (local socket only).** `GET /v1/remote` returns `{enabled, port, listening, listen_error, fingerprint, hosts, allowed_logins}`. `POST /v1/remote` with `{enabled, port, github_logins}` changes it; with no allowed accounts while `gh` is not logged in it returns 400 "Log in to GitHub with gh first". `GET /v1/remote/devices` lists paired phones, and `DELETE /v1/remote/devices/{id}` revokes one. `POST /v1/settings` refuses the `remote_*` keys; use `/v1/remote`.
+
+**Events.** Remote `GET /v1/events` streams write a `: ping` comment every 30 seconds; clients treat 90 seconds of silence as a dropped connection. Remote streams do not count as the Mac app, so desktop notifications keep working. Revoking a device, or a failed 5-minute GitHub re-check, ends that device's open requests. A `remote_devices` event (no data) fires when a device pairs or is revoked.
 
 ## Events
 

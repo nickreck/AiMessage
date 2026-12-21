@@ -55,6 +55,8 @@
       page: models-and-budget.md
     - title: Analytics
       page: analytics.md
+    - title: Remote access
+      page: remote-access.md
 
 - title: Reference
   pages:
