@@ -24,7 +24,7 @@ In the Mac app, choose **New**, then **Compare Claude and Grok…** (or press `a
 
 Guild starts two sessions with the same prompt. Their names end in ` (claude)` and ` (grok)`, and each has its own branch and worktree, so they never touch each other's files. If you name a model that belongs to the other agent, that side uses its agent's default model instead.
 
-Compare cannot be combined with the fast lane (`--quick`).
+Compare cannot be combined with a quick errand (`--quick`).
 
 ## Read both results
 

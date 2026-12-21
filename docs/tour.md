@@ -45,7 +45,7 @@ Guide: [Chat view](sessions.md#chat-view)
 
 ## Start an errand by hand
 
-Press `n` (or New, New errand…). Five quick questions: repo, branch, model and effort, how it runs, a name. Every session gets its own branch and git worktree, so agents never step on each other.
+Press `o` (or `cmd+n`, or File, New Errand…). Five quick questions: repo, branch, model and effort, how it runs, a name. Every session gets its own branch and git worktree, so agents never step on each other.
 
 Guide: [The new-session wizard](sessions.md#the-new-session-wizard-mac-app)
 
@@ -57,7 +57,7 @@ Guide: [Sessions](sessions.md)
 
 ## Chat or terminal, your call
 
-`shift+cmd+e` flips a session between the chat and the agent's own terminal. It resumes the same conversation, so nothing is lost.
+Errands open as a chat. The `session_view` setting opens new ones in the agent's own terminal instead, and `guild attach` joins any session from a terminal; it is the same conversation either way.
 
 Guide: [Chat view](sessions.md#chat-view)
 
@@ -69,21 +69,21 @@ Guide: [Shipping](shipping.md)
 
 ## Keep a to-do list that starts agents
 
-`d` opens your to-dos. Filter by project or tag and add one with a three-step wizard. Every open to-do offers **Run as errand** (`Enter`: an agent works on it in the background) and **Plan as commission…** (`w`: a master plans it first).
+`gd` opens your to-dos. Filter by project or tag and add one with a three-step wizard. Every open to-do offers **Run as errand** (`Enter`: an agent works on it in the background) and **Plan as commission…** (`w`: a master plans it first).
 
 Guide: [To-dos](todos.md)
 
 ## Know where the time and money went
 
-`t` opens Analytics: active hours, spend, tokens, tool calls, models, workflow, git, memory, time, repos, branches and pull requests. Switch between day, week and month, or copy the hours as CSV for a timesheet. Spend and time are also listed per request, and Explore can group by request or by role (planner, builder, quick).
+`ga` opens Analytics: active hours, spend, tokens, tool calls, models, workflow, git, memory, time, repos, branches and pull requests. Switch between day, week and month, or copy the hours as CSV for a timesheet. Spend and time are also listed per request, and Explore can group by request or by role (planner, builder, quick).
 
 Guide: [Analytics](analytics.md) and [Models and budget](models-and-budget.md)
 
 ## And the rest
 
-- **History** (`h`): closed sessions, with Reopen and Forget.
+- **History** (`gh`): closed sessions, with Reopen and Forget.
 - **Palette** (`cmd+k`): go to a page or request, or run any action by typing.
-- **Memory** (`m`): search what your agents learned in past sessions.
+- **Memory** (`gm`): search what your agents learned in past sessions.
 - **Doctor** (`shift+cmd+o`): checks that git, gh, your agents and memory are ready.
 - **Themes**: pick or generate a color scheme in Settings, Appearance.
 

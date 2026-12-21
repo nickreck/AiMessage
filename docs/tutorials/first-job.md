@@ -27,15 +27,15 @@ In the Mac app the same list is **Settings > Projects**, where **Add a project**
 
 ## 2. Ask for the commission
 
-Open the app with `guild`. Choose **New**, then **New commission…** (or press `shift+cmd+j`; every key is in the [keyboard cheat sheet](../keyboard.md)). The sheet asks:
+Open the app with `guild`. Choose **New**, then **New commission…** (or press `shift+cmd+j`; every key is in the [keyboard cheat sheet](../keyboard.md)). The start box asks:
 
-- **What do you want?** Describe the outcome, not the steps. Say what done looks like: "the command prints the version and exits 0; a test covers it".
-- **Which project.** Pick your repository.
+- **What do you want built?** Describe the outcome, not the steps. Say what done looks like: "the command prints the version and exits 0; a test covers it".
+- **Project.** Pick your repository from the project chip under the box.
 - **How involved do you want to be?** Leave the slider on **Balanced**, the middle position. The summary under it shows what the master decides alone, what it decides and tells you, and what it asks you first. [Choosing how involved to be](choosing-autonomy.md) explains the other positions.
-- **Who plans it.** A Claude model and an effort. The default is fine.
-- **Budget** (optional). Set one, say $5, so you can see how the budget works. The commission pauses and asks you before it goes over.
+- **The master.** The model chip picks the Claude model that plans, and its **How much care** menu picks the effort. The default is fine.
+- **Budget in dollars** (optional). Set one, say $5, so you can see how the budget works. The commission pauses and asks you before it goes over.
 
-Leave **Fast lane** off: that switch skips planning and starts a single quick errand instead.
+Leave the start box on **Commission**. Choosing **Errand** there skips planning and starts a single agent instead.
 
 Start it. The commission appears on the work page with a progress ring and the status **Planning**.
 

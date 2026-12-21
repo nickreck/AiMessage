@@ -31,7 +31,7 @@ When any limit is at 80 percent or more, starting a session asks first: `Start a
 
 A commission's budget caps what its master, builders and reviewers cost together.
 
-- **When you start it:** the **Budget** field of the New commission sheet, or `--cap`:
+- **When you start it:** the **Budget in dollars** field under the New commission box, or `--cap`:
 
   ```bash
   guild work new "add CSV export" -r api --cap 10

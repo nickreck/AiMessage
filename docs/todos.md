@@ -45,7 +45,7 @@ Run as errand starts a [quick session](sessions.md#quick-mode) in a fresh worktr
 
 ## Planning a to-do as a commission
 
-For a to-do that needs a plan first, press `w` on its row (or **Plan as commission…**). The New commission sheet opens with the to-do's prompt (or notes) as the request and its repo as the project filled in, so you only pick how involved you want to be, the master and the budget. When the commission is created the to-do links to it and its row shows a "Commission: title, stage" line. Click it to open the commission's page.
+For a to-do that needs a plan first, press `w` on its row (or **Plan as commission…**). The New commission start box opens with the to-do's prompt (or notes) as the request and its repo as the project filled in, so you only pick how involved you want to be, the master and the budget. When the commission is created the to-do links to it and its row shows a "Commission: title, stage" line. Click it to open the commission's page.
 
 Closing the work item, or the manager completing it, finishes the to-do. Cancelling the work leaves the to-do open, because nothing was done. As everywhere in to-dos, nothing is synced anywhere: the link lives only on this machine. See [Structured work](work.md).
 

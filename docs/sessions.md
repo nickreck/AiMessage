@@ -33,26 +33,26 @@ Before anything is created, a preflight runs. If the branch you asked for is alr
 
 ### The new-session wizard (Mac app)
 
-`n` (new), `N` (background) and `v` (compare) open a wizard that asks one question at a time. A progress bar and a breadcrumb on top show the step and what you chose so far:
+`o` (new errand), `shift+cmd+n` (in the background) and `alt+cmd+n` (compare) open a wizard that asks one question at a time. A progress bar and a breadcrumb on top show the step and what you chose so far:
 
 1. **Repo**: pick a repo or "No repo". You can add a repo from this Mac or clone one from a URL here.
 2. **Branch**: the branch the new session starts from. Every session gets its own new branch and worktree created from it, named `agent/<name>-<6 hex>`.
 3. **Model**: pick a model (Claude models first, then Grok; "Other..." takes a typed id), then **Effort** for that model: Default, low, medium, high, and for Claude also xhigh and max. In compare mode this is asked twice, **Claude** and then **Grok**, each limited to its own tool.
-4. **Run** (not in compare mode): "Open it now" opens the session; "Run in the background" works on a prompt without opening it. `N` preselects the background row. Choosing "Open it now" drops any prompt typed earlier.
+4. **Run** (not in compare mode): "Open it now" opens the session; "Run in the background" works on a prompt without opening it. `shift+cmd+n` preselects the background row. Choosing "Open it now" drops any prompt typed earlier.
 5. **Prompt**: only asked when running in the background (and in compare mode). Required in both cases.
 6. **Name**: optional. Leave it empty and the daemon names the session from the prompt. Enter on this step starts the session.
 
 Lists use the keyboard: `j`/`k` or the arrows move, `gg`/`G` jump to the ends, Ctrl-d/Ctrl-u move half a page, `/` searches, Enter picks. Enter goes on, Esc goes back one question (and closes the wizard from the first one). If the budget check warns, a "Budget" dialog asks before it starts.
 
-Change model (`c`) uses the same searchable model list.
+Change model (`shift+cmd+m`) uses the same searchable model list.
 
 The effort is sent as `effort` on `POST /v1/sessions`. It is empty (the tool's default) or one of `low`, `medium`, `high`, `xhigh`, `max` for Claude (`--effort`), and `low`, `medium`, `high` for Grok (`--reasoning-effort`). Anything else is refused with a 400. The session stores it, so a resume keeps it. The command line has no effort flag yet.
 
 ### Quick mode
 
-For "here is a problem, go solve it". In the Mac app it is the **Fast lane** switch of **New request** (`n`): describe the problem, attach screenshots, logs or a screen recording (paste them with `cmd+v`, drop them on the sheet, or use the paperclip), choose the project and press `cmd+return`. A quick session starts in the background on the cheapest Claude model available and shows on Home and in the sidebar as a fast lane request. The same thing from a terminal is `guild new --quick [--attach FILE ...] "text"`.
+For "here is a problem, go solve it". In the Mac app it is **Quick errand** in the New menu (`shift+cmd+k`): describe the problem, attach screenshots, logs or a screen recording (paste them, drop them on the panel, or use the attach button), choose the project and the model, and start it. It runs in the background and shows on the work page like any other errand. The same thing from a terminal is `guild new --quick [--attach FILE ...] "text"`.
 
-A quick session is an ordinary chat session in its own branch and worktree, marked with a bolt in the sidebar (a fast lane request). The agent is told to own the problem: investigate before acting, make ordinary engineering decisions alone, make the smallest change that works, run the relevant tests until they pass, then stop and report what changed and how it checked. It may ask you at most two questions, and only about something important that the code cannot answer. A third question is denied automatically with "Decide yourself and state the assumption in your final report", so it states the assumption in its report instead. Restarting Guild does not give it a new allowance. Running a [to-do](todos.md) starts a quick session too.
+A quick session is an ordinary chat session in its own branch and worktree, marked with a bolt. The agent is told to own the problem: investigate before acting, make ordinary engineering decisions alone, make the smallest change that works, run the relevant tests until they pass, then stop and report what changed and how it checked. It may ask you at most two questions, and only about something important that the code cannot answer. A third question is denied automatically with "Decide yourself and state the assumption in your final report", so it states the assumption in its report instead. Restarting Guild does not give it a new allowance. Running a [to-do](todos.md) starts a quick session too.
 
 A screen recording (`.mov`, `.mp4`, `.m4v`) is sent as the file plus up to eight evenly spaced still frames as PNG pictures, because the agent cannot watch video. A single file can be at most 25 MB. The question limit and the quick contract apply to Claude; other agents get the session and its attachments without them. A quick session is `role: "quick"` on `POST /v1/sessions`, with `attachments` as `{name, media_type, data}` (base64), as in a chat send.
 
@@ -68,7 +68,7 @@ When memory is on and you give a prompt, the daemon looks up what memory knows a
 
 In the Mac app a session opens as a chat: your messages in blue on the right, the agent's replies on the left, with tool calls as small expandable rows, an Allow or Deny card when a tool call needs approval, and a card with buttons when the agent asks you something. A strip across the top shows the model, the agent's permission mode, cost, tokens, how much of the context window is left, and the branch, git state and pull request. Claude, Grok and Cursor Agent all have it.
 
-Switch a session between the chat and the agent's own terminal with the button next to Back, the Session menu, or `view` in the keymap (shift+cmd+e by default). The agent restarts on the same conversation, so nothing it knows is lost; a turn in progress is cut short. Set `session_view` to `terminal` to open new sessions in the terminal instead. The command line and compare always use the terminal.
+The daemon can switch a session between the chat and the agent's own terminal (`POST /v1/sessions/{id}/mode`); the Mac app has no button for it. The agent restarts on the same conversation, so nothing it knows is lost; a turn in progress is cut short. Set `session_view` to `terminal` to open new sessions in the terminal instead. The command line and compare always use the terminal.
 
 Claude runs as `claude -p` with stream-json, and Grok Build as `agent stdio` (the Agent Client Protocol). Grok Build follows its own permission mode from `~/.grok/config.toml`; with `always-approve` there is nothing to approve.
 
