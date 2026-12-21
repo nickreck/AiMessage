@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/work"
 )
@@ -143,8 +144,8 @@ func TestWorkBodyTruncatesLongText(t *testing.T) {
 
 func TestSessionAndTodoBodyKeys(t *testing.T) {
 	s := NewSessionBody(store.Session{ID: "s1", Name: "Fix it", Status: "working", Tool: "claude", Model: "opus", WorkID: "w1",
-		RepoPath: "/Users/a/src/app", Worktree: "/Users/a/.guild/worktrees/x", Prompt: "secret plans", StateAt: at})
-	wantKeys(t, "session", keysOf(t, s), "id", "name", "status", "agent", "model", "work_id", "updated_at")
+		RepoPath: "/Users/a/src/app", Worktree: "/Users/a/.guild/worktrees/x", Prompt: "secret plans", StateAt: at}, nil)
+	wantKeys(t, "session", keysOf(t, s), "id", "name", "status", "agent", "model", "work_id", "updated_at", "pending_permissions")
 	if s.Agent != "claude" || s.UpdatedAt != at {
 		t.Errorf("session %+v", s)
 	}
@@ -157,5 +158,71 @@ func TestSessionAndTodoBodyKeys(t *testing.T) {
 	}
 	if open := NewTodoBody(store.Todo{CreatedAt: at}); !open.UpdatedAt.Equal(at) {
 		t.Errorf("an open todo's updated_at is %v, want when it was made", open.UpdatedAt)
+	}
+}
+
+func TestSessionBodyPendingPermissions(t *testing.T) {
+	s := NewSessionBody(store.Session{ID: "s1"}, []chat.Permission{
+		{ID: "p1", Tool: "Bash", Summary: "ls", Input: `{"command":"ls","token":"hunter2"}`},
+		{ID: "q1", Tool: "AskUserQuestion", Input: `{"questions":[]}`, Questions: []chat.Question{{Question: "Which color?",
+			Options: []chat.Option{{Label: "Red"}}}}},
+		{ID: "p2", Tool: "Write", Summary: "notes.md"},
+	})
+	if len(s.PendingPermissions) != 2 || s.PendingPermissions[0] != (PermissionBody{ID: "p1", Tool: "Bash", Summary: "ls"}) ||
+		s.PendingPermissions[1] != (PermissionBody{ID: "p2", Tool: "Write", Summary: "notes.md"}) {
+		t.Fatalf("pending permissions %+v, want p1 and p2 without the question", s.PendingPermissions)
+	}
+	raw, _ := json.Marshal(s)
+	var body struct {
+		Pending []json.RawMessage `json:"pending_permissions"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil || len(body.Pending) != 2 {
+		t.Fatalf("%s: %v", raw, err)
+	}
+	wantKeys(t, "pending permission", keysOf(t, body.Pending[0]), "id", "tool", "summary")
+	for _, bad := range []string{"hunter2", `"input"`, "q1", "Which color?", "questions"} {
+		if strings.Contains(string(raw), bad) {
+			t.Errorf("the session body carries %s: %s", bad, raw)
+		}
+	}
+}
+
+func TestSessionBodyWaitingOnNothingIsAnEmptyList(t *testing.T) {
+	for _, waiting := range [][]chat.Permission{nil, {}, {{ID: "q1", Tool: "AskUserQuestion", Questions: []chat.Question{{Question: "Why?"}}}}} {
+		raw, _ := json.Marshal(NewSessionBody(store.Session{ID: "s1"}, waiting))
+		if !strings.Contains(string(raw), `"pending_permissions":[]`) {
+			t.Errorf("waiting on %+v: %s", waiting, raw)
+		}
+	}
+}
+
+// A permission's summary is cleaned as a tool call's is: a path in a known folder becomes its
+// placeholder, any other absolute path its base name, and a secret is redacted.
+func TestSessionBodyPermissionSummaryIsCleaned(t *testing.T) {
+	resetCleanMemo()
+	t.Cleanup(resetCleanMemo)
+	summary := "cp /Volumes/build/out/deploy.sh /Users/a/src/app/bin with AKIAIOSFODNN7EXAMPLE"
+	out, _, err := testScrubber().clean(NewSessionBody(store.Session{ID: "s1", Name: "in /opt/tools/x"},
+		[]chat.Permission{{ID: "p1", Tool: "Bash", Summary: summary}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b SessionBody
+	if err := json.Unmarshal(out, &b); err != nil || len(b.PendingPermissions) != 1 {
+		t.Fatalf("%s: %v", out, err)
+	}
+	if got, want := b.PendingPermissions[0].Summary, "cp deploy.sh [repo]/bin with [REDACTED:aws_key]"; got != want {
+		t.Errorf("summary %q, want %q", got, want)
+	}
+	// The session's own text is the person's: only its known folders are replaced.
+	if b.Name != "in /opt/tools/x" {
+		t.Errorf("name %q", b.Name)
+	}
+}
+
+func TestSessionBodyPermissionSummaryIsOneShortLine(t *testing.T) {
+	s := NewSessionBody(store.Session{}, []chat.Permission{{ID: "p1", Tool: "Bash", Summary: "echo a\n\techo " + strings.Repeat("b", 2*maxChatSummary)}})
+	if got := s.PendingPermissions[0].Summary; strings.ContainsAny(got, "\n\t") || len([]rune(got)) != maxChatSummary+1 {
+		t.Errorf("summary %q", got)
 	}
 }

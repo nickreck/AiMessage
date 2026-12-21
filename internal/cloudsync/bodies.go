@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/work"
 )
@@ -78,6 +79,29 @@ type SessionBody struct {
 	Model     string    `json:"model"`
 	WorkID    string    `json:"work_id"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// PendingPermissions are the tool calls the running session waits to have allowed or denied,
+	// [] when it waits on none.
+	PendingPermissions []PermissionBody `json:"pending_permissions"`
+}
+
+// PermissionBody is a tool call waiting to be allowed or denied, which a chat.permission answers
+// by ID. What the tool would be given is never sent, only the summary of it.
+type PermissionBody struct {
+	ID      string `json:"id"`
+	Tool    string `json:"tool"`
+	Summary string `json:"summary"`
+}
+
+// withPathsScrubbed is the body with the paths of its permissions' summaries scrubbed
+// (scrubPaths): a program wrote them, as it does a tool part of a chat message.
+func (b SessionBody) withPathsScrubbed(s scrubber) any {
+	waiting := make([]PermissionBody, len(b.PendingPermissions))
+	for i, p := range b.PendingPermissions {
+		p.Summary = s.scrubPaths(p.Summary)
+		waiting[i] = p
+	}
+	b.PendingPermissions = waiting
+	return b
 }
 
 // TodoBody is the body of a todo record.
@@ -186,9 +210,18 @@ func optionLabels(v any) []string {
 	return out
 }
 
-// NewSessionBody makes the body of a session.
-func NewSessionBody(s store.Session) SessionBody {
-	return SessionBody{ID: s.ID, Name: s.Name, Status: s.Status, Agent: s.Tool, Model: s.Model, WorkID: s.WorkID, UpdatedAt: s.StateAt}
+// NewSessionBody makes the body of a session that waits on the permissions. A permission that asks
+// the owner questions (Claude's AskUserQuestion) is left out: it is answered on the Mac, with
+// answers rather than allow or deny.
+func NewSessionBody(s store.Session, waiting []chat.Permission) SessionBody {
+	b := SessionBody{ID: s.ID, Name: s.Name, Status: s.Status, Agent: s.Tool, Model: s.Model, WorkID: s.WorkID, UpdatedAt: s.StateAt,
+		PendingPermissions: []PermissionBody{}}
+	for _, p := range waiting {
+		if len(p.Questions) == 0 {
+			b.PendingPermissions = append(b.PendingPermissions, PermissionBody{ID: p.ID, Tool: p.Tool, Summary: oneLine(p.Summary, maxChatSummary)})
+		}
+	}
+	return b
 }
 
 // NewTodoBody makes the body of a todo. A todo keeps no edit time, so updated_at is when it was
