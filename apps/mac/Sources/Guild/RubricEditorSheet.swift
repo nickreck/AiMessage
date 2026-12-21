@@ -76,7 +76,7 @@ struct RubricEditorSheet: View {
     /// Closes, asking first when there are changes that were not saved.
     private func cancel() {
         if draft.isDirty {
-            guard confirmAction("Discard your changes?", "What you changed in “\(draft.trimmedName.isEmpty ? title : draft.trimmedName)” since it was last saved is lost.", "Discard") else { return }
+            guard confirmAction("Discard your changes?", "What you changed in “\(draft.savedName.isEmpty ? title : draft.savedName)” since it was last saved is lost.", "Discard") else { return }
         }
         close()
     }
@@ -86,7 +86,7 @@ struct RubricEditorSheet: View {
         failure = ""
         saving = true
         defer { saving = false }
-        let sentName = draft.trimmedName
+        let sentName = draft.savedName
         do {
             draft.markSaved(try await files.save(model, draft), sentName: sentName)
         } catch {

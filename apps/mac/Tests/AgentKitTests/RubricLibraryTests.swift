@@ -207,6 +207,50 @@ final class RubricLibraryTests: XCTestCase {
         XCTAssertEqual(s.problems, ["The text is too long (256 KB at most)."])
     }
 
+    func testAnExtensionOfTheFilesOwnKindIsTakenOffTheName() {
+        var md = RubricFileDraft(use: "code-review", kind: .markdown)
+        for typed in ["Style.md", "Style.MD", " Style.markdown ", "Style"] {
+            md.name = typed
+            XCTAssertEqual(md.savedName, "Style", typed)
+            XCTAssertEqual(md.problems, [], typed)
+            XCTAssertEqual(md.request.body["file"] as? String, "Style.md", typed)
+        }
+        var py = RubricFileDraft(use: "routing", kind: .python)
+        py.name = "Pick.PY"
+        XCTAssertEqual(py.request.body["file"] as? String, "Pick.py")
+        // Typing the extension of an existing file's name is not a rename.
+        var existing = RubricFileDraft(use: "code-review", file: file())
+        existing.name = "House style.md"
+        XCTAssertFalse(existing.isDirty)
+        // A bare ".md" is a hidden file's name, not an extension.
+        md.name = ".md"
+        XCTAssertEqual(md.problems, ["The name cannot start with a dot."])
+    }
+
+    func testAnExtensionOfTheOtherKindIsAProblem() {
+        var md = RubricFileDraft(use: "code-review", kind: .markdown)
+        md.name = "x.py"
+        XCTAssertEqual(md.problems, ["The name ends in .py, but this is a Markdown rubric. Take it off the name."])
+        XCTAssertFalse(md.canSave)
+        var py = RubricFileDraft(use: "routing", kind: .python)
+        py.name = "x.Markdown"
+        XCTAssertEqual(py.problems, ["The name ends in .Markdown, but this is a Python script. Take it off the name."])
+        py.name = "x.txt"
+        XCTAssertEqual(py.problems, [], "an unknown extension is part of the name")
+    }
+
+    func testTheNameLimitCountsCodePointsLikeTheDaemon() {
+        var d = RubricFileDraft(use: "code-review", kind: .markdown)
+        // "e" and a combining acute accent: one character on screen, two code points.
+        let accented = "e\u{301}"
+        d.name = String(repeating: accented, count: 40)
+        XCTAssertEqual(d.name.count, 40)
+        XCTAssertEqual(d.problems, [], "80 code points is the limit")
+        d.name += "a"
+        XCTAssertLessThan(d.name.count, 80)
+        XCTAssertEqual(d.problems, ["The name is too long (80 characters at most)."])
+    }
+
     func testMarkSavedFollowsTheStoredFile() {
         var d = RubricFileDraft(use: "code-review", kind: .markdown)
         d.name = "House style"

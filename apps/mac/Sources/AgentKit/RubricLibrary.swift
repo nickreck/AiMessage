@@ -258,25 +258,35 @@ public struct RubricFileDraft: Equatable, Sendable {
     }
 
     public var isNew: Bool { original == nil }
-    public var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// The name as it is saved: trimmed, and without an extension of the file's own kind ("Style.md" is "Style").
+    /// An extension of the other kind stays, and is one of the `problems`.
+    public var savedName: String {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard RubricFileKind(file: n) == kind else { return n }
+        return (n as NSString).deletingPathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     /// True when there is something a Cancel would lose.
     public var isDirty: Bool {
-        guard let original else { return !trimmedName.isEmpty || content != startContent }
-        return trimmedName != original.name || content != original.content
+        guard let original else { return !savedName.isEmpty || content != startContent }
+        return savedName != original.name || content != original.content
     }
 
     /// What stops a save, in one plain line each (the daemon checks the same).
     public var problems: [String] {
         var out: [String] = []
-        let n = trimmedName
+        let n = savedName
         if n.isEmpty {
             out.append("Give the \(kind.noun) a name.")
         } else {
-            if n.count > RubricFiles.maxNameLength { out.append("The name is too long (\(RubricFiles.maxNameLength) characters at most).") }
+            // The daemon counts Unicode code points, so "é" written as e and an accent is two.
+            if n.unicodeScalars.count > RubricFiles.maxNameLength { out.append("The name is too long (\(RubricFiles.maxNameLength) characters at most).") }
             if n.hasPrefix(".") { out.append("The name cannot start with a dot.") }
             if n.contains("/") || n.contains("\\") { out.append("The name cannot contain a slash.") }
             if n.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) { out.append("The name cannot contain control characters.") }
+            if let other = RubricFileKind(file: n), other != kind {
+                out.append("The name ends in .\((n as NSString).pathExtension), but this is \(other == .python ? "a Markdown rubric" : "a Python script"). Take it off the name.")
+            }
         }
         if content.utf8.count > kind.maxBytes { out.append("The text is too long (\(kind.maxBytes >> 10) KB at most).") }
         return out
@@ -287,7 +297,7 @@ public struct RubricFileDraft: Equatable, Sendable {
     /// The file name sent: the name with the original file's extension, or the kind's for a new file.
     public var fileName: String {
         let ext = original.map { ($0.file as NSString).pathExtension } ?? kind.ext
-        return trimmedName + "." + ext
+        return savedName + "." + ext
     }
 
     /// The call that saves the draft: a POST that adds a new file, or a PUT that replaces one (and renames it when
@@ -295,7 +305,7 @@ public struct RubricFileDraft: Equatable, Sendable {
     public var request: (method: String, path: String, body: JSON) {
         guard let original else { return ("POST", RubricFiles.path(use), RubricFiles.createBody(file: fileName, content: content)) }
         var body: JSON = ["content": content]
-        if trimmedName != original.name { body["file"] = fileName }
+        if savedName != original.name { body["file"] = fileName }
         return ("PUT", RubricFiles.path(use, file: original.file), body)
     }
 
@@ -303,6 +313,6 @@ public struct RubricFileDraft: Equatable, Sendable {
     /// "<name> 2") unless it was changed while saving; the text is left as typed.
     public mutating func markSaved(_ saved: RubricFile, sentName: String) {
         original = saved
-        if trimmedName == sentName { name = saved.name }
+        if savedName == sentName { name = saved.name }
     }
 }

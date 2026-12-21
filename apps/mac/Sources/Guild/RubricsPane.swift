@@ -27,6 +27,17 @@ final class RubricFilesModel: ObservableObject {
         library = RubricLibrary(try await model.getJSON(RubricFiles.path()))
     }
 
+    /// Reloads the list after a change. A failure is said in `error`, so a list that is out of date is never silent;
+    /// `done` says what did work ("Saved").
+    private func refresh(_ model: AppModel, after done: String) async {
+        do {
+            try await reload(model)
+            error = ""
+        } catch {
+            self.error = "\(done), but the list could not be refreshed: \(errorText(error))"
+        }
+    }
+
     /// Saves a draft and returns the file as stored; a failure is thrown, in words the sheet shows.
     func save(_ model: AppModel, _ draft: RubricFileDraft) async throws -> RubricFile {
         if SnapshotFixture.useFixtures { throw RubricSaveFailure(errorDescription: "Saving is off in snapshots.") }
@@ -34,7 +45,7 @@ final class RubricFilesModel: ObservableObject {
         defer { busy = false }
         let call = draft.request
         let reply = try await model.client.json(call.method, call.path, call.body)
-        try? await reload(model)
+        await refresh(model, after: "Saved")
         guard let reply = reply as? JSON, let file = RubricFile(reply) else {
             throw RubricSaveFailure(errorDescription: "The file was saved, but the daemon's reply could not be read. Close and open it again.")
         }
@@ -47,11 +58,11 @@ final class RubricFilesModel: ObservableObject {
         defer { busy = false }
         do {
             _ = try await model.client.json("DELETE", RubricFiles.path(use, file: file.file))
-            try await reload(model)
-            error = ""
         } catch {
             self.error = "Could not remove “\(file.name)”: \(errorText(error))"
+            return
         }
+        await refresh(model, after: "“\(file.name)” was removed")
     }
 
     /// Copies dropped files into a use. A taken name becomes "<name> 2"; other files are refused with a line.
@@ -68,7 +79,7 @@ final class RubricFilesModel: ObservableObject {
                     problems.append("“\(u.file)” was not added: \(errorText(error))")
                 }
             }
-            try? await reload(model)
+            await refresh(model, after: "The dropped files were sent")
         }
         dropProblems[use] = problems.joined(separator: " ")
     }
