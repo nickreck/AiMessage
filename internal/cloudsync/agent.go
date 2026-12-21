@@ -206,9 +206,17 @@ func (a *Agent) loop() {
 	tick := time.NewTicker(a.o.ReconcileEvery)
 	defer tick.Stop()
 	gap := min(minGap, a.o.ReconcileEvery)
+	logged := "" // the failure last logged: a cloud that stays down is logged once, not every pass
 	for {
-		if err := a.Sync(ctx); err != nil && ctx.Err() == nil {
+		err := a.Sync(ctx)
+		switch {
+		case ctx.Err() != nil:
+		case err != nil && err.Error() != logged:
 			slog.Warn("cloud sync pass failed", "err", err)
+			logged = err.Error()
+		case err == nil && logged != "":
+			slog.Info("cloud sync passes again")
+			logged = ""
 		}
 		select {
 		case <-a.quit:
