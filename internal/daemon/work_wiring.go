@@ -124,6 +124,7 @@ func (s *Server) workSvc() *work.Service {
 			ReviewRounds:    func() int { return configOf(s.store).ReviewRounds() },
 			Activity:        s.workActivity,
 			OverlapScanSoon: s.overlapScanSoon,
+			RepoPath:        s.workRepoPath,
 		}
 	})
 	return s.workService

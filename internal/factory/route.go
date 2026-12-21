@@ -446,7 +446,7 @@ func ChooseReviewer(p Piece, setting string, av Availability, pr Prices) Reviewe
 			Reason: fmt.Sprintf("your routing script %s chose it", p.ScriptRoute.ReviewerScript)}
 	}
 	if chosen.Model == "" {
-		return ReviewerChoice{Model: setting, By: ReviewerBySetting, Reason: "the reviewer setting"}
+		return ReviewerSetting(setting)
 	}
 	why := ""
 	switch {
@@ -458,6 +458,11 @@ func ChooseReviewer(p Piece, setting string, av Availability, pr Prices) Reviewe
 		return chosen
 	}
 	return ReviewerChoice{Model: setting, By: ReviewerByFallback, Script: chosen.Script, Reason: why + ", so the reviewer setting was used"}
+}
+
+// ReviewerSetting is the choice of the reviewer setting (work_reviewer_model).
+func ReviewerSetting(model string) ReviewerChoice {
+	return ReviewerChoice{Model: model, By: ReviewerBySetting, Reason: "the reviewer setting"}
 }
 
 // priced reports whether a model has a price at all.

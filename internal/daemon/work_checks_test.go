@@ -148,3 +148,45 @@ func TestOldSnapshotChecksStillRun(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 }
+
+// The owner's estimating and routing scripts, saved as rubric files, run when the planner submits a
+// graph: they are told the work item's repository, their facts raise the grade of the piece they
+// name and their reviewer choice is stored on the graph.
+func TestEstimatingAndRoutingScriptsRunOnSubmit(t *testing.T) {
+	w := newWorkHarness(t)
+	fakePython(t, filepath.Join(w.home, "bin"))
+	in := filepath.Join(t.TempDir(), "in.json")
+	w.want(200, "POST", "/v1/rubrics/estimating", RubricFileCreate{File: "Risky.py", Content: "cat > '" + in + "'\necho '{\"b\": [\"handles_secrets_or_credentials\"]}'\n"}, nil)
+	w.want(200, "POST", "/v1/rubrics/routing", RubricFileCreate{File: "Pick.py", Content: "cat > /dev/null\necho '{\"a\": {\"reviewer\": \"haiku\"}}'\n"}, nil)
+	id, mgr := w.plannedWork(5)
+	res := w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 1, "pkg/a/**"), testPiece("b", 1, "pkg/b/**")), "")
+	if res["status"] != "stored" || res["failed_scripts"] != nil {
+		t.Fatalf("reply: %v", res)
+	}
+	raw, err := os.ReadFile(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var input factory.EstimatingInput
+	if err := json.Unmarshal(raw, &input); err != nil {
+		t.Fatal(err)
+	}
+	repo, _ := filepath.EvalSymlinks(w.repo)
+	if got, _ := filepath.EvalSymlinks(input.Repo); got != repo || len(input.Pieces) != 2 {
+		t.Fatalf("the script is told the repository %q, want %q", input.Repo, w.repo)
+	}
+	var g WorkGraphReply
+	w.want(200, "GET", "/v1/work/"+id+"/graph", nil, &g)
+	if g.Graph == nil || g.Graph.Pieces[0].Grade != 1 || g.Graph.Pieces[1].Grade != 4 {
+		t.Fatalf("the script's fact raises b only: %+v", g.Graph)
+	}
+	stored, ok, err := w.srv.store.LatestGraph(id, 0)
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	var graph factory.Graph
+	_ = json.Unmarshal([]byte(stored.GraphJSON), &graph)
+	if sr := graph.Pieces[0].ScriptRoute; sr == nil || sr.Reviewer != "haiku" || !strings.EqualFold(sr.ReviewerScript, "pick") {
+		t.Fatalf("a's script route: %+v", sr)
+	}
+}
