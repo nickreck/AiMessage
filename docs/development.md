@@ -153,7 +153,9 @@ There is no GIF of a pull request page: the demo repositories are local only, an
 
 ### What it may cost
 
-Real agents run for `commission.gif` and `errand.gif`; `work.gif` and `analytics.gif` are recorded after them, so their cards and numbers are real. Use Haiku for every agent, a budget of $1 per commission (set before it starts), at most 3 commissions and 3 errands, and tiny tasks: at most $3 in all. The December 2026 recording used 2 commissions and 2 errands and cost $0.14 by `guild usage`. Say the total in the pull request.
+Real agents run for `commission.gif` and `errand.gif`; `work.gif` and `analytics.gif` are recorded after them, so their cards and numbers are real. Use Haiku for every agent, a budget of $1 per commission (set before it starts; Guild's own budget pauses a commission that reaches it), at most 3 commissions and 3 errands, and tiny tasks: at most $3 in all.
+
+Guild reports spend in two places that can disagree: `guild usage` and the All spend tile on the Analytics Overview. Note both and judge the $3 limit by the higher one. The December 2026 recording used 2 commissions and 2 errands: $0.14 by `guild usage`, while the All spend tile showed $0.87. That gap is a known discrepancy, reported separately. Say the totals in the pull request.
 
 ### Keeping demo agents off your machine
 
@@ -189,7 +191,15 @@ swiftc -O scripts/record/click.swift -o /tmp/click    # click X Y [right] | clic
 
 ### Afterwards
 
-Cancel the demo commissions (`guild work cancel` in the printed environment), then run `scripts/demo-env.sh down`. It stops the daemon, signs the demo `claude` out and deletes `/tmp/ac-demo`. Check that no demo process is left (`pgrep -fl ac-demo`).
+Cancel the demo commissions (`guild work cancel` in the printed environment), then run `scripts/demo-env.sh down`. It stops the daemon, signs the demo `claude` out, stops the demo's agents and deletes `/tmp/ac-demo`. Check that no demo process is left (`pgrep -fl ac-demo`).
+
+`down` deletes only a folder that `up` made (it has `h/` and `home/code/`), and `DEMO_DIR` must be an absolute path other than `/`; anything else exits 2 and touches nothing. After changing `scripts/demo-env.sh` or `scripts/record/demo-path.sh`, run its test, which needs neither the app nor a login:
+
+```bash
+scripts/record/test-demo-env.sh
+```
+
+It runs `demo-env.sh` with stand-ins for `rm` and `pkill`, checks that `down` refuses a folder without the demo markers (and keeps it), a relative path, `/` and an empty `DEMO_DIR`, that it still takes a real demo env down, and that the agents' PATH finds no `brew`, `npm` or `node`, also in login shells.
 
 ## CI
 

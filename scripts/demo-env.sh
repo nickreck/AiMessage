@@ -12,12 +12,25 @@
 #                                                     the agents' PATH
 #   scripts/demo-env.sh down                        stops the daemon, signs the demo claude out and
 #                                                     deletes the demo dir
+#
+# DEMO_DIR (default /tmp/ac-demo) must be an absolute path other than /. "down" deletes only a
+# folder that "up" made (it has h/ and home/code/), and "up" replaces only such a folder or an
+# empty one. scripts/record/test-demo-env.sh checks these guards.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-dir=${DEMO_DIR:-/tmp/ac-demo}
+. scripts/record/demo-path.sh
+dir=${DEMO_DIR-/tmp/ac-demo}
+while [ "${dir%/}" != "$dir" ]; do dir=${dir%/}; done
+case $dir in
+/?*) ;;
+*) echo "DEMO_DIR must be an absolute path other than /, not '${DEMO_DIR-}'" >&2; exit 2;;
+esac
 home="$dir/h"; sock="$home/daemon/daemon.sock"
 app=${2:-/Applications/Guild.app}
 cli="$app/Contents/MacOS/guild-cli"
+
+# is_demo_dir: the folder is one that "up" made.
+is_demo_dir() { [ -d "$dir/h" ] && [ -d "$dir/home/code" ]; }
 
 quit_daemon() {
   if [ -S "$sock" ]; then
@@ -39,11 +52,14 @@ start_daemon() {
 
 case ${1:-up} in
 down)
+  [ -e "$dir" ] || exit 0
+  is_demo_dir || { echo "$dir is not a demo env (no h/ and home/code/ in it); nothing stopped or deleted" >&2; exit 2; }
   quit_daemon
   if [ -f "$dir/home/.claude/.credentials.json" ] && command -v claude >/dev/null; then
     HOME="$dir/home" claude auth logout >/dev/null 2>&1 || true
   fi
-  pkill -f "$dir/" 2>/dev/null || true
+  # Only the agents the demo started: they run from its bin/ (stand-in) or realbin/ (real).
+  pkill -f "$(printf '%s' "$dir" | sed 's/[][\.*^$+?(){}|]/\\&/g')/(bin|realbin)/claude( |$)" 2>/dev/null || true
   rm -rf "$dir"; exit 0;;
 real)
   [ -x "$cli" ] || { echo "no such app: $app" >&2; exit 2; }
@@ -53,17 +69,9 @@ real)
     echo "sign in inside the demo first: HOME=$dir/home claude auth login" >&2; exit 2
   fi
   quit_daemon
-  # The agents get claude and the system tools only. An agent that finds brew or npm installs
-  # what it lacks into your real machine, and gh would reach your real GitHub.
-  rm -rf "$dir/realbin"; mkdir -p "$dir/realbin"
-  ln -s "$claude" "$dir/realbin/claude"
-  # A login shell gets /opt/homebrew/bin back from path_helper (/etc/paths.d), so the demo
-  # HOME's shell profiles, which run after it, set the PATH again.
-  for profile in .profile .zprofile .zshrc .bash_profile .bashrc; do
-    echo "export PATH=\"$dir/realbin:/usr/bin:/bin\"" > "$dir/home/$profile"
-  done
+  agent_path=$(demo_agent_path "$dir" "$claude")
   export HOME="$dir/home" GUILD_NO_WIRE=1 GUILD_HOME="$home" GUILD_EMBEDDER=hash
-  export GUILD_CLAUDE_BIN="$dir/realbin/claude" PATH="$dir/realbin:/usr/bin:/bin"
+  export GUILD_CLAUDE_BIN="$dir/realbin/claude" PATH="$agent_path"
   start_daemon
   for key in model work_planner_model work_manager_model work_worker_model work_reviewer_model; do
     "$cli" config set "$key" haiku >/dev/null
@@ -79,6 +87,9 @@ ENV
 esac
 
 [ -x "$cli" ] || { echo "no such app: $app" >&2; exit 2; }
+if [ -e "$dir" ] && ! is_demo_dir && [ -n "$(ls -A "$dir")" ]; then
+  echo "$dir is not a demo env and not empty; choose another DEMO_DIR" >&2; exit 2
+fi
 rm -rf "$dir"; mkdir -p "$home" "$dir/bin" "$dir/home/code"
 
 # A stand-in claude: identifies as claude, then draws a believable session and idles.
