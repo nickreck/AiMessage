@@ -29,6 +29,7 @@ final class StubCloud: @unchecked Sendable {
     private var recordErrors: [CloudRepo: Error] = [:]
     private var commands: [String: CloudCommand] = [:]
     private var sendErrors: [Error] = []
+    private var lookupError: Error?
     private var sendGate: [CheckedContinuation<Void, Never>]?
     private var log: [String] = []
     private var sentLog: [Sent] = []
@@ -54,6 +55,9 @@ final class StubCloud: @unchecked Sendable {
     /// Adds records to repo, as Macs wrote them.
     func store(_ records: [RawRecord], in repo: CloudRepo) { lock.withLock { stored[repo, default: []] += records } }
     func failRecords(in repo: CloudRepo, _ error: Error) { lock.withLock { recordErrors[repo] = error } }
+
+    /// Every command lookup fails with error, until it is set to nil.
+    func failLookups(_ error: Error?) { lock.withLock { lookupError = error } }
 
     /// The next send fails with error.
     func failNextSend(_ error: Error) { lock.withLock { sendErrors.append(error) } }
@@ -129,6 +133,7 @@ final class StubCloud: @unchecked Sendable {
         func command(_ id: String, in repo: CloudRepo) async throws -> CloudCommand {
             try cloud.signed("command \(id)", token).get()
             return try cloud.lock.withLock {
+                if let error = cloud.lookupError { throw error }
                 guard let command = cloud.commands[id] else { throw CloudError.notFound("") }
                 return command
             }

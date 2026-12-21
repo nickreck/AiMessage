@@ -57,6 +57,12 @@ public struct SentCommand: Identifiable, Equatable, Sendable {
         }
     }
 
+    /// Marks it failed: the cloud could not say how it went.
+    mutating func fail(_ reason: String) {
+        status = .failed
+        message = reason
+    }
+
     mutating func update(_ command: CloudCommand) {
         status = command.status
         message = command.message
@@ -438,10 +444,21 @@ public final class HomeModel {
     }
 
     /// Asks after the commands still waiting, in repo or in all: results that came while no
-    /// feed was open are not sent again.
+    /// feed was open are not sent again. A lookup that may work later leaves the command
+    /// waiting, to be asked after on the next reconnect; one the cloud refuses for good (say
+    /// notFound, once the Mac stopped syncing the repo) marks it failed with why. A refused
+    /// sign-in has gone through the link's own way back to signing in.
     private func askAfterPending(in repo: CloudRepo? = nil) async {
         for command in sent where !command.isFinished && (repo == nil || command.repo == repo) {
-            if let fresh = try? await link.call({ try await $0.command(command.id, in: command.repo) }) { update(fresh) }
+            do {
+                update(try await link.call { try await $0.command(command.id, in: command.repo) })
+            } catch let failure as CloudError where !failure.isRetryable && failure != .signInAgain {
+                guard let index = sent.firstIndex(where: { $0.id == command.id }) else { continue }
+                sent[index].fail(CloudLink.text(failure))
+                intents.removeAll { $0.idemKey == command.idemKey }
+            } catch {
+                continue
+            }
         }
     }
 }

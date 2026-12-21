@@ -132,6 +132,41 @@ final class HomeModelTests: XCTestCase {
         XCTAssertEqual(home.connection, .connected)
     }
 
+    func testALookupTheCloudRefusesForGoodMarksTheCommandFailed() async throws {
+        let rig = Rig(self)
+        let home = await rig.loadedHome()
+        let feed = try await unwrap(rig.openFeed())
+        let sent = try await home.send(.workMessage(text: "hi"), to: "w1", in: Samples.shop, about: "Message")
+        rig.cloud.failLookups(CloudError.notFound("no such command"))
+
+        feed.continuation.yield(.connected)
+        await eventually("failed") { home.sent.first?.status == .failed }
+        XCTAssertEqual(home.sent.first?.statusText, "Didn't work: It's no longer there.")
+        let again = try await home.send(.workMessage(text: "hi"), to: "w1", in: Samples.shop, about: "Message")
+        XCTAssertNotEqual(again.idemKey, sent.idemKey, "a failed command is not sent again under its key")
+    }
+
+    func testALookupThatCannotReachTheCloudLeavesTheCommandWaitingUntilTheNextReconnect() async throws {
+        let rig = Rig(self)
+        let home = await rig.loadedHome()
+        let feed = try await unwrap(rig.openFeed())
+        let sent = try await home.send(.workMessage(text: "hi"), to: "w1", in: Samples.shop, about: "Message")
+        rig.cloud.failLookups(CloudError.unreachable("offline"))
+        feed.continuation.yield(.connected)
+        feed.continuation.yield(.record(Samples.session("s1", seq: 1).record))
+        await eventually("the lookup and the next event") { home.sections.errands.count == 1 }
+        XCTAssertEqual(rig.cloud.calls.filter { $0.hasPrefix("command ") }.count, 1)
+        XCTAssertEqual(home.sent.first?.status, .pending)
+        XCTAssertEqual(home.sent.first?.statusText, "Waiting for the Mac that runs it…")
+
+        rig.cloud.failLookups(nil)
+        rig.cloud.finish(sent.id, .done)
+        feed.continuation.yield(.dropped(nil))
+        feed.continuation.yield(.connected)
+        await eventually("asked again") { home.sent.first?.status == .done }
+        XCTAssertEqual(rig.cloud.calls.filter { $0.hasPrefix("command ") }.count, 2)
+    }
+
     func testResultsOfOthersCommandsAreIgnored() async throws {
         let rig = Rig(self)
         let home = await rig.loadedHome()
