@@ -459,4 +459,15 @@ var migrations = []string{
 	 ALTER TABLE bugs ADD COLUMN link_reason TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE bugs ADD COLUMN link_model TEXT NOT NULL DEFAULT '';
 	 CREATE INDEX bugs_session ON bugs(session_id) WHERE session_id != ''`,
+	// Phones paired for remote access: the GitHub account each signed in with and the SHA-256 of
+	// its device token (the token itself is never stored). A revoked device keeps its row.
+	`CREATE TABLE remote_devices (
+	   id TEXT PRIMARY KEY,
+	   name TEXT NOT NULL,
+	   github_login TEXT NOT NULL,
+	   token_hash TEXT NOT NULL UNIQUE,
+	   created_at INTEGER NOT NULL,
+	   last_seen_at INTEGER,
+	   revoked_at INTEGER
+	 )`,
 }
