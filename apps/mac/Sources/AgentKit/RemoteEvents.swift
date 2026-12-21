@@ -47,17 +47,19 @@ struct RemoteEventParser {
 }
 
 /// The wait before each reconnect of the remote event stream: 1s, doubling up to 30s.
-struct RemoteBackoff {
+public struct RemoteBackoff {
     private var attempt = 0
 
-    static let ceiling: Duration = .seconds(30)
+    public static let ceiling: Duration = .seconds(30)
 
-    mutating func next() -> Duration {
+    public init() {}
+
+    public mutating func next() -> Duration {
         let wait = min(Duration.seconds(1 << min(attempt, 5)), Self.ceiling)
         attempt += 1
         return wait
     }
 
     /// Starts over after a connection that worked.
-    mutating func reset() { attempt = 0 }
+    public mutating func reset() { attempt = 0 }
 }

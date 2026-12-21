@@ -30,4 +30,4 @@ public struct Redacted: CustomStringConvertible, CustomDebugStringConvertible, S
 }
 
 /// The printable stand-in for secret.
-func redacted(_ secret: String) -> Redacted { Redacted(isSet: !secret.isEmpty) }
+public func redacted(_ secret: String) -> Redacted { Redacted(isSet: !secret.isEmpty) }
