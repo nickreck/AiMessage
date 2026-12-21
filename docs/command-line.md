@@ -3,14 +3,14 @@
 Every command talks to the daemon, which starts on demand. This block is the exact output of `guild --help`.
 
 ```text
-guild runs Claude Code and Grok sessions from one Mac app.
+Guild runs Claude Code and Grok sessions from one Mac app. Its command is guild.
 
   guild                         open the app
   guild PROMPT                  ask the agent once in this terminal
                                    (-t tool  -m model  -r repo  -c continue latest  -n new conversation)
   guild shell                   keep asking, with conversation continuity per repo
                                    (/repo /model /models /tool /new /resume /open /status /doctor /exit)
-  guild setup                   sign in and wire memory (-y --tools --no-memory --dry-run)
+  guild setup                   sign in, pick a default model, wire memory (-y --tools --model --no-memory --dry-run)
 
 Sessions
   guild new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
@@ -30,7 +30,7 @@ Sessions
 Work (a read-only manager plans, you steer with an autonomy slider)
   guild work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--dial NAME=1-5]...
                      [-m|--planner MODEL] [--effort|--planner-effort E]
-                     [--attach FILE]... [--cap USD] [--json]
+                     [--attach FILE]... [--cap USD] [--review-rounds 1-10] [--consult-limit 1-100] [--json]
   guild work ls [--all] [--json]
   guild work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
   guild work plan WORK [VERSION]
@@ -66,9 +66,12 @@ Setup
   guild repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
   guild repo use NAME           set the current repo (checked against repo ls)
   guild repo use --none         clear it; "repo use" alone prints it
+  guild repo rename NAME TITLE  give a repo a display name (--clear removes it)
   guild worktrees ls|prune|rm PATH [--force]
-  guild models [--refresh] [filter]   guild model ID
-  guild tools [check|add|remove claude|grok]
+  guild skill list|add ID NAME|import PATH|rm ID    the skill library (docs/skills.md)
+  guild skill secret set ID NAME|rm ID NAME         a skill's credential; "set" reads the value from stdin
+  guild models [--refresh] [filter]   guild model ID [tool]
+  guild tool claude|grok|auto         guild tools [check|add|remove claude|grok]
   guild config show|get KEY|set KEY VALUE|edit|path
   guild status
 

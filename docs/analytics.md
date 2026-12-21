@@ -125,7 +125,7 @@ The same Report sheet has a second view for a project manager: "Delivery" (the d
 
 ## Commission events
 
-Every commission (see [Work](work.md)) leaves one time-ordered stream of events: what the master, the builders and the reviewers did, what you were asked and how you answered, and every work tool call an agent made. It is meant to be exported and fed to predictive analytics or an eval engine, so it is generous and its format is stable. Nothing is written twice: the stream is read from the ledger, the session history, the tool-call log and the usage rows, and a deleted session keeps its model and role because the ledger records them.
+Every commission (see [Work](work.md)) leaves one time-ordered stream of events: what the master, the builders and the reviewers did, what you were asked and how you answered, and every work tool call an agent made. It is meant to be exported and analysed elsewhere, so it is generous and its format is stable. Nothing is written twice: the stream is read from the ledger, the session history, the tool-call log and the usage rows, and a deleted session keeps its model and role because the ledger records them.
 
 Read it with `GET /v1/work/events` (every commission, paged), `GET /v1/work/{id}/events` (one commission, whole) and `GET /v1/work/summaries` (one row per commission), or `guild work events` and `guild work summaries` ([Command line](command-line.md)). `since` is RFC3339 or a duration such as `30d`. `limit` is 1 to 5000 (default 1000); `next_cursor` is opaque, empty on the last page, and goes back as `cursor`. Message text is left out unless you ask for it (`text=1`, `--text`).
 
