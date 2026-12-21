@@ -59,14 +59,15 @@ func DefaultEstimates() Estimates {
 
 // Hash identifies this exact table: the lowercase hex SHA-256 of its JSON. encoding/json writes map
 // keys in sorted order, so the hash does not depend on map order, and it changes when any value
-// does. A nil map and an empty one hash differently, as they are different values.
-func (e Estimates) Hash() string {
+// does. A nil map and an empty one hash differently, as they are different values. It fails when
+// the table cannot be written as JSON, which a NaN or infinite factor cannot.
+func (e Estimates) Hash() (string, error) {
 	b, err := json.Marshal(e)
-	if err != nil { // only plain numbers and strings: this cannot happen
-		panic("factory: hashing the estimates: " + err.Error())
+	if err != nil {
+		return "", fmt.Errorf("hashing the token estimates: %w", err)
 	}
 	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // Validate checks the table is complete and sane.

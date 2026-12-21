@@ -326,10 +326,8 @@ func pieceRow(workID string, version int, p factory.Piece, gr factory.Grade, a f
 	return row, nil
 }
 
-// routingEntryData is the data of a routing entry. estimatesHash names the token table the estimate
-// was made with (see addEstimatesHash).
-func routingEntryData(version int, p factory.Piece, gr factory.Grade, a factory.Assignment, estimatesHash string) map[string]any {
-	data := map[string]any{
+func routingEntryData(version int, p factory.Piece, gr factory.Grade, a factory.Assignment) map[string]any {
+	return map[string]any{
 		"piece": p.ID, "title": p.Title, "version": version, "kind": string(p.Kind),
 		"inputs": map[string]any{"kind": string(a.Request.Kind), "grade": a.Request.Grade, "risk": string(a.Request.Risk), "context": string(a.Request.Context),
 			"computed_grade": gr.Computed, "floor": gr.Floor, "mean": gr.Mean},
@@ -339,8 +337,6 @@ func routingEntryData(version int, p factory.Piece, gr factory.Grade, a factory.
 		"est_low_usd": usdOf(a.EstLowMicros), "est_high_usd": usdOf(a.EstHighMicros),
 		"reason": a.Reason, "considered": a.Considered, "assignment": a, "grade_detail": gr,
 	}
-	addEstimatesHash(data, estimatesHash)
-	return data
 }
 
 func routingTitle(p factory.Piece, a factory.Assignment) string {
@@ -481,13 +477,14 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 	// and its routing, so a graph that is routed the same again writes nothing new.
 	created := false
 	if !same {
-		estimatesHash := env.Config.Estimates.Hash()
 		var baseMicros int64
 		for i, p := range graph.Pieces {
 			a := assignments[i]
 			baseMicros += a.EstBaseMicros
+			data := routingEntryData(version, p, grades[i], a)
+			addEstimatesHash(data, env.Config.Estimates) // routePieces routed with this Config
 			_, c, err := s.appendEntry(w, store.WorkEntry{Kind: KindRouting, FromRole: RoleSystem, ToRole: RoleOwner, Title: routingTitle(p, a), Body: a.Reason,
-				Data: routingEntryData(version, p, grades[i], a, estimatesHash), IdemKey: key(workID, "graph:"+hash+":"+p.ID, "")})
+				Data: data, IdemKey: key(workID, "graph:"+hash+":"+p.ID, "")})
 			if err != nil {
 				return nil, err
 			}
@@ -497,7 +494,7 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 		gradedData["version"], gradedData["max_piece_grade"], gradedData["reasons"] = version, plan.Max, plan.Reasons
 		gradedData["hash"] = hash
 		gradedData["estimate_base_micros"] = baseMicros
-		addEstimatesHash(gradedData, estimatesHash)
+		addEstimatesHash(gradedData, env.Config.Estimates)
 		_, c, err := s.appendEntry(w, store.WorkEntry{Kind: KindPlanGraded, FromRole: RoleSystem, ToRole: RoleOwner,
 			Title: fmt.Sprintf("Plan graded %d of 5", plan.Grade),
 			Body:  fmt.Sprintf("%d piece(s), estimated %s to %s.", len(view.Pieces), USDText(view.EstLowMicros), USDText(view.EstHighMicros)),
@@ -644,7 +641,8 @@ func (s *Service) RoutePiece(workID, pieceID, model, effort string) (*GraphView,
 	if err := s.Store.UpdatePiece(updated); err != nil {
 		return nil, err
 	}
-	data := routingEntryData(g.Version, piece, gr, a, env.Config.Estimates.Hash())
+	data := routingEntryData(g.Version, piece, gr, a)
+	addEstimatesHash(data, env.Config.Estimates) // the override above was priced with this Config
 	data["previous"] = map[string]any{"model": row.Model, "effort": row.Effort, "overridden": row.Overridden}
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindRouting, FromRole: RoleOwner, ToRole: RoleOwner, Title: routingTitle(piece, a), Body: a.Reason, Data: data}); err != nil {
 		return nil, err

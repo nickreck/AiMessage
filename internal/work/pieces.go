@@ -294,7 +294,10 @@ func (s *Service) ClaimPiece(workID, pieceID string, a factory.Assignment, sessi
 	piece, _ := gx.Graph.Piece(pieceID)
 	var gr factory.Grade
 	_ = json.Unmarshal([]byte(row.GradeJSON), &gr)
-	data := routingEntryData(gx.Version, piece, gr, a, s.estimatesHash(w))
+	data := routingEntryData(gx.Version, piece, gr, a)
+	// The caller routed a before the claim and its Config is not passed in, so this is the table in
+	// force when the entry is written.
+	s.addWriteTimeEstimatesHash(w, data)
 	data["live"], data["attempt"] = true, got.Attempts
 	s.note(w, store.WorkEntry{Kind: KindRouting, FromRole: RoleSystem, ToRole: RoleOwner, Title: routingTitle(piece, a), Body: a.Reason, Data: data,
 		IdemKey: fmt.Sprintf("route:%s:%s:%d", workID, pieceID, got.Attempts)})
@@ -413,7 +416,9 @@ func (s *Service) PieceStarted(workID, pieceID, sessionID, worktree, branch stri
 		claimed = factory.Assignment{EstLowMicros: row.EstLowMicros, EstHighMicros: row.EstHighMicros}
 	}
 	addEstimate(data, claimed.EstLowMicros, claimed.EstHighMicros, claimed.EstBaseMicros)
-	addEstimatesHash(data, s.estimatesHash(w))
+	// The assignment was made at the claim, whose Config is not kept: this is the table in force
+	// when the entry is written, which is the one the claim used unless it was saved in between.
+	s.addWriteTimeEstimatesHash(w, data)
 	// The ledger entries are what the piece's cost is attributed through; a failure is returned so the
 	// next reconcile (which repairs a builder with no piece_started entry) writes them again.
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindPieceStarted, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("Builder started: %s", piece.Title),
@@ -441,22 +446,24 @@ func addEstimate(data map[string]any, low, high, base int64) {
 }
 
 // addEstimatesHash puts the hash of the token table an estimate was made with into a ledger entry's
-// data, so a forecast read back from the ledger names the table that produced it. An empty hash
-// (the daemon has no routing configuration to ask) leaves the key out: the table is unknown.
-func addEstimatesHash(data map[string]any, hash string) {
-	if hash != "" {
-		data["estimates_hash"] = hash
+// data, so a forecast read back from the ledger names the table that produced it. When the table
+// cannot be hashed the key is left out (the table is unknown) and the reason is logged, as for a
+// missing base estimate in addEstimate.
+func addEstimatesHash(data map[string]any, e factory.Estimates) {
+	h, err := e.Hash()
+	if err != nil {
+		slog.Warn("work: a ledger entry's token estimates could not be hashed, so it names no table", "err", err)
+		return
 	}
+	data["estimates_hash"] = h
 }
 
-// estimatesHash is the hash of the token table routing uses for the work now, or "" when this
-// service has no routing.
-func (s *Service) estimatesHash(w store.Work) string {
-	env, err := s.routingEnv(w)
-	if err != nil {
-		return ""
+// addWriteTimeEstimatesHash is addEstimatesHash for the table routing holds for the work now. Without
+// routing the key is left out.
+func (s *Service) addWriteTimeEstimatesHash(w store.Work, data map[string]any) {
+	if env, err := s.routingEnv(w); err == nil {
+		addEstimatesHash(data, env.Config.Estimates)
 	}
-	return env.Config.Estimates.Hash()
 }
 
 // DependencySummaries are what a piece's dependencies' builders reported.
@@ -936,7 +943,7 @@ func (s *Service) EscalatePiece(workID, pieceID, reason string) (EscalateResult,
 	escalatedData := map[string]any{"piece": pieceID, "reason": reason, "from_tier": prev.Tier, "to_tier": next.Tier, "model": next.Model, "effort": next.Effort,
 		"old_session": res.OldSession, "escalations": row.Escalations + 1}
 	addEstimate(escalatedData, next.EstLowMicros, next.EstHighMicros, next.EstBaseMicros)
-	addEstimatesHash(escalatedData, env.Config.Estimates.Hash())
+	addEstimatesHash(escalatedData, env.Config.Estimates) // Escalate priced next with this Config
 	s.note(w, store.WorkEntry{Kind: KindPieceEscalated, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("Piece %s moves to a stronger builder", pieceID),
 		Body:    fmt.Sprintf("%s (%s): %s. It continues on tier %d with %s/%s.", pieceID, piece.Title, reason, next.Tier, next.Model, orDefault(next.Effort, "default")),
 		Data:    escalatedData,

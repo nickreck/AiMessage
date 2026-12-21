@@ -1,6 +1,7 @@
 package work
 
 import (
+	"math"
 	"testing"
 
 	"github.com/nickreck/guild/internal/factory"
@@ -12,7 +13,15 @@ import (
 func tunedEnv(budget factory.Budget) (RoutingEnv, string) {
 	env := newTestEnv(budget)
 	env.Config.Estimates.LowFactor = 0.5
-	return env, env.Config.Estimates.Hash()
+	return env, hashOf(env.Config.Estimates)
+}
+
+func hashOf(e factory.Estimates) string {
+	h, err := e.Hash()
+	if err != nil {
+		panic(err)
+	}
+	return h
 }
 
 func requireHash(t *testing.T, what string, data map[string]any, want string) {
@@ -94,8 +103,8 @@ func TestLiveEntriesCarryTheTableInForceWhenWritten(t *testing.T) {
 	if len(escalated) != 1 {
 		t.Fatalf("%d piece_escalated entries", len(escalated))
 	}
-	requireHash(t, "piece_escalated", escalated[0].Data, env2.Config.Estimates.Hash())
-	if env2.Config.Estimates.Hash() == want {
+	requireHash(t, "piece_escalated", escalated[0].Data, hashOf(env2.Config.Estimates))
+	if hashOf(env2.Config.Estimates) == want {
 		t.Fatal("the test did not change the table")
 	}
 }
@@ -147,13 +156,21 @@ func TestEntriesWithoutRoutingLeaveTheEstimatesHashOut(t *testing.T) {
 }
 
 func TestAddEstimatesHash(t *testing.T) {
-	known, unknown := map[string]any{}, map[string]any{}
-	addEstimatesHash(known, "abc")
-	addEstimatesHash(unknown, "")
-	if known["estimates_hash"] != "abc" {
-		t.Errorf("known: %v", known)
+	data := map[string]any{}
+	e := factory.DefaultEstimates()
+	addEstimatesHash(data, e)
+	if data["estimates_hash"] != hashOf(e) {
+		t.Errorf("data: %v", data)
 	}
-	if _, present := unknown["estimates_hash"]; present {
-		t.Errorf("unknown: %v", unknown)
+}
+
+// A table that cannot be hashed leaves the key out and does not stop the entry from being written.
+func TestAddEstimatesHashLeavesOutAnUnhashableTable(t *testing.T) {
+	e := factory.DefaultEstimates()
+	e.EffortScale["high"] = math.NaN()
+	data := map[string]any{}
+	addEstimatesHash(data, e)
+	if _, present := data["estimates_hash"]; present {
+		t.Errorf("data: %v", data)
 	}
 }
