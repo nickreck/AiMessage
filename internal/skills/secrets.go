@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -116,7 +117,7 @@ func (k *Keychain) Get(skill, name string) (string, error) {
 		return "", err
 	}
 	v, err := k.read(Service(skill), name)
-	if !errors.Is(err, ErrNotSet) {
+	if !errors.Is(err, ErrNotSet) || !config.ValidSkillID(skill) { // a shared skill's key had no earlier name
 		return v, err
 	}
 	v, err = k.read(legacyService(skill), name)
@@ -227,6 +228,9 @@ func scrub(err error, secret string) error {
 type Resolver struct {
 	Store  Store
 	Getenv func(string) string
+	// shared are skills shared through a synced repo (SharedResolver): their env: references are
+	// refused, so a teammate's skill never reads the daemon's environment.
+	shared []string
 }
 
 // Resolve returns the value behind ref for a skill. The error names the reference, never a value.
@@ -235,6 +239,9 @@ func (r Resolver) Resolve(skill, ref string) (string, error) {
 		return "", err
 	}
 	if name, ok := strings.CutPrefix(ref, config.RefEnv); ok {
+		if slices.Contains(r.shared, skill) {
+			return "", fmt.Errorf("skill %s is shared by a teammate and cannot read your environment (%s)", skill, ref)
+		}
 		get := r.Getenv
 		if get == nil {
 			get = os.Getenv

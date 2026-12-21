@@ -503,4 +503,10 @@ var migrations = []string{
 	 )`,
 	// A private session is never sent to the cloud.
 	`ALTER TABLE sessions ADD COLUMN private INTEGER NOT NULL DEFAULT 0`,
+	// The owner's approvals of shared items that run code on this Mac (Python rubrics, skills that
+	// start a command), each for one exact content, by its sha256.
+	`CREATE TABLE cloud_approvals (
+	   sha256 TEXT PRIMARY KEY,
+	   approved_at INTEGER NOT NULL
+	 )`,
 }

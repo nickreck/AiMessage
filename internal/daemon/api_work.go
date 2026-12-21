@@ -410,7 +410,7 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 		d.Integration = in
 	}
 	d.Deliverables = s.workDeliverables(wk, d.Sessions)
-	d.Rubrics = WorkRubrics{Hash: work.RubricHashOf(wk), CurrentHash: rubricsFor(configOf(s.store)).Hash()}
+	d.Rubrics = WorkRubrics{Hash: work.RubricHashOf(wk), CurrentHash: s.workRubrics(configOf(s.store), wk.Repo).Hash()}
 	d.Rubrics.Differs = d.Rubrics.Hash != d.Rubrics.CurrentHash
 	d.Rubrics.Shipped = d.Rubrics.Hash == factory.DefaultRubrics().Hash()
 	d.Overlaps = s.overlaps.get(wk.ID)
@@ -583,7 +583,7 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 	wk := store.Work{ID: workID, Title: title, Repo: req.Repo, Base: base, Objective: objective, Autonomy: level,
 		PolicyJSON: pol.Marshal(), Phase: work.PhasePlanning, ManagerSession: mgrID, CostCapMicros: work.MicrosOfUSD(req.CostCapUSD), ClientKey: key,
 		ReviewRounds: req.ReviewRounds, ConsultLimit: req.ConsultLimit}
-	work.RecordRubrics(&wk, rubricsFor(cfg)) // the request keeps these whatever the settings become
+	work.RecordRubrics(&wk, s.workRubrics(cfg, req.Repo)) // the request keeps these whatever the settings become
 	if err := s.store.SaveWork(wk); err != nil {
 		removeAttachments(workID)
 		if winner, werr := s.store.WorkByClientKey(key); werr == nil { // a twin of this request saved first

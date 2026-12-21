@@ -40,11 +40,14 @@ type Repo struct {
 }
 
 // Snapshot is one record of this Mac as it is now: its kind, its id and its body (a WorkBody,
-// SessionBody or TodoBody), which the agent cleans before it is sent.
+// SessionBody, TodoBody, ChatBody or MemoryBody), which the agent cleans before it is sent.
 type Snapshot struct {
 	Kind string
 	ID   string
 	Body any
+	// Version is the version the record is written at; zero means the time it is pushed. A memory
+	// record's is its updated_at, so of every machine's copy the cloud keeps the one edited last.
+	Version int64
 }
 
 // Local is what the agent needs of the daemon.
@@ -74,6 +77,8 @@ type Options struct {
 	Bus    *events.Bus
 	Tokens TokenStore
 	Local  Local
+	// Memory keeps the synced repos' project memory; nil syncs none.
+	Memory Memory
 	// HTTP sends every request; nil is a client with no overall timeout (each request but the
 	// feed has its own).
 	HTTP *http.Client
@@ -282,8 +287,9 @@ func (a *Agent) wait(d time.Duration) bool {
 }
 
 // Sync runs one pass: with a cloud_url and a sign-in, it binds this Mac to the repos it syncs,
-// keeps a feed open for each, pushes what changed and retires the repos turned off. It does
-// nothing at all without a cloud_url or a sign-in.
+// keeps a feed open for each, imports teammates' memory, pushes what changed and retires the repos
+// turned off. Without a cloud_url or a sign-in it connects to nothing; it only keeps the shared
+// memory rules to the repos that sync.
 func (a *Agent) Sync(ctx context.Context) error {
 	a.passMu.Lock()
 	defer a.passMu.Unlock()
@@ -293,7 +299,8 @@ func (a *Agent) Sync(ctx context.Context) error {
 	}
 	if _, signedIn, err := a.o.Tokens.Load(); cfg.CloudURL == "" || !signedIn || err != nil {
 		a.stopFeeds(func(string) bool { return true })
-		return err
+		// The shared memory rules follow cloud_repos, as every shared setting does (SharedFor).
+		return errors.Join(err, a.applyMemoryRules(a.syncedRepos(cfg)))
 	}
 	c := a.client(cfg.CloudURL)
 	machine, err := a.machineID()
@@ -307,9 +314,9 @@ func (a *Agent) Sync(ctx context.Context) error {
 	}
 	a.setErr(nil)
 	a.runFeeds(cfg.CloudURL, c, machine, repos)
-	var errs []error
+	errs := []error{a.applyMemoryRules(repos)}
 	for _, r := range repos {
-		err := a.push(ctx, c, machine, r)
+		err := errors.Join(a.importMemory(r), a.push(ctx, c, machine, r))
 		a.setRepoErr(r.Slug, err)
 		errs = append(errs, err)
 	}

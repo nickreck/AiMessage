@@ -176,3 +176,81 @@ func TestCloudResultsAreKeptUntilDropped(t *testing.T) {
 		t.Error("the started marker outlives the delivered result")
 	}
 }
+
+func TestCloudRecordsAfterAndImportCursor(t *testing.T) {
+	s := openTest(t)
+	for _, r := range []CloudRecord{
+		cloudRec("acme/app", wire.KindMemory, "m1", 1, `{"name":"one"}`),
+		cloudRec("acme/app", wire.KindWork, "w1", 2, `{}`),
+		cloudRec("acme/app", wire.KindMemory, "m2", 3, `{"name":"two"}`),
+		cloudRec("acme/site", wire.KindMemory, "m3", 4, `{}`),
+	} {
+		if err := s.PutCloudRecord(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := cloudRec("acme/app", wire.KindMemory, "m4", 5, `null`)
+	gone.Deleted = true
+	if err := s.PutCloudRecord(gone); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.CloudRecordsAfter("acme/app", wire.KindMemory, 1)
+	if err != nil || len(got) != 1 || got[0].ID != "m2" {
+		t.Fatalf("after 1: %+v %v", got, err)
+	}
+	if got, _ := s.CloudRecordsAfter("acme/app", wire.KindMemory, 0); len(got) != 2 || got[0].ID != "m1" {
+		t.Fatalf("after 0: %+v", got)
+	}
+
+	if seq, err := s.CloudImported("acme/app"); seq != 0 || err != nil {
+		t.Fatalf("a new cursor: %d %v", seq, err)
+	}
+	if err := s.SetCloudImported("acme/app", 3); err != nil {
+		t.Fatal(err)
+	}
+	if seq, _ := s.CloudImported("acme/app"); seq != 3 {
+		t.Fatalf("cursor %d", seq)
+	}
+	if repos, _ := s.CloudRepos(); len(repos) != 2 {
+		t.Fatalf("the import cursor is no repo of its own: %v", repos)
+	}
+	if err := s.ForgetCloudRepo("acme/app"); err != nil {
+		t.Fatal(err)
+	}
+	if seq, _ := s.CloudImported("acme/app"); seq != 0 {
+		t.Fatalf("forgetting the repo kept its import cursor at %d", seq)
+	}
+}
+
+func TestCloudApprovals(t *testing.T) {
+	s := openTest(t)
+	if set, err := s.CloudApprovedSet(); err != nil || len(set) != 0 {
+		t.Fatalf("a new store: %v %v", set, err)
+	}
+	for range 2 {
+		if err := s.ApproveCloud("aa", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.ApproveCloud("bb", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if set, _ := s.CloudApprovedSet(); len(set) != 2 || !set["aa"] || !set["bb"] {
+		t.Fatalf("approved %v", set)
+	}
+	if err := s.RevokeCloudApproval("aa"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RevokeCloudApproval("never"); err != nil {
+		t.Fatal(err)
+	}
+	if set, _ := s.CloudApprovedSet(); len(set) != 1 || !set["bb"] {
+		t.Fatalf("after revoking: %v", set)
+	}
+	if err := s.ForgetCloudRepo("acme/app"); err != nil {
+		t.Fatal(err)
+	}
+	if set, _ := s.CloudApprovedSet(); !set["bb"] {
+		t.Fatal("an approval is this Mac's own; turning a repo's sync off keeps it")
+	}
+}

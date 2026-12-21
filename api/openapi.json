@@ -1218,6 +1218,35 @@
         ],
         "type": "object"
       },
+      "CloudApprovalRequest": {
+        "properties": {
+          "approved": {
+            "type": "boolean"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "CloudApprovals": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SharedItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "CloudCommandRequest": {
         "properties": {
           "action": {
@@ -3629,6 +3658,31 @@
           "key",
           "label",
           "unit"
+        ],
+        "type": "object"
+      },
+      "MemoryRules": {
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "aliases",
+          "exclude",
+          "name"
         ],
         "type": "object"
       },
@@ -6805,6 +6859,30 @@
         ],
         "type": "object"
       },
+      "SettingsBody": {
+        "properties": {
+          "memory_rules": {
+            "$ref": "#/components/schemas/MemoryRules"
+          },
+          "rubrics": {
+            "items": {
+              "$ref": "#/components/schemas/SharedRubric"
+            },
+            "type": "array"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SharedSkill"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rubrics",
+          "skills"
+        ],
+        "type": "object"
+      },
       "SetupFinish": {
         "properties": {
           "audience": {
@@ -6933,6 +7011,190 @@
           "memory_wired",
           "repos_dir",
           "tools"
+        ],
+        "type": "object"
+      },
+      "ShareRequest": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "remove": {
+            "type": "boolean"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "use": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "SharedItem": {
+        "properties": {
+          "approved": {
+            "type": "boolean"
+          },
+          "content": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "needs_approval": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "use": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved",
+          "content",
+          "kind",
+          "login",
+          "name",
+          "needs_approval",
+          "repo",
+          "sha256",
+          "slug",
+          "state"
+        ],
+        "type": "object"
+      },
+      "SharedRubric": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "use": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "file",
+          "kind",
+          "sha256",
+          "use"
+        ],
+        "type": "object"
+      },
+      "SharedSkill": {
+        "properties": {
+          "allow_commands": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mcp_servers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MCPServer"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plugin": {
+            "type": "boolean"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "risk": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "allow_commands",
+          "created_at",
+          "description",
+          "env",
+          "id",
+          "mcp_servers",
+          "name",
+          "plugin",
+          "projects",
+          "read_only",
+          "risk",
+          "sha256"
         ],
         "type": "object"
       },
@@ -10045,6 +10307,68 @@
         "summary": "Cloud sync: cloud_url (empty means sync is off and nothing connects), whether this Mac is signed in and as whom, its machine id and name, a sign-in in progress, and every repo with its GitHub slug, whether it can sync (a github.com origin), whether sync is on and its feed open, and its last error. Reads nothing remote."
       }
     },
+    "/v1/cloud/approvals": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudApprovals"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Every rubric, skill and memory rule the synced repos share, with what this Mac makes of it: state ready, needs_secret (used, but a session with it needs the secrets reason names, set with PUT /v1/skills/{id}/secrets/{name}?repo=), needs_approval (a Python rubric, or a skill with MCP servers, allow_commands or env: unused until this exact content, by sha256, is approved), local_wins (the owner's own of that name is used) or invalid (a shared skill may not read the environment with env: references). content is what to read before approving."
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudApprovals"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Approve shared content that needs approval (approved true), by its sha256, or withdraw an approval. Changed content has another sha256 and needs approving again. 404 when no synced repo shares content needing approval with that sha256. Returns the items."
+      }
+    },
     "/v1/cloud/commands": {
       "post": {
         "requestBody": {
@@ -10177,7 +10501,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The mirrored records of the synced repos that are not deleted, every machine's: of repo (a slug, owner/repo) and kind (work, session, todo) when given, in each repo's seq order. mine marks this Mac's own."
+        "summary": "The mirrored records of the synced repos that are not deleted, every machine's: of repo (a slug, owner/repo) and kind (work, session, chat, todo, memory, repo_settings) when given, in each repo's seq order. mine marks this Mac's own."
       }
     },
     "/v1/cloud/repos": {
@@ -10215,6 +10539,43 @@
           }
         },
         "summary": "Turn cloud sync on or off for a repo (by name). Only a repo with a github.com origin can sync (400 otherwise; 404 for an unknown repo). Turned off, its records are deleted from the cloud and its mirror forgotten. Returns the status."
+      }
+    },
+    "/v1/cloud/share": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsBody"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Put one of the owner's rubrics (use and file), skills (id; secret references only, without projects or plugin) or the repo's memory rule from projects.toml (never a path) in the synced repo's shared settings, replacing the one of that name, or take it out (remove). Returns the shared settings the cloud keeps. 404 when there is nothing of that name, 400 for a request naming none, 409 when the repo does not sync."
       }
     },
     "/v1/cloud/signin": {
@@ -12706,6 +13067,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12730,7 +13099,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Remove a keychain secret of the skill."
+        "summary": "Remove a keychain secret of the skill (the owner's, else a shared one, as for PUT)."
       },
       "put": {
         "parameters": [
@@ -12746,6 +13115,14 @@
             "in": "path",
             "name": "name",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -12783,7 +13160,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Set a keychain secret the skill refers to (keychain:NAME). Write-only: the value is stored in the macOS login Keychain and never returned. 404 when the skill has no such reference."
+        "summary": "Set a keychain secret the skill refers to (keychain:NAME). Write-only: the value is stored in the macOS login Keychain and never returned. The skill is the owner's of that id, else one a synced repo shares (repo, owner/repo, says which when several do; 409 without it), whose secrets are kept apart from the owner's own. 404 when the skill has no such reference."
       }
     },
     "/v1/terminals": {

@@ -279,7 +279,7 @@ func (s *Service) Tidy(apply bool) (any, error) {
 			return err
 		}
 		for _, d := range dups {
-			if _, err := q.Exec(`UPDATE nodes SET status='superseded' WHERE id=?`, d.drop); err != nil {
+			if err := setStatus(q, d.drop, "superseded"); err != nil {
 				return err
 			}
 			if err := s.link(q, d.keep, d.drop, "SUPERSEDES", map[string]any{"reason": "near-duplicate merged by tidy"}, true); err != nil {
