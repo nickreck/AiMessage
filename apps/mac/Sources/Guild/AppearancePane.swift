@@ -188,20 +188,25 @@ struct AppearancePane: View {
     private var unchanged: Bool { savedDraft == draft }
     private var canSave: Bool { !draft.name.trimmingCharacters(in: .whitespaces).isEmpty && !nameIsBuiltin && colorsValid }
 
+    private var zoomFooter: String {
+        model.caption(keys: "⌘+ and ⌘− work anywhere in the app; ⌘0 goes back to 100%.",
+                      "Makes text and icons bigger or smaller. The Reset button goes back to 100%.")
+    }
+
     var body: some View {
         Form {
             Section {
                 HStack(spacing: AppSpacing.lg) {
                     Button { model.zoomOut() } label: { Image(systemName: "minus") }
-                        .disabled(!Zoom.canZoomOut(model.zoom)).help("Make text and icons smaller")
+                        .disabled(!Zoom.canZoomOut(model.zoom)).help(model.tip("Make text and icons smaller", literal: "⌘−"))
                     Text(Zoom.percentText(model.zoom)).monospacedDigit().frame(minWidth: 48)
                     Button { model.zoomIn() } label: { Image(systemName: "plus") }
-                        .disabled(!Zoom.canZoomIn(model.zoom)).help("Make text and icons bigger")
+                        .disabled(!Zoom.canZoomIn(model.zoom)).help(model.tip("Make text and icons bigger", literal: "⌘+"))
                     Spacer()
                     Button("Reset to 100%") { model.resetZoom() }.disabled(model.zoom == Zoom.standard)
                 }
             } header: { Text("Zoom") } footer: {
-                Text("Makes text and icons bigger or smaller. Reset goes back to 100%.")
+                Text(zoomFooter)
             }
 
             Section {

@@ -339,7 +339,7 @@ struct ChatScreen: View {
             Image(systemName: "bubble.left.and.bubble.right")
                 .font(AppFont.system(size: 44, weight: .light)).foregroundStyle(.tertiary)
             Text("Say something to start").font(AppFont.style(.title3).weight(.semibold))
-            Text("Drop in files or images to attach them.")
+            Text(model.caption(keys: "Return sends. Shift-Return adds a line.", "Drop in files or images to attach them."))
                 .font(AppFont.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
@@ -461,7 +461,7 @@ struct ChatScreen: View {
             // Solid blue when there is something to send; a quiet grey disc while there is not.
             .buttonStyle(IconButtonStyle(tint: canSend ? .white : theme.muted, fill: canSend ? senderBlue : theme.text.opacity(0.12)))
             .disabled(!canSend)
-            .help("Send")
+            .help(model.tip("Send", literal: "Return"))
             .accessibilityLabel("Send")
         }
         .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted) { providers in
