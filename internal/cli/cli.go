@@ -14,8 +14,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
-	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -29,6 +29,7 @@ import (
 	"github.com/nickreck/guild/internal/ipc"
 	"github.com/nickreck/guild/internal/memory"
 	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/procgroup"
 	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/setup"
 	"github.com/nickreck/guild/internal/store"
@@ -116,7 +117,7 @@ func isCommand(name string) bool {
 
 func updateCmd(args []string) int {
 	info := update.Check()
-	if hasFlag(args, "--check") {
+	if hasFlag(args, "--check") || runtime.GOOS == "windows" {
 		fmt.Println(info.Message)
 		return 0
 	}
@@ -206,7 +207,7 @@ func ensureDaemon() error {
 		return err
 	}
 	cmd := exec.Command(exe, "daemon")
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	procgroup.Detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -220,6 +221,16 @@ func ensureDaemon() error {
 }
 
 func openApp() int {
+	if runtime.GOOS != "darwin" {
+		fmt.Println(`The Guild app is only for macOS so far. Everything else works from this terminal:
+
+  guild new -r my-repo "fix the login timeout"   start an errand in its own worktree
+  guild ls                                       sessions and their status
+  guild attach NAME                              reattach (detach again with ctrl+\)
+  guild ship NAME                                commit, push and open a pull request
+  guild help                                     every command`)
+		return 0
+	}
 	candidates := []string{"/Applications/Guild.app"}
 	if exe, err := os.Executable(); err == nil {
 		if app := bundleContaining(exe); app != "" {

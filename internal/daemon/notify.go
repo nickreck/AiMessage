@@ -64,6 +64,9 @@ func cleanNotifyText(s string, max int) string {
 // run-handler arguments, never spliced into script source, so it cannot be
 // interpreted as code.
 func osascriptNotify(title, body string) error {
+	if runtime.GOOS == "windows" {
+		return toastNotify(title, body)
+	}
 	if runtime.GOOS != "darwin" {
 		return nil
 	}
@@ -77,6 +80,30 @@ func osascriptNotify(title, body string) error {
 		"-e", "display notification (item 2 of argv) with title (item 1 of argv)",
 		"-e", "end run",
 		"--", title, body).Run()
+}
+
+// toastScript shows a Windows toast notification. The title and body arrive in
+// environment variables and are XML-escaped inside PowerShell, never spliced
+// into the script, so they cannot run as code. It borrows PowerShell's app id,
+// which every Windows 10 and 11 install registers.
+const toastScript = `$ErrorActionPreference = 'Stop'
+[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+$t = [System.Security.SecurityElement]::Escape($env:GUILD_NOTIFY_TITLE)
+$b = [System.Security.SecurityElement]::Escape($env:GUILD_NOTIFY_BODY)
+$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+$xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$t</text><text>$b</text></binding></visual></toast>")
+$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($xml))`
+
+// toastNotify shows a Windows notification through Windows PowerShell (the
+// WinRT types it needs are not loadable from PowerShell 7).
+func toastNotify(title, body string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", toastScript)
+	cmd.Env = append(os.Environ(), "GUILD_NOTIFY_TITLE="+title, "GUILD_NOTIFY_BODY="+body)
+	return cmd.Run()
 }
 
 // appNotify posts through the Mac app's own binary so the notification carries the app icon.

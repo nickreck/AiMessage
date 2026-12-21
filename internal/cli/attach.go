@@ -6,9 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 
 	"golang.org/x/term"
 
@@ -87,6 +85,8 @@ func attach(path string) error {
 	}
 
 	detachKey, detachLabel := loadDetachKey()
+	restoreVT := enableVT()
+	defer restoreVT()
 	fd := int(os.Stdin.Fd())
 	old, err := term.MakeRaw(fd)
 	if err != nil {
@@ -108,14 +108,8 @@ func attach(path string) error {
 		}
 	}
 	resize()
-	winch := make(chan os.Signal, 1)
-	signal.Notify(winch, syscall.SIGWINCH)
-	defer signal.Stop(winch)
-	go func() {
-		for range winch {
-			resize()
-		}
-	}()
+	stopResize := watchResize(resize)
+	defer stopResize()
 
 	// A separate handle is pollable, so closing it ends the reader below
 	// instead of leaving it to swallow the next line typed into the shell.

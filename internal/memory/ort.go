@@ -81,7 +81,7 @@ func loadORT(path string) (api *ortAPI, err error) {
 			api, err = nil, fmt.Errorf("onnxruntime binding failed: %v", r)
 		}
 	}()
-	lib, err := purego.Dlopen(path, purego.RTLD_NOW|purego.RTLD_LOCAL)
+	lib, err := openLibrary(path)
 	if err != nil {
 		return nil, fmt.Errorf("cannot load %s: %w", path, err)
 	}

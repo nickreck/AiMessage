@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os/exec"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,6 +109,10 @@ func Check() Info {
 
 func check() Info {
 	info := Info{Version: version.Version}
+	if runtime.GOOS == "windows" {
+		info.Message = "Guild does not update itself on Windows yet: pull the repository and run scripts\\windows\\build.ps1 again."
+		return info
+	}
 	if _, err := exec.LookPath("brew"); err != nil {
 		info.Message = "Homebrew is not installed."
 		return info

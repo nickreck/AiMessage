@@ -11,9 +11,9 @@ import (
 )
 
 // MaxSocketPath is the longest usable Unix socket path in bytes (sun_path
-// minus the trailing NUL): 103 on macOS/BSD, 107 on Linux.
+// minus the trailing NUL): 103 on macOS/BSD, 107 on Linux and Windows.
 func MaxSocketPath() int {
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
 		return 107
 	}
 	return 103
@@ -36,8 +36,12 @@ func Listen(path string) (net.Listener, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		return nil, err
+	// Windows has Unix sockets (10 1803 and later) but no Unix modes: the
+	// folder's ACL, inherited from the user's profile, keeps others out.
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			return nil, err
+		}
 	}
 	if ln, err := net.DialTimeout("unix", path, 200*time.Millisecond); err == nil {
 		_ = ln.Close()
@@ -48,9 +52,11 @@ func Listen(path string) (net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		_ = l.Close()
-		return nil, err
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(path, 0o600); err != nil {
+			_ = l.Close()
+			return nil, err
+		}
 	}
 	return l, nil
 }
