@@ -58,8 +58,11 @@ type Server struct {
 	// idleQuit is set when the app asked to quit once every session is idle.
 	idleQuit atomic.Bool
 
-	// issueMu serializes GitHub issue syncs (the background loop and the API).
+	// issueMu serializes the work on GitHub issues: the sync, creating a to-do's issue and
+	// closing or reopening one.
 	issueMu sync.Mutex
+	// issueTasks closes and reopens to-dos' GitHub issues in the background; shutdown stops it.
+	issueTasks bgTasks
 
 	// tw checks read-only sessions' trees once they settle; nil until watchTripwire runs.
 	tw *tripwire
@@ -221,6 +224,7 @@ func (s *Server) shutdown() {
 		s.bus.Publish(events.Event{Type: "quit"})
 		close(s.quit)
 		s.triages.stop() // a triage cut short leaves its bug pending, triaged again at the next start
+		s.issueTasks.stop()
 		<-s.loopDone
 		if o := s.orch.Load(); o != nil {
 			o.Wait() // quit is closed, so its goroutines are finishing
@@ -305,6 +309,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/repos/active", s.setActiveRepo},
 		{"POST /v1/todos/{id}", s.updateTodo},
 		{"POST /v1/todos/{id}/run", s.runTodo},
+		{"POST /v1/todos/{id}/issue", s.createTodoIssue},
 		{"POST /v1/todos/sync", s.syncTodos},
 		{"POST /v1/tools/{tool}/set", s.setTool},
 		{"POST /v1/tools/{tool}/remove", s.removeTool},

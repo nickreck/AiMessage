@@ -114,6 +114,7 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(func() {
 		h.http.Close()
 		srv.triages.stop()
+		srv.issueTasks.stop()
 		srv.sess.Shutdown()
 		_ = mem.Close()
 		_ = st.Close()

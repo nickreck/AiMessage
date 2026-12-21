@@ -198,10 +198,11 @@ func (a workAgents) Salvage(sessionID string) (string, error) {
 	return fmt.Sprintf("Uncommitted work in %s was committed to branch %s so nothing is lost.", rec.Worktree, rec.Branch), nil
 }
 
-// OpenPR pushes req.Branch from req.Dir and opens one draft pull request for it, then adds the
-// labels (a failure there is reported in LabelError, not as an error). It never rewrites or
-// force-pushes anything.
+// OpenPR pushes req.Branch from req.Dir and opens one draft pull request for it, its body naming
+// the GitHub issues of the to-dos planned as w, then adds the labels (a failure there is reported
+// in LabelError, not as an error). It never rewrites or force-pushes anything.
 func (a workAgents) OpenPR(w store.Work, req work.PRRequest) (work.PR, error) {
+	req.Body = withIssueRefs(req.Body, a.srv.linkedIssues(func(td store.Todo) bool { return td.WorkID == w.ID }))
 	pr, err := openDraftPR(w, req)
 	if err != nil || len(req.Labels) == 0 {
 		return pr, err
