@@ -4,8 +4,11 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -170,6 +173,90 @@ type Config struct {
 	// into the rubric file routing/Routing guide.md once at start and clears the setting; it is not
 	// read otherwise. Empty means none.
 	WorkRoutingGuide string `json:"work_routing_guide"`
+	// CloudURL is the Guild cloud service this Mac syncs through, such as
+	// https://d111111abcdef8.cloudfront.net. Empty turns cloud sync off: nothing connects.
+	CloudURL string `json:"cloud_url"`
+	// CloudGitHubClientID is the client id of the GitHub App the daemon signs in to the cloud with;
+	// empty means DefaultCloudGitHubClientID.
+	CloudGitHubClientID string `json:"cloud_github_client_id"`
+	// CloudRepos are the names of the repos synced with the cloud. Sync is off for every other repo.
+	CloudRepos []string `json:"cloud_repos"`
+}
+
+// DefaultCloudGitHubClientID is the client id of the Guild GitHub App. It is public: the device flow
+// needs no client secret.
+const DefaultCloudGitHubClientID = "Iv23liRJvDpNLEYhmX3p"
+
+// CloudClientID is cloud_github_client_id with its default applied.
+func (c Config) CloudClientID() string {
+	if c.CloudGitHubClientID == "" {
+		return DefaultCloudGitHubClientID
+	}
+	return c.CloudGitHubClientID
+}
+
+// CloudSyncs reports whether the repo named repo is synced with the cloud.
+func (c Config) CloudSyncs(repo string) bool {
+	return c.CloudURL != "" && slices.Contains(c.CloudRepos, repo)
+}
+
+// CleanCloudURL checks a cloud service address and returns it without a trailing slash. It must be
+// https, or http to this computer (a service run locally); it has no path, query or credentials, so
+// the sign-in token goes to that host and nowhere else. Empty is valid and means sync is off.
+func CleanCloudURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Hostname() == "" {
+		return "", fmt.Errorf("cloud_url %q is not an address such as https://d111111abcdef8.cloudfront.net", raw)
+	}
+	switch {
+	case u.Scheme == "https":
+	case u.Scheme == "http" && isLoopback(u.Hostname()):
+	default:
+		return "", fmt.Errorf("cloud_url must start with https:// (http:// only for this computer), not %q", raw)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || strings.Trim(u.Path, "/") != "" {
+		return "", fmt.Errorf("cloud_url %q must be just the service address, with no path, query or password", raw)
+	}
+	return u.Scheme + "://" + u.Host, nil
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// maxClientIDLen is the longest cloud_github_client_id.
+const maxClientIDLen = 100
+
+func validateCloud(c *Config) error {
+	u, err := CleanCloudURL(c.CloudURL)
+	if err != nil {
+		return err
+	}
+	c.CloudURL = u
+	if len(c.CloudGitHubClientID) > maxClientIDLen || strings.IndexFunc(c.CloudGitHubClientID, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-')
+	}) >= 0 {
+		return fmt.Errorf("cloud_github_client_id must be up to %d letters, digits, '.', '_' or '-'", maxClientIDLen)
+	}
+	seen := map[string]bool{}
+	for _, name := range c.CloudRepos {
+		switch {
+		case strings.TrimSpace(name) == "":
+			return fmt.Errorf("cloud_repos must not contain an empty name")
+		case seen[name]:
+			return fmt.Errorf("cloud_repos lists %q twice", name)
+		}
+		seen[name] = true
+	}
+	return nil
 }
 
 // Defaults of the builder settings.
@@ -344,6 +431,8 @@ func Default() Config {
 		TimesheetIdleMin:    5,
 		TimesheetCategories: map[string]string{},
 		IssueRepo:           "nickreck/Guild",
+		CloudGitHubClientID: DefaultCloudGitHubClientID,
+		CloudRepos:          []string{},
 		MemoryEnabled:       true,
 		Embedder:            "auto",
 		Repos:               []Repo{},
@@ -505,7 +594,7 @@ func SetKey(c *Config, key, value string) error {
 
 func parseValue(key, value string) (any, error) {
 	switch key {
-	case "tools", "worktree_copy", "claude_args", "grok_args", "readonly_write_paths", "readonly_allow_commands":
+	case "tools", "worktree_copy", "claude_args", "grok_args", "readonly_write_paths", "readonly_allow_commands", "cloud_repos":
 		if strings.HasPrefix(strings.TrimSpace(value), "[") {
 			break
 		}
@@ -647,6 +736,9 @@ func Validate(c *Config) error {
 		return err
 	}
 	if err := ValidateRubricLibrary(c.RubricLibrary); err != nil {
+		return err
+	}
+	if err := validateCloud(c); err != nil {
 		return err
 	}
 	if c.TimesheetIdleMin < 0 {

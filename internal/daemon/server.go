@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/cloudsync"
 	"github.com/nickreck/guild/internal/events"
 	"github.com/nickreck/guild/internal/frames"
 	"github.com/nickreck/guild/internal/ipc"
@@ -98,6 +99,9 @@ type Server struct {
 	namer func(prompt string) string
 	// triages runs bug triage in the background; shutdown stops it.
 	triages bgTasks
+	// cloud syncs the repos turned on for it with the Guild cloud (internal/daemon/cloud.go); nil
+	// until Run starts it, and in tests that do not.
+	cloud *cloudsync.Agent
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -156,6 +160,8 @@ func Run() error {
 	go srv.overlapLoop(overlapTick, overlapSettle)
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
 	srv.startWork(nil) // after Restore: it relaunches or re-kicks what Restore could not
+	srv.cloud = srv.newCloudAgent(cloudsync.Options{})
+	srv.cloud.Start()
 	mux := http.NewServeMux()
 	srv.routes(mux)
 	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -233,6 +239,9 @@ func (s *Server) shutdown() {
 		<-s.loopDone
 		if o := s.orch.Load(); o != nil {
 			o.Wait() // quit is closed, so its goroutines are finishing
+		}
+		if s.cloud != nil {
+			s.cloud.Stop() // before the store closes: a pass or a command may be using it
 		}
 		// Bounded wait for connected app streams to flush the quit event.
 		for deadline := time.Now().Add(2 * time.Second); s.apps.Load() > 0 && time.Now().Before(deadline); {
@@ -343,7 +352,7 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/cost", s.cost},
 		{"POST /v1/usage/ingest", s.usageIngest},
 		{"GET /v1/settings", s.getSettings},
-		{"POST /v1/settings", s.setSetting},
+		{"POST /v1/settings", s.setSettingKickingCloud},
 		{"GET /v1/doctor", s.doctor},
 		{"GET /v1/analytics", s.analytics},
 		{"GET /v1/analytics/schema", s.analyticsSchema},
@@ -438,6 +447,14 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/restart", s.workRestart},
 		{"POST /v1/work/{id}/cap", s.workCap},
 		{"POST /v1/work/{id}/handoff-session", s.workHandoffSession},
+		{"GET /v1/cloud", s.cloudStatus},
+		{"POST /v1/cloud/signin", s.cloudSignIn},
+		{"POST /v1/cloud/signin/poll", s.cloudSignInPoll},
+		{"POST /v1/cloud/signout", s.cloudSignOut},
+		{"POST /v1/cloud/repos", s.cloudSetRepo},
+		{"GET /v1/cloud/records", s.cloudRecords},
+		{"POST /v1/cloud/commands", s.cloudSendCommand},
+		{"GET /v1/cloud/commands/{owner}/{name}/{cid}", s.cloudCommand},
 		{"GET /v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(OpenAPI())
@@ -693,8 +710,11 @@ func querySize(r *http.Request) (cols, rows int, ok bool) {
 	return c, rw, true
 }
 
+// maxJSONBody is the largest request body readJSON reads.
+const maxJSONBody = 2 << 20
+
 func readJSON(r *http.Request, dest any) error {
-	return readJSONLimit(r, dest, 2<<20)
+	return readJSONLimit(r, dest, maxJSONBody)
 }
 
 // readJSONLimit decodes a JSON body of at most limit bytes. A longer body is an explicit

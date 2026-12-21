@@ -170,3 +170,121 @@ func TestStoredRemoteAccessKeysAreIgnored(t *testing.T) {
 		t.Fatal("remote_enabled is still a setting")
 	}
 }
+
+func TestCloudDefaults(t *testing.T) {
+	c := Default()
+	if c.CloudURL != "" {
+		t.Errorf("cloud_url defaults to %q, want empty (sync off)", c.CloudURL)
+	}
+	if c.CloudGitHubClientID != "Iv23liRJvDpNLEYhmX3p" || c.CloudClientID() != "Iv23liRJvDpNLEYhmX3p" {
+		t.Errorf("client id %q / %q", c.CloudGitHubClientID, c.CloudClientID())
+	}
+	if c.CloudRepos == nil || len(c.CloudRepos) != 0 {
+		t.Errorf("cloud_repos %v, want an empty list", c.CloudRepos)
+	}
+	// A config that clears the id (or predates it) still signs in with the Guild App.
+	if (Config{}).CloudClientID() != DefaultCloudGitHubClientID {
+		t.Error("an empty client id has no default")
+	}
+}
+
+func TestCloudSyncsNeedsAURLAndTheRepo(t *testing.T) {
+	c := Default()
+	c.CloudRepos = []string{"app"}
+	if c.CloudSyncs("app") {
+		t.Error("a repo syncs with no cloud_url")
+	}
+	c.CloudURL = "https://d1.cloudfront.net"
+	if !c.CloudSyncs("app") || c.CloudSyncs("other") {
+		t.Errorf("syncs app %v, other %v", c.CloudSyncs("app"), c.CloudSyncs("other"))
+	}
+}
+
+func TestCleanCloudURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                                 "",
+		"  ":                               "",
+		"https://d1.cloudfront.net":        "https://d1.cloudfront.net",
+		"https://d1.cloudfront.net/":       "https://d1.cloudfront.net",
+		" https://D1.cloudfront.net:8443 ": "https://D1.cloudfront.net:8443",
+		"http://127.0.0.1:8080":            "http://127.0.0.1:8080",
+		"http://localhost:8080/":           "http://localhost:8080",
+		"http://[::1]:8080":                "http://[::1]:8080",
+	} {
+		got, err := CleanCloudURL(in)
+		if err != nil || got != want {
+			t.Errorf("CleanCloudURL(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{
+		"d1.cloudfront.net",                 // no scheme
+		"http://d1.cloudfront.net",          // the token would travel in the clear
+		"ftp://d1.cloudfront.net",           // not HTTP
+		"https://",                          // no host
+		"https://user:pw@d1.cloudfront.net", // credentials
+		"https://d1.cloudfront.net/v1",      // a path
+		"https://d1.cloudfront.net/?x=1",    // a query
+		"https://d1.cloudfront.net/#top",    // a fragment
+		"https://d1.cloudfront.net?",        // an empty query
+		"http://localhost.example.com:8080", // not this computer
+		"http://10.0.0.1:8080",              // not this computer
+	} {
+		if got, err := CleanCloudURL(bad); err == nil {
+			t.Errorf("CleanCloudURL(%q) = %q, want an error", bad, got)
+		}
+	}
+}
+
+func TestCloudSettingsValidate(t *testing.T) {
+	c := Default()
+	if err := SetKey(&c, "cloud_url", "https://d1.cloudfront.net/"); err != nil {
+		t.Fatal(err)
+	}
+	if c.CloudURL != "https://d1.cloudfront.net" {
+		t.Errorf("cloud_url saved as %q, want it without the slash", c.CloudURL)
+	}
+	if err := SetKey(&c, "cloud_repos", "app, site"); err != nil || len(c.CloudRepos) != 2 || c.CloudRepos[1] != "site" {
+		t.Fatalf("cloud_repos %v %v", c.CloudRepos, err)
+	}
+	for key, bad := range map[string]string{
+		"cloud_url":              "http://d1.cloudfront.net",
+		"cloud_repos":            `["app","app"]`,
+		"cloud_github_client_id": "Iv23 li",
+	} {
+		before := c
+		if err := SetKey(&c, key, bad); err == nil {
+			t.Errorf("%s = %q was accepted", key, bad)
+		}
+		if c.CloudURL != before.CloudURL || len(c.CloudRepos) != len(before.CloudRepos) {
+			t.Errorf("a refused %s changed the config", key)
+		}
+	}
+	empty := Default()
+	empty.CloudRepos = []string{" "}
+	if err := Validate(&empty); err == nil {
+		t.Error("an empty repo name was accepted")
+	}
+	long := Default()
+	long.CloudGitHubClientID = strings.Repeat("a", 101)
+	if err := Validate(&long); err == nil {
+		t.Error("a 101 character client id was accepted")
+	}
+}
+
+func TestCloudSettingsRoundTrip(t *testing.T) {
+	c := Default()
+	c.CloudURL, c.CloudRepos = "https://d1.cloudfront.net", []string{"app"}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"cloud_url":"https://d1.cloudfront.net"`, `"cloud_github_client_id":"Iv23liRJvDpNLEYhmX3p"`, `"cloud_repos":["app"]`} {
+		if !strings.Contains(string(raw), key) {
+			t.Errorf("saved config lacks %s", key)
+		}
+	}
+	back := Default()
+	if err := json.Unmarshal(raw, &back); err != nil || back.CloudURL != c.CloudURL || len(back.CloudRepos) != 1 {
+		t.Fatalf("round trip %+v %v", back.CloudRepos, err)
+	}
+}

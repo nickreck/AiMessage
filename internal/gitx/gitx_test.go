@@ -202,3 +202,22 @@ func TestShortIDIsShortHexAndVaries(t *testing.T) {
 		t.Fatalf("ShortID gave %q and %q, want two different 6-character values", a, b)
 	}
 }
+
+func TestRemoteOriginIsTheConfiguredAddress(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	repo := t.TempDir()
+	run(t, repo, "git", "init", "-q")
+	if got := RemoteOrigin(repo); got != "" {
+		t.Errorf("no origin: %q", got)
+	}
+	run(t, repo, "git", "remote", "add", "origin", "https://github.com/Acme/App.git")
+	run(t, repo, "git", "config", "url.file:///somewhere/else.git.insteadOf", "https://github.com/Acme/App.git")
+	if got := RemoteOrigin(repo); got != "https://github.com/Acme/App.git" {
+		t.Errorf("origin %q, want the configured address, not the insteadOf rewrite", got)
+	}
+	if got := RemoteOrigin(t.TempDir()); got != "" {
+		t.Errorf("not a repo: %q", got)
+	}
+}
