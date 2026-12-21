@@ -124,6 +124,30 @@ public struct RouteChoice: Identifiable, Equatable, Sendable {
     }
 }
 
+/// The model a piece's reviewer runs on and who chose it: the owner's routing script, the master, the
+/// reviewer setting, or the setting because the chosen model could not run.
+public struct PieceReviewer: Equatable, Sendable {
+    public let model: String
+    /// script, master, setting or fallback; empty for a reviewer from before the choice was recorded.
+    public let by: String
+    /// Why, in the daemon's plain words ("the master chose it").
+    public let reason: String
+
+    public init?(_ j: JSON) {
+        model = j.str("model")
+        guard !model.isEmpty else { return nil }
+        by = j.str("by")
+        reason = j.str("reason")
+    }
+
+    /// "Reviewer: Opus. The master chose it." / "Reviewer: Sonnet, from your settings."
+    public var text: String {
+        let name = "Reviewer: " + ModelNames.friendly(model)
+        if by == "setting" || reason.isEmpty { return name + (by == "setting" ? ", from your settings." : ".") }
+        return name + ". " + reason.prefix(1).uppercased() + reason.dropFirst() + "."
+    }
+}
+
 public struct PieceRow: Identifiable, Equatable, Sendable {
     public let id: String
     public let title: String
@@ -155,6 +179,8 @@ public struct PieceRow: Identifiable, Equatable, Sendable {
     /// The builder's and the reviewer's agents, when the piece has them.
     public let builderSession: String
     public let reviewerSession: String
+    /// The model the reviewer runs on and who chose it; nil until a reviewer started.
+    public let reviewer: PieceReviewer?
     /// The criteria the builder is held to and the paths it may touch; empty when the daemon does not send them.
     public let acceptance: [String]
     public let scope: [String]
@@ -188,6 +214,7 @@ public struct PieceRow: Identifiable, Equatable, Sendable {
         review = j["review"] is JSON ? PieceReview(j.obj("review")) : nil
         builderSession = j.str("session")
         reviewerSession = j.str("reviewer_session")
+        reviewer = PieceReviewer(j.obj("reviewer"))
         acceptance = j.strings("acceptance")
         scope = j.strings("scope")
         let (m, e) = (model, effort)
