@@ -25,7 +25,7 @@ guild setup        # sign in, pick a model, wire memory. Then:
 guild              # open the app, press n, and you are working
 ```
 
-Needs macOS 26 or later. Add `grok-build` to the install line if you use Grok. Check everything with `guild doctor`.
+Needs macOS 26 or later. On Windows the command line and daemon run without the app: see [Guild on Windows](docs/windows.md). Add `grok-build` to the install line if you use Grok. Check everything with `guild doctor`.
 
 **Never opened it before?** Read [Getting started](docs/getting-started.md), watch the [tour of the app](docs/tour.md), then keep the [keyboard cheat sheet](docs/keyboard.md) handy.
 

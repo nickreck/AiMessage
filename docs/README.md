@@ -16,6 +16,7 @@ Jobs come first here, because a job is the careful way to work. A task, one agen
 | [To-dos](todos.md) | Keep a list that starts agents |
 | [Shipping](shipping.md) | Commit, push, pull request, merge |
 | [Troubleshooting](troubleshooting.md) | Something is not working |
+| [Guild on Windows](windows.md) | Install and run the command line on Windows |
 
 ## I want to understand how the guild works
 

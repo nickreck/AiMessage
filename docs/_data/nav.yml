@@ -14,6 +14,8 @@
       page: troubleshooting.md
     - title: Upgrading
       page: upgrading.md
+    - title: Guild on Windows
+      page: windows.md
 
 - title: Tutorials
   pages:

@@ -9,7 +9,8 @@
 | `internal/daemon` | HTTP API over the Unix socket, route table, OpenAPI generator, usage and history loops, daemon notifications and log setup |
 | `internal/logfile` | Size-capped rotating log writer behind `~/.guild/logs/daemon.log` |
 | `internal/sessions` | Session manager: launch, status, retry, model change, restore |
-| `internal/engine` | PTY process wrapper |
+| `internal/engine` | PTY process wrapper (ConPTY on Windows: `pty_windows.go`) |
+| `internal/procgroup`, `internal/shell` | Process groups and the platform shell, per OS |
 | `internal/agents` | Finding Claude and Grok, building their command lines |
 | `internal/hooks` | The `guild hook` command and per-session hook settings |
 | `internal/store`, `internal/config` | SQLite app database; the settings document |
@@ -19,6 +20,7 @@
 | `internal/ipc`, `internal/frames`, `internal/client`, `internal/events` | Socket, attach frames, daemon client, event bus |
 | `apps/mac` | SwiftUI app: `Guild` (UI) and `AgentKit` (client, JSON, logic), with tests |
 | `api/openapi.json` | Checked-in API contract |
+| `scripts/windows` | `install-deps.ps1` and `build.ps1` for Windows; see [Guild on Windows](windows.md) |
 | `scripts` | `build-mac-app.sh`, `smoke-test.sh`, `install-preview.sh`, `check-versions.sh`, `bump-version.sh`, `release-decide.sh`, `fetch-onnxruntime.sh` |
 | `Casks/guild.rb` | The Homebrew cask |
 
