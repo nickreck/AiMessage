@@ -18,7 +18,7 @@ Shapes (what kind of objective this is) are the manager's to decide: it records 
 
 ## Autonomy
 
-The **How involved** slider has nine positions (presets): 1 Free rein, 2 Hands off, 3 Light touch, 4 Plan check, 5 Balanced (the default), 6 Careful, 7 Close, 8 Very close, 9 Strict. Each preset sets eight **dials**, each 1 (loosest) to 5 (strictest), and the policy is resolved from the dials. Code review and testing are always at 5, the strictest, for every job; the other six you can fine-tune (in the Mac app, the six dials on the form and on the commission's page; a domain expert chooses Preset or Fine-tune). The policy is then **custom**, shown as "Custom (from <preset>)", and the work item keeps the level it was tuned from.
+The **How involved** slider has nine positions (presets): 1 Free rein, 2 Hands off, 3 Light touch, 4 Plan check, 5 Balanced (the default), 6 Careful, 7 Close, 8 Very close, 9 Strict. Each preset sets eight **dials**, each 1 (loosest) to 5 (strictest), and the policy is resolved from the dials. Code review and testing are always at 5, the strictest, for every job; the other six you can fine-tune (in the Mac app under **Fine-tune**, below the slider). The policy is then **custom**, shown as "Custom (from <preset>)", and the work item keeps the level it was tuned from.
 
 | Dial (`id`) | What it sets |
 |---|---|
