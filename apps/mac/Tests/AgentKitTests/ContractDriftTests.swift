@@ -78,7 +78,7 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/work/{id}/pr"), ("POST", "/v1/work/{id}/pr/ready"), ("POST", "/v1/work/{id}/pr/merge"),
         ("POST", "/v1/work/{id}/pr/merge/cancel"), ("POST", "/v1/work/{id}/mend"), ("POST", "/v1/mend"),
         ("GET", "/v1/work/{id}/bugs"), ("POST", "/v1/work/{id}/bugs"), ("PATCH", "/v1/bugs/{id}"),
-        ("POST", "/v1/bugs/{id}/start"), ("POST", "/v1/bugs/{id}/reopen"), ("GET", "/v1/analytics/quality"),
+        ("POST", "/v1/bugs/{id}/start"), ("POST", "/v1/bugs/{id}/reopen"), ("GET", "/v1/analytics/quality"), ("GET", "/v1/analytics/forecasts"),
         ("GET", "/v1/bugs"), ("POST", "/v1/bugs"),
     ]
 
@@ -222,6 +222,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/bugs/b1/start", bugKeys),
         ("POST", "/v1/bugs/b1/reopen", bugKeys),
         ("GET", "/v1/analytics/quality", qualityKeys),
+        ("GET", "/v1/analytics/forecasts", forecastKeys),
         ("GET", "/v1/work/w1/pieces/p1/reviews", ["piece", "reviews[].entry", "reviews[].round", "reviews[].verdict", "reviews[].items[].id",
                                                   "reviews[].items[].result", "reviews[].findings[].severity", "reviews[].findings[].file",
                                                   "reviews[].findings[].line", "reviews[].findings[].what", "reviews[].findings[].fix", "reviews[].summary"]),
@@ -246,6 +247,31 @@ final class ContractDriftTests: XCTestCase {
                           "session_id", "link_state", "link_reason"]
 
     static let bugListKeys = bugKeys.map { "bugs[]." + $0 }
+
+    /// What the Forecasts tab reads from GET /v1/analytics/forecasts. The scores of a group are a map keyed by score name, so they
+    /// cannot be listed here.
+    static let forecastKeys = ["period", "from", "to", "notes", "counts.delivered", "counts.open_pending", "counts.cancelled_excluded",
+                               "cost_gap.requests", "cost_gap.estimate_usd", "cost_gap.actual_usd", "cost_gap.building_usd", "cost_gap.rework_usd",
+                               "cost_gap.planning_usd", "cost_gap.checking_usd", "cost_gap.after_delivery_usd",
+                               "targets[].target", "targets[].report.variants[].variant",
+                               "targets[].report.variants[].overall.key", "targets[].report.variants[].overall.n_units",
+                               "targets[].report.variants[].overall.n_pending", "targets[].report.variants[].overall.low_sample",
+                               "targets[].report.variants[].overall.forecast.n_units", "targets[].report.variants[].overall.forecast.bias",
+                               "targets[].report.variants[].overall.forecast.mae", "targets[].report.variants[].overall.forecast.rmse",
+                               "targets[].report.variants[].overall.forecast.mape_pct", "targets[].report.variants[].overall.forecast.mdape_pct",
+                               "targets[].report.variants[].overall.forecast.typical_ratio", "targets[].report.variants[].overall.forecast.n_units_ratio",
+                               "targets[].report.variants[].overall.forecast.coverage_pct", "targets[].report.variants[].overall.forecast.mean_width",
+                               "targets[].report.variants[].overall.forecast.quantiles[].p",
+                               "targets[].report.variants[].overall.forecast.quantiles[].observed_pct",
+                               "targets[].report.variants[].overall.forecast.quantiles[].observed_low_pct",
+                               "targets[].report.variants[].overall.forecast.quantiles[].observed_high_pct",
+                               "targets[].report.variants[].overall.forecast.quantiles[].pinball",
+                               "targets[].report.variants[].overall.forecast.quantiles[].n_units",
+                               "targets[].report.variants[].overall.forecast.quantiles[].n_indeterminate",
+                               "targets[].report.comparisons[].a", "targets[].report.comparisons[].b", "targets[].report.comparisons[].metric",
+                               "targets[].report.comparisons[].n_units", "targets[].report.comparisons[].wins_b",
+                               "targets[].report.comparisons[].losses_b", "targets[].report.comparisons[].ties",
+                               "targets[].report.comparisons[].low_sample"]
 
     /// What the Quality tab reads from GET /v1/analytics/quality.
     static let qualityKeys = ["period", "from", "to", "notes",

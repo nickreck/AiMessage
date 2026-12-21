@@ -45,7 +45,7 @@ extension SnapshotFixture {
     /// The Quality tab's report, or one for a period with nothing in it ("fixture:analytics:quality:empty"): every rate and
     /// time is null, as the daemon sends it.
     static var qualityReport: JSON {
-        if qualityEmpty { return emptyQualityReport }
+        if emptyPeriod { return emptyQualityReport }
         func spread(_ count: Int, _ median: Double, _ p90: Double) -> JSON { ["count": count, "median_sec": median, "p90_sec": p90] }
         let none: JSON = ["count": 0, "median_sec": NSNull(), "p90_sec": NSNull()]
         func group(_ value: String, _ bugs: Int, _ fixed: Int, _ cost: Double) -> JSON { ["value": value, "bugs": bugs, "fixed": fixed, "fix_cost_usd": cost] }

@@ -2944,6 +2944,60 @@
         ],
         "type": "object"
       },
+      "ForecastMetrics": {
+        "properties": {
+          "bias": {
+            "type": "number"
+          },
+          "coverage_pct": {
+            "type": "number"
+          },
+          "mae": {
+            "type": "number"
+          },
+          "mape_pct": {
+            "type": "number"
+          },
+          "mdape_pct": {
+            "type": "number"
+          },
+          "mean_width": {
+            "type": "number"
+          },
+          "n_units": {
+            "type": "integer"
+          },
+          "n_units_interval": {
+            "type": "integer"
+          },
+          "n_units_pct": {
+            "type": "integer"
+          },
+          "n_units_ratio": {
+            "type": "integer"
+          },
+          "quantiles": {
+            "items": {
+              "$ref": "#/components/schemas/QuantileMetrics"
+            },
+            "type": "array"
+          },
+          "rmse": {
+            "type": "number"
+          },
+          "typical_ratio": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "n_units",
+          "n_units_interval",
+          "n_units_pct",
+          "n_units_ratio",
+          "quantiles"
+        ],
+        "type": "object"
+      },
       "ForecastReport": {
         "properties": {
           "as_of": {
@@ -4969,7 +5023,7 @@
       "PreviousVariant": {
         "properties": {
           "overall": {
-            "$ref": "#/components/schemas/Group"
+            "$ref": "#/components/schemas/ScoreGroup"
           },
           "variant": {
             "type": "string"
@@ -5370,6 +5424,41 @@
         "required": [
           "p",
           "value"
+        ],
+        "type": "object"
+      },
+      "QuantileMetrics": {
+        "properties": {
+          "n_indeterminate": {
+            "type": "integer"
+          },
+          "n_units": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "observed_high_pct": {
+            "type": "number"
+          },
+          "observed_low_pct": {
+            "type": "number"
+          },
+          "observed_pct": {
+            "type": "number"
+          },
+          "p": {
+            "type": "number"
+          },
+          "pinball": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "n_indeterminate",
+          "n_units",
+          "name",
+          "p"
         ],
         "type": "object"
       },
@@ -6532,6 +6621,93 @@
           "merge_conflicts",
           "plan_revisions",
           "tasks_added_after_approval"
+        ],
+        "type": "object"
+      },
+      "ScoreGroup": {
+        "properties": {
+          "forecast": {
+            "$ref": "#/components/schemas/ForecastMetrics"
+          },
+          "key": {
+            "type": "string"
+          },
+          "low_sample": {
+            "type": "boolean"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ScoreStats"
+            },
+            "type": "object"
+          },
+          "n_errors": {
+            "type": "integer"
+          },
+          "n_excluded": {
+            "type": "integer"
+          },
+          "n_pending": {
+            "type": "integer"
+          },
+          "n_tasks": {
+            "type": "integer"
+          },
+          "n_trials": {
+            "type": "integer"
+          },
+          "n_units": {
+            "type": "integer"
+          },
+          "n_unknown": {
+            "type": "integer"
+          },
+          "scores": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ScoreStats"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "low_sample",
+          "metrics",
+          "n_errors",
+          "n_excluded",
+          "n_pending",
+          "n_tasks",
+          "n_trials",
+          "n_units",
+          "n_unknown",
+          "scores"
+        ],
+        "type": "object"
+      },
+      "ScoreStats": {
+        "properties": {
+          "mean": {
+            "type": "number"
+          },
+          "median": {
+            "type": "number"
+          },
+          "n": {
+            "type": "integer"
+          },
+          "n_units": {
+            "type": "integer"
+          },
+          "p85": {
+            "type": "number"
+          },
+          "sum": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "n",
+          "n_units",
+          "sum"
         ],
         "type": "object"
       },
@@ -8154,7 +8330,7 @@
           "by": {
             "additionalProperties": {
               "items": {
-                "$ref": "#/components/schemas/Group"
+                "$ref": "#/components/schemas/ScoreGroup"
               },
               "type": "array"
             },
@@ -8164,7 +8340,7 @@
             "type": "integer"
           },
           "overall": {
-            "$ref": "#/components/schemas/Group"
+            "$ref": "#/components/schemas/ScoreGroup"
           },
           "variant": {
             "type": "string"

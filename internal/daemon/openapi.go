@@ -3,6 +3,7 @@ package daemon
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -196,7 +197,18 @@ var timeType = reflect.TypeOf(time.Time{})
 
 type schemaGen struct {
 	defs map[string]any
+	// types is the Go type each schema name stands for, and collisions the names two different types
+	// asked for: the second would silently be described by the first's schema.
+	types      map[string]reflect.Type
+	collisions []string
 }
+
+func newSchemaGen() *schemaGen {
+	return &schemaGen{defs: map[string]any{}, types: map[string]reflect.Type{}}
+}
+
+// qualified is the type's package and name, for messages.
+func qualified(t reflect.Type) string { return t.PkgPath() + "." + t.Name() }
 
 func (g *schemaGen) schema(t reflect.Type) map[string]any {
 	for t.Kind() == reflect.Ptr {
@@ -233,7 +245,13 @@ func (g *schemaGen) schema(t reflect.Type) map[string]any {
 			pkg = pkg[strings.LastIndex(pkg, "/")+1:]
 			name = strings.ToUpper(pkg[:1]) + pkg[1:] + name
 		}
+		if other, taken := g.types[name]; taken && other != t {
+			if c := name + ": " + qualified(other) + " and " + qualified(t); !slices.Contains(g.collisions, c) {
+				g.collisions = append(g.collisions, c)
+			}
+		}
 		if _, done := g.defs[name]; !done {
+			g.types[name] = t
 			g.defs[name] = nil // placeholder against recursion
 			g.defs[name] = g.object(t)
 		}
@@ -289,7 +307,13 @@ func jsonContent(schema map[string]any) map[string]any {
 // OpenAPI is the HTTP contract the Mac app and the CLI share, generated from
 // the daemon's route table and the Go types behind the main routes.
 func OpenAPI() []byte {
-	gen := &schemaGen{defs: map[string]any{}}
+	raw, _ := buildOpenAPI()
+	return raw
+}
+
+// buildOpenAPI is the document and the schema names that two different Go types asked for.
+func buildOpenAPI() (raw []byte, collisions []string) {
+	gen := newSchemaGen()
 	gen.defs["ErrorBody"] = gen.object(reflect.TypeOf(ErrorBody{}))
 	known := shapes()
 	pm := map[string]map[string]any{}
@@ -347,6 +371,6 @@ func OpenAPI() []byte {
 		"paths":      pm,
 		"components": map[string]any{"schemas": gen.defs},
 	}
-	raw, _ := json.MarshalIndent(spec, "", "  ")
-	return raw
+	raw, _ = json.MarshalIndent(spec, "", "  ")
+	return raw, gen.collisions
 }

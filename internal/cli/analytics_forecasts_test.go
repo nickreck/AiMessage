@@ -22,30 +22,30 @@ import (
 func f64(v float64) *float64 { return &v }
 
 // hitStats are the stats of a 0-or-1 score that was 1 for hit of n requests.
-func hitStats(hit, n int) kit.Stats {
-	return kit.Stats{Mean: f64(float64(hit) / float64(n)), N: n, NUnits: n}
+func hitStats(hit, n int) kit.ScoreStats {
+	return kit.ScoreStats{Mean: f64(float64(hit) / float64(n)), N: n, NUnits: n}
 }
 
 // costTarget is a cost report in which requests cost 1.4 times their estimate (a typical ratio of
 // estimate over actual of 1/1.4) and 7 of 12 landed inside the range.
 func costTarget(target, variant string, units int, lowSample bool) kit.TargetReport {
-	g := kit.Group{NUnits: units, LowSample: lowSample,
-		Forecast: &kit.Forecast{TypicalRatio: f64(1 / 1.4), NUnitsRatio: units},
-		Scores:   map[string]kit.Stats{"interval_hit": hitStats(7, units)}}
+	g := kit.ScoreGroup{NUnits: units, LowSample: lowSample,
+		Forecast: &kit.ForecastMetrics{TypicalRatio: f64(1 / 1.4), NUnitsRatio: units},
+		Scores:   map[string]kit.ScoreStats{"interval_hit": hitStats(7, units)}}
 	return kit.TargetReport{Target: target, Report: kit.Report{Variants: []kit.VariantReport{{Variant: variant, Overall: g}}}}
 }
 
 func finishTarget() kit.TargetReport {
-	horizon := []kit.Group{
-		{Key: "planning", Forecast: &kit.Forecast{NUnits: 11, MAE: f64(2 * 86400)}},
-		{Key: "awaiting_approval", Forecast: &kit.Forecast{NUnits: 0}},
-		{Key: "building_late", Forecast: &kit.Forecast{NUnits: 4, MAE: f64(3 * 3600)}},
+	horizon := []kit.ScoreGroup{
+		{Key: "planning", Forecast: &kit.ForecastMetrics{NUnits: 11, MAE: f64(2 * 86400)}},
+		{Key: "awaiting_approval", Forecast: &kit.ForecastMetrics{NUnits: 0}},
+		{Key: "building_late", Forecast: &kit.ForecastMetrics{NUnits: 4, MAE: f64(3 * 3600)}},
 	}
-	g := kit.Group{NUnits: 11, Forecast: &kit.Forecast{NUnits: 11, Bias: f64(86400), MAE: f64(1.5 * 86400)},
-		Scores: map[string]kit.Stats{"q50_hit": hitStats(6, 11), "q85_hit": hitStats(9, 11)}}
+	g := kit.ScoreGroup{NUnits: 11, Forecast: &kit.ForecastMetrics{NUnits: 11, Bias: f64(86400), MAE: f64(1.5 * 86400)},
+		Scores: map[string]kit.ScoreStats{"q50_hit": hitStats(6, 11), "q85_hit": hitStats(9, 11)}}
 	return kit.TargetReport{Target: "remaining_sec", Report: kit.Report{
 		Variants: []kit.VariantReport{
-			{Variant: "delivery.expected_finish@1", Overall: g, By: map[string][]kit.Group{"horizon": horizon}},
+			{Variant: "delivery.expected_finish@1", Overall: g, By: map[string][]kit.ScoreGroup{"horizon": horizon}},
 			{Variant: "delivery.remaining@2", Overall: g},
 		},
 		Comparisons: []kit.Comparison{

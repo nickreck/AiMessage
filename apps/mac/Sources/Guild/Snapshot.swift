@@ -182,13 +182,13 @@ enum Snapshot {
         let request = FixturePageRequest(id, pieceIDs: SnapshotFixture.pieceIDs)
         SnapshotFixture.page = request?.page ?? .overview
         SnapshotFixture.pullRequestVariant = request?.variant ?? ""
-        SnapshotFixture.qualityEmpty = id.hasSuffix(":empty")
+        SnapshotFixture.emptyPeriod = id.hasSuffix(":empty")
         defer {
             SnapshotFixture.page = .overview
             SnapshotFixture.useFixtures = false
             SnapshotFixture.openAll = false
             SnapshotFixture.openChat = false
-            SnapshotFixture.qualityEmpty = false
+            SnapshotFixture.emptyPeriod = false
         }
         let model = AppModel.shared
         let width = want?.width ?? 1000, height = want?.height ?? 1600
