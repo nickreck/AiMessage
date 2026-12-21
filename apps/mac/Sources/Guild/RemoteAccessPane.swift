@@ -9,6 +9,7 @@ struct RemoteAccessPane: View {
     @ObservedObject private var remote = RemoteAccessPane.controller
     @State private var port = ""
     @State private var newLogin = ""
+    @State private var showDetails = false
 
     @MainActor static let controller = RemoteAccessController(transport: AppModel.shared.client)
 
@@ -28,10 +29,13 @@ struct RemoteAccessPane: View {
             ErrorLine(text: remote.error).frame(maxWidth: .infinity, alignment: .leading).padding([.horizontal, .bottom])
         }
         .task {
+            // The status is already there when the pane opens again, so no change would fill the field.
+            port = remote.portText
             await remote.load()
+            port = remote.portText
             remote.startWatching()
         }
-        .onChange(of: status?.port) { _, new in port = new.map(String.init) ?? "" }
+        .onChange(of: status?.port) { _, _ in port = remote.portText }
     }
 
     // MARK: Access
@@ -42,15 +46,19 @@ struct RemoteAccessPane: View {
                 get: { enabled },
                 set: { on in Task { await remote.setEnabled(on) } }
             ))
-            HStack {
-                TextField("Port", text: $port, prompt: Text("7787"))
-                    .frame(maxWidth: 220)
-                    .onSubmit(applyPort)
-                Button("Apply", action: applyPort).disabled(Int(port) == nil || Int(port) == status?.port)
-            }
             statusLine
+            DisclosureGroup("Connection details", isExpanded: $showDetails) {
+                HStack {
+                    TextField("Port", text: $port, prompt: Text("7787"))
+                        .frame(maxWidth: 220)
+                        .onSubmit(applyPort)
+                    Button("Apply", action: applyPort).disabled(Int(port) == nil || Int(port) == status?.port)
+                }
+                Text("Change this only if another program already uses the port. Phones find your Mac on it.")
+                    .font(AppFont.meta).foregroundStyle(.secondary)
+            }
         } header: { Text("Remote access") } footer: {
-            Text("Off unless you turn it on. A phone you pair can see your work, answer questions and start work from your home network or over Tailscale. It must be paired with this Mac and signed in to an allowed GitHub account.")
+            Text("Off unless you turn it on. A phone you pair can see your work, answer questions and start work. Works on the same Wi-Fi, or anywhere with a private network such as Tailscale. The phone must be paired with this Mac and signed in to an allowed GitHub account.")
         }
     }
 
@@ -59,7 +67,7 @@ struct RemoteAccessPane: View {
             if !status.listenError.isEmpty {
                 ErrorLine(text: status.listenError)
             } else if status.listening {
-                Label("On. Phones can connect on port \(status.port).", systemImage: "checkmark.circle.fill")
+                Label("On. Paired phones can connect.", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
             } else {
                 Label("Starting…", systemImage: "hourglass").foregroundStyle(.secondary)

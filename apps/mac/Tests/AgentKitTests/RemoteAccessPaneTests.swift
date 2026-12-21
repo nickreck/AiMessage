@@ -40,6 +40,8 @@ private final class FakeRemoteDaemon: DaemonTransport, @unchecked Sendable {
     /// The JSON body of the last call to a route.
     func body(_ route: String) -> [String: Any] { state.withLock { $0.bodies[route] ?? [:] } }
 
+    /// Turns remote access off without the controller asking, as another window or a restart would.
+    func stopListening() { state.withLock { $0.enabled = false } }
     func setGHLogin(_ login: String?) { state.withLock { $0.ghLogin = login } }
     func setExpiresIn(_ seconds: TimeInterval) { state.withLock { $0.expiresIn = seconds } }
     func addDevice(id: String, name: String, login: String, lastSeen: String = "") {
@@ -204,6 +206,41 @@ final class RemoteAccessPaneTests: XCTestCase {
         XCTAssertEqual(remote.status?.allowedLogins, ["owner", "teammate"])
     }
 
+    func testAddingAnAccountBeforeTheStatusIsLoadedLoadsItFirstAndKeepsTheDefault() async {
+        let (remote, daemon) = make()
+        await remote.addLogin("teammate")
+        XCTAssertEqual(daemon.body("POST /v1/remote")["github_logins"] as? [String], ["owner", "teammate"])
+    }
+
+    func testAddingAnAccountWhenTheStatusCannotBeLoadedSendsNothing() async {
+        struct Down: DaemonTransport {
+            func call(_ method: String, _ path: String, _ body: Any?) async throws -> Data { throw DaemonError.connect("no daemon") }
+            func events() -> AsyncStream<Data> { AsyncStream { _ in } }
+        }
+        let remote = RemoteAccessController(transport: Down())
+        await remote.addLogin("teammate")
+        XCTAssertEqual(remote.error, "no daemon")
+        XCTAssertNil(remote.status)
+    }
+
+    func testTheLastAllowedAccountCannotBeRemoved() async {
+        let (remote, daemon) = make()
+        await remote.load()
+        await remote.removeLogin("owner")
+        XCTAssertEqual(remote.error, "At least one GitHub account has to stay allowed.")
+        XCTAssertFalse(daemon.calls.contains("POST /v1/remote"))
+        XCTAssertEqual(remote.status?.allowedLogins, ["owner"])
+    }
+
+    func testThePortFieldTextFollowsTheStatus() async {
+        let (remote, _) = make()
+        XCTAssertEqual(remote.portText, "")
+        await remote.load()
+        XCTAssertEqual(remote.portText, "7787")
+        await remote.setPort(9000)
+        XCTAssertEqual(remote.portText, "9000")
+    }
+
     func testAddingAnAccountAlreadyAllowedOrEmptyChangesNothing() async {
         let (remote, daemon) = make()
         await remote.load()
@@ -261,6 +298,16 @@ final class RemoteAccessPaneTests: XCTestCase {
         await remote.setEnabled(true)
         await remote.makePairing()
         await remote.setEnabled(false)
+        XCTAssertNil(remote.pairing)
+    }
+
+    func testAStatusThatSaysItIsNotListeningDropsTheCode() async {
+        let (remote, daemon) = make()
+        await remote.setEnabled(true)
+        await remote.makePairing()
+        XCTAssertNotNil(remote.pairing)
+        daemon.stopListening()
+        await remote.load()
         XCTAssertNil(remote.pairing)
     }
 

@@ -26,6 +26,9 @@ public final class RemoteAccessController: ObservableObject {
         self.now = now
     }
 
+    /// The port as the pane's field shows it: the daemon's port, or empty before the status is loaded.
+    public var portText: String { status.map { String($0.port) } ?? "" }
+
     // MARK: Reading
 
     /// Reads the status and the paired phones. A failure is shown as the error.
@@ -100,14 +103,21 @@ public final class RemoteAccessController: ObservableObject {
     /// account that was only allowed by default (the Mac's own) is kept.
     public func addLogin(_ login: String) async {
         let login = login.trimmingCharacters(in: .whitespacesAndNewlines)
-        let current = status?.allowedLogins ?? []
+        // Without the current list the new one would drop the default account.
+        if status == nil { await load() }
+        guard let current = status?.allowedLogins else { return }
         guard !login.isEmpty, !current.contains(where: { $0.caseInsensitiveCompare(login) == .orderedSame }) else { return }
         await update(["github_logins": current + [login]])
     }
 
-    /// Stops one GitHub account from using a paired phone. With none left the daemon allows the Mac's own account.
+    /// Stops one GitHub account from using a paired phone. The last one stays: with none listed the
+    /// daemon would fall back to the Mac's own account, which is not what the person asked for.
     public func removeLogin(_ login: String) async {
         let rest = (status?.allowedLogins ?? []).filter { $0.caseInsensitiveCompare(login) != .orderedSame }
+        guard !rest.isEmpty else {
+            error = "At least one GitHub account has to stay allowed."
+            return
+        }
         await update(["github_logins": rest])
     }
 
