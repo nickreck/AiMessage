@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nickreck/guild/internal/events"
@@ -118,15 +119,21 @@ func (s *Server) matchIssue(ctx context.Context, id string) {
 		slog.Warn("updating a to-do's GitHub issue", "todo", id, "issue", td.IssueNumber, "want", want, "err", err)
 		return
 	}
-	// Read the to-do again so an edit made while gh ran is kept. If it was finished or reopened
-	// meanwhile, that change queued its own matchIssue, which sees the state recorded here.
+	// Read the to-do again so an edit made while gh ran is kept.
 	now, ok, err := s.findTodo(id)
 	if err != nil || !ok || now.IssueNumber != td.IssueNumber {
 		return
 	}
 	now.IssueState = want
-	if s.store.SaveTodo(now) == nil {
-		s.bus.Publish(events.Event{Type: "todos", Data: map[string]string{"id": id}})
+	if err := s.store.SaveTodo(now); err != nil {
+		slog.Warn("recording a to-do's GitHub issue state; GitHub already has it", "todo", id, "issue", td.IssueNumber, "state", want, "err", err)
+		return
+	}
+	s.bus.Publish(events.Event{Type: "todos", Data: map[string]string{"id": id}})
+	// A finish or reopen saved while gh ran saw the old state, which matched it, so it queued
+	// nothing: match the issue to the to-do again, after this run lets go of issueMu.
+	if issueStateFor(now.Done) != want {
+		s.issueTasks.run(func(ctx context.Context) { s.matchIssue(ctx, id) })
 	}
 }
 
@@ -165,7 +172,16 @@ func withIssueRefs(body string, numbers []int) string {
 	return strings.TrimRight(body, "\n") + "\n\n" + strings.Join(refs, "\n")
 }
 
-// namesIssue reports whether text mentions #n (and not merely a longer number such as #n0).
+// issueRef is a reference to an issue of the same repository: #N on its own, not part of a
+// longer word or of another repository's reference (owner/repo#N).
+var issueRef = regexp.MustCompile(`(?:^|[^\w/])#(\d+)\b`)
+
+// namesIssue reports whether text refers to issue n of the same repository.
 func namesIssue(text string, n int) bool {
-	return regexp.MustCompile(fmt.Sprintf(`#%d\b`, n)).MatchString(text)
+	for _, m := range issueRef.FindAllStringSubmatch(text, -1) {
+		if got, err := strconv.Atoi(m[1]); err == nil && got == n {
+			return true
+		}
+	}
+	return false
 }

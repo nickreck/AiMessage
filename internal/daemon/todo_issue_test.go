@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/github"
@@ -26,6 +27,11 @@ type fakeIssueGH struct {
 	states    []string // "close N" or "reopen N"
 	createErr error
 	stateErr  error
+	// onCreate, when set, runs before createIssue returns its issue.
+	onCreate func()
+	// hold, when set, makes the next setIssueState call record itself, send on entered and wait
+	// on hold before it returns.
+	hold, entered chan struct{}
 }
 
 // stubIssueGH replaces the GitHub issue writes for this test. Its cleanup waits for srv's
@@ -42,17 +48,26 @@ func stubIssueGH(t *testing.T, srv *Server) *fakeIssueGH {
 		}
 		f.creates = append(f.creates, dir+"|"+title+"|"+body)
 		n := 40 + len(f.creates)
+		if f.onCreate != nil {
+			f.onCreate()
+		}
 		return github.Issue{Number: n, Title: title, Body: body, URL: fmt.Sprintf("https://github.com/o/r/issues/%d", n), State: "OPEN"}, nil
 	}
 	setIssueState = func(dir string, number int, open bool) error {
-		f.mu.Lock()
-		defer f.mu.Unlock()
 		verb := "close"
 		if open {
 			verb = "reopen"
 		}
+		f.mu.Lock()
 		f.states = append(f.states, fmt.Sprintf("%s %d", verb, number))
-		return f.stateErr
+		hold, entered, err := f.hold, f.entered, f.stateErr
+		f.hold, f.entered = nil, nil
+		f.mu.Unlock()
+		if hold != nil {
+			entered <- struct{}{}
+			<-hold
+		}
+		return err
 	}
 	t.Cleanup(func() {
 		srv.issueTasks.stop()
@@ -173,6 +188,23 @@ func TestCreatingAnIssueGitHubRefusesLeavesTheTodoAlone(t *testing.T) {
 	}
 }
 
+func TestATodoDeletedWhileItsIssueIsCreatedSaysWhichIssue(t *testing.T) {
+	h := newHarness(t)
+	gh := stubIssueGH(t, h.srv)
+	addIssueRepo(t, h)
+	var td store.Todo
+	h.want(200, "POST", "/v1/todos", store.Todo{Title: "Fix the login", Repo: "proj"}, &td)
+	gh.onCreate = func() {
+		if err := h.srv.store.DeleteTodo(td.ID); err != nil {
+			t.Error(err)
+		}
+	}
+	h.want(404, "POST", "/v1/todos/"+td.ID+"/issue", nil, nil)
+	if !strings.Contains(h.lastBody, "#41") || !strings.Contains(h.lastBody, "https://github.com/o/r/issues/41") {
+		t.Fatalf("the reply must name the new issue: %s", h.lastBody)
+	}
+}
+
 func TestFinishingATodoClosesItsIssueAndReopeningReopensIt(t *testing.T) {
 	h := newHarness(t)
 	gh := stubIssueGH(t, h.srv)
@@ -190,6 +222,39 @@ func TestFinishingATodoClosesItsIssueAndReopeningReopensIt(t *testing.T) {
 	h.srv.issueTasks.stop() // every queued change has run
 	if _, states := gh.calls(); !slices.Equal(states, []string{"close 41", "reopen 41"}) {
 		t.Fatalf("got %q", states)
+	}
+}
+
+// A reopen saved while the close is still at GitHub sees issue_state OPEN, which matches it, so
+// it queues nothing; the close must notice the to-do moved on and reopen the issue.
+func TestReopeningWhileTheIssueClosesReopensIt(t *testing.T) {
+	h := newHarness(t)
+	gh := stubIssueGH(t, h.srv)
+	addIssueRepo(t, h)
+	td := linkedTodo(t, h)
+	hold, entered := make(chan struct{}), make(chan struct{})
+	gh.mu.Lock()
+	gh.hold, gh.entered = hold, entered
+	gh.mu.Unlock()
+
+	h.want(200, "POST", "/v1/todos/"+td.ID, map[string]any{"done": true}, nil)
+	select {
+	case <-entered:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the issue was never closed")
+	}
+	h.want(200, "POST", "/v1/todos/"+td.ID, map[string]any{"done": false}, nil)
+	close(hold)
+	waitFor(t, "the issue reopened", func() bool {
+		_, states := gh.calls()
+		return slices.Equal(states, []string{"close 41", "reopen 41"}) && h.todoNow(td.ID).IssueState == "OPEN"
+	})
+	h.srv.issueTasks.stop()
+	if _, states := gh.calls(); !slices.Equal(states, []string{"close 41", "reopen 41"}) {
+		t.Fatalf("got %q", states)
+	}
+	if v := h.todoNow(td.ID); v.Done || v.IssueState != "OPEN" {
+		t.Fatalf("%+v", v)
 	}
 }
 
@@ -453,7 +518,11 @@ func TestWithIssueRefs(t *testing.T) {
 		{"", []int{7}, "Closes #7"},
 		{"  \n", []int{7}, "Closes #7"},
 		{"Fixes #7", []int{7}, "Fixes #7"},
-		{"See o/r#7.", []int{7}, "See o/r#7."},
+		{"#7 is fixed", []int{7}, "#7 is fixed"},
+		{"Fixes (#7).", []int{7}, "Fixes (#7)."},
+		{"Fixes #8, #7", []int{7}, "Fixes #8, #7"},
+		{"See o/r#7.", []int{7}, "See o/r#7.\n\nCloses #7"},
+		{"abc#7", []int{7}, "abc#7\n\nCloses #7"},
 		{"Part of #70", []int{7}, "Part of #70\n\nCloses #7"},
 		{"Adds X.", []int{7, 7}, "Adds X.\n\nCloses #7"},
 	}
