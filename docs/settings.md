@@ -81,6 +81,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `switch_summary` | bool | `true` | Draft a handoff summary when a session changes agent |
 | `memory_enabled` | bool | `true` | Give new sessions memory context. Setup with `--no-memory` sets it to false |
 | `grok_no_builtin_memory` | bool | `false` | Start Grok with `--no-memory` so only Guild memory is used |
+| `evalkit_command` | text, a command line | empty (the copy built into Guild, run with `python3`) | The command that runs [evalkit](analytics.md#forecast-accuracy) for `guild analytics forecasts`, for example `/opt/venv/bin/evalkit`. Words are separated by spaces and quoting is not understood; use a wrapper script for a path with spaces. Guild appends `eval SUITE --out DIR` to it |
 | `issue_repo` | text, `owner/name` | `nickreck/Guild` | GitHub repo that `issue` files into |
 | `active_scheme` | text | `system` | Color scheme name |
 | `schemes` | list of schemes | `system`, `day`, `night`, `auburn`, `falcons`, `nordic` | Color schemes, see below |

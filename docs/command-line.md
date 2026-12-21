@@ -86,6 +86,11 @@ Insight
                                    business report: requests, dollars and hours
   guild analytics delivery [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
                                    delivery report: what is in flight, stuck and on whom
+  guild analytics forecasts [--day|--week|--month|--quarter|--year] [-p N] [--run ID] [--csv|--json]
+                                   how close cost and finish-date forecasts came (needs python3 3.9+)
+  guild analytics backtest [--from DATE --to DATE] [--predictor NAME ...] [--json]
+  guild analytics backtest --list [--json] | --run ID [--json]
+                                   replay history with the forecasters, list or show saved backtests
   guild timesheet               alias of analytics (Hours view)
   guild meetings ls|import FILE|clear
   guild memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
@@ -160,7 +165,7 @@ A first word that is not a command runs the prompt once in this terminal, in the
 
 ## Insight
 
-`usage` and its alias `budget` print the month. `analytics` and `timesheet` are in [Analytics](analytics.md). Every analytics command (`analytics`, `explore`, `report`, `delivery`) takes the window `--day`, `--week`, `--month` (the default), `--quarter` or `--year`, and `-p N` goes N windows back; `--csv` prints the raw Hours CSV. `memory` is in [Memory](memory.md); `memory unwire` removes only Guild's hooks. `prompts` keeps saved prompts (`add NAME TEXT`), and `todos` (alias `todo`) keeps to-dos for the current repo (`--repo NAME` picks another, `--all` lists every repo's, and linking a session to a to-do with no repo adopts the session's): open ones sort by priority (`pri ID 0-3`), finished ones sink to the bottom. `todos run ID` starts a session on the to-do's prompt (or its title and notes) and links it; `ls` then shows that session's status, last commit and pull request, and the to-do finishes itself when the pull request merges. `link` attaches an existing session. Tags categorize to-dos like PR labels: `add --tag NAME TEXT`, `tag ID NAME` (or `-NAME` to remove), `tags` lists the ones in use, and `--tag NAME ls` filters. `ls` lists pinned sessions first (`pin`/`unpin`), then sessions needing you (approval, waiting, working), each newest prompt first.
+`usage` and its alias `budget` print the month. `analytics` and `timesheet` are in [Analytics](analytics.md). Every analytics command (`analytics`, `explore`, `report`, `delivery`, `forecasts`) takes the window `--day`, `--week`, `--month` (the default), `--quarter` or `--year`, and `-p N` goes N windows back; `--csv` prints the raw Hours CSV. `memory` is in [Memory](memory.md); `memory unwire` removes only Guild's hooks. `prompts` keeps saved prompts (`add NAME TEXT`), and `todos` (alias `todo`) keeps to-dos for the current repo (`--repo NAME` picks another, `--all` lists every repo's, and linking a session to a to-do with no repo adopts the session's): open ones sort by priority (`pri ID 0-3`), finished ones sink to the bottom. `todos run ID` starts a session on the to-do's prompt (or its title and notes) and links it; `ls` then shows that session's status, last commit and pull request, and the to-do finishes itself when the pull request merges. `link` attaches an existing session. Tags categorize to-dos like PR labels: `add --tag NAME TEXT`, `tag ID NAME` (or `-NAME` to remove), `tags` lists the ones in use, and `--tag NAME ls` filters. `ls` lists pinned sessions first (`pin`/`unpin`), then sessions needing you (approval, waiting, working), each newest prompt first.
 
 `skill` keeps the [skill library](skills.md): `list`, `add ID NAME`, `import PATH` (a skill folder, a folder of skills, a plugin folder or a .zip), `rm ID`, `secret set ID NAME` (the value is read from standard input, never from an argument) and `secret rm ID NAME`.
 

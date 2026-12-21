@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evalkit/suite.json",
+  "title": "Suite",
+  "description": "A suite configuration (suite.json). File paths are relative to the suite file.",
+  "schema_version": 1,
+  "type": "object",
+  "required": ["name", "tasks", "graders"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": 1},
+    "name": {"type": "string", "minLength": 1},
+    "description": {"type": "string"},
+    "tasks": {"type": "string", "minLength": 1},
+    "trials": {"type": "string", "minLength": 1},
+    "references": {"type": "string", "minLength": 1},
+    "variants": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "command"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "command": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+          "env": {"type": "object", "additionalProperties": {"type": "string"}},
+          "timeout_sec": {"type": "number", "exclusiveMinimum": 0}
+        }
+      }
+    },
+    "trials_per_task": {"type": "integer", "minimum": 1},
+    "graders": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "type": {"type": "string", "minLength": 1},
+          "name": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "pass": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {"enum": ["all", "weighted", "none"]},
+        "threshold": {"type": "number", "minimum": 0, "maximum": 1},
+        "weights": {"type": "object", "additionalProperties": {"type": "number", "minimum": 0}}
+      }
+    },
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_units": {"type": "integer", "minimum": 1},
+        "pct_floor": {"type": "number", "minimum": 0},
+        "segments": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "k": {"type": "array", "items": {"type": "integer", "minimum": 1}},
+        "where": {
+          "type": "object",
+          "additionalProperties": {"type": "array", "minItems": 1, "items": {"type": "string"}}
+        },
+        "pair_by": {"type": "string", "minLength": 1},
+        "compare": {
+          "type": "array",
+          "items": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "string", "minLength": 1}}
+        },
+        "compare_metrics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["better"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {"type": "string", "minLength": 1},
+              "source": {"enum": ["score", "metric", "pass"]},
+              "better": {"enum": ["lower", "higher"]}
+            }
+          }
+        }
+      }
+    }
+  }
+}

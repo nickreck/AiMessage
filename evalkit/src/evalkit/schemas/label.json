@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evalkit/label.json",
+  "title": "Label",
+  "description": "A human verdict on a trial, imported with `evalkit labels import`. It becomes a score of kind human; grader defaults to \"human\". name is the dimension being labelled (for a rubric, the dimension's name).",
+  "schema_version": 1,
+  "type": "object",
+  "required": ["trial_id", "name"],
+  "additionalProperties": false,
+  "properties": {
+    "trial_id": {"type": "string", "minLength": 1},
+    "name": {"type": "string", "minLength": 1},
+    "grader": {"type": "string", "minLength": 1},
+    "value": {"type": ["number", "null"]},
+    "passed": {"type": ["boolean", "null"]},
+    "label": {"type": ["string", "null"]},
+    "detail": {"type": "object"}
+  }
+}
