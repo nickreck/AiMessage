@@ -2784,6 +2784,15 @@
           "est_low_usd": {
             "type": "number"
           },
+          "estimate_p50_sec": {
+            "type": "integer"
+          },
+          "estimate_p85_sec": {
+            "type": "integer"
+          },
+          "estimate_time_basis": {
+            "type": "string"
+          },
           "max_piece_grade": {
             "type": "integer"
           },
@@ -2825,6 +2834,8 @@
           "est_high_usd",
           "est_low_micros",
           "est_low_usd",
+          "estimate_p50_sec",
+          "estimate_p85_sec",
           "max_piece_grade",
           "pieces",
           "plan_grade",
