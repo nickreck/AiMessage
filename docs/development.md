@@ -20,7 +20,7 @@
 | `internal/ipc`, `internal/frames`, `internal/client`, `internal/events` | Socket, attach frames, daemon client, event bus |
 | `apps/mac` | SwiftUI app: `Guild` (UI) and `AgentKit` (client, JSON, logic), with tests |
 | `api/openapi.json` | Checked-in API contract |
-| `scripts` | `build-mac-app.sh`, `smoke-test.sh`, `install-preview.sh`, `demo-env.sh`, `check-versions.sh`, `bump-version.sh`, `release-decide.sh`, `fetch-onnxruntime.sh` |
+| `scripts` | `build-mac-app.sh`, `smoke-test.sh`, `install-preview.sh`, `demo-env.sh`, `check-versions.sh`, `bump-version.sh`, `release-decide.sh`, `fetch-onnxruntime.sh`, and `record/` for the GIF walkthroughs |
 | `Casks/guild.rb` | The Homebrew cask |
 
 ## Build and test
@@ -136,6 +136,60 @@ The work page, the start box and the request page are mostly checked by unit tes
 ## Help text and docs
 
 The command list lives in the `helpText` constant in `internal/cli/cli.go`; [Command line](command-line.md) embeds it. When you change one, change the other. A change in behavior should update the matching guide in this folder.
+
+## Recording the GIF walkthroughs
+
+The GIFs in `assets/` show the app as it is today. When a change alters a screen that a GIF shows, record that GIF again in the same pull request.
+
+| GIF | Shows | Embedded in |
+| --- | --- | --- |
+| `work.gif` | The work page (Needs me first, the cards and their progress rings), its filters and list view, the three ways to start (New commission, Quick errand, Mend a PR), and a plan approved from its notification | README, [Tour](tour.md) |
+| `commission.gif` | A commission from the request to the plan approval, then its progress, agents and spend on the request page | README, [Tour](tour.md), [Structured work](work.md), the landing page |
+| `errand.gif` | The Quick errand panel, then the errand's chat while the agent works | [Tour](tour.md), [Sessions](sessions.md), the landing page |
+| `analytics.gif` | Every Analytics tab, from Overview to Explore | [Tour](tour.md), [Analytics](analytics.md), the landing page |
+| `audience.gif` | Settings, General: switching from Engineer to Domain expert hides every key hint | [Tour](tour.md), [Settings](settings.md) |
+
+There is no GIF of a pull request page: the demo repositories are local only, and no demo may create a GitHub repository, push or open a pull request. Don't film the rubric settings.
+
+### What it may cost
+
+Real agents run for `commission.gif` and `errand.gif`; `work.gif` and `analytics.gif` are recorded after them, so their cards and numbers are real. Use Haiku for every agent, a budget of $1 per commission (set before it starts), at most 3 commissions and 3 errands, and tiny tasks: at most $3 in all. The December 2026 recording used 2 commissions and 2 errands and cost $0.14 by `guild usage`. Say the total in the pull request.
+
+### Keeping demo agents off your machine
+
+A demo agent works in a throwaway folder, but its shell is still your Mac. When the first recording asked for a JavaScript test and `node` was missing, the builder ran `brew install node` into the real Homebrew. So:
+
+- Give the agents a PATH with only `claude` and the system tools. `scripts/demo-env.sh real` does this, and writes shell profiles in the demo HOME, because a login shell gets `/opt/homebrew/bin` back from `path_helper`.
+- End every demo prompt with "Do not install anything. Do not use a package manager. Do not push or open pull requests."
+- Pick tasks that need no tools: Markdown or plain text edits.
+
+### Setting up
+
+1. Build the app from your branch: `scripts/build-mac-app.sh` (`GUILD_NO_ONNX=1` is fine).
+2. Start the demo: `scripts/demo-env.sh up "$PWD/dist/Guild.app"`. It makes its own HOME and `GUILD_HOME` under `/tmp/ac-demo`, three small local repositories and three stand-in errands, and prints the environment to use. Your real `~/.guild`, `~/.claude` and `~/.grok` are never used. The stand-in `claude` is enough for `audience.gif`.
+3. For real agents, sign in once inside the demo: `HOME=/tmp/ac-demo/home claude auth login`. This is a separate login stored in the demo folder; never copy credentials or API keys into it. Then run `scripts/demo-env.sh real "$PWD/dist/Guild.app"`. It restarts the demo daemon on the real `claude`, sets Haiku for every agent and a $1 budget per commission, and restricts the agents' PATH (see above).
+4. Open the app in the environment the last command printed (paste its `export` line), with `dist/Guild.app/Contents/MacOS/Guild &`. Run the recording tools from another shell: that PATH has no `screencapture`. Make the app's window 1180 by 740 points, so the text stays readable at 880 pixels wide. The Quick errand panel keeps its own model choice; set it to Haiku before the first errand.
+
+The terminal you record from needs Screen Recording and Accessibility (System Settings, Privacy & Security). If `screencapture` or the clicks fail with a permission error, grant them and restart the terminal; never record in your real environment instead.
+
+### Recording
+
+The helpers are in `scripts/record/`. Build the two Swift tools once:
+
+```bash
+swiftc -O scripts/record/winid.swift -o /tmp/winid    # winid PID: window id, x, y, width, height
+swiftc -O scripts/record/click.swift -o /tmp/click    # click X Y [right] | click X Y scroll LINES
+```
+
+1. Find the window: `/tmp/winid <app pid>` prints each window of the process, largest first.
+2. Start the capture: `scripts/record/capture.sh <window id> frames/work &` screenshots one window about three times a second. Pass `x,y,w,h` instead of a window id to capture a screen rectangle, which also catches sheets and the Settings window on top of the app.
+3. Drive the app. Keys go through System Events (`osascript -e 'tell application "System Events" to key code 43 using {command down}'`), after making the demo process frontmost by its pid, never by name: your real Guild may be running too. Clicks go through `/tmp/click` at screen points (a screenshot pixel divided by 2, plus the window origin). Wait 2 seconds after a sheet opens before typing, or the text is lost. Never click a menu item blind; a missed menu click can hit Quit.
+4. Stop the capture (`kill %1`). Look at the frames and move out any that show something you don't want in the GIF.
+5. Make the GIF: `python3 scripts/record/make-gif.py assets/work.gif frames/work [more folders]`. It needs Pillow. It plays the folders in order, merges near-identical frames, holds a still frame at most 2.5 seconds, scales to 880 pixels wide and uses 128 colours. Keep each GIF under 2 MB.
+
+### Afterwards
+
+Cancel the demo commissions (`guild work cancel` in the printed environment), then run `scripts/demo-env.sh down`. It stops the daemon, signs the demo `claude` out and deletes `/tmp/ac-demo`. Check that no demo process is left (`pgrep -fl ac-demo`).
 
 ## CI
 

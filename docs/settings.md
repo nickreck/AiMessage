@@ -95,6 +95,10 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 
 Validation: `tool` must be `auto`, `claude` or `grok`; `session_view` must be `chat` or `terminal`; `embedder` must be `auto`, `hash` or `onnx`; `tools` may only hold `claude` and `grok`; budgets and `timesheet_idle_min` cannot be negative. A budget of 0 means no limit.
 
+The `audience` setting in Settings, General, How you work:
+
+![Settings, General: switching from Engineer to Domain expert hides the key hints](https://raw.githubusercontent.com/nickreck/Guild/master/assets/audience.gif)
+
 ## Color schemes
 
 A scheme has a name and six colors written `#RRGGBB`: `background`, `foreground`, `accent`, `warning`, `danger` and `muted`. The scheme colors the whole window (session list, panels, sheets) and the terminal. `system` follows the macOS light or dark appearance and cannot be edited or deleted.
