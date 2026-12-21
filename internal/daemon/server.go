@@ -134,7 +134,7 @@ func Run() error {
 	}
 	srv.ln = ln
 	if err := migrateRubrics(st); err != nil { // before anything is served or created
-		slog.Error("rubrics: moving the old rubric settings into files failed; the settings are kept and the next start tries again", "err", err)
+		slog.Error("rubrics: migrating the old rubric settings into files", "err", err)
 	}
 	if err := srv.sess.Restore(); err != nil {
 		slog.Warn("restoring sessions", "err", err)

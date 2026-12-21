@@ -194,6 +194,9 @@ func List(use string) ([]File, error) {
 		if err != nil {
 			continue
 		}
+		if info, err := e.Info(); err != nil || info.Size() > int64(kind.maxBytes()) {
+			continue // gone since the listing, or over the limit
+		}
 		f, err := readFile(dir, e.Name(), name, kind)
 		if err != nil {
 			slog.Warn("rubrics: skipping a file", "use", use, "file", e.Name(), "err", err)
@@ -219,9 +222,6 @@ func readFile(dir, file, name string, kind Kind) (File, error) {
 	st, err := os.Stat(path)
 	if err != nil {
 		return File{}, err
-	}
-	if st.Size() > int64(kind.maxBytes()) {
-		return File{}, fmt.Errorf("larger than %d KB", kind.maxBytes()>>10)
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
