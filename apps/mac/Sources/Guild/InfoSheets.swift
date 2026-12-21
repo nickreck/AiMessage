@@ -184,6 +184,7 @@ struct TodoSheet: View {
     @State private var sel: String?
     /// To-dos whose errand is being started; their run and plan actions are off until the call returns.
     @State private var starting: Set<String> = []
+    /// To-dos whose GitHub issue is being created; their button is off until the call returns.
     @State private var creatingIssue: Set<String> = []
     /// The to-do the errand chooser is open on.
     @State private var choosing: JSON?
