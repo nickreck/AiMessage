@@ -157,10 +157,22 @@ func TestCloudResultsAreKeptUntilDropped(t *testing.T) {
 	if got, ok, _ := s.CloudResult("c1"); !ok || got != `{"status":"done"}` {
 		t.Errorf("result %q %v", got, ok)
 	}
+	if started, err := s.CloudStarted("c1"); started || err != nil {
+		t.Fatalf("a command never marked is started: %v %v", started, err)
+	}
+	if err := s.MarkCloudStarted("c1"); err != nil {
+		t.Fatal(err)
+	}
+	if started, _ := s.CloudStarted("c1"); !started {
+		t.Error("the started marker is not kept")
+	}
 	if err := s.DropCloudResult("c1"); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, _ := s.CloudResult("c1"); ok {
 		t.Error("a dropped result is still kept")
+	}
+	if started, _ := s.CloudStarted("c1"); started {
+		t.Error("the started marker outlives the delivered result")
 	}
 }

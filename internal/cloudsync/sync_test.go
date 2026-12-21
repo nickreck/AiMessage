@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/nickreck/guild/internal/cloud/wire"
@@ -361,5 +364,85 @@ func TestWorkBodyThroughTheCloudKeepsItsQuestions(t *testing.T) {
 	}
 	if len(body.Questions) != 2 || body.Questions[0].Entry != 7 || body.Phase != work.PhaseImplementing {
 		t.Errorf("body %+v", body)
+	}
+}
+
+// resultSink is a cloud that only takes command results, and keeps them.
+type resultSink struct {
+	mu      sync.Mutex
+	results map[string]wire.CommandResult
+}
+
+func newResultSink(t *testing.T) (*resultSink, *client) {
+	t.Helper()
+	sink := &resultSink{results: map[string]wire.CommandResult{}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cid, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/v1/repos/acme/app/commands/"), "/result")
+		var res wire.CommandResult
+		if !ok || r.Method != http.MethodPost || json.NewDecoder(r.Body).Decode(&res) != nil {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		sink.mu.Lock()
+		sink.results[cid] = res
+		sink.mu.Unlock()
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	return sink, &client{base: srv.URL, http: srv.Client(), token: func(context.Context, string) (string, error) { return "t", nil }}
+}
+
+func (s *resultSink) result(cid string) (wire.CommandResult, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.results[cid]
+	return r, ok
+}
+
+func TestACommandRunsAtMostOnce(t *testing.T) {
+	w := newWorld(t)
+	a := w.newMac("alice")
+	a.local.set(appSlug, todo("t1", "mine"))
+	a.sync()
+	r := Repo{Name: "app", Path: a.app, Slug: appSlug}
+	machine := a.machine(t)
+	sink, c := newResultSink(t)
+	cmd := wire.Command{ID: "c1", Kind: wire.KindTodo, TargetID: "t1", Action: wire.ActionTodoUpdate, Args: json.RawMessage(`{"done":true}`)}
+
+	// The marker is down before the command runs.
+	a.local.result = func(wire.Command) (string, error) {
+		if started, _ := a.st.CloudStarted("c1"); !started {
+			t.Error("the command runs before it is marked started")
+		}
+		return "", nil
+	}
+	if err := a.answer(context.Background(), c, machine, r, cmd); err != nil {
+		t.Fatal(err)
+	}
+	if res, ok := sink.result("c1"); !ok || res.Status != wire.StatusDone || len(a.local.ran()) != 1 {
+		t.Fatalf("result %+v %v, ran %d", res, ok, len(a.local.ran()))
+	}
+	if started, _ := a.st.CloudStarted("c1"); started {
+		t.Error("the marker outlives the delivered result")
+	}
+
+	// The Mac stopped mid-run: the marker is there, the result is not. The replay does not run it.
+	if err := a.st.MarkCloudStarted("c2"); err != nil {
+		t.Fatal(err)
+	}
+	cmd.ID = "c2"
+	if err := a.answer(context.Background(), c, machine, r, cmd); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(a.local.ran()); n != 1 {
+		t.Errorf("the interrupted command ran again: %d runs", n)
+	}
+	res, ok := sink.result("c2")
+	if !ok || res.Status != wire.StatusFailed || res.Message != interruptedRun {
+		t.Errorf("the interrupted command reported %+v %v", res, ok)
+	}
+	if _, kept, _ := a.st.CloudResult("c2"); kept {
+		t.Error("the delivered result is still kept")
 	}
 }

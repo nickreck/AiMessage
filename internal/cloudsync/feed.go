@@ -239,28 +239,18 @@ func (a *Agent) handle(ctx context.Context, c *client, machine string, r Repo, e
 	return nil
 }
 
-// answer runs a command once and sends its result. The result is kept until the cloud has it, so
-// a command the feed replays after a lost reply gets the same result, not a second run.
+// interruptedRun is the result of a command that was running when the Mac stopped: it may or may
+// not have taken effect, so it is not run again.
+const interruptedRun = "the Mac restarted while running this command; check the item and try again"
+
+// answer runs a command at most once and sends its result. A marker saved before it runs, and the
+// result saved after, are kept until the cloud has the result: a command the feed replays after a
+// lost reply gets the same result, and one replayed after a crash mid-run is reported failed rather
+// than run a second time.
 func (a *Agent) answer(ctx context.Context, c *client, machine string, r Repo, cmd wire.Command) error {
-	saved, ok, err := a.o.Store.CloudResult(cmd.ID)
+	res, err := a.resultOf(machine, r, cmd)
 	if err != nil {
 		return err
-	}
-	var res wire.CommandResult
-	if ok {
-		if err := json.Unmarshal([]byte(saved), &res); err != nil {
-			return err
-		}
-	} else {
-		res = a.run(machine, r, cmd)
-		raw, err := json.Marshal(res)
-		if err != nil {
-			return err
-		}
-		if err := a.o.Store.SaveCloudResult(cmd.ID, string(raw)); err != nil {
-			return err
-		}
-		a.Wake() // push what the command changed
 	}
 	err = c.commandResult(ctx, r.Slug, cmd.ID, res)
 	if err != nil && !isCode(err, wire.CodeAnswered) && !isCode(err, wire.CodeNotFound) {
@@ -268,6 +258,36 @@ func (a *Agent) answer(ctx context.Context, c *client, machine string, r Repo, c
 		return nil
 	}
 	return a.o.Store.DropCloudResult(cmd.ID)
+}
+
+// resultOf is the kept result of a command, or else the result of running it now, saved.
+func (a *Agent) resultOf(machine string, r Repo, cmd wire.Command) (wire.CommandResult, error) {
+	var res wire.CommandResult
+	saved, ok, err := a.o.Store.CloudResult(cmd.ID)
+	switch {
+	case err != nil:
+		return res, err
+	case ok:
+		return res, json.Unmarshal([]byte(saved), &res)
+	}
+	started, err := a.o.Store.CloudStarted(cmd.ID)
+	switch {
+	case err != nil:
+		return res, err
+	case started:
+		res = wire.CommandResult{Status: wire.StatusFailed, Message: interruptedRun}
+	default:
+		if err := a.o.Store.MarkCloudStarted(cmd.ID); err != nil {
+			return res, err
+		}
+		res = a.run(machine, r, cmd)
+		a.Wake() // push what the command changed
+	}
+	raw, err := json.Marshal(res)
+	if err != nil {
+		return res, err
+	}
+	return res, a.o.Store.SaveCloudResult(cmd.ID, string(raw))
 }
 
 // run carries out a command after checking it is this Mac's to run: the repo still syncs here,

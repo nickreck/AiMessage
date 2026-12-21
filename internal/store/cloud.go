@@ -191,8 +191,24 @@ func (s *Store) ForgetCloudRepo(repo string) error {
 	return tx.Commit()
 }
 
-// cloudResultPrefix starts the kv keys of the command results not yet delivered.
-const cloudResultPrefix = "cloud:result:"
+// kv key prefixes of the commands this machine runs: the marker set before a command runs, and its
+// result until the cloud has it.
+const (
+	cloudStartedPrefix = "cloud:started:"
+	cloudResultPrefix  = "cloud:result:"
+)
+
+// MarkCloudStarted records that a command is about to run, so a command replayed after a crash
+// mid-run is known to have started and is not run a second time.
+func (s *Store) MarkCloudStarted(commandID string) error {
+	return s.KVSet(cloudStartedPrefix+commandID, "1")
+}
+
+// CloudStarted reports whether a command was marked started.
+func (s *Store) CloudStarted(commandID string) (bool, error) {
+	_, ok, err := s.KVGet(cloudStartedPrefix + commandID)
+	return ok, err
+}
 
 // SaveCloudResult keeps a command's result until the cloud has it, so a command replayed after a
 // lost reply is answered again rather than run twice.
@@ -205,8 +221,8 @@ func (s *Store) CloudResult(commandID string) (string, bool, error) {
 	return s.KVGet(cloudResultPrefix + commandID)
 }
 
-// DropCloudResult forgets a command's result once the cloud has it.
+// DropCloudResult forgets a command's result and its started marker once the cloud has the result.
 func (s *Store) DropCloudResult(commandID string) error {
-	_, err := s.DB.Exec(`DELETE FROM kv WHERE key = ?`, cloudResultPrefix+commandID)
+	_, err := s.DB.Exec(`DELETE FROM kv WHERE key IN (?, ?)`, cloudResultPrefix+commandID, cloudStartedPrefix+commandID)
 	return err
 }
