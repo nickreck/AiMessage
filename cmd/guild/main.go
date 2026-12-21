@@ -9,7 +9,7 @@ import (
 )
 
 // version can be set by a release build with -X main.version=...
-var version = "3.9.1"
+var version = "3.9.2"
 
 func main() {
 	paths.AdoptLegacyEnv()
