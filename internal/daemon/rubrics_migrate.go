@@ -70,7 +70,8 @@ func migrateRubrics(st *store.Store) error {
 	}
 	old := migratedRubricSettingsOf(cfg)
 	if !old.due() {
-		return st.KVSet(rubricsMigratedKey, time.Now().UTC().Format(time.RFC3339))
+		markRubricsMigrated(st)
+		return nil
 	}
 	docs := make([]rubrics.Legacy, len(old.RubricLibrary))
 	for i, e := range old.RubricLibrary {
@@ -87,7 +88,31 @@ func migrateRubrics(st *store.Store) error {
 		return err
 	}
 	slog.Info("rubrics: the old rubric settings are now rubric files", "backup", m.backup)
-	return st.KVSet(rubricsMigratedKey, time.Now().UTC().Format(time.RFC3339))
+	markRubricsMigrated(st)
+	return nil
+}
+
+// markRubricsMigrated records that the migration ran. Failing to is only logged: the settings are
+// cleared by then, so the next start has nothing to migrate and records it then.
+func markRubricsMigrated(st *store.Store) {
+	if err := st.KVSet(rubricsMigratedKey, time.Now().UTC().Format(time.RFC3339)); err != nil {
+		slog.Warn("rubrics: recording that the migration ran", "err", err)
+	}
+}
+
+// migrateRubricFiles runs migrateRubrics at daemon start and keeps its failure for the owner:
+// GET /v1/rubrics answers it as migration_error until the next start. The daemon serves either way.
+func (s *Server) migrateRubricFiles() {
+	err := migrateRubrics(s.store)
+	msg := ""
+	if err != nil {
+		slog.Error("rubrics: migrating the old rubric settings into files", "err", err)
+		reason := strings.TrimSuffix(strings.ReplaceAll(err.Error(), "\n", "; "), ".")
+		msg = "Your old rubrics could not be moved into files: " + reason + ". They are unchanged and Guild tries again at the next start."
+	}
+	s.rubricsMu.Lock()
+	defer s.rubricsMu.Unlock()
+	s.rubricsMigrationErr = msg
 }
 
 // rubricMigration is one attempt at migrating, with what it did so far, so a failure can undo it.

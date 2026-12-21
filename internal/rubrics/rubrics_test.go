@@ -133,8 +133,11 @@ func TestCreateListSaveRemove(t *testing.T) {
 		t.Fatal("the old name is still there")
 	}
 	// A rename that only changes the case is the same file.
-	if f, err := Save(CodeReview, "Style.md", "style.md", "lower"); err != nil || f.File != "style.md" {
+	if f, err := Save(CodeReview, "Style.md", "style.md", "lower"); err != nil || f.File != "style.md" || f.Content != "lower" {
 		t.Fatalf("case rename: %+v %v", f, err)
+	}
+	if listed, _ := List(CodeReview); !strings.Contains(strings.Join(names(listed), ","), "style.md") || strings.Contains(strings.Join(names(listed), ","), "Style.md") {
+		t.Fatalf("the listing must show the new case: %v", names(listed))
 	}
 	if _, err := Save(CodeReview, "Missing.md", "", "x"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("save of a missing file: %v", err)
@@ -371,5 +374,68 @@ func TestReadLegacyAndSanitize(t *testing.T) {
 		if got != want || ValidName(got) != nil {
 			t.Errorf("%q: %q (%v)", in, got, ValidName(got))
 		}
+	}
+}
+
+// dotFiles are the hidden files of a use folder: temporary files a write must not leave behind.
+func dotFiles(t *testing.T, use string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(UseDir(use))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".") {
+			out = append(out, e.Name())
+		}
+	}
+	return out
+}
+
+// A rename with new content that fails at any rename leaves the old file, with its old content,
+// under its old name, and no temporary file.
+func TestFailedRenameKeepsTheOldFile(t *testing.T) {
+	home(t)
+	if _, err := Create(CodeReview, "Tone.md", "old"); err != nil {
+		t.Fatal(err)
+	}
+	for _, failing := range []string{"moving the old file aside", "placing the new file"} {
+		calls := 0
+		rename = func(from, to string) error {
+			calls++
+			if (failing == "moving the old file aside" && calls == 1) || (failing == "placing the new file" && calls == 2) {
+				return errors.New("injected rename failure")
+			}
+			return os.Rename(from, to)
+		}
+		t.Cleanup(func() { rename = os.Rename })
+		if _, err := Save(CodeReview, "Tone.md", "Style.md", "new"); err == nil {
+			t.Fatalf("%s: the save must fail", failing)
+		}
+		rename = os.Rename
+		files, _ := List(CodeReview)
+		if len(files) != 1 || files[0].File != "Tone.md" || files[0].Content != "old" {
+			t.Fatalf("%s: %+v", failing, files)
+		}
+		if left := dotFiles(t, CodeReview); len(left) != 0 {
+			t.Fatalf("%s: left behind %v", failing, left)
+		}
+	}
+	// A save without a rename that cannot place its file keeps the old content too.
+	rename = func(string, string) error { return errors.New("injected rename failure") }
+	if _, err := Save(CodeReview, "Tone.md", "", "new"); err == nil {
+		t.Fatal("the save must fail")
+	}
+	rename = os.Rename
+	if files, _ := List(CodeReview); len(files) != 1 || files[0].Content != "old" || len(dotFiles(t, CodeReview)) != 0 {
+		t.Fatalf("%+v %v", files, dotFiles(t, CodeReview))
+	}
+	// And a rename that works leaves only the new file.
+	if f, err := Save(CodeReview, "Tone.md", "Style.md", "new"); err != nil || f.File != "Style.md" || f.Content != "new" {
+		t.Fatalf("%+v %v", f, err)
+	}
+	if files, _ := List(CodeReview); len(files) != 1 || files[0].File != "Style.md" || len(dotFiles(t, CodeReview)) != 0 {
+		t.Fatalf("%+v %v", files, dotFiles(t, CodeReview))
 	}
 }

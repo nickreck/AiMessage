@@ -19,6 +19,9 @@ type RubricUseView struct {
 // RubricUseList is every use of the owner's rubric files, in the order the app shows them.
 type RubricUseList struct {
 	Uses []RubricUseView `json:"uses"`
+	// MigrationError says, for the owner, why moving the old rubric settings into files failed at
+	// the daemon's start. Omitted when it did not fail.
+	MigrationError string `json:"migration_error,omitempty"`
 }
 
 // RubricFileCreate adds a rubric file to a use. file is its name with the extension (.md or .py).
@@ -62,7 +65,7 @@ func writeRubricErr(w http.ResponseWriter, err error) {
 func (s *Server) listRubricFiles(w http.ResponseWriter, r *http.Request) {
 	s.rubricsMu.Lock()
 	defer s.rubricsMu.Unlock()
-	out := RubricUseList{Uses: []RubricUseView{}}
+	out := RubricUseList{Uses: []RubricUseView{}, MigrationError: s.rubricsMigrationErr}
 	for _, u := range rubrics.Uses() {
 		files, err := rubrics.List(u.ID)
 		if err != nil {

@@ -41,8 +41,8 @@ func TestRubricFilesAPI(t *testing.T) {
 			t.Fatalf("a new install has no files, as an empty list: %+v", u)
 		}
 	}
-	if !strings.Contains(h.lastBody, `"files":[]`) {
-		t.Fatalf("files must be [] not null: %s", h.lastBody)
+	if !strings.Contains(h.lastBody, `"files":[]`) || strings.Contains(h.lastBody, "migration_error") {
+		t.Fatalf("files must be [] not null, and no migration error without a failure: %s", h.lastBody)
 	}
 
 	var f rubrics.File

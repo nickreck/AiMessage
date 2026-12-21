@@ -5924,6 +5924,9 @@
       },
       "RubricUseList": {
         "properties": {
+          "migration_error": {
+            "type": "string"
+          },
           "uses": {
             "items": {
               "$ref": "#/components/schemas/RubricUseView"
@@ -10294,7 +10297,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The owner's rubric files by use (code-review, estimating, routing): markdown (.md) and Python scripts (.py) in $GUILD_HOME/rubrics/USE, sorted by name. Every file applies to every project. Empty by default."
+        "summary": "The owner's rubric files by use (code-review, estimating, routing): markdown (.md) and Python scripts (.py) in $GUILD_HOME/rubrics/USE, sorted by name. Every file applies to every project. Empty by default. migration_error, when present, says why moving the old rubric settings into files failed at the daemon's start (they are unchanged and the next start tries again)."
       }
     },
     "/v1/rubrics/{use}": {

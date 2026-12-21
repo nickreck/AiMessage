@@ -300,7 +300,7 @@ func Create(use, file, content string) (File, error) {
 
 // Save replaces the content of a use's file named exactly file, and renames it when newFile is
 // set and differs. A rename keeps the kind, takes the kind's own extension, and fails with
-// ErrExists when the new name is taken.
+// ErrExists when the new name is taken. A failure leaves the file as it was.
 func Save(use, file, newFile, content string) (File, error) {
 	dir, err := useDir(use)
 	if err != nil {
@@ -331,13 +331,13 @@ func Save(use, file, newFile, content string) (File, error) {
 		}
 		target, name = n+kind.ext(), n
 	}
-	if err := writeAtomic(dir, old.File, content); err != nil {
-		return File{}, err
+	if target == old.File {
+		err = writeAtomic(dir, target, content)
+	} else {
+		err = writeRenamed(dir, old.File, target, content)
 	}
-	if target != old.File {
-		if err := os.Rename(filepath.Join(dir, old.File), filepath.Join(dir, target)); err != nil {
-			return File{}, err
-		}
+	if err != nil {
+		return File{}, err
 	}
 	return readFile(dir, target, name, old.Kind)
 }
@@ -358,23 +358,64 @@ func Remove(use, file string) error {
 	return os.Remove(filepath.Join(dir, file))
 }
 
-// writeAtomic writes content to dir/file through a temporary file renamed into place, so a reader
-// sees the old file or the new one, never part of it. The temporary name starts with a dot, so a
-// listing never shows it.
-func writeAtomic(dir, file, content string) error {
+// rename is os.Rename; a test replaces it to make a rename fail.
+var rename = os.Rename
+
+// writeTemp writes content to a new temporary file in dir and returns its path. The name starts
+// with a dot, so a listing never shows it.
+func writeTemp(dir, content string) (string, error) {
 	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	_, err = tmp.WriteString(content)
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), filepath.Join(dir, file))
-	}
 	if err != nil {
 		_ = os.Remove(tmp.Name())
+		return "", err
 	}
-	return err
+	return tmp.Name(), nil
+}
+
+// writeAtomic writes content to dir/file through a temporary file renamed into place, so a reader
+// sees the old file or the new one, never part of it.
+func writeAtomic(dir, file, content string) error {
+	tmp, err := writeTemp(dir, content)
+	if err != nil {
+		return err
+	}
+	if err := rename(tmp, filepath.Join(dir, file)); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+// writeRenamed replaces dir/old with dir/file holding content. A failure leaves the old file as it
+// was, under its own name. The old file is moved aside before the new one takes its place, because
+// on a case-insensitive disk a name that differs only in case is the same file: renaming onto it
+// would keep the old name, and removing the old file afterwards would remove the new one.
+func writeRenamed(dir, old, file, content string) error {
+	tmp, err := writeTemp(dir, content)
+	if err != nil {
+		return err
+	}
+	oldPath, aside := filepath.Join(dir, old), tmp+".old"
+	if err := rename(oldPath, aside); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := rename(tmp, filepath.Join(dir, file)); err != nil {
+		_ = os.Remove(tmp)
+		if rerr := rename(aside, oldPath); rerr != nil {
+			return errors.Join(err, fmt.Errorf("putting %s back (it is in %s): %w", old, filepath.Base(aside), rerr))
+		}
+		return err
+	}
+	if err := os.Remove(aside); err != nil {
+		slog.Warn("rubrics: removing the old copy of a renamed file", "file", aside, "err", err)
+	}
+	return nil
 }

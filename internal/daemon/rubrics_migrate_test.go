@@ -290,3 +290,38 @@ func TestMigrateRubricsNothingToDo(t *testing.T) {
 		t.Fatal("a second start migrated")
 	}
 }
+
+// A failed migration at start is told to the owner through GET /v1/rubrics while the daemon keeps
+// serving; a start where it worked tells nothing.
+func TestRubricsMigrationErrorReachesTheAPI(t *testing.T) {
+	h := newHarness(t)
+	oldRubricSettings(t, h.srv.store)
+	block := rubrics.UseDir(rubrics.Routing)
+	if err := os.WriteFile(block, []byte("in the way"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.srv.migrateRubricFiles()
+	if err := os.Remove(block); err != nil { // so the listing itself can read every use
+		t.Fatal(err)
+	}
+	var list RubricUseList
+	h.want(200, "GET", "/v1/rubrics", nil, &list)
+	if !strings.HasPrefix(list.MigrationError, "Your old rubrics could not be moved into files: ") ||
+		!strings.HasSuffix(list.MigrationError, ". They are unchanged and Guild tries again at the next start.") ||
+		!strings.Contains(list.MigrationError, "routing/Routing guide.md") || strings.Contains(list.MigrationError, "\n") {
+		t.Fatalf("migration_error: %q", list.MigrationError)
+	}
+	if len(list.Uses) != 3 {
+		t.Fatalf("the uses are still listed: %+v", list)
+	}
+
+	h.srv.migrateRubricFiles() // the next start
+	var after RubricUseList
+	h.want(200, "GET", "/v1/rubrics", nil, &after)
+	if after.MigrationError != "" || strings.Contains(h.lastBody, "migration_error") {
+		t.Fatalf("a start that worked must say nothing: %s", h.lastBody)
+	}
+	if len(after.Uses[0].Files) != len(migratedCodeReview) {
+		t.Fatalf("the retry did not migrate: %+v", after.Uses[0].Files)
+	}
+}

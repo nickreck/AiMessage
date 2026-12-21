@@ -82,8 +82,12 @@ type Server struct {
 	secrets   skills.Store
 	// skillsMu serializes changes to the skill library.
 	skillsMu sync.Mutex
-	// rubricsMu serializes reads and changes of the rubric files through the API.
+	// rubricsMu serializes reads and changes of the rubric files through the API, and guards
+	// rubricsMigrationErr.
 	rubricsMu sync.Mutex
+	// rubricsMigrationErr says, for the owner, why the migration to rubric files failed at this
+	// start; empty when it did not fail.
+	rubricsMigrationErr string
 	// checkTimeout overrides how long a rubric check may run; tests set it.
 	checkTimeout time.Duration
 	// namer names a commission or errand from its prompt, "" when it cannot; nil leaves the
@@ -133,9 +137,7 @@ func Run() error {
 		return err
 	}
 	srv.ln = ln
-	if err := migrateRubrics(st); err != nil { // before anything is served or created
-		slog.Error("rubrics: migrating the old rubric settings into files", "err", err)
-	}
+	srv.migrateRubricFiles() // before anything is served or created
 	if err := srv.sess.Restore(); err != nil {
 		slog.Warn("restoring sessions", "err", err)
 	}
