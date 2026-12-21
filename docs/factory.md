@@ -13,7 +13,7 @@ intake, plan, **grade**, **slice**, **route**, build, verify, deliver.
 1. The master investigates and keeps a versioned plan, as in [structured work](work.md).
 2. When the plan is stable it calls the manager tool `submit_plan_graph` with the **plan graph**: pieces, each with a yes or no answer to every fact of the rubric below.
 3. Code validates the graph (it returns every problem at once), grades every piece and the plan, routes every piece, stores the graph against the plan version and writes the ledger. The master never picks models.
-4. The master calls `submit_plan`. The approval request carries the estimated cost range and the plan grade.
+4. The master calls `submit_plan`. The approval request carries the estimated cost range, the estimated time and the plan grade.
 
 A graph is **required**: `submit_plan` is refused until a graph exists for the current plan version ("grade and slice first; a small change is one piece"). The single worker, which runs on `work_worker_model` and `work_worker_effort`, remains only for work that was already in flight, and for work items from before the graph was required.
 
@@ -262,6 +262,17 @@ The estimated cost of a piece is a token estimate times the model's price, with 
 
 The token estimate (`work_token_estimates`) is a table by grade: fresh input, output, cache-read tokens and the number of model requests, for a typical piece of that grade. It is scaled by kind (`kind_scale`, for example docs 0.5 and refactor 1.2), the output by effort (`effort_scale`: low 0.7, medium 1, high 1.4, xhigh 1.8, max 2.4) and the input and cache reads by context (`context_scale`: small 0.6, medium 1, large 2.5). The price uses the catalog rates at list price, including the **long-context** rate: it applies when one request's prompt (the usage divided by the number of requests) is above the model's threshold, not the whole run's.
 
+### Time estimate
+
+Next to the cost range you see how long the plan is likely to take: "Likely done in about 1 h, up to 3 h after you approve". It covers building and reviewing the pieces after you approve, not the time you take to answer a question or approve.
+
+Code works it out (`factory.EstimateDuration`, no model involved) from this Mac's past pieces:
+
+1. **How long one piece takes.** From the merged pieces of the same grade, the median (**P50**, the likely time) and the 85th percentile (**P85**, the time most pieces stay under), each measured from the first `piece_started` to `piece_merged` in the ledger. It reads the newest 200 merged pieces of all your requests. A grade with fewer than 3 merged pieces uses all grades together. With fewer than 3 merged pieces in all, it uses the shipped defaults, and the Mac app adds "(rough guess)". The defaults, in minutes (P50 / P85): grade 1: 10 / 25, grade 2: 20 / 45, grade 3: 40 / 90, grade 4: 75 / 180, grade 5: 120 / 300.
+2. **How long the plan takes.** The pieces are scheduled the way [execution](#execution-parallel-builders) runs them: a piece starts after the pieces it depends on, at most `work_max_builders` at once, the highest grade first. The plan's P50 is the finish of that schedule with every piece at its P50, and its P85 the same with every piece at its P85.
+
+The estimate is recomputed whenever the graph is viewed, so it follows new history; it is not stored. Once every piece is finished or failed there is nothing left to estimate and it is left out. It is `estimate_p50_sec`, `estimate_p85_sec` (seconds) and `estimate_time_basis` (`history` or `defaults`) in `GET /v1/work/{id}/graph`, in the `plan_graded` entry, in the handoff `approval_request` and in the reply of `submit_plan_graph`.
+
 ### Worked example
 
 A backend piece with sub-scores that grade it 3, risk `high`, context `medium`:
@@ -401,8 +412,8 @@ All routes are in [`api/openapi.json`](https://github.com/nickreck/Guild/blob/ma
 ## Ledger entries
 
 - **`routing`** (system to owner; from `owner` for an override): one per piece each time a graph is routed. `title` is "Piece api: sonnet/high (tier 4)", `body` the reason. `data`: `{piece, title, version, kind, inputs: {kind, grade, risk, context, computed_grade, mean}, grade, tier, tier_steps, status, model, effort, tool, overridden, est_low_micros, est_high_micros, est_low_usd, est_high_usd, reason, considered: [...], assignment}`; an override adds `previous: {model, effort, overridden}`.
-- **`plan_graded`** (system to owner): `title` "Plan graded 4 of 5". `data`: `{version, plan_grade, max_piece_grade, reasons?, estimate_low_usd, estimate_high_usd, estimate_low_micros, estimate_high_micros, pieces, blocked_pieces, hash}`.
-- The **`approval_request`** of kind `handoff` gains `data.estimate_low_usd`, `data.estimate_high_usd` (and the `_micros` pair), `data.plan_grade`, `data.pieces` and `data.blocked_pieces` when a graph exists for the plan version, whether it was submitted before or after `submit_plan`; an override refreshes them.
+- **`plan_graded`** (system to owner): `title` "Plan graded 4 of 5". `data`: `{version, plan_grade, max_piece_grade, reasons?, estimate_low_usd, estimate_high_usd, estimate_low_micros, estimate_high_micros, estimate_p50_sec, estimate_p85_sec, estimate_time_basis, pieces, blocked_pieces, hash}`.
+- The **`approval_request`** of kind `handoff` gains `data.estimate_low_usd`, `data.estimate_high_usd` (and the `_micros` pair), `data.estimate_p50_sec`, `data.estimate_p85_sec`, `data.estimate_time_basis`, `data.plan_grade`, `data.pieces` and `data.blocked_pieces` when a graph exists for the plan version, whether it was submitted before or after `submit_plan`; an override refreshes them.
 - An **`owner_question`** with `data.kind` `piece_blocked` (`data.piece`, `data.reason`) asks what to do about a piece no candidate can take. It is withdrawn when the piece routes.
 - **`script_failed`** (system to owner): one of your [estimating or routing scripts](#estimating-and-routing-scripts) failed when a graph was submitted and was left out. `title` "Your routing script pick failed", `body` the reason and the end of its output. `data`: `{use, script, reason, output, version}`. The same failure on the same graph is recorded once.
 

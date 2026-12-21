@@ -83,6 +83,34 @@ public enum PieceText {
         return a == b ? a : "\(a) to \(b)"
     }
 
+    /// How long something takes, in plain units: "under a minute", "45 min", "1 h", "1.5 h", "2 days".
+    /// Minutes under an hour, hours (to the half hour) under a day, then days (to the half day).
+    public static func duration(seconds: Int64) -> String {
+        let s = Double(max(seconds, 0))
+        if s < 60 { return "under a minute" }
+        if s < 3_600 { return "\(min(59, Int((s / 60).rounded()))) min" }
+        if s < 86_400 { return "\(halves(s / 3_600)) h" }
+        let days = halves(s / 86_400)
+        return days == "1" ? "1 day" : "\(days) days"
+    }
+
+    /// A number to the nearest half, without a trailing ".0".
+    private static func halves(_ x: Double) -> String {
+        let r = (x * 2).rounded() / 2
+        return r == r.rounded() ? String(Int(r)) : String(r)
+    }
+
+    /// "Likely done in about 1 h, up to 3 h after you approve", followed by "(rough guess)" while it
+    /// rests on the shipped defaults and not on this Mac's past work. "" without an estimate.
+    public static func timeRange(p50Sec: Int64, p85Sec: Int64, basis: String) -> String {
+        let high = max(p85Sec, p50Sec)
+        if high <= 0 { return "" }
+        let likely = duration(seconds: max(p50Sec, 0)), longest = duration(seconds: high)
+        let line = likely == longest ? "Likely done in about \(likely) after you approve"
+            : "Likely done in about \(likely), up to \(longest) after you approve"
+        return basis == "history" ? line : line + " (rough guess)"
+    }
+
     /// Dollars with cents; a real small amount never reads $0.00.
     public static func money(_ micros: Int64) -> String {
         let usd = Double(max(micros, 0)) / 1_000_000
@@ -271,6 +299,12 @@ public struct PieceBoard: Equatable, Sendable {
     public let planGrade: Int
     public let estLowMicros: Int64
     public let estHighMicros: Int64
+    /// How long the graph is likely (p50) and at the latest expected (p85) to take once approved, in
+    /// seconds, and whether that comes from this Mac's history or the shipped defaults. All zero or
+    /// empty on a daemon that does not estimate time.
+    public let estP50Sec: Int64
+    public let estP85Sec: Int64
+    public let timeBasis: String
     /// The plan was revised after this graph was made.
     public let stale: Bool
 
@@ -284,6 +318,9 @@ public struct PieceBoard: Equatable, Sendable {
         planGrade = Int(j.int("plan_grade") ?? g.int("plan_grade") ?? 0)
         estLowMicros = g.int("est_low_micros") ?? rows.reduce(0) { $0 + $1.estLowMicros }
         estHighMicros = g.int("est_high_micros") ?? rows.reduce(0) { $0 + $1.estHighMicros }
+        estP50Sec = g.int("estimate_p50_sec") ?? 0
+        estP85Sec = g.int("estimate_p85_sec") ?? 0
+        timeBasis = g.str("estimate_time_basis")
         stale = g.bool("stale")
     }
 
@@ -318,6 +355,8 @@ public struct PieceBoard: Equatable, Sendable {
     }
 
     public var estimateText: String { PieceText.costRange(lowMicros: estLowMicros, highMicros: estHighMicros) }
+    /// "Likely done in about 1 h, up to 3 h after you approve", or "" without an estimate.
+    public var timeText: String { PieceText.timeRange(p50Sec: estP50Sec, p85Sec: estP85Sec, basis: timeBasis) }
 
     /// "5 tasks: 2 merged, 1 building, 1 failed", counting only the statuses that have tasks.
     public var summary: String {
@@ -337,8 +376,9 @@ public struct PieceBoard: Equatable, Sendable {
 // MARK: Budget
 
 public enum WorkBudgetText {
-    /// "Spent $1.20 of your $5.00 budget. Expected total $3.10 to $9.40." Parts that are unknown are left out.
-    public static func line(spentMicros: Int64?, capMicros: Int64?, estLowMicros: Int64, estHighMicros: Int64) -> String {
+    /// "Spent $1.20 of your $5.00 budget. Expected cost of all the pieces: $3.10 to $9.40. Likely done in about
+    /// 1 h, up to 3 h after you approve." Parts that are unknown are left out. `timeText` is the board's.
+    public static func line(spentMicros: Int64?, capMicros: Int64?, estLowMicros: Int64, estHighMicros: Int64, timeText: String = "") -> String {
         var out: [String] = []
         if let spent = spentMicros {
             out.append(capMicros.map { $0 > 0 ? "Spent \(PieceText.money(spent)) of your \(PieceText.money($0)) budget." : "" }
@@ -347,6 +387,7 @@ public enum WorkBudgetText {
         let range = PieceText.costRange(lowMicros: estLowMicros, highMicros: estHighMicros)
         if !range.isEmpty { out.append("Expected cost of all the pieces: \(range).") }
         if let cap = capMicros, cap > 0, estHighMicros > cap { out.append("The high estimate is above the budget.") }
+        if !timeText.isEmpty { out.append(timeText + ".") }
         return out.filter { !$0.isEmpty }.joined(separator: " ")
     }
 }
