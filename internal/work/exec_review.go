@@ -68,7 +68,7 @@ func (o *Orchestrator) reviewerSessions(w store.Work) []string {
 	return out
 }
 
-// reviewerRoute is the model and effort of the reviewer settings.
+// reviewerRoute is the model and effort of the built-in reviewers.
 func (o *Orchestrator) reviewerRoute() (model, effort string) {
 	if o.o.Reviewer != nil {
 		model, effort = o.o.Reviewer()
@@ -86,7 +86,7 @@ func (o *Orchestrator) reviewerRoute() (model, effort string) {
 // model its routing script or its planner chose when that can run (factory.ChooseReviewer), else on
 // the setting; the whole change's reviewer always runs on the setting. When the piece or what is
 // available cannot be read, a choice cannot be checked: the setting is used and the reason says so.
-// The effort is the setting's.
+// The effort is the one a routing script chose, else the setting's.
 func (o *Orchestrator) reviewerChoice(w store.Work, gx *ExecGraph, t reviewTarget) (factory.ReviewerChoice, string) {
 	model, effort := o.reviewerRoute()
 	if t.integration {
@@ -98,15 +98,19 @@ func (o *Orchestrator) reviewerChoice(w store.Work, gx *ExecGraph, t reviewTarge
 		p, found = gx.Graph.Piece(t.piece)
 	}
 	if !found {
-		slog.Warn("work: a reviewer's piece is not in the graph that runs; it gets the reviewer setting", "work", w.ID, "piece", t.piece)
+		slog.Warn("work: a reviewer's piece is not in the graph that runs; it gets the built-in reviewer", "work", w.ID, "piece", t.piece)
 		return factory.ReviewerUnchecked(model), effort
 	}
 	env, err := o.o.Service.routingEnv(w)
 	if err != nil {
-		slog.Warn("work: a reviewer's model cannot be checked; a chosen one gives way to the reviewer setting", "work", w.ID, "piece", t.piece, "err", err)
+		slog.Warn("work: a reviewer's model cannot be checked; a chosen one gives way to the built-in reviewer", "work", w.ID, "piece", t.piece, "err", err)
 		return factory.ChooseReviewer(p, model, nil, nil), effort
 	}
-	return factory.ChooseReviewer(p, model, env.Avail, env.Prices), effort
+	choice := factory.ChooseReviewer(p, model, env.Avail, env.Prices)
+	if choice.Effort != "" {
+		effort = choice.Effort
+	}
+	return choice, effort
 }
 
 // recoveredReviewer is what a reviewer session that was created, but not recorded before the

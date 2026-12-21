@@ -238,6 +238,15 @@ func newTestEnv(budget factory.Budget, limited ...string) RoutingEnv {
 	return RoutingEnv{Config: factory.DefaultConfig(), Avail: testAvail{lim}, Prices: factory.CatalogPrices{}, Budget: budget}
 }
 
+// testPick is the builder and effort the routing rubric of these tests chooses for a piece of a grade
+// (a routing script's choice, stored on the piece like a submitted plan's): haiku for the easy
+// grades, sonnet for the middle ones and opus for the hardest.
+func testPick(grade int) *factory.ScriptRoute {
+	picks := map[int][2]string{1: {"haiku", "low"}, 2: {"haiku", "medium"}, 3: {"sonnet", "medium"}, 4: {"sonnet", "high"}, 5: {"opus", "high"}}
+	m := picks[grade]
+	return &factory.ScriptRoute{Builder: m[0], BuilderEffort: m[1], BuilderScript: "test-pick"}
+}
+
 // pieceSpec describes one piece of a test graph.
 type pieceSpec struct {
 	id    string
@@ -253,11 +262,11 @@ func (f *orchFixture) graphWork(t *testing.T, pieces ...pieceSpec) {
 	var g factory.Graph
 	var rows []store.WorkPiece
 	for _, p := range pieces {
-		g.Pieces = append(g.Pieces, factory.Piece{ID: p.id, Title: "Piece " + p.id, Kind: factory.KindBackend, Scope: []string{"pkg/" + p.id + "/**"},
+		g.Pieces = append(g.Pieces, factory.Piece{ID: p.id, Title: "Piece " + p.id, Kind: factory.KindBackend, ScriptRoute: testPick(p.grade), Scope: []string{"pkg/" + p.id + "/**"},
 			Acceptance: []string{"tests for " + p.id + " pass"}, DependsOn: p.deps, Risk: factory.RiskLow, EstContext: factory.ContextMedium})
 		gr, _ := json.Marshal(factory.Grade{Final: p.grade})
 		env := newTestEnv(factory.Budget{})
-		as := factory.Route(factory.RequestOf(g.Pieces[len(g.Pieces)-1], p.grade), env.Config, env.Avail, env.Prices, env.Budget)
+		as := factory.RouteChosen(factory.RequestOf(g.Pieces[len(g.Pieces)-1], p.grade), factory.PreferenceOf(g.Pieces[len(g.Pieces)-1]), env.Config, env.Avail, env.Prices, env.Budget)
 		rows = append(rows, store.WorkPiece{ID: p.id, Kind: "backend", Grade: p.grade, Tier: p.grade, Model: "x", Status: store.PieceStatusPlanned, EstLowMicros: as.EstLowMicros, EstHighMicros: as.EstHighMicros, GradeJSON: string(gr)})
 	}
 	raw, _ := json.Marshal(g)
@@ -484,7 +493,9 @@ func TestMessagesGoOnlyToTheirPiecesBuilder(t *testing.T) {
 	}
 }
 
-func TestRejectedTwiceEscalatesToAStrongerBuilderOnTheSameBranch(t *testing.T) {
+// Routing rubrics choose a builder once, so a piece that was sent back too often is not moved to
+// another builder by code: it fails with a reason and the owner decides.
+func TestRejectedTwiceFailsThePieceForTheOwnerToDecide(t *testing.T) {
 	f := newOrch(t)
 	f.graphWork(t, pieceSpec{"a", 3, nil})
 	f.orch.o.ReviewRounds = func() int { return 2 }
@@ -500,56 +511,11 @@ func TestRejectedTwiceEscalatesToAStrongerBuilderOnTheSameBranch(t *testing.T) {
 	}
 	f.orch.Reconcile("w1")
 	p := f.piece(t, "a")
-	if p.Escalations != 1 || p.Tier != 4 || p.SessionID == old.SessionID || p.Status != "building" {
+	if p.Status != "failed" || p.Escalations != 0 || !strings.Contains(p.FailReason, "you decide") || !strings.Contains(p.FailReason, "2 times") {
 		t.Fatalf("%+v", p)
 	}
-	if len(f.agents.closed) != 1 || f.agents.closed[0] != old.SessionID || len(f.agents.salvaged) != 3 {
-		t.Fatalf("the old builder is closed by the normal path after its work was saved: closed=%v salvaged=%v", f.agents.closed, f.agents.salvaged)
-	}
-	spec, _ := f.agents.specFor("a")
-	if spec.Branch != old.Branch || spec.SessionID != p.SessionID || spec.Model == "" || (spec.Model == "sonnet" && spec.Effort == "medium") {
-		t.Fatalf("a new builder on the same branch with a higher route: %+v (old %+v)", spec, old)
-	}
-	for _, want := range []string{"taking over", "branch " + old.Branch, "not yet, round 1"} {
-		if !strings.Contains(spec.Kickoff, want) {
-			t.Errorf("bootstrap lacks %q:\n%s", want, spec.Kickoff)
-		}
-	}
-	es := f.entriesOfKind(KindPieceEscalated)
-	if len(es) != 1 || es[0].Data["piece"] != "a" || !strings.Contains(fmt.Sprint(es[0].Data["reason"]), "2 times") {
-		t.Fatalf("%+v", es)
-	}
-	// The old builder can no longer call tools.
-	if _, err := f.svc.CallSession("w1", RoleWorker, old.SessionID, "report_progress", map[string]any{"milestone": "x"}, ""); err == nil {
-		t.Fatal("a replaced builder has no tools")
-	}
-	// The instructions of the old builder are not delivered to the new one a second time.
-	for _, s := range f.agents.sendsTo(p.SessionID) {
-		if strings.Contains(s.text, "not yet, round") {
-			t.Fatalf("delivered again: %s", s.text)
-		}
-	}
-}
-
-func TestEscalatedTwiceThenFailsWithADecisionForTheOwner(t *testing.T) {
-	f := newOrch(t)
-	f.graphWork(t, pieceSpec{"a", 2, nil})
-	f.orch.o.ReviewRounds = func() int { return 2 }
-	f.orch.Reconcile("w1")
-	for round := 0; round < 3; round++ {
-		if f.piece(t, "a").Status == "failed" {
-			break
-		}
-		for i := 0; i < 2; i++ {
-			f.builder(t, "a", "report_done", map[string]any{"summary": "done?"})
-			f.review(t, "a", false)
-			f.manager(t, "instruct_worker", map[string]any{"piece": "a", "message": "no"})
-		}
-		f.orch.Reconcile("w1")
-	}
-	p := f.piece(t, "a")
-	if p.Status != "failed" || p.Escalations != 2 {
-		t.Fatalf("after two escalations the third rejection pair fails it: %+v", p)
+	if es := f.entriesOfKind(KindPieceEscalated); len(es) != 0 {
+		t.Fatalf("nothing was escalated: %+v", es)
 	}
 	items, _ := f.st.OwnerItems("w1")
 	found := false
@@ -564,21 +530,40 @@ func TestEscalatedTwiceThenFailsWithADecisionForTheOwner(t *testing.T) {
 	if len(f.agents.startedPieces()) != n {
 		t.Fatal("a failed piece is not restarted")
 	}
-	// The owner retries it: it runs again from a fresh route on the same branch.
-	if _, err := f.svc.RetryPiece("w1", "a"); err != nil {
+	// The owner chooses a stronger builder, and the piece runs again on it from a fresh start.
+	if _, err := f.svc.RoutePiece("w1", "a", "opus", "high"); err != nil {
 		t.Fatal(err)
 	}
 	f.orch.Reconcile("w1")
 	p = f.piece(t, "a")
-	if p.Status != "building" || p.Escalations != 0 || p.Model != "haiku" {
+	if p.Status != "building" || p.Model != "opus" || p.Effort != "high" || !p.Overridden {
 		t.Fatalf("%+v", p)
 	}
 	if items, _ = f.st.OwnerItems("w1"); len(items) != 0 {
-		t.Fatalf("the retry withdraws the decision: %+v", items)
+		t.Fatalf("choosing a builder withdraws the decision: %+v", items)
 	}
 }
 
-func TestTooManyConsultsEscalate(t *testing.T) {
+func TestARetriedPieceIsRoutedAgainFromTheRubrics(t *testing.T) {
+	f := newOrch(t)
+	f.graphWork(t, pieceSpec{"a", 2, nil})
+	f.orch.o.ReviewRounds = func() int { return 1 }
+	f.orch.Reconcile("w1")
+	f.sendBack(t, "a", 0)
+	f.orch.Reconcile("w1")
+	if p := f.piece(t, "a"); p.Status != "failed" {
+		t.Fatalf("%+v", p)
+	}
+	if _, err := f.svc.RetryPiece("w1", "a"); err != nil {
+		t.Fatal(err)
+	}
+	f.orch.Reconcile("w1")
+	if p := f.piece(t, "a"); p.Status != "building" || p.Escalations != 0 || p.Model != "haiku" || p.Effort != "medium" {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestTooManyConsultsFailThePiece(t *testing.T) {
 	f := newOrch(t)
 	f.graphWork(t, pieceSpec{"a", 3, nil})
 	f.orch.o.ConsultLimit = func() int { return 2 }
@@ -588,29 +573,25 @@ func TestTooManyConsultsEscalate(t *testing.T) {
 		f.builder(t, "a", "consult_manager", map[string]any{"kind": "ambiguity", "question": fmt.Sprintf("q%d", i)})
 	}
 	f.orch.Reconcile("w1")
-	if p := f.piece(t, "a"); p.Escalations != 1 {
+	if p := f.piece(t, "a"); p.Status != "failed" || !strings.Contains(p.FailReason, "consult") {
 		t.Fatalf("%+v", p)
-	}
-	es := f.entriesOfKind(KindPieceEscalated)
-	if len(es) != 1 || !strings.Contains(fmt.Sprint(es[0].Data["reason"]), "consult") {
-		t.Fatalf("%+v", es)
 	}
 }
 
-func TestBuilderExitingRepeatedlyEscalates(t *testing.T) {
+func TestBuilderExitingRepeatedlyFailsThePiece(t *testing.T) {
 	f := newOrch(t)
 	f.graphWork(t, pieceSpec{"a", 3, nil})
 	f.orch.Reconcile("w1")
 	sid := f.piece(t, "a").SessionID
-	f.agents.set(sid, SessionInfo{Exists: true, Exited: true, ChatID: "dead"})
+	f.agents.set(sid, SessionInfo{Exited: true, Exists: true, ChatID: "dead"})
 	f.agents.onResume = func(a *fakeAgents, id string) { a.set(id, SessionInfo{Exists: true, Exited: true, ChatID: "dead2"}) }
-	for i := 0; i < 12 && f.piece(t, "a").Escalations == 0; i++ {
+	for i := 0; i < 12 && f.piece(t, "a").Status != "failed"; i++ {
 		f.orch.Reconcile("w1")
 		if cur := f.piece(t, "a").SessionID; cur == sid { // every relaunch dies again
 			f.agents.set(sid, SessionInfo{Exists: true, Exited: true, ChatID: fmt.Sprintf("dead-%d", i)})
 		}
 	}
-	if p := f.piece(t, "a"); p.Escalations != 1 || p.SessionID == sid {
+	if p := f.piece(t, "a"); p.Status != "failed" || !strings.Contains(p.FailReason, "session") {
 		t.Fatalf("%+v", p)
 	}
 }
@@ -757,17 +738,19 @@ func TestPieceThatCannotBeRoutedBlocksWithADecisionAndStartsNothing(t *testing.T
 	}
 }
 
-func TestLivePathReRoutesWhenAModelIsRateLimited(t *testing.T) {
+// The chosen builder is final: when its model is rate limited at the moment the piece starts, the
+// piece is blocked and the owner decides; nothing else is tried.
+func TestLivePathBlocksWhenTheChosenModelIsRateLimited(t *testing.T) {
 	f := newOrch(t)
 	f.graphWork(t, pieceSpec{"a", 2, nil})
 	f.setEnv(newTestEnv(factory.Budget{}, "haiku"))
 	f.orch.Reconcile("w1")
-	if p := f.piece(t, "a"); p.Model != "sonnet" || p.Effort != "low" {
+	p := f.piece(t, "a")
+	if p.Status != "blocked" || !strings.Contains(p.BlockedReason, "rate limited") || !strings.Contains(p.BlockedReason, "you decide") {
 		t.Fatalf("at the moment it starts, routing sees haiku limited: %+v", p)
 	}
-	rs := f.entriesOfKind(KindRouting)
-	if len(rs) != 1 || rs[0].Data["live"] != true {
-		t.Fatalf("the live routing is in the ledger: %+v", rs)
+	if got := f.agents.startedPieces(); len(got) != 0 {
+		t.Fatalf("nothing started: %v", got)
 	}
 }
 

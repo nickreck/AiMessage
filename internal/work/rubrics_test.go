@@ -148,7 +148,7 @@ func (f *svcFixture) kinds2(t *testing.T, workID, kind string) []store.WorkEntry
 }
 
 func graphArgs(id string, facts map[string]any, scope ...string) map[string]any {
-	return map[string]any{"graph": map[string]any{"pieces": []any{map[string]any{"id": id, "title": "Piece " + id, "kind": "backend",
+	return map[string]any{"graph": map[string]any{"pieces": []any{map[string]any{"id": id, "title": "Piece " + id, "kind": "backend", "model": "sonnet",
 		"scope": toAny(scope), "acceptance": []any{"tests pass"}, "facts": facts}}}}
 }
 

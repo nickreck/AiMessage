@@ -283,12 +283,11 @@ func TestInstructSendsTheSameBuilderBackAndTheNextRoundReusesTheReviewer(t *test
 	}
 }
 
-func TestEscalationAtTheReviewRoundLimitKeepsTheReviewer(t *testing.T) {
+func TestTheReviewRoundLimitFailsThePieceAndKeepsTheReviewer(t *testing.T) {
 	f := newOrch(t)
 	f.graphWork(t, pieceSpec{"a", 3, nil})
 	f.orch.o.ReviewRounds = func() int { return 2 }
 	f.orch.Reconcile("w1")
-	old := f.piece(t, "a")
 	for i := 0; i < 2; i++ {
 		f.builder(t, "a", "report_done", map[string]any{"summary": "try"})
 		f.review(t, "a", false)
@@ -297,25 +296,13 @@ func TestEscalationAtTheReviewRoundLimitKeepsTheReviewer(t *testing.T) {
 	reviewer := f.piece(t, "a").ReviewerSession
 	f.orch.Reconcile("w1")
 	p := f.piece(t, "a")
-	if p.Escalations != 1 || p.SessionID == old.SessionID || p.Status != store.PieceStatusBuilding {
-		t.Fatalf("after the limit the piece moves to a stronger builder: %+v", p)
+	if p.Status != store.PieceStatusFailed || p.SessionID != "" || p.Escalations != 0 {
+		t.Fatalf("after the limit the piece fails for the owner to decide: %+v", p)
 	}
 	if p.ReviewerSession != reviewer || p.ReviewRound != 2 {
 		t.Fatalf("the reviewer and the round count are kept: %+v", p)
 	}
-	for _, id := range f.agents.closed {
-		if id == reviewer {
-			t.Fatal("the reviewer must not be closed by an escalation")
-		}
-	}
-	// The new builder reports done: round 3 goes to the same reviewer.
-	f.builder(t, "a", "report_done", map[string]any{"summary": "from the stronger builder"})
-	f.orch.Reconcile("w1")
-	if p = f.piece(t, "a"); p.ReviewRound != 3 || p.ReviewerSession != reviewer || len(f.agents.reviewerSpecs()) != 1 {
-		t.Fatalf("%+v %d", p, len(f.agents.reviewerSpecs()))
-	}
-	es := f.entriesOfKind(KindPieceEscalated)
-	if len(es) != 1 || !strings.Contains(fmt.Sprint(es[0].Data["reason"]), "2 times") {
+	if es := f.entriesOfKind(KindPieceFailed); len(es) != 1 || !strings.Contains(fmt.Sprint(es[0].Data["reason"]), "2 times") {
 		t.Fatalf("%+v", es)
 	}
 }

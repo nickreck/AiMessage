@@ -76,7 +76,7 @@ func TestGraphSchemaFactsAreGeneratedFromTheRubric(t *testing.T) {
 func TestReviewerModelIsInTheSchemaAndThePrompt(t *testing.T) {
 	piece := graphSchema(factory.DefaultGrading(), nil)["properties"].(props)["pieces"].(props)["items"].(map[string]any)
 	rm, ok := piece["properties"].(props)["reviewer_model"].(props)
-	if !ok || strings.Join(rm["enum"].([]string), ",") != strings.Join(factory.PlannerModels, ",") || !strings.Contains(rm["description"].(string), "reviewer setting") {
+	if !ok || strings.Join(rm["enum"].([]string), ",") != strings.Join(factory.PlannerModels, ",") || !strings.Contains(rm["description"].(string), "built-in reviewer") {
 		t.Fatalf("reviewer_model: %+v", piece["properties"].(props)["reviewer_model"])
 	}
 	for _, r := range piece["required"].([]string) {

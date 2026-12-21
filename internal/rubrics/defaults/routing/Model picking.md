@@ -13,4 +13,4 @@ Set `model` (builder) and `reviewer_model` on every piece. Balanced: spend where
 
 - Always use 'sonnet'
 
-Code still ignores a model that is not installed or over budget, and one more than a tier from the grade, so a preference is safe to state. If a piece escalates, the router takes over; do not pick a bigger model to be safe.
+Your pick is final: a model that is not installed, is rate limited or is over budget blocks the piece for the owner, and a piece that is sent back too often fails for the owner to decide, so pick only from the models listed as able to run, and name the thinking effort that fits (low, medium or high). Do not pick a bigger model to be safe.

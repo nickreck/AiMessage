@@ -50,7 +50,7 @@ type WorkCreateRequest struct {
 	// item gets that item back instead of a second one. The Idempotency-Key header does the same.
 	ClientKey string `json:"client_key,omitempty"`
 	// ReviewRounds is how many times the planner may send one of this item's pieces back after a
-	// review before it moves to a stronger builder: 1 to 10, 0 uses work_review_rounds.
+	// review before it moves to a stronger builder: 1 to 10, 0 uses the default of 3.
 	ReviewRounds int `json:"review_rounds,omitempty"`
 	// ConsultLimit is how many consults one piece's builder may send before the piece moves to a
 	// stronger builder: 1 to 100, 0 uses work_consult_limit.

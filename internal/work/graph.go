@@ -227,7 +227,7 @@ func (s *Service) forecast(w store.Work, graph factory.Graph, rows map[string]st
 	models, ratio := s.forecastModels()
 	reviewer, master := config.DefaultReviewerModel, ""
 	if cfg, err := s.Store.LoadConfig(); err == nil {
-		reviewer, master = cfg.ReviewerModel(), cfg.PlannerModel()
+		master = cfg.PlannerModel()
 	}
 	if mgrs, err := s.Store.WorkSessionsOfRole(w.ID, "manager"); err == nil && len(mgrs) > 0 && mgrs[0].Model != "" {
 		master = mgrs[0].Model
@@ -378,7 +378,7 @@ func (s *Service) routePieces(w store.Work, g *factory.Graph, env RoutingEnv) ([
 			out[i] = factory.Override(req, o.Model, o.Effort, env.Config, env.Avail, env.Prices)
 			continue
 		}
-		out[i] = factory.RoutePreferred(req, factory.PreferenceOf(p), env.Config, env.Avail, env.Prices, env.Budget)
+		out[i] = factory.RouteChosen(req, factory.PreferenceOf(p), env.Config, env.Avail, env.Prices, env.Budget)
 	}
 	return grades, plan, out, nil
 }
@@ -738,7 +738,7 @@ func (s *Service) RoutePiece(workID, pieceID, model, effort string) (*GraphView,
 	}
 	switch row.Status {
 	case store.PieceStatusBuilding, store.PieceStatusReviewing, store.PieceStatusVerifying, store.PieceStatusMerged, store.PieceStatusSkipped:
-		return nil, conflict("piece %q is %s: its route can no longer be changed (escalation moves it up by itself)", pieceID, row.Status)
+		return nil, conflict("piece %q is %s: its route can no longer be changed (once it fails or is blocked you can choose another builder)", pieceID, row.Status)
 	}
 	var gr factory.Grade
 	_ = json.Unmarshal([]byte(row.GradeJSON), &gr)
@@ -764,12 +764,12 @@ func (s *Service) RoutePiece(workID, pieceID, model, effort string) (*GraphView,
 	return s.graphView(w, g.Version)
 }
 
-// syncBlockedQuestionsAfterOverride withdraws the blocked-piece question of a piece the owner
-// has now routed by hand.
+// syncBlockedQuestionsAfterOverride withdraws the blocked-piece and failed-piece questions of a
+// piece the owner has now routed by hand.
 func (s *Service) syncBlockedQuestionsAfterOverride(w store.Work, pieceID string) {
 	items, _ := s.Store.OwnerItems(w.ID)
 	for _, it := range items {
-		if it.Kind == KindOwnerQuestion && it.Data["kind"] == "piece_blocked" && it.Data["piece"] == pieceID {
+		if it.Kind == KindOwnerQuestion && (it.Data["kind"] == "piece_blocked" || it.Data["kind"] == "piece_failed") && it.Data["piece"] == pieceID {
 			_, _ = s.Store.ResolveEntry(it.ID, s.now())
 		}
 	}

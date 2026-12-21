@@ -54,10 +54,10 @@ Work (a read-only manager plans, you steer with an autonomy slider)
   guild work pr retry WORK        try again to open the pull request of a finished request
   guild work graph WORK [--json]   the plan graph: each piece's grade, tier, builder model and estimated cost
   guild work route WORK PIECE MODEL [EFFORT]   choose the model for a piece yourself (routing keeps it)
-  guild work route show [--json]   the routing table, weights and default planner
-  guild work route simulate [--kind K] (--grade 1-5 | --facts FACT,FACT,...)
+  guild work route show [--json]   the grading weights, sensitive paths and default planner
+  guild work route simulate [--kind K] (--grade 1-5 | --facts FACT,FACT,...) [--scope PATH,PATH,...]
                      [--risk low|medium|high] [--context small|medium|large] [--budget USD] [--json]
-                                      route a hypothetical piece: tier, candidates and why, cost range
+                                      route a hypothetical piece with your routing rubrics: who builds and reviews it, and the cost range
   guild work rubric show [grading|review|question]   the rubrics new requests are created with (JSON)
   guild work rubric set FILE    replace rubrics from a JSON file (grading_rubric, review_rubric, question_rubric; - reads stdin)
   guild work rubric reset [grading|review|question|all]   back to the shipped rubric

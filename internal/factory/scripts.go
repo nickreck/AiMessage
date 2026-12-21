@@ -50,10 +50,13 @@ type RoutingInput struct {
 	Pieces []ScriptInputPiece `json:"pieces"`
 }
 
-// ScriptModels is what a routing script chose for one piece; either may be empty.
+// ScriptModels is what a routing script chose for one piece; each may be empty. An effort is one
+// of Efforts, and empty means the tool's own default.
 type ScriptModels struct {
-	Builder  string `json:"builder,omitempty"`
-	Reviewer string `json:"reviewer,omitempty"`
+	Builder        string `json:"builder,omitempty"`
+	Effort         string `json:"effort,omitempty"`
+	Reviewer       string `json:"reviewer,omitempty"`
+	ReviewerEffort string `json:"reviewer_effort,omitempty"`
 }
 
 func scriptPiece(p Piece) ScriptInputPiece {
@@ -82,9 +85,13 @@ func NewEstimatingInput(repo string, g Graph, r GradingRubric) EstimatingInput {
 	return in
 }
 
-// NewRoutingInput is the stdin of the routing scripts for a graded graph (grades in graph order).
-func NewRoutingInput(repo string, g Graph, grades []Grade) RoutingInput {
-	in := RoutingInput{Repo: repo, Models: PlannerModels, Pieces: make([]ScriptInputPiece, 0, len(g.Pieces))}
+// NewRoutingInput is the stdin of the routing scripts for a graded graph (grades in graph order);
+// models are the model names that can run now (PlannerModels when none are given).
+func NewRoutingInput(repo string, g Graph, grades []Grade, models []string) RoutingInput {
+	if models == nil {
+		models = PlannerModels
+	}
+	in := RoutingInput{Repo: repo, Models: models, Pieces: make([]ScriptInputPiece, 0, len(g.Pieces))}
 	for i, p := range g.Pieces {
 		gr := grades[i]
 		sp := scriptPiece(p)
@@ -151,8 +158,9 @@ func ParseEstimatingOutput(out []byte, g Graph, r GradingRubric) (map[string][]s
 }
 
 // ParseRoutingOutput checks the stdout of a routing script: a JSON object of piece id to
-// {"builder": model, "reviewer": model}, either key optional, each model one of PlannerModels.
-// Empty output chooses nothing. Any unknown piece, key or model makes the whole output invalid.
+// {"builder": model, "effort": effort, "reviewer": model, "reviewer_effort": effort}, every key
+// optional, each model one of PlannerModels and each effort one of Efforts. Empty output chooses
+// nothing. Any unknown piece, key, model or effort makes the whole output invalid.
 func ParseRoutingOutput(out []byte, g Graph) (map[string]ScriptModels, error) {
 	if len(bytes.TrimSpace(out)) == 0 {
 		return nil, nil
@@ -168,6 +176,11 @@ func ParseRoutingOutput(out []byte, g Graph) (map[string]ScriptModels, error) {
 		for _, m := range []string{routes[id].Builder, routes[id].Reviewer} {
 			if m != "" && !ValidPlannerModel(m) {
 				return nil, fmt.Errorf("it named the unknown model %q for piece %q (use one of %s)", m, id, strings.Join(PlannerModels, ", "))
+			}
+		}
+		for _, e := range []string{routes[id].Effort, routes[id].ReviewerEffort} {
+			if !ValidEffort(e) {
+				return nil, fmt.Errorf("it named the unknown effort %q for piece %q (use one of %s)", e, id, strings.Join(Efforts, ", "))
 			}
 		}
 	}
@@ -214,17 +227,17 @@ func AddScriptRoutes(g *Graph, script string, routes map[string]ScriptModels) {
 		p := &g.Pieces[i]
 		m, ok := routes[p.ID]
 		if !ok || (m.Builder == "" && m.Reviewer == "") {
-			continue
+			continue // an effort alone chooses nothing
 		}
 		if p.ScriptRoute == nil {
 			p.ScriptRoute = &ScriptRoute{}
 		}
 		sr := p.ScriptRoute
 		if sr.Builder == "" && m.Builder != "" {
-			sr.Builder, sr.BuilderScript = m.Builder, script
+			sr.Builder, sr.BuilderEffort, sr.BuilderScript = m.Builder, m.Effort, script
 		}
 		if sr.Reviewer == "" && m.Reviewer != "" {
-			sr.Reviewer, sr.ReviewerScript = m.Reviewer, script
+			sr.Reviewer, sr.ReviewerEffort, sr.ReviewerScript = m.Reviewer, m.ReviewerEffort, script
 		}
 	}
 }

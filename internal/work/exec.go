@@ -37,8 +37,8 @@ func (o *Orchestrator) maxBuilders() int {
 	return defaultMaxBuilders
 }
 
-// reviewRounds is how many send-backs a piece's builder gets after a review before the piece moves
-// to a stronger builder: the work item's own review_rounds, or else work_review_rounds.
+// reviewRounds is how many send-backs a piece's builder gets after a review before the piece fails
+// for the owner to decide: the work item's own review_rounds, or else 3.
 func (o *Orchestrator) reviewRounds(w store.Work) int {
 	if w.ReviewRounds > 0 {
 		return w.ReviewRounds
@@ -51,8 +51,8 @@ func (o *Orchestrator) reviewRounds(w store.Work) int {
 	return o.o.Service.reviewRounds(w)
 }
 
-// consultLimit is how many consults one piece's builder may send before the piece moves to a
-// stronger builder: the work item's own consult_limit, or else work_consult_limit.
+// consultLimit is how many consults one piece's builder may send before the piece fails for the
+// owner to decide: the work item's own consult_limit, or else work_consult_limit.
 func (o *Orchestrator) consultLimit(w store.Work) int {
 	if w.ConsultLimit > 0 {
 		return w.ConsultLimit
@@ -456,8 +456,9 @@ func (o *Orchestrator) schedule(w store.Work, gx *ExecGraph, st *runState) {
 	}
 }
 
-// escalate moves a piece to a stronger builder, or fails it when it cannot go higher. The replaced
-// builder is closed by the normal path, after what it left uncommitted was saved on its branch.
+// escalate fails a piece whose builder was sent back or consulted too often, or kept ending, so the
+// owner decides. The builder is closed by the normal path, after what it left uncommitted was saved
+// on its branch.
 func (o *Orchestrator) escalate(w store.Work, row store.WorkPiece, st *runState, reason string) {
 	res, err := o.o.Service.EscalatePiece(w.ID, row.ID, reason)
 	if err != nil {

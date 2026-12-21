@@ -42,7 +42,7 @@ const (
 )
 
 // defaultReviewRounds is how many times the planner may send a piece back after a review before it
-// moves to a stronger builder (work_review_rounds).
+// fails for the owner to decide.
 const defaultReviewRounds = 3
 
 // MaxReviewRounds and MaxConsultLimit are the largest per-job review_rounds and consult_limit (the
@@ -52,7 +52,7 @@ const (
 	MaxConsultLimit = 100
 )
 
-// reviewRounds is the work item's own review_rounds, or else work_review_rounds with its default.
+// reviewRounds is the work item's own review_rounds, or else the default of 3.
 func (s *Service) reviewRounds(w store.Work) int {
 	if w.ReviewRounds > 0 {
 		return w.ReviewRounds

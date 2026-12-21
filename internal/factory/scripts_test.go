@@ -43,9 +43,12 @@ func TestRoutingInputHasTheGrades(t *testing.T) {
 	g.Pieces[0].Facts["several_files"] = FactAnswer{Yes: true, Evidence: "e"} // code sets it too
 	g.Pieces[0].Kind = KindInfra
 	grades, _ := GradeGraph(g, DefaultGrading(), nil)
-	in := NewRoutingInput("/repo", g, grades)
+	in := NewRoutingInput("/repo", g, grades, nil)
 	if !reflect.DeepEqual(in.Models, PlannerModels) || len(in.Pieces) != 2 {
 		t.Fatalf("%+v", in)
+	}
+	if got := NewRoutingInput("/repo", g, grades, []string{"haiku"}).Models; !reflect.DeepEqual(got, []string{"haiku"}) {
+		t.Fatalf("the models that can run are what the script is given: %v", got)
 	}
 	a := in.Pieces[0]
 	tier, _ := DeriveTier(Request{Kind: KindInfra, Grade: grades[0].Final, Risk: grades[0].Risk, Context: grades[0].Context})
@@ -88,8 +91,8 @@ func TestParseEstimatingOutput(t *testing.T) {
 
 func TestParseRoutingOutput(t *testing.T) {
 	g := scriptGraph()
-	got, err := ParseRoutingOutput([]byte(`{"a": {"builder": "opus"}, "b": {"reviewer": "haiku"}}`), g)
-	if err != nil || !reflect.DeepEqual(got, map[string]ScriptModels{"a": {Builder: "opus"}, "b": {Reviewer: "haiku"}}) {
+	got, err := ParseRoutingOutput([]byte(`{"a": {"builder": "opus", "effort": "high"}, "b": {"reviewer": "haiku", "reviewer_effort": "low"}}`), g)
+	if err != nil || !reflect.DeepEqual(got, map[string]ScriptModels{"a": {Builder: "opus", Effort: "high"}, "b": {Reviewer: "haiku", ReviewerEffort: "low"}}) {
 		t.Fatalf("%v %v", got, err)
 	}
 	if got, err := ParseRoutingOutput(nil, g); err != nil || got != nil {
@@ -101,6 +104,8 @@ func TestParseRoutingOutput(t *testing.T) {
 		`{"ghost": {"builder": "opus"}}`:  `unknown piece "ghost"`,
 		`{"a": {"builder": "gpt-9"}}`:     `unknown model "gpt-9" for piece "a" (use one of haiku, sonnet, opus, fable)`,
 		`{"a": {"reviewer": "claude-x"}}`: `unknown model "claude-x"`,
+		`{"a": {"effort": "extreme"}}`:    `unknown effort "extreme" for piece "a" (use one of low, medium, high, xhigh, max)`,
+		`{"a": {"reviewer_effort": "x"}}`: `unknown effort "x"`,
 	} {
 		if got, err := ParseRoutingOutput([]byte(out), g); err == nil || got != nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v %v, want %q", out, got, err, want)
@@ -128,9 +133,9 @@ func TestAddScriptFactsKeepsTheFirstReason(t *testing.T) {
 // Per field, the first script by file name that names a model wins.
 func TestAddScriptRoutesFirstScriptWinsPerField(t *testing.T) {
 	g := scriptGraph()
-	AddScriptRoutes(&g, "a-first", map[string]ScriptModels{"a": {Builder: "opus"}, "b": {}})
-	AddScriptRoutes(&g, "b-second", map[string]ScriptModels{"a": {Builder: "haiku", Reviewer: "sonnet"}})
-	want := &ScriptRoute{Builder: "opus", BuilderScript: "a-first", Reviewer: "sonnet", ReviewerScript: "b-second"}
+	AddScriptRoutes(&g, "a-first", map[string]ScriptModels{"a": {Builder: "opus", Effort: "high"}, "b": {Effort: "low"}})
+	AddScriptRoutes(&g, "b-second", map[string]ScriptModels{"a": {Builder: "haiku", Reviewer: "sonnet", ReviewerEffort: "medium"}})
+	want := &ScriptRoute{Builder: "opus", BuilderEffort: "high", BuilderScript: "a-first", Reviewer: "sonnet", ReviewerEffort: "medium", ReviewerScript: "b-second"}
 	if !reflect.DeepEqual(g.Pieces[0].ScriptRoute, want) {
 		t.Fatalf("%+v", g.Pieces[0].ScriptRoute)
 	}

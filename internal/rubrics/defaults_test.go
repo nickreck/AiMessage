@@ -1,7 +1,13 @@
 package rubrics
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/nickreck/guild/internal/factory"
@@ -165,5 +171,64 @@ func TestRenamingAFileKeepsItSwitchedOff(t *testing.T) {
 	}
 	if got := disabledSet(); got[key(CodeReview, "Voice.md")] || got[key(CodeReview, "Tone.md")] {
 		t.Fatalf("stale marks: %v", got)
+	}
+}
+
+// The routing script that ships picks a builder with an effort for every piece it can, and never a
+// weaker model than it wants.
+func TestShippedRoutingScriptPicksBuildersWithEfforts(t *testing.T) {
+	py, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 is not installed")
+	}
+	shipped(t)
+	files, _ := Defaults(Routing)
+	script, ok := find(files, "balanced routing.py")
+	if !ok {
+		t.Fatal("the routing script does not ship")
+	}
+	path := filepath.Join(t.TempDir(), "route.py")
+	if err := os.WriteFile(path, []byte(script.Content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(models []string, pieces ...map[string]any) map[string]map[string]string {
+		in, _ := json.Marshal(map[string]any{"repo": "", "models": models, "pieces": pieces})
+		cmd := exec.Command(py, "-I", path)
+		cmd.Stdin = bytes.NewReader(in)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%v: %s %s", err, out, err.(*exec.ExitError).Stderr)
+		}
+		var got map[string]map[string]string
+		if err := json.Unmarshal(out, &got); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return got
+	}
+	piece := func(id, kind string, grade, tier int, scope []string, facts ...string) map[string]any {
+		return map[string]any{"id": id, "kind": kind, "scope": scope, "grade": grade, "tier": tier, "facts": append([]string{}, facts...)}
+	}
+	all := []string{"haiku", "sonnet", "opus", "fable"}
+	got := run(all,
+		piece("plain", "backend", 3, 3, []string{"a.go"}),
+		piece("docs", "docs", 1, 1, []string{"docs/a.md"}),
+		piece("auth", "backend", 2, 2, []string{"a.go"}, "touches_auth_or_permissions"),
+		piece("hard", "backend", 5, 5, []string{"a.go"}, "no_precedent"))
+	want := map[string]map[string]string{
+		"plain": {"builder": "sonnet", "effort": "medium", "reviewer": "sonnet"},
+		"docs":  {"builder": "haiku", "effort": "low", "reviewer": "sonnet"},
+		"auth":  {"builder": "opus", "effort": "medium", "reviewer": "opus"},
+		"hard":  {"builder": "fable", "effort": "medium", "reviewer": "fable"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v\nwant %v", got, want)
+	}
+	// Without fable the hardest work goes to opus; with only haiku, work that wants more is left
+	// for the owner to decide.
+	if got := run([]string{"haiku", "sonnet", "opus"}, piece("hard", "backend", 5, 5, []string{"a.go"}, "no_precedent")); got["hard"]["builder"] != "opus" {
+		t.Fatalf("%v", got)
+	}
+	if got := run([]string{"haiku"}, piece("plain", "backend", 3, 3, []string{"a.go"})); len(got) != 0 {
+		t.Fatalf("a weaker model is never used: %v", got)
 	}
 }

@@ -59,10 +59,10 @@ func Validate(g Graph, r GradingRubric) []string {
 			add("%s: risk, est_context, breadth, ambiguity, risk_score, novelty, verifiability and grade are gone: answer the rubric facts instead (code derives the grade, risk and context)", label)
 		}
 		if p.Model != "" && !ValidPlannerModel(p.Model) {
-			add("%s: model %q is not one of %s (or leave it out and code picks the cheapest fit)", label, p.Model, strings.Join(PlannerModels, ", "))
+			add("%s: model %q is not one of %s (or leave it out and the owner's routing scripts choose)", label, p.Model, strings.Join(PlannerModels, ", "))
 		}
 		if p.ReviewerModel != "" && !ValidPlannerModel(p.ReviewerModel) {
-			add("%s: reviewer_model %q is not one of %s (or leave it out and the reviewer setting is used)", label, p.ReviewerModel, strings.Join(PlannerModels, ", "))
+			add("%s: reviewer_model %q is not one of %s (or leave it out and the built-in reviewer is used)", label, p.ReviewerModel, strings.Join(PlannerModels, ", "))
 		}
 		errs = append(errs, validateFacts(label, p, r)...)
 		if blank(p.Acceptance) {

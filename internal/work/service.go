@@ -127,7 +127,7 @@ type Service struct {
 	// Skills lists the skills of the library that the work item's project may use, with what the
 	// planner may see of them (never a secret). Nil means there are none.
 	Skills func(w store.Work) []SkillInfo
-	// ReviewRounds is work_review_rounds; nil or 0 means 3. (The review rubric is the work item's own
+	// ReviewRounds is how many send-backs a piece gets by default; nil or 0 means 3. (The review rubric is the work item's own
 	// recorded one, see RubricsOf.)
 	ReviewRounds func() int
 	// RunChecks runs the owner's rubric checks (Python scripts) on a branch or commit and says

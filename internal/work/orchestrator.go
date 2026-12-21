@@ -96,11 +96,11 @@ type Options struct {
 	// ConsultLimit is work_consult_limit: how many consults one piece's builder may send before
 	// the piece goes to a stronger builder; nil means 4.
 	ConsultLimit func() int
-	// ReviewRounds is work_review_rounds: how many times the planner may send a piece back after a
-	// review before it moves to a stronger builder; nil or 0 means 3.
+	// ReviewRounds is how many times the planner may send a piece back after a review before the
+	// piece fails for the owner to decide; nil or 0 means 3.
 	ReviewRounds func() int
-	// Reviewer is the model and effort of the reviewer settings (work_reviewer_model and
-	// work_reviewer_effort); nil means sonnet and medium. A piece's reviewer may run on another
+	// Reviewer is the model and effort of the built-in reviewers; nil means sonnet and medium (the
+	// only way it is not nil is a test). A piece's reviewer may run on another
 	// model its routing script or planner chose (see reviewerChoice).
 	Reviewer func() (model, effort string)
 }

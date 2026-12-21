@@ -183,7 +183,7 @@ func failedItemLines(items []factory.ItemResult) string {
 }
 
 // ReviewResultText is what the planner is told when a piece's review comes in. left is how many
-// more times it may send the builder back before the piece moves to a stronger builder.
+// more times it may send the builder back before the piece fails and the owner decides.
 func ReviewResultText(pieceID, title string, v ReviewView, left int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Independent review of piece %q (%s), round %d: %s.\n", pieceID, title, v.Round, strings.ToUpper(v.Verdict))
@@ -199,7 +199,7 @@ func ReviewResultText(pieceID, title string, v ReviewView, left int) string {
 	b.WriteString(unverifiedLines(v))
 	b.WriteString("\nFindings:\n" + findingLines(v.Findings))
 	fmt.Fprintf(&b, "\nYou decide; the review is evidence, not an order. Check what you doubt (the reviewer's checkout is read-only and yours is refresh_workspace(piece=%q)). Then either:\n", pieceID)
-	fmt.Fprintf(&b, "- instruct_worker(piece=%q, message=...) with the fixes you agree with: the SAME builder session picks them up, fixes them and reports done again, which starts the next review round (%d more send-backs before the piece moves to a stronger builder); or\n", pieceID, left)
+	fmt.Fprintf(&b, "- instruct_worker(piece=%q, message=...) with the fixes you agree with: the SAME builder session picks them up, fixes them and reports done again, which starts the next review round (%d more send-backs before the piece fails and the owner decides); or\n", pieceID, left)
 	fmt.Fprintf(&b, "- accept_piece(piece=%q, note=...) to merge it.", pieceID)
 	if v.Verdict == factory.VerdictChangesRequested {
 		b.WriteString(" The review asked for changes, so accepting needs waive=<why you accept it anyway>; that reason is recorded and shown to the owner.")

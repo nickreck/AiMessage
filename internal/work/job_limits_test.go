@@ -39,10 +39,10 @@ func TestJobReviewRoundsOverrideTheSetting(t *testing.T) {
 	}
 	f.orch.Reconcile("w1")
 	p := f.piece(t, "a")
-	if p.Escalations != 1 || p.SessionID == old.SessionID {
+	if p.Status != "failed" || p.SessionID == old.SessionID {
 		t.Fatalf("one send-back is the job's limit: %+v", p)
 	}
-	if es := f.entriesOfKind(KindPieceEscalated); len(es) != 1 || !strings.Contains(fmt.Sprint(es[0].Data["reason"]), "1 times") {
+	if es := f.entriesOfKind(KindPieceFailed); len(es) != 1 || !strings.Contains(fmt.Sprint(es[0].Data["reason"]), "1 times") {
 		t.Fatalf("%+v", es)
 	}
 }
@@ -58,12 +58,12 @@ func TestJobWithoutReviewRoundsKeepsTheSetting(t *testing.T) {
 		t.Fatalf("the setting's rounds left: %+v", reviews)
 	}
 	f.orch.Reconcile("w1")
-	if p := f.piece(t, "a"); p.Escalations != 0 {
+	if p := f.piece(t, "a"); p.Status == "failed" {
 		t.Fatalf("one send-back is under the setting of 2: %+v", p)
 	}
 	f.sendBack(t, "a", 1)
 	f.orch.Reconcile("w1")
-	if p := f.piece(t, "a"); p.Escalations != 1 {
+	if p := f.piece(t, "a"); p.Status != "failed" {
 		t.Fatalf("two send-backs reach the setting: %+v", p)
 	}
 }
@@ -79,15 +79,15 @@ func TestJobConsultLimitOverridesTheSetting(t *testing.T) {
 		f.builder(t, "a", "consult_manager", map[string]any{"kind": "ambiguity", "question": fmt.Sprintf("q%d", i)})
 	}
 	f.orch.Reconcile("w1")
-	if p := f.piece(t, "a"); p.Escalations != 0 {
+	if p := f.piece(t, "a"); p.Status == "failed" {
 		t.Fatalf("two consults are within the job's limit: %+v", p)
 	}
 	f.builder(t, "a", "consult_manager", map[string]any{"kind": "ambiguity", "question": "q2"})
 	f.orch.Reconcile("w1")
-	if p := f.piece(t, "a"); p.Escalations != 1 {
+	if p := f.piece(t, "a"); p.Status != "failed" {
 		t.Fatalf("the third consult is over the job's limit of 2: %+v", p)
 	}
-	if es := f.entriesOfKind(KindPieceEscalated); len(es) != 1 || !strings.Contains(fmt.Sprint(es[0].Data["reason"]), "limit of 2") {
+	if es := f.entriesOfKind(KindPieceFailed); len(es) != 1 || !strings.Contains(fmt.Sprint(es[0].Data["reason"]), "limit of 2") {
 		t.Fatalf("%+v", es)
 	}
 }

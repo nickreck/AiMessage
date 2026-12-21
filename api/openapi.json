@@ -885,26 +885,6 @@
         ],
         "type": "object"
       },
-      "Candidate": {
-        "properties": {
-          "effort": {
-            "type": "string"
-          },
-          "kinds": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "model": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "model"
-        ],
-        "type": "object"
-      },
       "Category": {
         "properties": {
           "description": {
@@ -1485,29 +1465,11 @@
           "work_question_rubric": {
             "$ref": "#/components/schemas/QuestionRubric"
           },
-          "work_review_rounds": {
-            "type": "integer"
-          },
           "work_review_rubric": {
             "items": {
               "$ref": "#/components/schemas/ReviewItem"
             },
             "type": "array"
-          },
-          "work_reviewer_effort": {
-            "type": "string"
-          },
-          "work_reviewer_model": {
-            "type": "string"
-          },
-          "work_routing": {
-            "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/Candidate"
-              },
-              "type": "array"
-            },
-            "type": "object"
           },
           "work_routing_guide": {
             "type": "string"
@@ -1523,9 +1485,6 @@
               "type": "string"
             },
             "type": "object"
-          },
-          "work_token_estimates": {
-            "$ref": "#/components/schemas/Estimates"
           },
           "work_worker_effort": {
             "type": "string"
@@ -1593,11 +1552,7 @@
           "work_max_builders",
           "work_planner_effort",
           "work_planner_model",
-          "work_review_rounds",
           "work_review_rubric",
-          "work_reviewer_effort",
-          "work_reviewer_model",
-          "work_routing",
           "work_routing_guide",
           "work_sensitive_paths",
           "work_worker_effort",
@@ -2454,49 +2409,6 @@
           "from_tier",
           "reason",
           "to_tier"
-        ],
-        "type": "object"
-      },
-      "Estimates": {
-        "properties": {
-          "context_scale": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "type": "object"
-          },
-          "effort_scale": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "type": "object"
-          },
-          "grade": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Tokens"
-            },
-            "type": "object"
-          },
-          "high_factor": {
-            "type": "number"
-          },
-          "kind_scale": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "type": "object"
-          },
-          "low_factor": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "context_scale",
-          "effort_scale",
-          "grade",
-          "high_factor",
-          "kind_scale",
-          "low_factor"
         ],
         "type": "object"
       },
@@ -5794,6 +5706,9 @@
           "by": {
             "type": "string"
           },
+          "effort": {
+            "type": "string"
+          },
           "model": {
             "type": "string"
           },
@@ -5834,9 +5749,6 @@
       },
       "RoutingCustomized": {
         "properties": {
-          "estimates": {
-            "type": "boolean"
-          },
           "grading_rubric": {
             "type": "boolean"
           },
@@ -5849,44 +5761,27 @@
           "sensitive_paths": {
             "type": "boolean"
           },
-          "table": {
-            "type": "boolean"
-          },
           "weights": {
             "type": "boolean"
           }
         },
         "required": [
-          "estimates",
           "grading_rubric",
           "question_rubric",
           "review_rubric",
           "sensitive_paths",
-          "table",
           "weights"
         ],
         "type": "object"
       },
       "RoutingDefaults": {
         "properties": {
-          "estimates": {
-            "$ref": "#/components/schemas/Estimates"
-          },
           "grading_rubric": {
             "$ref": "#/components/schemas/GradingRubric"
           },
           "sensitive_paths": {
             "additionalProperties": {
               "type": "string"
-            },
-            "type": "object"
-          },
-          "table": {
-            "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/Candidate"
-              },
-              "type": "array"
             },
             "type": "object"
           },
@@ -5898,10 +5793,8 @@
           }
         },
         "required": [
-          "estimates",
           "grading_rubric",
           "sensitive_paths",
-          "table",
           "weights"
         ],
         "type": "object"
@@ -5982,9 +5875,6 @@
             },
             "type": "array"
           },
-          "estimates": {
-            "$ref": "#/components/schemas/Estimates"
-          },
           "grading_rubric": {
             "$ref": "#/components/schemas/GradingRubric"
           },
@@ -6045,15 +5935,6 @@
             },
             "type": "object"
           },
-          "table": {
-            "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/Candidate"
-              },
-              "type": "array"
-            },
-            "type": "object"
-          },
           "weights": {
             "additionalProperties": {
               "type": "number"
@@ -6067,7 +5948,6 @@
           "decision_classes",
           "defaults",
           "efforts",
-          "estimates",
           "grading_rubric",
           "grading_rubric_default",
           "kinds",
@@ -6081,16 +5961,12 @@
           "rubric",
           "rubric_version",
           "sensitive_paths",
-          "table",
           "weights"
         ],
         "type": "object"
       },
       "RoutingSaveRequest": {
         "properties": {
-          "estimates": {
-            "$ref": "#/components/schemas/Estimates"
-          },
           "grading_rubric": {
             "$ref": "#/components/schemas/GradingRubric"
           },
@@ -6112,15 +5988,6 @@
           "sensitive_paths": {
             "additionalProperties": {
               "type": "string"
-            },
-            "type": "object"
-          },
-          "table": {
-            "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/Candidate"
-              },
-              "type": "array"
             },
             "type": "object"
           },
@@ -6165,6 +6032,21 @@
           "request": {
             "$ref": "#/components/schemas/FactoryRequest"
           },
+          "reviewer": {
+            "$ref": "#/components/schemas/RoutingSimulateReviewer"
+          },
+          "script": {
+            "type": "string"
+          },
+          "script_problems": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptProblem"
+            },
+            "type": "array"
+          },
+          "scripts_ran": {
+            "type": "integer"
+          },
           "status": {
             "type": "string"
           },
@@ -6188,6 +6070,9 @@
           "est_low_usd",
           "reason",
           "request",
+          "reviewer",
+          "script_problems",
+          "scripts_ran",
           "status",
           "tier",
           "tier_steps"
@@ -6216,8 +6101,40 @@
           },
           "risk": {
             "type": "string"
+          },
+          "scope": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
+        "type": "object"
+      },
+      "RoutingSimulateReviewer": {
+        "properties": {
+          "by": {
+            "type": "string"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "effort",
+          "model",
+          "reason"
+        ],
         "type": "object"
       },
       "RubricEnabled": {
@@ -6451,6 +6368,21 @@
           "merge_conflicts",
           "plan_revisions",
           "tasks_added_after_approval"
+        ],
+        "type": "object"
+      },
+      "ScriptProblem": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "script"
         ],
         "type": "object"
       },
@@ -7783,29 +7715,6 @@
             "type": "string"
           }
         },
-        "type": "object"
-      },
-      "Tokens": {
-        "properties": {
-          "cache_read": {
-            "type": "integer"
-          },
-          "input": {
-            "type": "integer"
-          },
-          "output": {
-            "type": "integer"
-          },
-          "requests": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "cache_read",
-          "input",
-          "output",
-          "requests"
-        ],
         "type": "object"
       },
       "ToolInfo": {

@@ -94,12 +94,12 @@ type Piece struct {
 	Skills []string `json:"skills,omitempty"`
 	// Rationale is a note for the owner; it never changes a grade.
 	Rationale string `json:"rationale,omitempty"`
-	// Model is the builder model the planner prefers (one of PlannerModels). It is a request, not
-	// an order: code honours it only when that model is installed, priced, within budget and in a
-	// tier at most one step from the one the grade derives; otherwise the piece is routed as usual.
+	// Model is the builder model the planner chooses (one of PlannerModels), used when no routing
+	// script chose one. It is used only when that model is installed, priced and within budget;
+	// otherwise, and when there is none, the owner decides.
 	Model string `json:"model,omitempty"`
 	// ReviewerModel is the reviewer model the planner prefers (one of PlannerModels). Code uses it
-	// when that model is installed and priced, else the reviewer setting (see ChooseReviewer).
+	// when that model is installed and priced, else the built-in reviewer (see ChooseReviewer).
 	ReviewerModel string `json:"reviewer_model,omitempty"`
 	// ScriptFacts are the grading facts the owner's estimating scripts set and ScriptRoute the
 	// models their routing scripts chose. The daemon runs the scripts once when the graph is
@@ -117,11 +117,14 @@ type Piece struct {
 }
 
 // ScriptRoute is what the owner's routing scripts chose for a piece: per field, the choice of the
-// first script by file name that named a model, and that script's name.
+// first script by file name that named a model (with the effort it named, empty for the tool's
+// default), and that script's name.
 type ScriptRoute struct {
 	Builder        string `json:"builder,omitempty"`
+	BuilderEffort  string `json:"builder_effort,omitempty"`
 	BuilderScript  string `json:"builder_script,omitempty"`
 	Reviewer       string `json:"reviewer,omitempty"`
+	ReviewerEffort string `json:"reviewer_effort,omitempty"`
 	ReviewerScript string `json:"reviewer_script,omitempty"`
 }
 

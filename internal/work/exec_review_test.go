@@ -73,17 +73,17 @@ func TestPieceReviewerModel(t *testing.T) {
 		reason   string
 		bodyPart string
 	}{
-		{"the setting", func(*factory.Piece) {}, newTestEnv(factory.Budget{}), "sonnet", factory.ReviewerBySetting, "the reviewer setting",
-			"A reviewer (sonnet) started on piece a: the reviewer setting."},
+		{"the setting", func(*factory.Piece) {}, newTestEnv(factory.Budget{}), "sonnet", factory.ReviewerBySetting, "the built-in reviewer",
+			"A reviewer (sonnet) started on piece a: the built-in reviewer."},
 		{"the master", func(p *factory.Piece) { p.ReviewerModel = "opus" }, newTestEnv(factory.Budget{}), "opus", factory.ReviewerByMaster, "the master chose it",
 			"A reviewer (opus) started on piece a: the master chose it."},
 		{"a routing script beats the master", func(p *factory.Piece) {
 			p.ReviewerModel = "opus"
-			p.ScriptRoute = &factory.ScriptRoute{Reviewer: "haiku", ReviewerScript: "pick-models"}
+			p.ScriptRoute.Reviewer, p.ScriptRoute.ReviewerScript = "haiku", "pick-models"
 		}, newTestEnv(factory.Budget{}), "haiku", factory.ReviewerByScript, "your routing script pick-models chose it",
 			"A reviewer (haiku) started on piece a: your routing script pick-models chose it."},
 		{"not installed falls back to the setting", func(p *factory.Piece) { p.ReviewerModel = "opus" }, envMissing("opus"), "sonnet", factory.ReviewerByFallback,
-			"opus was not available, so the reviewer setting was used", "A reviewer (sonnet) started on piece a: opus was not available, so the reviewer setting was used."},
+			"opus was not available, so the built-in reviewer was used", "A reviewer (sonnet) started on piece a: opus was not available, so the built-in reviewer was used."},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -113,13 +113,13 @@ func TestPieceReviewerModel(t *testing.T) {
 // A model with no price is not used for a reviewer either.
 func TestPieceReviewerModelWithoutAPriceFallsBack(t *testing.T) {
 	f := newOrch(t)
-	f.graphWork(t, pieceSpec{"a", 2, nil})
+	f.graphWork(t, pieceSpec{"a", 3, nil})
 	f.editPiece(t, "a", func(p *factory.Piece) { p.ReviewerModel = "opus" })
 	env := newTestEnv(factory.Budget{})
 	env.Prices = onlyPriced{"sonnet": true}
 	f.setEnv(env)
 	spec, started := f.startReviewerOf(t, "a")
-	if spec.Model != "sonnet" || started.Data["model_by"] != factory.ReviewerByFallback || !strings.Contains(started.Body, "no price is known for opus, so the reviewer setting was used") {
+	if spec.Model != "sonnet" || started.Data["model_by"] != factory.ReviewerByFallback || !strings.Contains(started.Body, "no price is known for opus, so the built-in reviewer was used") {
 		t.Fatalf("%+v %+v %q", spec, started.Data, started.Body)
 	}
 }
@@ -246,5 +246,18 @@ func TestReviewerRecordedAfterARestart(t *testing.T) {
 				t.Fatalf("the live session is kept, not started again: %+v", specs)
 			}
 		})
+	}
+}
+
+// A routing script can name the reviewer's effort as well as its model.
+func TestPieceReviewerEffortFromAScript(t *testing.T) {
+	f := newOrch(t)
+	f.graphWork(t, pieceSpec{"a", 2, nil})
+	f.editPiece(t, "a", func(p *factory.Piece) {
+		p.ScriptRoute.Reviewer, p.ScriptRoute.ReviewerEffort, p.ScriptRoute.ReviewerScript = "opus", "high", "pick-models"
+	})
+	spec, started := f.startReviewerOf(t, "a")
+	if spec.Model != "opus" || spec.Effort != "high" || started.Data["effort"] != "high" {
+		t.Fatalf("%+v %+v", spec, started.Data)
 	}
 }
