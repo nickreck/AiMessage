@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -31,6 +32,9 @@ var cloudLogins = map[string]int64{"alice": 1, "bob": 2}
 
 func newCloudWorld(t *testing.T) *cloudWorld {
 	t.Helper()
+	// The repos name github.com origins, but git may use nothing but local files: a fetch goes to
+	// the bare repo the origin is rewritten to, never to the network.
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
 	w := &cloudWorld{t: t, cloud: cloudsynctest.NewCloud(t, 100*time.Millisecond)}
 	w.oauth = cloudsynctest.NewOAuth(t, 8*3600, func(access, login string) { w.user(access, login) })
 	return w
@@ -57,8 +61,8 @@ func (w *cloudWorld) newCloudDaemon(login string) *cloudDaemon {
 	h := newHarness(t)
 	d := &cloudDaemon{harness: h, login: login, app: gitRepo(t)}
 	site := gitRepo(t)
-	gitRemote(t, d.app, "https://github.com/Acme/App.git")
-	gitRemote(t, site, "git@github.com:acme/site.git")
+	githubOrigin(t, d.app, "https://github.com/Acme/App.git")
+	githubOrigin(t, site, "git@github.com:acme/site.git")
 	cfg, _ := h.srv.store.LoadConfig()
 	cfg.CloudURL = w.cloud.URL
 	cfg.Repos = []config.Repo{{Name: "app", Path: d.app}, {Name: "site", Path: site}}
@@ -79,10 +83,27 @@ func (w *cloudWorld) newCloudDaemon(login string) *cloudDaemon {
 	return d
 }
 
+// gitRemote gives the repo at dir the origin.
 func gitRemote(t *testing.T, dir, origin string) {
 	t.Helper()
-	if out, err := exec.Command("git", "-C", dir, "remote", "add", "origin", origin).CombinedOutput(); err != nil {
-		t.Fatalf("git remote add: %s", out)
+	git(t, dir, "remote", "add", "origin", origin)
+}
+
+// githubOrigin gives the repo at dir a github.com origin that git fetches from a local bare copy
+// of it (url.<bare>.insteadOf), so the repo syncs as that GitHub repo and nothing reaches the
+// network.
+func githubOrigin(t *testing.T, dir, origin string) {
+	t.Helper()
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	git(t, dir, "clone", "-q", "--bare", dir, bare)
+	gitRemote(t, dir, origin)
+	git(t, dir, "config", "url.file://"+bare+".insteadOf", origin)
+}
+
+func git(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %s", args, out)
 	}
 }
 
@@ -223,6 +244,10 @@ func TestCloudSyncBetweenTwoDaemons(t *testing.T) {
 	}
 	if sess, err := b.srv.store.GetSession(cmd.WorkID); err != nil || sess.Repo != "app" || sess.Name != "Tidy" {
 		t.Errorf("bob's errand: %+v %v", sess, err)
+	}
+	// Starting it fetched origin, from the local bare copy.
+	if out, err := exec.Command("git", "-C", b.app, "rev-parse", "--verify", "refs/remotes/origin/main").CombinedOutput(); err != nil {
+		t.Errorf("the errand's fetch did not reach the local origin: %s", out)
 	}
 	create.ID = a.status().MachineID
 	var refused wire.Error

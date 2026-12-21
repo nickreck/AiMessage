@@ -73,6 +73,7 @@ func newWorld(t *testing.T) *world {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("GUILD_HOME", filepath.Join(home, ".guild"))
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file") // the repos name github.com origins; git must never fetch them
 	w := &world{t: t, cloud: cloudsynctest.NewCloud(t, 100*time.Millisecond), ids: map[string]int64{"alice": 1, "bob": 2}}
 	w.oauth = cloudsynctest.NewOAuth(t, 8*3600, func(access, login string) { w.user(access, login) })
 	return w
