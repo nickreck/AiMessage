@@ -3,9 +3,9 @@ import XCTest
 @testable import AgentKit
 
 final class PieceBoardTimeTests: XCTestCase {
-    private func board(_ graph: JSON) throws -> PieceBoard {
+    private func board(_ graph: JSON, statuses: [String] = ["planned"]) throws -> PieceBoard {
         var g = graph
-        g["pieces"] = [["id": "a", "title": "A", "status": "planned"] as JSON]
+        g["pieces"] = statuses.enumerated().map { ["id": "p\($0.offset)", "title": "P\($0.offset)", "status": $0.element] as JSON }
         return try XCTUnwrap(PieceBoard(detail: ["graph": g]))
     }
 
@@ -20,6 +20,18 @@ final class PieceBoardTimeTests: XCTestCase {
     func testDefaultsAreCalledARoughGuess() throws {
         let b = try board(["estimate_p50_sec": 3_600, "estimate_p85_sec": 10_800, "estimate_time_basis": "defaults"])
         XCTAssertEqual(b.timeText, "Likely done in about 1 h, up to 3 h after you approve (rough guess)")
+    }
+
+    func testOnceBuildingHasStartedItSaysHowMuchIsLeft() throws {
+        let graph: JSON = ["estimate_p50_sec": 3_600, "estimate_p85_sec": 10_800, "estimate_time_basis": "history"]
+        for started in ["building", "reviewing", "verifying", "merged", "skipped", "failed"] {
+            XCTAssertEqual(try board(graph, statuses: ["planned", started]).timeText, "Likely done in about 1 h more, up to 3 h", started)
+        }
+        // Before anything started, whatever is ready or waiting, it is counted from approval.
+        XCTAssertEqual(try board(graph, statuses: ["ready", "planned"]).timeText, "Likely done in about 1 h, up to 3 h after you approve")
+        var guess = graph
+        guess["estimate_time_basis"] = "defaults"
+        XCTAssertEqual(try board(guess, statuses: ["merged", "planned"]).timeText, "Likely done in about 1 h more, up to 3 h (rough guess)")
     }
 
     func testAnOlderDaemonHasNoTimeEstimate() throws {
@@ -46,6 +58,8 @@ final class PieceBoardTimeTests: XCTestCase {
         XCTAssertEqual(PieceText.timeRange(p50Sec: 600, p85Sec: 1_500, basis: "defaults"), "Likely done in about 10 min, up to 25 min after you approve (rough guess)")
         XCTAssertEqual(PieceText.timeRange(p50Sec: 7_200, p85Sec: 7_200, basis: "history"), "Likely done in about 2 h after you approve")
         XCTAssertEqual(PieceText.timeRange(p50Sec: 86_400, p85Sec: 259_200, basis: "history"), "Likely done in about 1 day, up to 3 days after you approve")
+        XCTAssertEqual(PieceText.timeRange(p50Sec: 7_200, p85Sec: 7_200, basis: "history", building: true), "Likely done in about 2 h more")
+        XCTAssertEqual(PieceText.timeRange(p50Sec: 600, p85Sec: 1_500, basis: "defaults", building: true), "Likely done in about 10 min more, up to 25 min (rough guess)")
         XCTAssertEqual(PieceText.timeRange(p50Sec: 0, p85Sec: 0, basis: "history"), "")
         // An empty basis is not history, so it is still a guess.
         XCTAssertEqual(PieceText.timeRange(p50Sec: 600, p85Sec: 600, basis: ""), "Likely done in about 10 min after you approve (rough guess)")

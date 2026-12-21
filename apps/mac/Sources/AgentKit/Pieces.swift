@@ -100,14 +100,16 @@ public enum PieceText {
         return r == r.rounded() ? String(Int(r)) : String(r)
     }
 
-    /// "Likely done in about 1 h, up to 3 h after you approve", followed by "(rough guess)" while it
-    /// rests on the shipped defaults and not on this Mac's past work. "" without an estimate.
-    public static func timeRange(p50Sec: Int64, p85Sec: Int64, basis: String) -> String {
+    /// "Likely done in about 1 h, up to 3 h after you approve" before building starts, "Likely done in about
+    /// 1 h more, up to 3 h" once it has, followed by "(rough guess)" while it rests on the shipped defaults
+    /// and not on this Mac's past work. "" without an estimate.
+    public static func timeRange(p50Sec: Int64, p85Sec: Int64, basis: String, building: Bool = false) -> String {
         let high = max(p85Sec, p50Sec)
         if high <= 0 { return "" }
         let likely = duration(seconds: max(p50Sec, 0)), longest = duration(seconds: high)
-        let line = likely == longest ? "Likely done in about \(likely) after you approve"
-            : "Likely done in about \(likely), up to \(longest) after you approve"
+        let more = building ? " more" : ""
+        let line = likely == longest ? "Likely done in about \(likely)\(more)" + (building ? "" : " after you approve")
+            : "Likely done in about \(likely)\(more), up to \(longest)" + (building ? "" : " after you approve")
         return basis == "history" ? line : line + " (rough guess)"
     }
 
@@ -356,7 +358,12 @@ public struct PieceBoard: Equatable, Sendable {
 
     public var estimateText: String { PieceText.costRange(lowMicros: estLowMicros, highMicros: estHighMicros) }
     /// "Likely done in about 1 h, up to 3 h after you approve", or "" without an estimate.
-    public var timeText: String { PieceText.timeRange(p50Sec: estP50Sec, p85Sec: estP85Sec, basis: timeBasis) }
+    /// It says "more" instead of "after you approve" once a piece is past planned and ready: the time left,
+    /// not the time from approval.
+    public var timeText: String {
+        let started = pieces.contains { !["planned", "ready"].contains($0.status) }
+        return PieceText.timeRange(p50Sec: estP50Sec, p85Sec: estP85Sec, basis: timeBasis, building: started)
+    }
 
     /// "5 tasks: 2 merged, 1 building, 1 failed", counting only the statuses that have tasks.
     public var summary: String {

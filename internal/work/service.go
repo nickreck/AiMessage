@@ -147,6 +147,9 @@ type Service struct {
 	// when zero.
 	ScriptTimeout time.Duration
 
+	// history is the piece history the time estimate learns from (see pieceHistory).
+	history historyCache
+
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
 	waiters map[int64][]chan struct{}
@@ -245,6 +248,9 @@ func (s *Service) appendEntry(w store.Work, e store.WorkEntry) (store.WorkEntry,
 	got, created, err := s.Store.AppendEntry(e)
 	if err != nil {
 		return got, created, err
+	}
+	if created && got.Kind == KindPieceMerged {
+		s.history.invalidate()
 	}
 	completion, _ := got.Data["completion"].(bool)
 	notify, _ := got.Data["notify"].(bool)

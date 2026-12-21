@@ -149,7 +149,7 @@ func TestTheTimeEstimateReachesTheReplyTheViewTheLedgerAndTheApproval(t *testing
 	if err != nil || gv == nil || len(gv.Pieces) != 2 {
 		t.Fatalf("%v %+v", err, gv)
 	}
-	d := factory.EstimateDuration(factory.Graph{Pieces: []factory.Piece{{ID: "a"}, {ID: "b", DependsOn: []string{"a"}}}}, []int{gv.Pieces[0].Grade, gv.Pieces[1].Grade}, nil, 3)
+	d := factory.EstimateDuration(factory.Graph{Pieces: []factory.Piece{{ID: "a"}, {ID: "b", DependsOn: []string{"a"}}}}, []int{gv.Pieces[0].Grade, gv.Pieces[1].Grade}, nil, nil, 3)
 	if d.P50 <= 0 || d.P85 <= d.P50 || d.Basis != factory.BasisDefaults {
 		t.Fatalf("setup: %+v", d)
 	}
@@ -183,13 +183,7 @@ func TestTheTimeEstimateReachesTheReplyTheViewTheLedgerAndTheApproval(t *testing
 func TestTheTimeEstimateLearnsFromThisMacsHistory(t *testing.T) {
 	f := newSvc(t, 5)
 	f.Routing = func(store.Work) RoutingEnv { return newTestEnv(factory.Budget{}) }
-	// Every past piece, of every grade, took two hours.
-	var past []pastPiece
-	for i := 0; i < 3; i++ {
-		start := historyBase.Add(time.Duration(i) * 3 * time.Hour)
-		past = append(past, pastPiece{id: fmt.Sprintf("h%d", i), grade: 1, started: start, merged: start.Add(2 * time.Hour)})
-	}
-	f.addPast(t, "past", true, past...)
+	f.pastHistory(t, "past") // every past piece took two hours
 	f.call(t, "update_plan", map[string]any{"body": "Plan.", "change_note": "first", "change_class": "plan_revision"}, "")
 	reply := f.call(t, "submit_plan_graph", multiGraphArgs(pieceSpec{"a", 1, nil}), "")
 	if reply["estimate_time_basis"] != "history" || reply["estimate_p50_sec"] != int64(2*time.Hour/time.Second) || reply["estimate_p85_sec"] != int64(2*time.Hour/time.Second) {
@@ -213,7 +207,7 @@ func TestTheTimeEstimateUsesWorkMaxBuilders(t *testing.T) {
 	// Three independent pieces of the same grade: one builder does them one after another.
 	reply := f.call(t, "submit_plan_graph", multiGraphArgs(pieceSpec{"a", 1, nil}, pieceSpec{"b", 1, nil}, pieceSpec{"c", 1, nil}), "")
 	gv, _ := f.Graph("w1")
-	one := factory.EstimateDuration(factory.Graph{Pieces: []factory.Piece{{ID: "a"}}}, []int{gv.Pieces[0].Grade}, nil, 1)
+	one := factory.EstimateDuration(factory.Graph{Pieces: []factory.Piece{{ID: "a"}}}, []int{gv.Pieces[0].Grade}, nil, nil, 1)
 	if want := int64(3 * one.P50 / time.Second); reply["estimate_p50_sec"] != want {
 		t.Fatalf("p50 %v, want %d (three pieces of %v one after another)", reply["estimate_p50_sec"], want, one.P50)
 	}
@@ -229,5 +223,139 @@ func TestAFinishedGraphHasNoTimeEstimate(t *testing.T) {
 	}
 	if gv.EstP50Sec != 0 || gv.EstP85Sec != 0 || gv.EstTimeBasis != "" {
 		t.Fatalf("%+v", gv)
+	}
+}
+
+// A graph that is partly built estimates only what is left: merged and skipped pieces take no time
+// and the pieces that waited for them can start at once.
+func TestTheTimeEstimateOfAPartBuiltGraphCountsOnlyWhatIsLeft(t *testing.T) {
+	f := newSvc(t, 5)
+	g := factory.Graph{Pieces: []factory.Piece{
+		{ID: "a", Title: "A", Kind: factory.KindBackend},
+		{ID: "b", Title: "B", Kind: factory.KindBackend, DependsOn: []string{"a"}},
+		{ID: "c", Title: "C", Kind: factory.KindBackend, DependsOn: []string{"b"}},
+	}}
+	raw, _ := json.Marshal(g)
+	rows := []store.WorkPiece{
+		{ID: "a", Kind: "backend", Grade: 1, Status: store.PieceStatusMerged},
+		{ID: "b", Kind: "backend", Grade: 2, Status: store.PieceStatusBuilding},
+		{ID: "c", Kind: "backend", Grade: 3, Status: store.PieceStatusPlanned},
+	}
+	if err := f.st.SaveGraph(store.WorkGraph{WorkID: "w1", Version: 1, GraphJSON: string(raw)}, rows); err != nil {
+		t.Fatal(err)
+	}
+	gv, err := f.Graph("w1")
+	if err != nil || gv == nil {
+		t.Fatalf("%v %v", gv, err)
+	}
+	// Piece a is merged: b (20 min, in progress and counted in full) and c (40 min) are left.
+	if gv.EstP50Sec != int64((20+40)*60) || gv.EstP85Sec != int64((45+90)*60) || gv.EstTimeBasis != "defaults" {
+		t.Fatalf("%d %d %q", gv.EstP50Sec, gv.EstP85Sec, gv.EstTimeBasis)
+	}
+}
+
+func TestHistoryCacheReadsTheLedgerOncePerWindow(t *testing.T) {
+	var c historyCache
+	loads := 0
+	load := func() []factory.PieceDuration {
+		loads++
+		return []factory.PieceDuration{{Grade: loads, Duration: time.Minute}}
+	}
+	want := func(now time.Time, loadsAfter int) {
+		t.Helper()
+		got := c.get(now, load)
+		if loads != loadsAfter || got[0].Grade != loadsAfter {
+			t.Fatalf("at %v: %d loads (want %d), history %v", now, loads, loadsAfter, got)
+		}
+	}
+	want(historyBase, 1)
+	want(historyBase, 1)
+	want(historyBase.Add(historyTTL-time.Second), 1)
+	want(historyBase.Add(historyTTL), 2) // the window is over
+	want(historyBase.Add(historyTTL+time.Minute), 2)
+	c.invalidate()
+	want(historyBase.Add(historyTTL+time.Minute), 3) // a merge invalidates it
+	want(historyBase, 4)                             // a clock that went back does not keep it
+}
+
+// pastHistory adds three merged pieces of grade 1 that took two hours each: enough to turn the
+// estimate from the defaults to history.
+func (f *svcFixture) pastHistory(t *testing.T, workID string) {
+	t.Helper()
+	var past []pastPiece
+	for i := 0; i < 3; i++ {
+		start := historyBase.Add(time.Duration(i) * 3 * time.Hour)
+		past = append(past, pastPiece{id: fmt.Sprintf("h%d", i), grade: 1, started: start, merged: start.Add(2 * time.Hour)})
+	}
+	f.addPast(t, workID, true, past...)
+}
+
+// planned stores a plan with a one-piece graph for the work item.
+func (f *svcFixture) planned(t *testing.T) {
+	t.Helper()
+	f.Routing = func(store.Work) RoutingEnv { return newTestEnv(factory.Budget{}) }
+	f.call(t, "update_plan", map[string]any{"body": "Plan.", "change_note": "first", "change_class": "plan_revision"}, "")
+	f.call(t, "submit_plan_graph", multiGraphArgs(pieceSpec{"a", 1, nil}), "")
+}
+
+func (f *svcFixture) basis(t *testing.T) string {
+	t.Helper()
+	gv, err := f.Graph("w1")
+	if err != nil || gv == nil {
+		t.Fatalf("%v %v", gv, err)
+	}
+	return gv.EstTimeBasis
+}
+
+// Viewing a graph over and over reads the ledger once; the history is read again when the window
+// is over and when a piece merges.
+func TestViewingAGraphReadsTheHistoryOncePerWindowAndAfterAMerge(t *testing.T) {
+	f := newSvc(t, 5)
+	now := historyBase
+	f.Now = func() time.Time { return now }
+	f.planned(t)
+	if got := f.basis(t); got != "defaults" {
+		t.Fatalf("no history yet: %q", got)
+	}
+	// History written behind the service's back is not seen while the window lasts.
+	f.pastHistory(t, "past")
+	now = now.Add(historyTTL - time.Second)
+	if got := f.basis(t); got != "defaults" {
+		t.Fatalf("inside the window the history is not read again: %q", got)
+	}
+	now = now.Add(time.Second)
+	if got := f.basis(t); got != "history" {
+		t.Fatalf("after the window it is: %q", got)
+	}
+
+	// A merge through the service shows at once.
+	g := newSvc(t, 5)
+	g.Now = func() time.Time { return now }
+	g.planned(t)
+	if got := g.basis(t); got != "defaults" {
+		t.Fatalf("%q", got)
+	}
+	g.pastHistory(t, "past")
+	if got := g.basis(t); got != "defaults" {
+		t.Fatalf("cached: %q", got)
+	}
+	g.note(g.work(t), store.WorkEntry{Kind: KindPieceMerged, FromRole: RoleSystem, ToRole: RoleOwner, Data: map[string]any{"piece": "zzz"}, IdemKey: "merged:zzz"})
+	if got := g.basis(t); got != "history" {
+		t.Fatalf("a merge makes the history be read again: %q", got)
+	}
+}
+
+func TestACachedHistoryEqualsTheOneReadFromTheLedger(t *testing.T) {
+	f := newSvc(t, 5)
+	f.pastHistory(t, "past")
+	f.addPast(t, "other", false, pastPiece{id: "x", grade: 4, started: historyBase, merged: historyBase.Add(90 * time.Minute)})
+	fresh := f.pieceHistoryUncached()
+	if len(fresh) != 4 {
+		t.Fatalf("%v", fresh)
+	}
+	for i := 0; i < 2; i++ { // the first read fills the cache, the second is served from it
+		if got := f.pieceHistory(); fmt.Sprint(got) != fmt.Sprint(fresh) {
+			t.Fatalf("read %d: %v, want %v", i, got, fresh)
+		}
 	}
 }

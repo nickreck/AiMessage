@@ -119,8 +119,9 @@ type GraphView struct {
 	EstHighMicros    int64    `json:"est_high_micros"`
 	EstLowUSD        float64  `json:"est_low_usd"`
 	EstHighUSD       float64  `json:"est_high_usd"`
-	// EstP50Sec and EstP85Sec are how long building and reviewing the graph is likely (p50) and at
-	// the latest expected (p85) to take once approved, in seconds; EstTimeBasis is "history" (from
+	// EstP50Sec and EstP85Sec are how long building and reviewing what is left of the graph is
+	// likely (p50) and at the latest expected (p85) to take, in seconds, counting from approval
+	// (or from now once building has started); EstTimeBasis is "history" (from
 	// this Mac's past pieces) or "defaults" (a rough guess). All are zero or empty once every piece
 	// is finished.
 	EstP50Sec    int64       `json:"estimate_p50_sec"`
@@ -167,6 +168,7 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 	v := &GraphView{RubricVersion: graph.RubricVersion, RubricHash: graph.RubricHash, Version: g.Version, PlanVersion: w.PlanVersion, Stale: g.Version < w.PlanVersion, PlanGrade: g.PlanGrade, CreatedAt: g.CreatedAt, Pieces: []PieceView{}}
 	final := make([]int, 0, len(graph.Pieces))
 	unfinished := false
+	finished := map[string]bool{}
 	latest := s.latestReviews(w.ID)
 	reviewers := s.reviewerChoices(w.ID)
 	for _, p := range graph.Pieces {
@@ -198,13 +200,14 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 			v.Blocked++
 		}
 		unfinished = unfinished || !factory.Done(row.Status) && row.Status != store.PieceStatusFailed
+		finished[p.ID] = factory.Done(row.Status)
 		v.Pieces = append(v.Pieces, pv)
 	}
 	plan := factory.GradePlan(graph, final)
 	v.PlanGradeReasons, v.MaxPieceGrade = plan.Reasons, plan.Max
 	v.EstLowUSD, v.EstHighUSD = usdOf(v.EstLowMicros), usdOf(v.EstHighMicros)
 	if unfinished { // reading the history costs a pass over the ledger, so a finished graph skips it
-		d := factory.EstimateDuration(graph, final, s.pieceHistory(), s.maxBuilders())
+		d := factory.EstimateDuration(graph, final, finished, s.pieceHistory(), s.maxBuilders())
 		v.EstP50Sec, v.EstP85Sec, v.EstTimeBasis = int64(d.P50/time.Second), int64(d.P85/time.Second), d.Basis
 	}
 	return v, nil

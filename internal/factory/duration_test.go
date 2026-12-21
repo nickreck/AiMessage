@@ -36,6 +36,7 @@ func TestEstimateDuration(t *testing.T) {
 		name     string
 		graph    Graph
 		grades   []int
+		finished []PieceID
 		history  []PieceDuration
 		builders int
 		p50, p85 int // minutes
@@ -102,6 +103,30 @@ func TestEstimateDuration(t *testing.T) {
 			history: hist(3, 1, 2), builders: 3, p50: 40, p85: 90, basis: BasisDefaults,
 		},
 		{
+			name:  "a finished first piece of a chain takes no time",
+			graph: graphOf(map[string][]string{"a": nil, "b": {"a"}, "c": {"b"}}), grades: []int{1, 2, 3}, finished: []PieceID{"a"}, builders: 3,
+			p50: 20 + 40, p85: 45 + 90, basis: BasisDefaults,
+		},
+		{
+			name:  "all but one finished",
+			graph: graphOf(map[string][]string{"a": nil, "b": {"a"}, "c": {"b"}}), grades: []int{1, 2, 3}, finished: []PieceID{"a", "b"}, builders: 3,
+			p50: 40, p85: 90, basis: BasisDefaults,
+		},
+		{
+			name:  "everything finished leaves nothing",
+			graph: graphOf(map[string][]string{"a": nil, "b": {"a"}}), grades: []int{4, 5}, finished: []PieceID{"a", "b"}, builders: 3, basis: BasisDefaults,
+		},
+		{
+			name:  "a piece whose dependency finished starts at once beside the others",
+			graph: graphOf(map[string][]string{"a": nil, "b": {"a"}, "c": nil}), grades: []int{5, 1, 2}, finished: []PieceID{"a"}, builders: 2,
+			p50: 20, p85: 45, basis: BasisDefaults,
+		},
+		{
+			name:  "an unfinished piece in progress still counts in full",
+			graph: graphOf(map[string][]string{"a": nil, "b": nil}), grades: []int{3, 3}, finished: []PieceID{"b"}, builders: 3,
+			p50: 40, p85: 90, basis: BasisDefaults,
+		},
+		{
 			name:  "history feeds the schedule",
 			graph: graphOf(map[string][]string{"a": nil, "b": {"a"}}), grades: []int{2, 2}, history: hist(2, 10, 10, 10), builders: 3,
 			p50: 20, p85: 20, basis: BasisHistory,
@@ -109,7 +134,11 @@ func TestEstimateDuration(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := EstimateDuration(tt.graph, tt.grades, tt.history, tt.builders)
+			finished := map[PieceID]bool{}
+			for _, id := range tt.finished {
+				finished[id] = true
+			}
+			got := EstimateDuration(tt.graph, tt.grades, finished, tt.history, tt.builders)
 			if got.P50 != mins(tt.p50) || got.P85 != mins(tt.p85) || got.Basis != tt.basis {
 				t.Errorf("got p50 %v, p85 %v, basis %q; want %d min, %d min, %q", got.P50, got.P85, got.Basis, tt.p50, tt.p85, tt.basis)
 			}
@@ -121,7 +150,7 @@ func TestEstimateDurationDoesNotChangeItsInputs(t *testing.T) {
 	g := graphOf(map[string][]string{"a": nil, "b": {"a"}})
 	grades := []int{1, 2}
 	history := hist(2, 30, 10, 20)
-	EstimateDuration(g, grades, history, 2)
+	EstimateDuration(g, grades, nil, history, 2)
 	if history[0].Duration != mins(30) || history[1].Duration != mins(10) || history[2].Duration != mins(20) {
 		t.Errorf("history was reordered: %v", history)
 	}

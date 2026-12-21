@@ -47,8 +47,11 @@ var defaultDurations = [5][2]time.Duration{
 // has fewer than MinDurationSamples, or the shipped defaults when history has fewer than that in
 // all. The pieces are then scheduled like Next does: dependencies first, at most maxBuilders at
 // once (at least one), the highest grade first. grades holds the final grade of each piece of the
-// graph, in order. It is pure: the same inputs always give the same answer.
-func EstimateDuration(g Graph, grades []int, history []PieceDuration, maxBuilders int) DurationEstimate {
+// graph, in order. finished are the pieces that are already done (merged or skipped): they take no
+// time and the pieces that depend on them can start at once; a piece in progress still counts in
+// full, so the estimate errs on the long side. It is pure: the same inputs always give the same
+// answer.
+func EstimateDuration(g Graph, grades []int, finished map[PieceID]bool, history []PieceDuration, maxBuilders int) DurationEstimate {
 	est := DurationEstimate{Basis: BasisDefaults}
 	if len(history) >= MinDurationSamples {
 		est.Basis = BasisHistory
@@ -62,8 +65,8 @@ func EstimateDuration(g Graph, grades []int, history []PieceDuration, maxBuilder
 		}
 		p50[i], p85[i] = pieceDuration(grade, history)
 	}
-	est.P50 = scheduleLength(g, grades, p50, maxBuilders)
-	est.P85 = scheduleLength(g, grades, p85, maxBuilders)
+	est.P50 = scheduleLength(g, grades, finished, p50, maxBuilders)
+	est.P85 = scheduleLength(g, grades, finished, p85, maxBuilders)
 	return est
 }
 
@@ -99,8 +102,9 @@ func durationPercentile(ds []time.Duration, p float64) time.Duration {
 // scheduleLength is when the last piece finishes when every piece i takes d[i], a piece starts only
 // after its dependencies finished, and at most maxBuilders run at once. A free builder takes the
 // ready piece of the highest grade, then the lowest id, as Next does. A dependency that is not in
-// the graph counts as done; pieces that can never start (a cycle) are left out.
-func scheduleLength(g Graph, grades []int, d []time.Duration, maxBuilders int) time.Duration {
+// the graph counts as done, and so does a finished piece from the start; pieces that can never
+// start (a cycle) are left out.
+func scheduleLength(g Graph, grades []int, finished map[PieceID]bool, d []time.Duration, maxBuilders int) time.Duration {
 	maxBuilders = max(maxBuilders, 1)
 	index := make(map[PieceID]int, len(g.Pieces))
 	for i, p := range g.Pieces {
@@ -115,6 +119,9 @@ func scheduleLength(g Graph, grades []int, d []time.Duration, maxBuilders int) t
 	finish := make([]time.Duration, len(g.Pieces)) // valid once done[i]
 	done := make([]bool, len(g.Pieces))
 	started := make([]bool, len(g.Pieces))
+	for i, p := range g.Pieces {
+		started[i], done[i] = finished[p.ID], finished[p.ID]
+	}
 	var running []int
 	var now, last time.Duration
 	for {

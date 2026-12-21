@@ -264,14 +264,14 @@ The token estimate (`work_token_estimates`) is a table by grade: fresh input, ou
 
 ### Time estimate
 
-Next to the cost range you see how long the plan is likely to take: "Likely done in about 1 h, up to 3 h after you approve". It covers building and reviewing the pieces after you approve, not the time you take to answer a question or approve.
+Next to the cost range you see how long the plan is likely to take: "Likely done in about 1 h, up to 3 h after you approve". It runs from the moment you approve and covers building and reviewing the pieces. The time you take to approve is not in it. The time a builder spends waiting for an answer during a piece is: it is part of how long past pieces took, so it is part of the estimate.
 
 Code works it out (`factory.EstimateDuration`, no model involved) from this Mac's past pieces:
 
 1. **How long one piece takes.** From the merged pieces of the same grade, the median (**P50**, the likely time) and the 85th percentile (**P85**, the time most pieces stay under), each measured from the first `piece_started` to `piece_merged` in the ledger. It reads the newest 200 merged pieces of all your requests. A grade with fewer than 3 merged pieces uses all grades together. With fewer than 3 merged pieces in all, it uses the shipped defaults, and the Mac app adds "(rough guess)". The defaults, in minutes (P50 / P85): grade 1: 10 / 25, grade 2: 20 / 45, grade 3: 40 / 90, grade 4: 75 / 180, grade 5: 120 / 300.
-2. **How long the plan takes.** The pieces are scheduled the way [execution](#execution-parallel-builders) runs them: a piece starts after the pieces it depends on, at most `work_max_builders` at once, the highest grade first. The plan's P50 is the finish of that schedule with every piece at its P50, and its P85 the same with every piece at its P85.
+2. **How long the plan takes.** The pieces are scheduled the way [execution](#execution-parallel-builders) runs them: a piece starts after the pieces it depends on, at most `work_max_builders` at once, the highest grade first. The plan's P50 is the finish of that schedule with every piece at its P50, and its P85 the same with every piece at its P85. Pieces that are already merged or skipped take no time and the pieces that waited for them can start at once; a piece that is being built counts in full, so once building has started the estimate is the time left, and errs on the long side (the Mac app then says "about 1 h more" instead of "after you approve").
 
-The estimate is recomputed whenever the graph is viewed, so it follows new history; it is not stored. Once every piece is finished or failed there is nothing left to estimate and it is left out. It is `estimate_p50_sec`, `estimate_p85_sec` (seconds) and `estimate_time_basis` (`history` or `defaults`) in `GET /v1/work/{id}/graph`, in the `plan_graded` entry, in the handoff `approval_request` and in the reply of `submit_plan_graph`.
+The estimate is recomputed whenever the graph is viewed and is not stored. The history it reads is kept for 5 minutes and read again at once when a piece merges. Once every piece is finished or failed there is nothing left to estimate and it is left out. It is `estimate_p50_sec`, `estimate_p85_sec` (seconds) and `estimate_time_basis` (`history` or `defaults`) in `GET /v1/work/{id}/graph`, in the `plan_graded` entry, in the handoff `approval_request` and in the reply of `submit_plan_graph`.
 
 ### Worked example
 

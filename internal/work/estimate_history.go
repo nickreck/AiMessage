@@ -3,6 +3,7 @@ package work
 import (
 	"log/slog"
 	"sort"
+	"sync"
 	"time"
 
 	"github.com/nickreck/guild/internal/config"
@@ -13,17 +14,54 @@ import (
 // maxDurationHistory is how many merged pieces the time estimate learns from (the newest ones).
 const maxDurationHistory = 200
 
+// historyTTL is how long the history is reused before the ledger is read again. A merge
+// invalidates it at once, so only history written by another process waits this long.
+const historyTTL = 5 * time.Minute
+
+// historyCache holds the piece history between reads of the ledger. The zero value is an empty
+// cache that is ready to use. The slice it hands out is shared, so callers must not change it.
+type historyCache struct {
+	mu      sync.Mutex
+	samples []factory.PieceDuration
+	readAt  time.Time
+	valid   bool
+}
+
+// get is the cached history, or what load reads when there is none or it is older than historyTTL
+// at now. Concurrent callers wait for the one that loads.
+func (c *historyCache) get(now time.Time, load func() []factory.PieceDuration) []factory.PieceDuration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.valid || now.Sub(c.readAt) >= historyTTL || now.Before(c.readAt) {
+		c.samples, c.readAt, c.valid = load(), now, true
+	}
+	return c.samples
+}
+
+// invalidate makes the next get read the ledger again.
+func (c *historyCache) invalidate() {
+	c.mu.Lock()
+	c.valid = false
+	c.mu.Unlock()
+}
+
 // durationSample is one merged piece: how long it took and when it was merged.
 type durationSample struct {
 	factory.PieceDuration
 	mergedAt time.Time
 }
 
-// pieceHistory is how long this Mac's pieces took, from the builder starting (the first
+// pieceHistory is the history of the last pieceHistoryUncached, read again after historyTTL or a
+// piece merging.
+func (s *Service) pieceHistory() []factory.PieceDuration {
+	return s.history.get(s.now(), s.pieceHistoryUncached)
+}
+
+// pieceHistoryUncached is how long this Mac's pieces took, from the builder starting (the first
 // piece_started entry of the piece) to the merge (piece_merged), with each piece's final grade.
 // It reads work items newest first and keeps the newest maxDurationHistory merged pieces. A piece
 // whose start or grade is unknown, or whose duration is not positive, is left out.
-func (s *Service) pieceHistory() []factory.PieceDuration {
+func (s *Service) pieceHistoryUncached() []factory.PieceDuration {
 	works, err := s.Store.ListWork(true)
 	if err != nil {
 		slog.Warn("time estimate: could not list the work items, using the shipped durations", "error", err)
