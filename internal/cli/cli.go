@@ -115,9 +115,8 @@ func isCommand(name string) bool {
 }
 
 func updateCmd(args []string) int {
-	info := update.Check()
 	if hasFlag(args, "--check") {
-		fmt.Println(info.Message)
+		fmt.Println(update.CheckNow().Message) // asked for, so not from the cache
 		return 0
 	}
 	argv := update.Argv()
