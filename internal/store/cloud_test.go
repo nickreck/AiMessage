@@ -115,3 +115,52 @@ func TestCloudPushedAndCursor(t *testing.T) {
 		t.Errorf("forgetting acme/app dropped acme/other: %+v", other)
 	}
 }
+
+func TestCloudPushedRecordAndRepos(t *testing.T) {
+	s := openTest(t)
+	if repos, err := s.CloudRepos(); err != nil || len(repos) != 0 {
+		t.Fatalf("repos of a new store: %v %v", repos, err)
+	}
+	if _, ok, err := s.GetCloudPushed("acme/app", wire.KindWork, "w1"); ok || err != nil {
+		t.Fatalf("a record never pushed: %v %v", ok, err)
+	}
+	p := CloudPushed{Kind: wire.KindWork, ID: "w1", Version: 7, Hash: "h", Deleted: true}
+	if err := s.SetCloudPushed("acme/app", p); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, err := s.GetCloudPushed("acme/app", wire.KindWork, "w1"); !ok || err != nil || got != p {
+		t.Errorf("pushed %+v %v %v, want %+v", got, ok, err, p)
+	}
+	if err := s.PutCloudRecord(cloudRec("acme/mirror", wire.KindTodo, "t1", 1, `{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetCloudSeq("acme/cursor", 3); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.KVSet("cloud:machine_id", "m1"); err != nil { // not a repo
+		t.Fatal(err)
+	}
+	repos, err := s.CloudRepos()
+	if err != nil || len(repos) != 3 || repos[0] != "acme/app" || repos[1] != "acme/cursor" || repos[2] != "acme/mirror" {
+		t.Errorf("repos %v %v", repos, err)
+	}
+}
+
+func TestCloudResultsAreKeptUntilDropped(t *testing.T) {
+	s := openTest(t)
+	if _, ok, err := s.CloudResult("c1"); ok || err != nil {
+		t.Fatalf("no result yet: %v %v", ok, err)
+	}
+	if err := s.SaveCloudResult("c1", `{"status":"done"}`); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok, _ := s.CloudResult("c1"); !ok || got != `{"status":"done"}` {
+		t.Errorf("result %q %v", got, ok)
+	}
+	if err := s.DropCloudResult("c1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.CloudResult("c1"); ok {
+		t.Error("a dropped result is still kept")
+	}
+}
