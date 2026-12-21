@@ -2971,6 +2971,42 @@
         ],
         "type": "object"
       },
+      "Info": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "command": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "installed": {
+            "type": "string"
+          },
+          "latest": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "available",
+          "command",
+          "installed",
+          "message",
+          "version"
+        ],
+        "type": "object"
+      },
       "Integration": {
         "properties": {
           "branch": {
@@ -12416,7 +12452,39 @@
     },
     "/v1/update": {
       "get": {
-        "summary": "GET /v1/update"
+        "parameters": [
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Info"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Whether Homebrew has a newer Guild, after refreshing Homebrew; the answer is kept for an hour (five minutes when Homebrew could not be reached). refresh=1 ignores the kept answer and asks again. state, error and the rest describe a background install."
       }
     },
     "/v1/update/install": {
