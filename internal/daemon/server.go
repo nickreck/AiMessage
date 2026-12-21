@@ -82,8 +82,12 @@ type Server struct {
 	secrets   skills.Store
 	// skillsMu serializes changes to the skill library.
 	skillsMu sync.Mutex
-	// rubricsMu serializes changes to the rubric library.
+	// rubricsMu serializes reads and changes of the rubric files through the API, and guards
+	// rubricsMigrationErr.
 	rubricsMu sync.Mutex
+	// rubricsMigrationErr says, for the owner, why the migration to rubric files failed at this
+	// start; empty when it did not fail.
+	rubricsMigrationErr string
 	// checkTimeout overrides how long a rubric check may run; tests set it.
 	checkTimeout time.Duration
 	// namer names a commission or errand from its prompt, "" when it cannot; nil leaves the
@@ -133,6 +137,7 @@ func Run() error {
 		return err
 	}
 	srv.ln = ln
+	srv.migrateRubricFiles() // before anything is served or created
 	if err := srv.sess.Restore(); err != nil {
 		slog.Warn("restoring sessions", "err", err)
 	}
@@ -262,11 +267,10 @@ func (s *Server) routeTable() []route {
 		{"DELETE /v1/skills/{id}/docs/{name}", s.deleteSkillDoc},
 		{"PUT /v1/skills/{id}/secrets/{name}", s.setSecret},
 		{"DELETE /v1/skills/{id}/secrets/{name}", s.deleteSecret},
-		{"GET /v1/rubrics", s.listRubricLibrary},
-		{"POST /v1/rubrics", s.createRubricLibrary},
-		{"GET /v1/rubrics/{id}", s.getRubricLibrary},
-		{"PUT /v1/rubrics/{id}", s.putRubricLibrary},
-		{"DELETE /v1/rubrics/{id}", s.deleteRubricLibrary},
+		{"GET /v1/rubrics", s.listRubricFiles},
+		{"POST /v1/rubrics/{use}", s.createRubricFile},
+		{"PUT /v1/rubrics/{use}/{file}", s.saveRubricFile},
+		{"DELETE /v1/rubrics/{use}/{file}", s.deleteRubricFile},
 		{"POST /v1/viewing", s.viewing},
 		{"GET /v1/sessions", s.listSessions},
 		{"POST /v1/sessions", s.createSession},

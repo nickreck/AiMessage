@@ -107,7 +107,9 @@ type Config struct {
 	ReadonlyAllowCommands []string `json:"readonly_allow_commands"`
 	// Skills is the skill library: plugin folders, MCP servers and secret references a session can be given.
 	Skills []Skill `json:"skills"`
-	// RubricLibrary lists the owner's written rubrics (markdown and Python checks under $GUILD_HOME/rubrics/<id>). Empty means none.
+	// RubricLibrary lists the owner's old written rubrics (markdown and Python checks under
+	// $GUILD_HOME/rubrics/<id>). Migrated: the daemon moves them into rubric files once at start
+	// and clears the setting (internal/daemon/rubrics_migrate.go). Empty means none.
 	RubricLibrary []RubricEntry `json:"rubric_library"`
 	// WorkAutonomy is the autonomy slider a new work item starts at, 1 (free rein) to 9 (strict); 5 is balanced. Configs before version 2 used
 	// 1 to 5 and are converted once (see Upgrade).
@@ -164,8 +166,9 @@ type Config struct {
 	// rubrics in force when it is created. See docs/factory.md.
 	WorkGradingRubric  *factory.GradingRubric  `json:"work_grading_rubric"`
 	WorkQuestionRubric *factory.QuestionRubric `json:"work_question_rubric"`
-	// WorkRoutingGuide is the owner's routing rubric: markdown the planner reads when it names a
-	// builder model for each piece (up to 64 KB). Empty means none. A work item records it.
+	// WorkRoutingGuide is the owner's old routing guide (up to 64 KB). Migrated: the daemon moves it
+	// into the rubric file routing/Routing guide.md once at start and clears the setting; it is not
+	// read otherwise. Empty means none.
 	WorkRoutingGuide string `json:"work_routing_guide"`
 }
 
@@ -241,9 +244,10 @@ func (c Config) SensitivePaths() map[string]string {
 	return factory.SensitiveFor(c.GradingRubric())
 }
 
-// Rubrics are all the rubrics in force: what a work item records when it is created.
+// Rubrics are the rubrics of the settings in force. A new work item records them with the owner's
+// rubric files added (internal/rubrics.AddTo).
 func (c Config) Rubrics() factory.Rubrics {
-	return factory.Rubrics{Grading: c.GradingRubric(), Review: c.ReviewItems(), Question: c.QuestionRubric(), Sensitive: c.SensitivePaths(), Routing: strings.TrimSpace(c.WorkRoutingGuide)}
+	return factory.Rubrics{Grading: c.GradingRubric(), Review: c.ReviewItems(), Question: c.QuestionRubric(), Sensitive: c.SensitivePaths()}
 }
 
 // MaxBuilders is work_max_builders with its default applied.

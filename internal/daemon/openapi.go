@@ -13,6 +13,7 @@ import (
 	"github.com/nickreck/guild/internal/issues"
 	"github.com/nickreck/guild/internal/memory"
 	"github.com/nickreck/guild/internal/recap"
+	"github.com/nickreck/guild/internal/rubrics"
 	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/ship"
 	"github.com/nickreck/guild/internal/skills"
@@ -62,11 +63,10 @@ func shapes() map[string]shape {
 		"GET /v1/repos":                               {summary: "Known repos and the active one.", res: RepoList{}},
 		"POST /v1/repos":                              {summary: "Add a repo by path, or clone one by url.", req: RepoAddRequest{}, res: RepoAddReply{}},
 		"PATCH /v1/repos/{name}":                      {summary: "Set a repo's display name (title, 1 to 60 characters); an empty title clears it. The name stays the identifier.", req: RepoPatchRequest{}, res: config.Repo{}},
-		"GET /v1/rubrics":                             {summary: "The rubric library: written rubrics with their markdown and Python checks. Empty by default.", res: RubricLibraryList{}},
-		"POST /v1/rubrics":                            {summary: "Add a rubric: markdown the reviewer judges and Python checks code runs on the branch (exit 0 passes). The id is the slug of the name. 409 when a given id exists.", req: RubricWrite{}, res: RubricView{}},
-		"GET /v1/rubrics/{id}":                        {summary: "One rubric with its markdown and checks.", res: RubricView{}},
-		"PUT /v1/rubrics/{id}":                        {summary: "Replace a rubric (its markdown and all its checks). New work items use the new text; work in progress keeps the rubrics it started with.", req: RubricWrite{}, res: RubricView{}},
-		"DELETE /v1/rubrics/{id}":                     {summary: "Remove a rubric and its files. Work in progress keeps its copy."},
+		"GET /v1/rubrics":                             {summary: "The owner's rubric files by use (code-review, estimating, routing): markdown (.md) and Python scripts (.py) in $GUILD_HOME/rubrics/USE, sorted by name. Every file applies to every project. Empty by default. migration_error, when present, says why moving the old rubric settings into files failed at the daemon's start (they are unchanged and the next start tries again).", res: RubricUseList{}},
+		"POST /v1/rubrics/{use}":                      {summary: "Add a rubric file to a use. file is the name with .md (or .markdown) or .py; the file is stored with .md or .py. A taken name gets \" 2\", \" 3\" and so on. 400 for an invalid name or content, 404 for an unknown use. New work items use the files; work in progress keeps the rubrics it started with.", req: RubricFileCreate{}, res: rubrics.File{}},
+		"PUT /v1/rubrics/{use}/{file}":                {summary: "Replace a rubric file's content, and rename it when file is set and differs. A rename cannot change between markdown and Python. 404 when the file is missing, 409 when the new name is taken.", req: RubricFileSave{}, res: rubrics.File{}},
+		"DELETE /v1/rubrics/{use}/{file}":             {summary: "Remove a rubric file. Work in progress keeps its copy. 404 when the file is missing."},
 		"GET /v1/skills":                              {summary: "The skill library: each skill with whether its secrets are set (never their values).", res: SkillList{}},
 		"POST /v1/skills":                             {summary: "Add a skill (instructions are added by import). Settings hold secret references (keychain:NAME, env:NAME), never values; a literal credential is refused. 409 when the id exists.", req: config.Skill{}, res: SkillView{}},
 		"POST /v1/skills/import":                      {summary: "Add a skill from a folder or .zip on this Mac: a Claude Code skill folder (with SKILL.md), a folder of skills, or a plugin folder. The files are copied into $GUILD_HOME/skills/ID/plugin. 400 for path traversal in a zip, a source over the size limit, or nothing to import; 409 when the id exists.", req: SkillImportRequest{}, res: SkillImportReply{}},
@@ -218,7 +218,7 @@ func (g *schemaGen) schema(t reflect.Type) map[string]any {
 		}
 		name := t.Name()
 		switch name {
-		case "Request", "Result", "Row", "Summary", "Report":
+		case "Request", "Result", "Row", "Summary", "Report", "File":
 			// Too generic alone: qualify with the package.
 			pkg := t.PkgPath()
 			pkg = pkg[strings.LastIndex(pkg, "/")+1:]

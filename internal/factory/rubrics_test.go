@@ -1,6 +1,8 @@
 package factory
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -248,6 +250,66 @@ func TestReviewWhenUsesTheConfiguredCategories(t *testing.T) {
 	for _, it := range ShippedReviewItemsFor(r) {
 		if it.When != "" {
 			t.Fatalf("a conditional shipped item stayed although its category is gone: %+v", it)
+		}
+	}
+}
+
+// A work item recorded before rubrics were files per use reads back to the same JSON, so its hash
+// is unchanged: the fields added since are left out when empty.
+func TestOldSnapshotKeepsItsHash(t *testing.T) {
+	d := DefaultRubrics()
+	old := struct {
+		Grading   GradingRubric     `json:"grading"`
+		Review    []ReviewItem      `json:"review"`
+		Question  QuestionRubric    `json:"question"`
+		Sensitive map[string]string `json:"sensitive_paths"`
+		Library   []RubricDoc       `json:"library,omitempty"`
+		Routing   string            `json:"routing_guide,omitempty"`
+	}{d.Grading, d.Review, d.Question, d.Sensitive,
+		[]RubricDoc{{ID: "style", Name: "Style", Markdown: "Be kind.", Checks: []RubricCheck{{Name: "lint", Script: "print(1)"}}}}, "Docs go to haiku."}
+	raw, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := ParseRubrics(string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.JSON() != string(raw) {
+		t.Fatalf("an old snapshot encodes differently:\n%s\n%s", raw, r.JSON())
+	}
+	sum := sha256.Sum256(raw)
+	if r.Hash() != hex.EncodeToString(sum[:])[:12] {
+		t.Fatal("the hash of an old snapshot changed")
+	}
+	if got := r.Checks(); len(got) != 1 || got[0].Name != "style/lint" || got[0].Script != "print(1)" {
+		t.Fatalf("old checks: %+v", got)
+	}
+}
+
+func TestChecksListOldChecksThenReviewScripts(t *testing.T) {
+	r := DefaultRubrics()
+	if len(r.Checks()) != 0 {
+		t.Fatal("no checks by default")
+	}
+	r.Library = []RubricDoc{{ID: "style", Name: "Style", Checks: []RubricCheck{{Name: "lint", Script: "1"}}}}
+	r.ReviewScripts = []RubricCheck{{Name: "tests", Script: "2"}, {Name: "vet", Script: "3"}}
+	r.EstimatingScripts = []RubricCheck{{Name: "facts", Script: "4"}}
+	r.RoutingScripts = []RubricCheck{{Name: "pick", Script: "5"}}
+	var names []string
+	for _, c := range r.Checks() {
+		names = append(names, c.Name+"="+c.Script)
+	}
+	if got := strings.Join(names, ","); got != "style/lint=1,review/tests=2,review/vet=3" {
+		t.Fatalf("checks: %s", got)
+	}
+	back, err := ParseRubrics(r.JSON())
+	if err != nil || !reflect.DeepEqual(back, r) {
+		t.Fatalf("the new fields do not round-trip: %v", err)
+	}
+	for _, key := range []string{`"review_scripts"`, `"estimating_scripts"`, `"routing_scripts"`} {
+		if !strings.Contains(r.JSON(), key) {
+			t.Errorf("%s missing", key)
 		}
 	}
 }

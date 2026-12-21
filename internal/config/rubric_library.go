@@ -6,8 +6,10 @@ import (
 	"time"
 )
 
-// RubricEntry is one rubric of the owner's library. Its markdown and Python checks are files under
-// $GUILD_HOME/rubrics/<id>; the settings keep only this entry.
+// RubricEntry is one rubric of the owner's old library (the rubric_library setting). Its markdown
+// and Python checks were files under $GUILD_HOME/rubrics/<id>. Rubrics are now files per use
+// (internal/rubrics): the daemon migrates these entries into files once at start and clears the
+// setting.
 type RubricEntry struct {
 	// ID is the slug that names the rubric's folder.
 	ID          string `json:"id"`
@@ -16,23 +18,6 @@ type RubricEntry struct {
 	// Projects are the repo names the rubric applies to, or ["*"] for every project.
 	Projects  []string  `json:"projects"`
 	CreatedAt time.Time `json:"created_at"`
-}
-
-// Normalize fills the defaults: all projects when none are named.
-func (e *RubricEntry) Normalize() {
-	if len(e.Projects) == 0 {
-		e.Projects = []string{"*"}
-	}
-}
-
-// AllowedIn reports whether the rubric applies to a project ("" is work without one).
-func (e RubricEntry) AllowedIn(repo string) bool {
-	for _, p := range e.Projects {
-		if p == "*" || (repo != "" && p == repo) {
-			return true
-		}
-	}
-	return false
 }
 
 // ValidateRubricLibrary checks every entry, and that ids and names (ignoring case) are unique.
@@ -66,14 +51,4 @@ func ValidateRubricLibrary(list []RubricEntry) error {
 		}
 	}
 	return nil
-}
-
-// Rubric returns the library entry with id.
-func (c Config) Rubric(id string) (RubricEntry, bool) {
-	for _, e := range c.RubricLibrary {
-		if e.ID == id {
-			return e, true
-		}
-	}
-	return RubricEntry{}, false
 }
