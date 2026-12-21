@@ -23,10 +23,12 @@ type forecastCapture struct {
 	// err is why store is nil.
 	err error
 
-	// settle and now are the wait before a capture and the clock; tests set them, and zero and nil
-	// mean defaultForecastSettle and time.Now.
-	settle time.Duration
-	now    func() time.Time
+	// settle, now and engineTimeout are the wait before a capture, the clock and how long
+	// evalkit may run; tests set them, and zero and nil mean defaultForecastSettle, time.Now and
+	// kit.DefaultTimeout.
+	settle        time.Duration
+	now           func() time.Time
+	engineTimeout time.Duration
 
 	mu      sync.Mutex
 	pending map[string]bool

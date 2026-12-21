@@ -289,7 +289,7 @@ func printBacktest(out io.Writer, b daemon.BacktestRun) {
 	fmt.Fprintf(out, "Backtest %s: replayed %s created %s, using only what was known at each moment, and made %s (%s).\n",
 		b.ID, countOf(b.Requests, "request"), span(b.From, b.To), countOf(b.Forecasts, "forecast"), strings.Join(b.Predictors, ", "))
 	if b.Inserted != nil {
-		fmt.Fprintf(out, "%s new. Repeating it over the same history adds none.\n", countOf(*b.Inserted, "forecast"))
+		fmt.Fprintf(out, "%s written. Repeating it over the same history writes none.\n", countOf(*b.Inserted, "forecast"))
 	}
 	if b.NoLedger > 0 {
 		fmt.Fprintf(out, "%s skipped because they have no ledger.\n", countOf(b.NoLedger, "request"))

@@ -60,7 +60,7 @@ func (s *Server) analyticsForecasts(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	ev, err := kit.Evaluate(kit.Runner{Command: configOf(s.store).EvalkitArgs()}, src, es, which, win, now)
+	ev, err := kit.Evaluate(kit.Runner{Command: configOf(s.store).EvalkitArgs(), Timeout: s.forecasts.engineTimeout}, src, es, which, win, now)
 	if err != nil {
 		evalErr(w, err)
 		return
@@ -98,15 +98,23 @@ type ForecastList struct {
 	Forecasts []record.Forecast `json:"forecasts"`
 }
 
-// evalForecasts lists raw forecast records of one request or one backtest run, oldest first.
+// evalForecasts lists raw forecast records of one request or one backtest run, oldest first. The
+// recorded and the reconstructed are never mixed: provenance defaults to recorded, or to
+// reconstructed when a run is named.
 func (s *Server) evalForecasts(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := record.Filter{WorkID: q.Get("work"), RunID: q.Get("run"), Provenance: q.Get("provenance")}
+	if f.Provenance == "" {
+		f.Provenance = record.ProvenanceRecorded
+		if f.RunID != "" {
+			f.Provenance = record.ProvenanceReconstructed
+		}
+	}
 	switch {
 	case f.WorkID == "" && f.RunID == "":
 		writeErr(w, http.StatusBadRequest, "work or run is required")
 		return
-	case f.Provenance != "" && f.Provenance != record.ProvenanceRecorded && f.Provenance != record.ProvenanceReconstructed:
+	case f.Provenance != record.ProvenanceRecorded && f.Provenance != record.ProvenanceReconstructed:
 		writeErr(w, http.StatusBadRequest, "provenance must be recorded or reconstructed")
 		return
 	}
