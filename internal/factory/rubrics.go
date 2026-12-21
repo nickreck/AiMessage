@@ -18,18 +18,34 @@ type Rubrics struct {
 	Question QuestionRubric `json:"question"`
 	// Sensitive maps path globs to the fact of the grading rubric a scope entry reaching them sets.
 	Sensitive map[string]string `json:"sensitive_paths"`
-	// Library are the owner's written rubrics (markdown the reviewer judges, scripts code runs) that
-	// applied to the work item's project when it was created. Empty for most work items.
+	// Library is the owner's code-review markdown: builders follow it and the reviewer must judge
+	// each document. Work items created before rubrics were files per use also carry Python checks
+	// on a document (RubricDoc.Checks), which still run. Empty for most work items.
 	Library []RubricDoc `json:"library,omitempty"`
-	// Routing is the owner's routing guide: markdown the planner reads when it names a builder
-	// model for each piece. Empty for most work items. It never overrides availability or budget.
+	// Routing is the routing guide of work items created before rubrics were files per use:
+	// markdown the planner reads when it names a builder model for each piece. A newer work item
+	// keeps its routing guides in Guides instead.
 	Routing string `json:"routing_guide,omitempty"`
+	// Estimating is the owner's estimating guidance: markdown the planner reads when it answers the
+	// grading facts of the pieces.
+	Estimating []RubricDoc `json:"estimating,omitempty"`
+	// Guides are the owner's routing guides: markdown the planner reads when it names the builder
+	// and reviewer models of each piece. They never override availability or budget.
+	Guides []RubricDoc `json:"routing_guides,omitempty"`
+	// ReviewScripts are the owner's code-review scripts: checks code runs on a finished branch
+	// (exit code 0 passes; a failure asks for changes).
+	ReviewScripts []RubricCheck `json:"review_scripts,omitempty"`
+	// EstimatingScripts report grading facts per piece; RoutingScripts choose the builder and
+	// reviewer models per piece. Code runs both when the planner submits a graph.
+	EstimatingScripts []RubricCheck `json:"estimating_scripts,omitempty"`
+	RoutingScripts    []RubricCheck `json:"routing_scripts,omitempty"`
 }
 
 // MaxRoutingGuideBytes is the largest routing guide.
 const MaxRoutingGuideBytes = 64 << 10
 
-// RubricDoc is one written rubric of the library, as a work item records it.
+// RubricDoc is one markdown rubric, as a work item records it. ID is a slug of Name, unique among
+// the documents of its use.
 type RubricDoc struct {
 	ID       string        `json:"id"`
 	Name     string        `json:"name"`
@@ -37,7 +53,8 @@ type RubricDoc struct {
 	Checks   []RubricCheck `json:"checks,omitempty"`
 }
 
-// RubricCheck is a Python script a rubric asks code to run on a branch: exit code 0 passes.
+// RubricCheck is a Python script of the owner's. As a check, code runs it on a branch and exit
+// code 0 passes. Name is unique among the scripts of its use.
 type RubricCheck struct {
 	Name   string `json:"name"`
 	Script string `json:"script"`
@@ -52,13 +69,24 @@ type CheckResult struct {
 	Output string `json:"output,omitempty"`
 }
 
-// Checks lists every check of every rubric of the library, in order.
+// ReviewScriptRubric is the rubric part of the check name of a code-review script.
+const ReviewScriptRubric = "review"
+
+// ReviewCheckName is the check name of the code-review script name: "review/<name>".
+func ReviewCheckName(name string) string { return ReviewScriptRubric + "/" + name }
+
+// Checks lists every check code runs on a branch, in order: the checks of the library's documents
+// (old work items), named "<document id>/<check>", then the code-review scripts, named
+// "review/<script>".
 func (r Rubrics) Checks() []RubricCheck {
 	var out []RubricCheck
 	for _, d := range r.Library {
 		for _, c := range d.Checks {
 			out = append(out, RubricCheck{Name: d.ID + "/" + c.Name, Script: c.Script})
 		}
+	}
+	for _, c := range r.ReviewScripts {
+		out = append(out, RubricCheck{Name: ReviewCheckName(c.Name), Script: c.Script})
 	}
 	return out
 }

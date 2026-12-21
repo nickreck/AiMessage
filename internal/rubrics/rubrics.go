@@ -1,147 +1,380 @@
-// Package rubrics keeps the files of the owner's written rubrics: markdown the reviewer judges and
-// Python checks code runs. A rubric is a folder $GUILD_HOME/rubrics/<id> with RUBRIC.md and
-// checks/<name>.py. The settings hold the entry (name, projects); this package holds the files.
+// Package rubrics keeps the owner's rubric files: plain markdown (.md) and Python scripts (.py),
+// grouped by what they are for, in $GUILD_HOME/rubrics/<use>/<file>. The files are the source of
+// truth: the file name is the rubric's name, every file applies to every project, and a file
+// added in Finder counts like one added in the app. Other files and folders in a use folder are
+// ignored. Callers serialize changes; nothing here locks.
 package rubrics
 
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 
-	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/paths"
 )
 
-// Limits of one rubric.
+// The uses, by id.
+const (
+	CodeReview = "code-review"
+	Estimating = "estimating"
+	Routing    = "routing"
+)
+
+// Use is what a group of rubric files is for.
+type Use struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// Uses are every use, in the order the app shows them.
+func Uses() []Use {
+	return []Use{
+		{ID: CodeReview, Title: "Code review"},
+		{ID: Estimating, Title: "Estimating cost and time"},
+		{ID: Routing, Title: "Picking builders and reviewers"},
+	}
+}
+
+// LookupUse returns the use with id.
+func LookupUse(id string) (Use, bool) {
+	for _, u := range Uses() {
+		if u.ID == id {
+			return u, true
+		}
+	}
+	return Use{}, false
+}
+
+// Kind is what a rubric file holds.
+type Kind string
+
+// The kinds of file.
+const (
+	Markdown Kind = "markdown"
+	Python   Kind = "python"
+)
+
+// ext is the extension a new file of the kind gets.
+func (k Kind) ext() string {
+	if k == Python {
+		return ".py"
+	}
+	return ".md"
+}
+
+// maxBytes is the largest file of the kind.
+func (k Kind) maxBytes() int {
+	if k == Python {
+		return MaxScriptBytes
+	}
+	return MaxMarkdownBytes
+}
+
+// Limits of a file.
 const (
 	MaxMarkdownBytes = 64 << 10
 	MaxScriptBytes   = 256 << 10
-	MaxChecks        = 20
+	MaxNameRunes     = 80
 )
 
-const markdownFile = "RUBRIC.md"
-
-var checkNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
-
-// Doc is the content of one rubric.
-type Doc struct {
-	Markdown string
-	Checks   []factory.RubricCheck
+// File is one rubric file.
+type File struct {
+	// File is the file's name in its use folder, extension included.
+	File string `json:"file"`
+	// Name is the rubric's name: the file name without its extension.
+	Name       string    `json:"name"`
+	Kind       Kind      `json:"kind"`
+	Content    string    `json:"content"`
+	ModifiedAt time.Time `json:"modified_at"`
 }
 
-// Dir is the folder of the rubric library: $GUILD_HOME/rubrics.
+// Errors the API turns into a status.
+var (
+	ErrUnknownUse = errors.New("no such rubric use")
+	ErrNotFound   = errors.New("no such rubric file")
+	ErrExists     = errors.New("a rubric file with this name exists")
+)
+
+// InvalidError is input that is not a valid rubric file: its text says why, in a plain sentence.
+type InvalidError string
+
+func (e InvalidError) Error() string { return string(e) }
+
+// Dir is the folder of every rubric file: $GUILD_HOME/rubrics.
 func Dir() string { return filepath.Join(paths.Home(), "rubrics") }
 
-// RubricDir is the folder of one rubric.
-func RubricDir(id string) string { return filepath.Join(Dir(), id) }
+// UseDir is the folder of one use's files.
+func UseDir(use string) string { return filepath.Join(Dir(), use) }
 
-func validID(id string) bool {
-	return id != "" && !strings.ContainsAny(id, `/\.`) && id == strings.ToLower(id)
-}
-
-// Validate checks a doc against the limits and names.
-func (d Doc) Validate() error {
-	if len(d.Markdown) > MaxMarkdownBytes {
-		return fmt.Errorf("the rubric text is larger than %d KB", MaxMarkdownBytes>>10)
-	}
-	if len(d.Checks) > MaxChecks {
-		return fmt.Errorf("a rubric has at most %d checks", MaxChecks)
-	}
-	seen := map[string]bool{}
-	for _, c := range d.Checks {
-		if !checkNameRe.MatchString(c.Name) {
-			return fmt.Errorf("check name %q must be 1 to 40 lowercase letters, digits, dashes or underscores", c.Name)
-		}
-		if seen[c.Name] {
-			return fmt.Errorf("check name %q is used twice", c.Name)
-		}
-		seen[c.Name] = true
-		if strings.TrimSpace(c.Script) == "" {
-			return fmt.Errorf("check %q is empty", c.Name)
-		}
-		if len(c.Script) > MaxScriptBytes {
-			return fmt.Errorf("check %q is larger than %d KB", c.Name, MaxScriptBytes>>10)
-		}
+// ValidName checks a rubric name (a file name without its extension, already trimmed).
+func ValidName(name string) error {
+	switch {
+	case !utf8.ValidString(name):
+		return InvalidError("the name must be valid text")
+	case name == "":
+		return InvalidError("give the rubric a name")
+	case utf8.RuneCountInString(name) > MaxNameRunes:
+		return InvalidError(fmt.Sprintf("the name must be at most %d characters", MaxNameRunes))
+	case strings.HasPrefix(name, "."):
+		return InvalidError("the name must not start with a dot")
+	case strings.ContainsAny(name, `/\`):
+		return InvalidError("the name must not contain a slash")
+	case strings.IndexFunc(name, unicode.IsControl) >= 0:
+		return InvalidError("the name must not contain control characters")
 	}
 	return nil
 }
 
-// Read loads a rubric's files. A rubric folder that does not exist is an error; one with no
-// RUBRIC.md or no checks is an empty part, not an error.
-func Read(id string) (Doc, error) {
-	if !validID(id) {
-		return Doc{}, errors.New("bad rubric id")
+// ParseFile splits a file name into its rubric name (trimmed) and kind: .md and .markdown are
+// markdown, .py is Python, in any case.
+func ParseFile(file string) (string, Kind, error) {
+	ext := filepath.Ext(file)
+	var kind Kind
+	switch strings.ToLower(ext) {
+	case ".md", ".markdown":
+		kind = Markdown
+	case ".py":
+		kind = Python
+	default:
+		return "", "", InvalidError("a rubric is a markdown file (.md) or a Python script (.py)")
 	}
-	dir := RubricDir(id)
-	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-		return Doc{}, fmt.Errorf("rubric %s has no files", id)
+	name := strings.TrimSpace(strings.TrimSuffix(file, ext))
+	if err := ValidName(name); err != nil {
+		return "", "", err
 	}
-	var d Doc
-	if raw, err := os.ReadFile(filepath.Join(dir, markdownFile)); err == nil {
-		d.Markdown = string(raw)
-	}
-	entries, _ := os.ReadDir(filepath.Join(dir, "checks"))
-	var names []string
-	for _, e := range entries {
-		if n, ok := strings.CutSuffix(e.Name(), ".py"); ok && e.Type().IsRegular() && checkNameRe.MatchString(n) {
-			names = append(names, n)
-		}
-	}
-	sort.Strings(names)
-	for _, n := range names {
-		raw, err := os.ReadFile(filepath.Join(dir, "checks", n+".py"))
-		if err != nil {
-			return Doc{}, err
-		}
-		d.Checks = append(d.Checks, factory.RubricCheck{Name: n, Script: string(raw)})
-	}
-	return d, nil
+	return name, kind, nil
 }
 
-// Write replaces a rubric's files: the new folder is built beside the old one and renamed into
-// place, so a failure leaves the old files.
-func Write(id string, d Doc) error {
-	if !validID(id) {
-		return errors.New("bad rubric id")
+func validContent(kind Kind, content string) error {
+	if !utf8.ValidString(content) {
+		return InvalidError("the file must be UTF-8 text")
 	}
-	if err := d.Validate(); err != nil {
-		return err
+	if max := kind.maxBytes(); len(content) > max {
+		return InvalidError(fmt.Sprintf("the file is larger than %d KB", max>>10))
 	}
-	final := RubricDir(id)
-	tmp := final + ".new"
-	if err := os.RemoveAll(tmp); err != nil {
-		return err
+	return nil
+}
+
+func useDir(use string) (string, error) {
+	if _, ok := LookupUse(use); !ok {
+		return "", ErrUnknownUse
 	}
-	if err := os.MkdirAll(filepath.Join(tmp, "checks"), 0o700); err != nil {
-		return err
+	return UseDir(use), nil
+}
+
+// List returns a use's files, sorted by name ignoring case, then markdown before Python. A use
+// folder that does not exist has no files. Files that are not .md or .py, have an invalid name,
+// are not regular files or are over the size limit are skipped.
+func List(use string) ([]File, error) {
+	dir, err := useDir(use)
+	if err != nil {
+		return nil, err
 	}
-	err := os.WriteFile(filepath.Join(tmp, markdownFile), []byte(d.Markdown), 0o600)
-	for _, c := range d.Checks {
-		if err == nil {
-			err = os.WriteFile(filepath.Join(tmp, "checks", c.Name+".py"), []byte(c.Script), 0o600)
-		}
-	}
-	if err == nil {
-		err = os.RemoveAll(final)
-	}
-	if err == nil {
-		err = os.Rename(tmp, final)
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return []File{}, nil
 	}
 	if err != nil {
-		_ = os.RemoveAll(tmp)
-		return err
+		return nil, err
 	}
-	return nil
+	out := []File{}
+	for _, e := range entries {
+		if !e.Type().IsRegular() {
+			continue
+		}
+		name, kind, err := ParseFile(e.Name())
+		if err != nil {
+			continue
+		}
+		f, err := readFile(dir, e.Name(), name, kind)
+		if err != nil {
+			slog.Warn("rubrics: skipping a file", "use", use, "file", e.Name(), "err", err)
+			continue
+		}
+		out = append(out, f)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name)
+		if a != b {
+			return a < b
+		}
+		if out[i].Kind != out[j].Kind {
+			return out[i].Kind == Markdown
+		}
+		return out[i].File < out[j].File
+	})
+	return out, nil
 }
 
-// Remove deletes a rubric's folder.
-func Remove(id string) error {
-	if !validID(id) {
-		return errors.New("bad rubric id")
+func readFile(dir, file, name string, kind Kind) (File, error) {
+	path := filepath.Join(dir, file)
+	st, err := os.Stat(path)
+	if err != nil {
+		return File{}, err
 	}
-	return os.RemoveAll(RubricDir(id))
+	if st.Size() > int64(kind.maxBytes()) {
+		return File{}, fmt.Errorf("larger than %d KB", kind.maxBytes()>>10)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return File{}, err
+	}
+	return File{File: file, Name: name, Kind: kind, Content: string(raw), ModifiedAt: st.ModTime().UTC()}, nil
+}
+
+// find is the listed file named exactly file.
+func find(files []File, file string) (File, bool) {
+	for _, f := range files {
+		if f.File == file {
+			return f, true
+		}
+	}
+	return File{}, false
+}
+
+// taken reports whether a file of kind named name (ignoring case) exists in dir, other than the
+// file except. Files the listing skips count too, so a write never replaces them.
+func taken(dir string, files []File, name string, kind Kind, except string) bool {
+	for _, f := range files {
+		if f.Kind == kind && strings.EqualFold(f.Name, name) && f.File != except {
+			return true
+		}
+	}
+	file := name + kind.ext()
+	if strings.EqualFold(file, except) {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(dir, file))
+	return err == nil
+}
+
+// numbered is name with " <n>" appended, shortened so it stays within MaxNameRunes.
+func numbered(name string, n int) string {
+	suffix := " " + strconv.Itoa(n)
+	r := []rune(name)
+	if keep := MaxNameRunes - len(suffix); len(r) > keep {
+		r = r[:keep]
+	}
+	return strings.TrimSpace(string(r)) + suffix
+}
+
+// Create adds a file to a use. A name that is taken gets " 2", " 3" and so on. The new file has
+// the kind's own extension (.md or .py).
+func Create(use, file, content string) (File, error) {
+	dir, err := useDir(use)
+	if err != nil {
+		return File{}, err
+	}
+	name, kind, err := ParseFile(file)
+	if err != nil {
+		return File{}, err
+	}
+	if err := validContent(kind, content); err != nil {
+		return File{}, err
+	}
+	files, err := List(use)
+	if err != nil {
+		return File{}, err
+	}
+	candidate := name
+	for n := 2; taken(dir, files, candidate, kind, ""); n++ {
+		candidate = numbered(name, n)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return File{}, err
+	}
+	target := candidate + kind.ext()
+	if err := writeAtomic(dir, target, content); err != nil {
+		return File{}, err
+	}
+	return readFile(dir, target, candidate, kind)
+}
+
+// Save replaces the content of a use's file named exactly file, and renames it when newFile is
+// set and differs. A rename keeps the kind, takes the kind's own extension, and fails with
+// ErrExists when the new name is taken.
+func Save(use, file, newFile, content string) (File, error) {
+	dir, err := useDir(use)
+	if err != nil {
+		return File{}, err
+	}
+	files, err := List(use)
+	if err != nil {
+		return File{}, err
+	}
+	old, ok := find(files, file)
+	if !ok {
+		return File{}, ErrNotFound
+	}
+	if err := validContent(old.Kind, content); err != nil {
+		return File{}, err
+	}
+	target, name := old.File, old.Name
+	if newFile != "" && newFile != old.File {
+		n, kind, err := ParseFile(newFile)
+		if err != nil {
+			return File{}, err
+		}
+		if kind != old.Kind {
+			return File{}, InvalidError("a rubric cannot change between markdown (.md) and a script (.py)")
+		}
+		if taken(dir, files, n, kind, old.File) {
+			return File{}, ErrExists
+		}
+		target, name = n+kind.ext(), n
+	}
+	if err := writeAtomic(dir, old.File, content); err != nil {
+		return File{}, err
+	}
+	if target != old.File {
+		if err := os.Rename(filepath.Join(dir, old.File), filepath.Join(dir, target)); err != nil {
+			return File{}, err
+		}
+	}
+	return readFile(dir, target, name, old.Kind)
+}
+
+// Remove deletes a use's file named exactly file.
+func Remove(use, file string) error {
+	dir, err := useDir(use)
+	if err != nil {
+		return err
+	}
+	files, err := List(use)
+	if err != nil {
+		return err
+	}
+	if _, ok := find(files, file); !ok {
+		return ErrNotFound
+	}
+	return os.Remove(filepath.Join(dir, file))
+}
+
+// writeAtomic writes content to dir/file through a temporary file renamed into place, so a reader
+// sees the old file or the new one, never part of it. The temporary name starts with a dot, so a
+// listing never shows it.
+func writeAtomic(dir, file, content string) error {
+	tmp, err := os.CreateTemp(dir, ".tmp-*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.WriteString(content)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), filepath.Join(dir, file))
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
 }

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -95,5 +96,56 @@ func TestTailWriterKeepsTheEnd(t *testing.T) {
 	_, _ = w.Write([]byte("END"))
 	if got := w.String(); len(got) > 10 || !strings.HasSuffix(got, "END") {
 		t.Fatalf("%q", got)
+	}
+}
+
+// A code-review script of the owner's runs as the check review/<name> on the piece's branch when
+// its builder reports done, and a failure asks for changes even when the reviewer passes everything.
+func TestCodeReviewScriptsRunAsChecksOnTheBranch(t *testing.T) {
+	w := newBuildersHarness(t)
+	fakePython(t, filepath.Join(w.home, "bin"))
+	w.srv.checkTimeout = 15 * time.Second
+	w.want(200, "POST", "/v1/rubrics/code-review", RubricFileCreate{File: "Has feature.py", Content: "test -f pkg/a/a.txt\n"}, nil)
+	w.want(200, "POST", "/v1/rubrics/code-review", RubricFileCreate{File: "No todo.py", Content: "if grep -rq TODO pkg; then echo 'a TODO is left'; exit 1; fi\n"}, nil)
+	id, mgr := w.plannedWork(1)
+	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 1, "pkg/a/**")), "")
+	w.mustTool(mgr, "submit_plan", nil, "")
+	a := w.waitPiece(id, "a", "building")
+	w.commitBuilder(t, a, "pkg/a/a.txt", "TODO\n")
+	w.mustTool(a.Session, "report_done", map[string]any{"summary": "built a", "verification": "ok"}, "")
+
+	r := w.waitReviewer(id, "a")
+	var checks []store.WorkEntry
+	w.pump("the checks are recorded", func() bool { checks = entriesOfKind(w.entriesOf(id), work.KindChecksRun); return len(checks) == 1 })
+	raw, _ := json.Marshal(checks[0].Data["results"])
+	var res []factory.CheckResult
+	if err := json.Unmarshal(raw, &res); err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 2 || res[0].Name != "review/has-feature" || !res[0].Passed || res[0].Rubric != "review" ||
+		res[1].Name != "review/no-todo" || res[1].Passed || !strings.Contains(res[1].Output, "a TODO is left") {
+		t.Fatalf("the scripts ran on the branch: %+v", res)
+	}
+	plan := w.mustTool(r.ReviewerSession, "get_plan", nil, "")
+	w.submitReviewWith(r.ReviewerSession, plan["review"].(map[string]any)["items"].([]any), true)
+	var reviews []store.WorkEntry
+	w.pump("the review is recorded", func() bool { reviews = entriesOfKind(w.entriesOf(id), work.KindReview); return len(reviews) == 1 })
+	if reviews[0].Data["verdict"] != factory.VerdictChangesRequested || !strings.Contains(reviews[0].Body, "review/no-todo") {
+		t.Fatalf("a failed script must ask for changes: %v\n%s", reviews[0].Data["verdict"], reviews[0].Body)
+	}
+}
+
+// The checks of a work item recorded before rubrics were files per use (library documents with
+// checks) still run, named <document id>/<check>.
+func TestOldSnapshotChecksStillRun(t *testing.T) {
+	h := newHarness(t)
+	fakePython(t, filepath.Join(h.home, "bin"))
+	repo := gitRepo(t)
+	old := factory.DefaultRubrics()
+	old.Library = []factory.RubricDoc{{ID: "style", Name: "Style", Markdown: "Be kind.", Checks: []factory.RubricCheck{{Name: "lint", Script: "exit 4\n"}}}}
+	h.srv.checkTimeout = 5 * time.Second
+	res := h.srv.runRubricChecks(store.Work{ID: "w1", Repo: repo, Base: "main"}, work.ChecksTarget{Ref: "main"}, old.Checks())
+	if len(res) != 1 || res[0].Name != "style/lint" || res[0].Rubric != "style" || res[0].Passed || !strings.Contains(res[0].Output, "exit status 4") {
+		t.Fatalf("%+v", res)
 	}
 }

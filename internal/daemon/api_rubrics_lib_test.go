@@ -1,77 +1,199 @@
 package daemon
 
 import (
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/nickreck/guild/internal/rubrics"
 	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/work"
 )
 
-func TestRubricLibraryCRUD(t *testing.T) {
+func rubricPath(use, file string) string {
+	return "/v1/rubrics/" + use + "/" + url.PathEscape(file)
+}
+
+func (h *harness) rubricUse(id string) RubricUseView {
+	h.t.Helper()
+	var list RubricUseList
+	h.want(200, "GET", "/v1/rubrics", nil, &list)
+	for _, u := range list.Uses {
+		if u.ID == id {
+			return u
+		}
+	}
+	h.t.Fatalf("no use %s in %+v", id, list)
+	return RubricUseView{}
+}
+
+func TestRubricFilesAPI(t *testing.T) {
 	h := newHarness(t)
-	var list RubricLibraryList
+	var list RubricUseList
 	h.want(200, "GET", "/v1/rubrics", nil, &list)
-	if len(list.Rubrics) != 0 {
-		t.Fatalf("a new install has no rubrics: %+v", list)
+	if len(list.Uses) != 3 || list.Uses[0].ID != "code-review" || list.Uses[0].Title != "Code review" || list.Uses[1].ID != "estimating" || list.Uses[2].ID != "routing" {
+		t.Fatalf("uses: %+v", list)
 	}
-	var v RubricView
-	h.want(200, "POST", "/v1/rubrics", RubricWrite{Name: "House Style", Markdown: "Be kind.", Checks: []RubricCheckBody{{Name: "lint", Script: "print('ok')"}}}, &v)
-	if v.ID != "house-style" || len(v.Projects) != 1 || v.Projects[0] != "*" || v.Markdown != "Be kind." || len(v.Checks) != 1 {
-		t.Fatalf("created: %+v", v)
+	for _, u := range list.Uses {
+		if u.Files == nil || len(u.Files) != 0 {
+			t.Fatalf("a new install has no files, as an empty list: %+v", u)
+		}
 	}
-	var again RubricView
-	h.want(200, "POST", "/v1/rubrics", RubricWrite{Name: "House style 2"}, &again)
-	h.want(400, "POST", "/v1/rubrics", RubricWrite{Name: "house STYLE"}, nil) // a name is used once
-	h.want(409, "POST", "/v1/rubrics", RubricWrite{ID: "house-style", Name: "Other"}, nil)
-	h.want(400, "POST", "/v1/rubrics", RubricWrite{Name: "Bad check", Checks: []RubricCheckBody{{Name: "../x", Script: "1"}}}, nil)
-	h.want(200, "PUT", "/v1/rubrics/house-style", RubricWrite{Name: "House style", Markdown: "Be kinder.", Projects: []string{"app"}}, &v)
-	if v.Markdown != "Be kinder." || len(v.Checks) != 0 || v.Projects[0] != "app" {
-		t.Fatalf("put replaces everything: %+v", v)
+	if !strings.Contains(h.lastBody, `"files":[]`) {
+		t.Fatalf("files must be [] not null: %s", h.lastBody)
 	}
-	h.want(200, "GET", "/v1/rubrics/house-style", nil, &v)
-	if v.Markdown != "Be kinder." {
-		t.Fatalf("%+v", v)
+
+	var f rubrics.File
+	h.want(200, "POST", "/v1/rubrics/code-review", RubricFileCreate{File: "House style.md", Content: "Be kind."}, &f)
+	if f.File != "House style.md" || f.Name != "House style" || f.Kind != rubrics.Markdown || f.Content != "Be kind." || f.ModifiedAt.IsZero() {
+		t.Fatalf("created %+v", f)
 	}
-	h.want(404, "PUT", "/v1/rubrics/nope", RubricWrite{Name: "x"}, nil)
-	h.want(200, "DELETE", "/v1/rubrics/house-style", nil, nil)
-	h.want(404, "GET", "/v1/rubrics/house-style", nil, nil)
-	h.want(200, "GET", "/v1/rubrics", nil, &list)
-	if len(list.Rubrics) != 1 || list.Rubrics[0].ID != "house-style-2" {
-		t.Fatalf("%+v", list)
+	if raw, err := os.ReadFile(filepath.Join(h.home, "rubrics", "code-review", "House style.md")); err != nil || string(raw) != "Be kind." {
+		t.Fatalf("on disk: %q %v", raw, err)
+	}
+	h.want(200, "POST", "/v1/rubrics/code-review", RubricFileCreate{File: "house STYLE.md", Content: "Again."}, &f)
+	if f.File != "house STYLE 2.md" {
+		t.Fatalf("a clash gets \" 2\": %+v", f)
+	}
+	h.want(200, "POST", "/v1/rubrics/code-review", RubricFileCreate{File: "lint.py", Content: "print(1)"}, &f)
+	if f.Kind != rubrics.Python {
+		t.Fatalf("%+v", f)
+	}
+	for name, body := range map[string]RubricFileCreate{
+		"wrong kind": {File: "notes.txt", Content: "x"},
+		"traversal":  {File: "../x.md"},
+		"dot":        {File: ".hidden.md"},
+		"control":    {File: "a\x01b.md"},
+		"no name":    {File: ".md"},
+		"too big":    {File: "big.md", Content: strings.Repeat("a", rubrics.MaxMarkdownBytes+1)},
+	} {
+		if got := h.call("POST", "/v1/rubrics/code-review", body, nil); got != 400 {
+			t.Errorf("%s: status %d: %s", name, got, h.lastBody)
+		} else if !strings.Contains(h.lastBody, "error") {
+			t.Errorf("%s: no message: %s", name, h.lastBody)
+		}
+	}
+	h.want(404, "POST", "/v1/rubrics/grading", RubricFileCreate{File: "a.md"}, nil)
+
+	// PUT saves and renames; the extension cannot change and a taken name is 409.
+	h.want(200, "PUT", rubricPath("code-review", "House style.md"), RubricFileSave{Content: "Be kinder."}, &f)
+	if f.Content != "Be kinder." || f.File != "House style.md" {
+		t.Fatalf("%+v", f)
+	}
+	h.want(409, "PUT", rubricPath("code-review", "House style.md"), RubricFileSave{File: "HOUSE style 2.md", Content: "x"}, nil)
+	h.want(400, "PUT", rubricPath("code-review", "House style.md"), RubricFileSave{File: "House style.py", Content: "x"}, nil)
+	h.want(404, "PUT", rubricPath("code-review", "Missing.md"), RubricFileSave{Content: "x"}, nil)
+	h.want(404, "PUT", rubricPath("nope", "House style.md"), RubricFileSave{Content: "x"}, nil)
+	h.want(200, "PUT", rubricPath("code-review", "House style.md"), RubricFileSave{File: "Style.md", Content: "Renamed."}, &f)
+	if f.File != "Style.md" || f.Content != "Renamed." {
+		t.Fatalf("%+v", f)
+	}
+	if got := h.rubricUse("code-review"); len(got.Files) != 3 || got.Files[0].File != "house STYLE 2.md" || got.Files[1].File != "lint.py" || got.Files[2].File != "Style.md" {
+		t.Fatalf("listing after a rename: %+v", got.Files)
+	}
+
+	// DELETE.
+	h.want(200, "DELETE", rubricPath("code-review", "lint.py"), nil, nil)
+	h.want(404, "DELETE", rubricPath("code-review", "lint.py"), nil, nil)
+	h.want(404, "DELETE", rubricPath("nope", "Style.md"), nil, nil)
+	// An escaped slash is one path segment, and never reaches another folder.
+	h.want(200, "POST", "/v1/rubrics/routing", RubricFileCreate{File: "Style.md", Content: "keep"}, nil)
+	h.want(404, "DELETE", "/v1/rubrics/code-review/..%2Frouting%2FStyle.md", nil, nil)
+	if got := h.rubricUse("routing"); len(got.Files) != 1 {
+		t.Fatalf("a file of another use was removed: %+v", got.Files)
+	}
+
+	// A file added in Finder appears; the app's edit changes it.
+	if err := os.WriteFile(filepath.Join(h.home, "rubrics", "code-review", "From Finder.md"), []byte("hi"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.rubricUse("code-review"); len(got.Files) != 3 || got.Files[0].File != "From Finder.md" || got.Files[0].Content != "hi" {
+		t.Fatalf("a file from Finder: %+v", got.Files)
 	}
 }
 
-// A request records the rubrics that apply to its project when it is created; editing or deleting
-// the rubric later changes nothing about it, and a rubric of another project is not recorded.
-func TestRequestSnapshotsTheRubricLibrary(t *testing.T) {
+// File names with spaces, unicode and URL-special characters round-trip through the paths.
+func TestRubricFileNamesRoundTrip(t *testing.T) {
+	h := newHarness(t)
+	for i, file := range []string{"Größe & Kosten.md", "日本語 ガイド.md", "50% off? #1.md", "a+b=c.py", "  spaced  .md"} {
+		var f rubrics.File
+		h.want(200, "POST", "/v1/rubrics/estimating", RubricFileCreate{File: file, Content: "v1"}, &f)
+		want := strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(file, ".md"), ".py"))
+		if f.Name != want {
+			t.Fatalf("%d: name %q, want %q", i, f.Name, want)
+		}
+		h.want(200, "PUT", rubricPath("estimating", f.File), RubricFileSave{Content: "v2"}, &f)
+		if f.Content != "v2" {
+			t.Fatalf("%d: %+v", i, f)
+		}
+		renamed := f.Name + " renamed" + filepath.Ext(f.File)
+		h.want(200, "PUT", rubricPath("estimating", f.File), RubricFileSave{File: renamed, Content: "v3"}, &f)
+		if f.File != renamed {
+			t.Fatalf("%d: rename %+v", i, f)
+		}
+		if raw, err := os.ReadFile(filepath.Join(h.home, "rubrics", "estimating", renamed)); err != nil || string(raw) != "v3" {
+			t.Fatalf("%d: on disk %q %v", i, raw, err)
+		}
+		h.want(200, "DELETE", rubricPath("estimating", f.File), nil, nil)
+	}
+	if got := h.rubricUse("estimating"); len(got.Files) != 0 {
+		t.Fatalf("left: %+v", got.Files)
+	}
+}
+
+// A request records the rubric files of all three uses when it is created, whatever its project;
+// editing or deleting a file later changes nothing about it.
+func TestRequestSnapshotsTheRubricFiles(t *testing.T) {
 	w := newWorkHarness(t)
 	idA, _ := w.plannedWork(5)
 	if a := w.detail(idA); !a.Rubrics.Shipped {
-		t.Fatalf("no rubrics: the shipped hash must stay: %+v", a.Rubrics)
+		t.Fatalf("no files: the shipped hash must stay: %+v", a.Rubrics)
 	}
-	w.want(200, "POST", "/v1/rubrics", RubricWrite{Name: "Style", Markdown: "Be kind.", Checks: []RubricCheckBody{{Name: "lint", Script: "print(1)"}}}, nil)
-	w.want(200, "POST", "/v1/rubrics", RubricWrite{Name: "Elsewhere", Markdown: "Other.", Projects: []string{"no-such-project"}}, nil)
-	idB, _ := w.plannedWork(5)
-	b := w.detail(idB)
-	if b.Rubrics.Shipped || b.Rubrics.Differs {
-		t.Fatalf("B records the library: %+v", b.Rubrics)
+	for _, c := range []struct{ use, file, content string }{
+		{"code-review", "Style.md", "Be kind."},
+		{"code-review", "Lint.py", "print(1)"},
+		{"estimating", "Sizes.md", "Billing is risky."},
+		{"estimating", "facts.py", "print('{}')"},
+		{"routing", "Models.md", "Docs go to haiku."},
+		{"routing", "pick.py", "print('{}')"},
+	} {
+		w.want(200, "POST", "/v1/rubrics/"+c.use, RubricFileCreate{File: c.file, Content: c.content}, nil)
 	}
-	snap := work.RubricsOf(w.work(idB))
-	if len(snap.Library) != 1 || snap.Library[0].ID != "style" || snap.Library[0].Checks[0].Script != "print(1)" || len(snap.Checks()) != 1 {
-		t.Fatalf("snapshot: %+v", snap.Library)
+	if a := w.detail(idA); !a.Rubrics.Differs {
+		t.Fatalf("A must say the rubrics differ now: %+v", a.Rubrics)
 	}
-	items := snap.LibraryItems()
-	if len(items) != 1 || !items[0].Required || !strings.HasPrefix(items[0].ID, "rubric_") {
-		t.Fatalf("items: %+v", items)
+	other := gitRepo(t)
+	var ids []string
+	for _, repo := range []string{w.repo, other} {
+		d := w.createWork(func(r *WorkCreateRequest) { r.Repo = repo })
+		ids = append(ids, d.Work.ID)
 	}
-	w.want(200, "PUT", "/v1/rubrics/style", RubricWrite{Name: "Style", Markdown: "Changed."}, nil)
-	w.want(200, "DELETE", "/v1/rubrics/style", nil, nil)
-	if got := work.RubricsOf(w.work(idB)); len(got.Library) != 1 || got.Library[0].Markdown != "Be kind." {
-		t.Fatalf("an edit changed a request that exists: %+v", got.Library)
+	for _, id := range ids {
+		b := w.detail(id)
+		if b.Rubrics.Shipped || b.Rubrics.Differs {
+			t.Fatalf("%s records the files: %+v", id, b.Rubrics)
+		}
+		snap := work.RubricsOf(w.work(id))
+		if len(snap.Library) != 1 || snap.Library[0].ID != "style" || snap.Library[0].Markdown != "Be kind." || len(snap.Library[0].Checks) != 0 {
+			t.Fatalf("library: %+v", snap.Library)
+		}
+		if len(snap.ReviewScripts) != 1 || snap.ReviewScripts[0].Name != "lint" || len(snap.Checks()) != 1 || snap.Checks()[0].Name != "review/lint" {
+			t.Fatalf("review scripts: %+v", snap.ReviewScripts)
+		}
+		if len(snap.Estimating) != 1 || len(snap.EstimatingScripts) != 1 || len(snap.Guides) != 1 || len(snap.RoutingScripts) != 1 || snap.Guides[0].Markdown != "Docs go to haiku." {
+			t.Fatalf("estimating and routing: %+v", snap)
+		}
 	}
-	if b2 := w.detail(idB); !b2.Rubrics.Differs {
-		t.Fatalf("B must say it differs now: %+v", b2.Rubrics)
+	w.want(200, "PUT", rubricPath("code-review", "Style.md"), RubricFileSave{Content: "Changed."}, nil)
+	w.want(200, "DELETE", rubricPath("routing", "Models.md"), nil, nil)
+	got := work.RubricsOf(w.work(ids[0]))
+	if got.Library[0].Markdown != "Be kind." || len(got.Guides) != 1 {
+		t.Fatalf("an edit changed a request that exists: %+v", got)
+	}
+	if b := w.detail(ids[0]); !b.Rubrics.Differs {
+		t.Fatalf("the request must say it differs now: %+v", b.Rubrics)
 	}
 }
 

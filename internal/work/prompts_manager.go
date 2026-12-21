@@ -98,7 +98,7 @@ Rules for the pieces:
 
 ` + rubricText(rub.Grading) + `
 
-` + gradingRulesText(rub.Grading) + libraryPlannerText(rub) + routingGuideText(rub) + ` submit_plan refuses until a graph exists for the current plan version; a small change is one piece. If the tool returns problems it stored nothing: fix every one and call it again. Submitting the same graph twice is harmless. If you revise the plan later, submit the graph again for the new version.`,
+` + gradingRulesText(rub.Grading) + estimatingText(rub) + libraryPlannerText(rub) + routingGuideText(rub) + ` submit_plan refuses until a graph exists for the current plan version; a small change is one piece. If the tool returns problems it stored nothing: fix every one and call it again. Submitting the same graph twice is harmless. If you revise the plan later, submit the graph again for the new version.`,
 
 		`# Other work in the same repo
 
