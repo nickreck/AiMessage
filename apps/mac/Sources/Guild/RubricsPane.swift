@@ -115,6 +115,7 @@ struct RubricEditorItem: Identifiable {
 struct RubricsPane: View {
     @EnvironmentObject var model: AppModel
     @StateObject private var files = RubricFilesModel()
+    @StateObject private var tools = RoutingToolsModel()
     @State private var editing: RubricEditorItem?
     /// The use a drag is over, so its drop box lights up.
     @State private var dropTarget: String?
@@ -130,7 +131,11 @@ struct RubricsPane: View {
                 }
             }
             defaultsToggle
-            ForEach(files.library.uses) { use in section(use) }
+            ForEach(files.library.uses) { use in
+                section(use)
+                if use.id == RubricFiles.estimating { SensitivePathsSection(tools: tools) }
+                if use.id == RubricFiles.routing { RoutingTryItSection(tools: tools) }
+            }
             Section {
                 Text("Every rubric that is on applies to every project. Changes apply to new commissions; commissions already running keep the files they started with. Scripts run on this Mac with your permissions, so keep them to reading and checking.")
                     .font(AppFont.meta).foregroundStyle(.secondary)
@@ -138,7 +143,10 @@ struct RubricsPane: View {
         }
         .formStyle(.grouped)
         .overlay { if !files.loaded { ProgressView() } }
-        .task { await files.load(model) }
+        .task {
+            await files.load(model)
+            await tools.load(model)
+        }
         .sheet(item: $editing) { e in
             RubricEditorSheet(files: files, draft: e.draft) { editing = nil }
                 .environmentObject(model)
