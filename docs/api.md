@@ -19,9 +19,17 @@ The socket path must fit in 103 bytes on macOS, see [Troubleshooting](troublesho
 
 Off by default. When `remote_enabled` is on, the daemon also serves HTTPS (TLS 1.3, self-signed certificate) on `remote_port` (default 7787). Only an allowlist of routes is served; a route that is not on it, or that uses the wrong method, gets 404 before any auth check. Agent routes (`/v1/work/call`, `/v1/work/tools`), settings, tools, setup and skills are never served.
 
-Allowlist: `GET /v1/health`, `GET /v1/events`, `POST /v1/viewing`; sessions (`GET /v1/sessions`, `GET /v1/sessions/{id}`, its `chat` and `chat/messages`, `POST` of `chat/send`, `chat/interrupt` and `chat/permission`, `POST /v1/sessions`, `POST /v1/sessions/preflight`); `GET /v1/repos`, `GET /v1/models`; commissions, reading (`GET /v1/work`, `summaries`, `questions`, `policy`, and `/v1/work/{id}` with `entries`, `plans`, `plans/{version}`, `graph`, `questions`, `chat`, `pr`); commissions, acting (`POST /v1/work`, and `/v1/work/{id}/` `answer`, `approve`, `reject`, `message`, `pause`, `resume`, `cancel`, `chat/read`).
+The routes served remotely (the same list as `remoteRoutes` in `internal/daemon/remote_auth.go`):
 
-Every remote request except `GET /v1/health` carries two headers:
+- Daemon: `GET /v1/health`, `GET /v1/events`, `POST /v1/viewing`, `POST /v1/remote/pair`.
+- Sessions: `GET /v1/sessions`, `POST /v1/sessions`, `POST /v1/sessions/preflight`, `GET /v1/sessions/{id}`.
+- Session chat: `GET /v1/sessions/{id}/chat`, `GET /v1/sessions/{id}/chat/messages`, `POST /v1/sessions/{id}/chat/send`, `POST /v1/sessions/{id}/chat/interrupt`, `POST /v1/sessions/{id}/chat/permission`.
+- Repos and models: `GET /v1/repos`, `GET /v1/models`.
+- Work (reading): `GET /v1/work`, `GET /v1/work/summaries`, `GET /v1/work/questions`, `GET /v1/work/policy`, `GET /v1/work/{id}`.
+- Work (reading, one item): `GET /v1/work/{id}/` followed by `entries`, `plans`, `plans/{version}`, `graph`, `questions`, `chat` or `pr`.
+- Work (acting): `POST /v1/work`, and `POST /v1/work/{id}/` followed by `answer`, `approve`, `reject`, `message`, `pause`, `resume`, `cancel` or `chat/read`.
+
+Every remote request except `GET /v1/health` carries two headers (`POST /v1/remote/pair` carries only the second):
 
 - `Authorization: Bearer <device token>`: the token from pairing.
 - `X-GitHub-Token: <github token>`: a GitHub token for an allowed account. The daemon checks it with `GET https://api.github.com/user`, and the login must be in `remote_github_logins` and match the device's.
