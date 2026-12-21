@@ -287,8 +287,9 @@ func (a *Agent) wait(d time.Duration) bool {
 }
 
 // Sync runs one pass: with a cloud_url and a sign-in, it binds this Mac to the repos it syncs,
-// keeps a feed open for each, pushes what changed and retires the repos turned off. It does
-// nothing at all without a cloud_url or a sign-in.
+// keeps a feed open for each, imports teammates' memory, pushes what changed and retires the repos
+// turned off. Without a cloud_url or a sign-in it connects to nothing; it only keeps the shared
+// memory rules to the repos that sync.
 func (a *Agent) Sync(ctx context.Context) error {
 	a.passMu.Lock()
 	defer a.passMu.Unlock()
@@ -298,7 +299,8 @@ func (a *Agent) Sync(ctx context.Context) error {
 	}
 	if _, signedIn, err := a.o.Tokens.Load(); cfg.CloudURL == "" || !signedIn || err != nil {
 		a.stopFeeds(func(string) bool { return true })
-		return err
+		// The shared memory rules follow cloud_repos, as every shared setting does (SharedFor).
+		return errors.Join(err, a.applyMemoryRules(a.syncedRepos(cfg)))
 	}
 	c := a.client(cfg.CloudURL)
 	machine, err := a.machineID()
@@ -312,7 +314,7 @@ func (a *Agent) Sync(ctx context.Context) error {
 	}
 	a.setErr(nil)
 	a.runFeeds(cfg.CloudURL, c, machine, repos)
-	var errs []error
+	errs := []error{a.applyMemoryRules(repos)}
 	for _, r := range repos {
 		err := errors.Join(a.importMemory(r), a.push(ctx, c, machine, r))
 		a.setRepoErr(r.Slug, err)

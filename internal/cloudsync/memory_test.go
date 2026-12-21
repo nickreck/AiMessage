@@ -44,6 +44,7 @@ func (w *world) newMemoryMac(login string) *memMac {
 	t := w.t
 	t.Helper()
 	t.Setenv("GUILD_EMBEDDER", "hash")
+	forgetProjects(t)
 	m := w.newMac(login)
 	mem, err := memory.Open(filepath.Join(t.TempDir(), "memory.db"))
 	if err != nil {
@@ -161,6 +162,13 @@ func TestMemoryOfAnIgnoredRepoStaysHome(t *testing.T) {
 			t.Fatalf("an ignored repo's memory went up: %+v", r)
 		}
 	}
+}
+
+// forgetProjects drops the projects memory resolved before the test (they are kept process-wide
+// for 30 seconds), and again after it.
+func forgetProjects(t *testing.T) {
+	memory.ForgetResolvedProjects()
+	t.Cleanup(memory.ForgetResolvedProjects)
 }
 
 // insertProjectRecord keeps a record of acme/app in mem, as one made before the repo's memory rules
@@ -286,8 +294,9 @@ func TestMemoryImportNeverDeletesAndSkipsAnIgnoredRepo(t *testing.T) {
 	id := MemoryRecordID(rec.Label, rec.Key)
 	a.sync()
 
-	// Bob's Mac keeps acme/app out of memory (a shared rule would too): nothing is imported...
-	if err := memory.WriteSharedProjects([]memory.SharedProject{{Key: appProject, Excluded: true}}); err != nil {
+	// Bob's Mac keeps acme/app out of memory: nothing is imported...
+	ignore := filepath.Join(b.app, ".memoryignore")
+	if err := os.WriteFile(ignore, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	b.sync()
@@ -297,9 +306,10 @@ func TestMemoryImportNeverDeletesAndSkipsAnIgnoredRepo(t *testing.T) {
 		t.Fatalf("an ignored repo imported %+v", recs)
 	}
 	// ...until it is let back in, when what came meanwhile is imported.
-	if err := memory.WriteSharedProjects(nil); err != nil {
+	if err := os.Remove(ignore); err != nil {
 		t.Fatal(err)
 	}
+	memory.ForgetResolvedProjects()
 	b.sync()
 	b.record("Use SQLite")
 

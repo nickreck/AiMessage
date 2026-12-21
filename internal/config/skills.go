@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -263,6 +264,19 @@ func (c Config) Skill(id string) (Skill, bool) {
 		}
 	}
 	return Skill{}, false
+}
+
+// WithSkills is the config with extra skills (a synced repo's shared skills) after its own. A skill
+// whose id the library already has is left out: the owner's own always wins. The config itself is
+// left as it was.
+func (c Config) WithSkills(extra []Skill) Config {
+	c.Skills = slices.Clone(c.Skills)
+	for _, s := range extra {
+		if _, ok := c.Skill(s.ID); !ok {
+			c.Skills = append(c.Skills, s)
+		}
+	}
+	return c
 }
 
 // CheckSessionSkills reports why a session in repo (readOnly for the planner, the reviewer and

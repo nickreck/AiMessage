@@ -107,3 +107,30 @@ func TestCheckSessionSkills(t *testing.T) {
 		t.Error("duplicate skill")
 	}
 }
+
+func TestWithSkillsAddsSharedSkillsAndTheOwnersWin(t *testing.T) {
+	own := goodSkill()
+	c := Config{Skills: []Skill{own}}
+	theirs := goodSkill()
+	theirs.Name = "Their database"
+	other := goodSkill()
+	other.ID, other.Name, other.Projects = "docs", "Docs", []string{"app"}
+	got := c.WithSkills([]Skill{theirs, other})
+	if len(got.Skills) != 2 || got.Skills[0].Name != "Database" || got.Skills[1].ID != "docs" {
+		t.Fatalf("skills %+v", got.Skills)
+	}
+	if s, ok := got.Skill("docs"); !ok || !s.AllowedIn("app") || s.AllowedIn("site") {
+		t.Fatalf("the shared skill %+v %v", s, ok)
+	}
+	if len(c.Skills) != 1 || c.Skills[0].Name != "Database" {
+		t.Fatalf("the config itself changed: %+v", c.Skills)
+	}
+	// The copy has its own list: changing it leaves the config's alone.
+	got.Skills[0].Name = "changed"
+	if c.Skills[0].Name != "Database" {
+		t.Fatal("the copy shares the config's list")
+	}
+	if none := (Config{}).WithSkills(nil); len(none.Skills) != 0 {
+		t.Fatalf("%+v", none.Skills)
+	}
+}

@@ -69,6 +69,9 @@ func ForgetResolvedProjects() {
 	projectCache = map[string]cachedRef{}
 }
 
+// SharedProjects are the shared rules kept now; none when the file is not there or unreadable.
+func SharedProjects() []SharedProject { return readSharedProjects(SharedProjectsFile()) }
+
 // readSharedProjects reads the shared rules; a file that is not there has none, and one that
 // cannot be read is logged and counts as none.
 func readSharedProjects(path string) []SharedProject {
