@@ -12,6 +12,7 @@ import (
 
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/shell"
 	"github.com/nickreck/guild/internal/store"
 )
 
@@ -42,7 +43,8 @@ func Run(st *store.Store, opt Options) error {
 	}
 	if opt.Install == nil {
 		opt.Install = func(command string) error {
-			c := exec.Command("/bin/sh", "-c", command)
+			argv := shell.Argv(command)
+			c := exec.Command(argv[0], argv[1:]...)
 			c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 			return c.Run()
 		}

@@ -20,6 +20,7 @@ import (
 	"github.com/nickreck/guild/internal/paths"
 	"github.com/nickreck/guild/internal/schemes"
 	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/shell"
 	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/update"
 	"github.com/nickreck/guild/internal/usage"
@@ -473,11 +474,7 @@ func defaultArgv(kind string) []string {
 	case "update":
 		return update.Argv()
 	default:
-		shell := os.Getenv("SHELL")
-		if shell == "" {
-			shell = "/bin/zsh"
-		}
-		return []string{shell, "-l"}
+		return shell.Login()
 	}
 }
 

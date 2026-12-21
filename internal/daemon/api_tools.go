@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/shell"
 )
 
 // ToolInfo is one agent CLI in GET /v1/tools. The first four fields are the
@@ -55,14 +57,21 @@ func grokUpgradeAware(tool, command string) string {
 
 type installSpec struct{ hint, command, login string }
 
+func grokInstallHint() string {
+	if runtime.GOOS == "windows" {
+		return "Grok Build has no Windows installer yet; install it yourself and set its path in Settings."
+	}
+	return "Install Grok Build with Homebrew: brew install --cask grok-build"
+}
+
 var toolInstall = map[string]installSpec{
 	agents.Claude: {
-		hint:    "Install Claude Code: curl -fsSL https://claude.ai/install.sh | bash",
+		hint:    "Install Claude Code: " + agents.InstallCommand(agents.Claude),
 		command: agents.InstallCommand(agents.Claude),
 		login:   "claude auth login --claudeai",
 	},
 	agents.Grok: {
-		hint:    "Install Grok Build with Homebrew: brew install --cask grok-build",
+		hint:    grokInstallHint(),
 		command: agents.InstallCommand(agents.Grok),
 		login:   "grok login",
 	},
@@ -144,7 +153,7 @@ func (s *Server) installTool(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "no automatic installer for "+tool+". "+spec.hint)
 		return
 	}
-	tid, err := s.sess.StartTerminal("install", paths.Home(), []string{"/bin/sh", "-c", spec.command})
+	tid, err := s.sess.StartTerminal("install", paths.Home(), shell.Argv(spec.command))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

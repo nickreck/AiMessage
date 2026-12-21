@@ -13,6 +13,7 @@ import (
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/id"
 	"github.com/nickreck/guild/internal/memory"
+	"github.com/nickreck/guild/internal/shell"
 )
 
 // SetupStatus is GET /v1/setup: everything the Mac app's welcome wizard shows.
@@ -157,7 +158,7 @@ func (s *Server) setupStartJob(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "no automatic installer for "+req.Tool)
 			return
 		}
-		argv, timeout = []string{"/bin/sh", "-c", command}, 15*time.Minute
+		argv, timeout = shell.Argv(command), 15*time.Minute
 	case "login":
 		var info agents.Info
 		var err error

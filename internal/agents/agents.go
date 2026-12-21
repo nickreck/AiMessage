@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -169,6 +170,13 @@ const CursorBin = "cursor-agent"
 // InstallCommand is the shell command that installs a tool's CLI, or "" when
 // there is none. The daemon's Tools pane and guild setup both use it.
 func InstallCommand(tool string) string {
+	if runtime.GOOS == "windows" {
+		// Run by PowerShell (see internal/shell). Grok Build has no Windows installer.
+		if tool == Claude {
+			return "irm https://claude.ai/install.ps1 | iex"
+		}
+		return ""
+	}
 	switch tool {
 	case Claude:
 		return "curl -fsSL https://claude.ai/install.sh | bash"
@@ -184,7 +192,7 @@ func InstallCommand(tool string) string {
 func GrokSetupCommand() string {
 	brew := InstallCommand(Grok)
 	cursor := CursorAgent()
-	if cursor == "" {
+	if cursor == "" || runtime.GOOS == "windows" {
 		return brew
 	}
 	return "'" + strings.ReplaceAll(cursor, "'", `'\''`) + "' upgrade; command -v grok >/dev/null || " + brew
@@ -212,15 +220,11 @@ func Find(tool, configured string) (Info, error) {
 	list = append(list, cands...)
 	var tried []string
 	for _, c := range list {
-		base := c
-		if i := strings.LastIndex(c, "/"); i >= 0 {
-			base = c[i+1:]
-		}
-		if base == "agent" || base == CursorBin {
+		if baseOf(c) == "agent" || baseOf(c) == CursorBin {
 			continue
 		}
 		path := c
-		if !strings.Contains(c, "/") {
+		if !strings.ContainsAny(c, `/\`) {
 			p, err := exec.LookPath(c)
 			if err != nil {
 				tried = append(tried, c)
@@ -240,9 +244,19 @@ func Find(tool, configured string) (Info, error) {
 	return Info{}, fmt.Errorf("%s not found (tried %s)", tool, strings.Join(tried, ", "))
 }
 
+// baseOf is the file name of path without a Windows .exe/.cmd extension, so
+// C:\x\agent.exe and /x/agent both give "agent".
 func baseOf(path string) string {
-	if i := strings.LastIndex(path, "/"); i >= 0 {
-		return path[i+1:]
+	if i := strings.LastIndexAny(path, `/\`); i >= 0 {
+		path = path[i+1:]
+	}
+	if runtime.GOOS == "windows" {
+		lower := strings.ToLower(path)
+		for _, ext := range []string{".exe", ".cmd", ".bat"} {
+			if strings.HasSuffix(lower, ext) {
+				return path[:len(path)-len(ext)]
+			}
+		}
 	}
 	return path
 }

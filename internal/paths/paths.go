@@ -4,6 +4,7 @@ package paths
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -91,19 +92,32 @@ func WidenPath() {
 	for _, p := range parts {
 		have[p] = true
 	}
-	for _, p := range []string{
+	extra := []string{
 		"/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin",
 		filepath.Join(home, ".local", "bin"), filepath.Join(home, ".claude", "local"),
 		filepath.Join(home, ".grok", "bin"), filepath.Join(home, ".bun", "bin"),
 		filepath.Join(home, ".npm-global", "bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin",
-	} {
+	}
+	if runtime.GOOS == "windows" {
+		// Where the Claude Code, Git, GitHub CLI, Go and npm installers put their programs.
+		extra = []string{
+			filepath.Join(home, ".local", "bin"), filepath.Join(home, ".claude", "local"),
+			filepath.Join(home, ".grok", "bin"), filepath.Join(home, ".bun", "bin"),
+			filepath.Join(os.Getenv("APPDATA"), "npm"),
+			filepath.Join(os.Getenv("ProgramFiles"), "Git", "cmd"),
+			filepath.Join(os.Getenv("ProgramFiles"), "GitHub CLI"),
+			filepath.Join(os.Getenv("ProgramFiles"), "Go", "bin"),
+			filepath.Join(os.Getenv("LOCALAPPDATA"), "Microsoft", "WinGet", "Links"),
+		}
+	}
+	for _, p := range extra {
 		if !have[p] {
 			parts = append(parts, p)
 			have[p] = true
 		}
 	}
 	_ = os.Setenv("PATH", strings.Join(parts, string(filepath.ListSeparator)))
-	if os.Getenv("SHELL") == "" {
+	if os.Getenv("SHELL") == "" && runtime.GOOS != "windows" {
 		_ = os.Setenv("SHELL", "/bin/zsh")
 	}
 }
