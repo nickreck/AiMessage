@@ -4,13 +4,13 @@ A to-do list that can start agents. Write down what needs doing, then press one 
 
 ## The 30-second version
 
-1. Press `d` (or click the checklist icon) to open To-dos.
-2. Press `n`, type what needs doing, and click through. **Create & Run** starts a session on it right away.
+1. Press `gd` (or click the checklist icon) to open To-dos.
+2. Press `n`, type what needs doing, and click through. **Run** starts an errand on it right away.
 3. Merge the session's pull request. The to-do finishes itself.
 
 ## The list
 
-Open it with `d` or `shift+cmd+d`. Each row shows a priority (`!!!` high, `!!` medium, `!` low), the project and tags. Every open to-do offers two ways to start work: **Run as errand** (an agent works on it) and **Plan as commission…** (a master plans it first). Both are buttons on the row and items in its context menu.
+Open it with `gd` or `shift+cmd+d`. Each row shows a priority (`!!!` high, `!!` medium, `!` low), the project and tags. Every open to-do offers two ways to start work: **Run as errand** (an agent works on it) and **Plan as commission…** (a master plans it first). Both are buttons on the row and items in its context menu.
 
 | Do this | How |
 | --- | --- |
@@ -66,6 +66,6 @@ guild todos --all --tag bug ls       # every repo, only #bug
 ## Related
 
 - [Sessions](sessions.md): what Run starts.
-- [Structured work](work.md): what Plan as work starts.
+- [Structured work](work.md): what Plan as commission starts.
 - [Analytics](analytics.md): to-dos created, finished and time to finish.
 - [Daemon API](api.md): `/v1/todos`.

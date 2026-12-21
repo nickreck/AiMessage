@@ -144,7 +144,9 @@ The command list lives in the `helpText` constant in `internal/cli/cli.go`; [Com
 | Job | Runs on | What |
 | --- | --- | --- |
 | `version` | ubuntu | `scripts/check-versions.sh --cask`: `version.go` and `main.go` agree, and the cask is not ahead |
+| `cask` | macos-latest | `brew style` on `Casks/guild.rb` from inside a temporary tap |
 | `vuln` | ubuntu | `govulncheck` |
+| `changes` | ubuntu | Decides whether a PR touched Swift or API files, for `swift-test` |
 | `test` | ubuntu | `gofmt`, OpenAPI drift, `go vet`, build with `CGO_ENABLED=0`, a darwin vet and build, then `go test` |
 | `swift-test` | macos-latest | `swift test` (includes the contract test). On a PR it runs only if `apps/mac/`, `api/` or `ci.yml` changed (decided by the `changes` job); always on `master` |
 | `bundle` | macos-latest, in parallel with `test` | On a push, `release-decide.sh` plans the version (no commit). Builds the bundle once (with ONNX), verifies it and runs `scripts/smoke-test.sh`. On `master` it uploads `release-bundle`; on a PR it builds the preview and uploads `Guild-Preview-pr<N>` |

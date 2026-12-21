@@ -38,6 +38,7 @@ Setup asks which agents to enable, offers to install any that are missing (`clau
 | --- | --- |
 | `-y`, `--yes` | No questions. Enables both agents unless `--tools` says otherwise, and answers yes to installing and signing in |
 | `--tools claude,grok` | Which agents to enable |
+| `--model ID` | The default model for new sessions (otherwise setup offers a choice) |
 | `--no-memory` | Do not install memory hooks or the MCP server, and turn `memory_enabled` off |
 | `-n`, `--dry-run` | Ask the questions, but sign in to nothing, save nothing and install no hooks |
 
@@ -86,7 +87,7 @@ guild attach rate         # id, id prefix or a unique name (or part of one)
 guild new -d -n docs "update the docs"   # start without attaching
 ```
 
-Open the Mac app with `guild` (no arguments). It shows the same sessions, with a terminal for each. See [Sessions](sessions.md). Closing the window quits Guild, asking first if an agent is still working; open sessions resume the next time you start it.
+Open the Mac app with `guild` (no arguments). It shows the same sessions, as errands on the work page, each with a chat. See [Sessions](sessions.md). Closing the window quits Guild, asking first if an agent is still working; open sessions resume the next time you start it.
 
 ## Where things live
 

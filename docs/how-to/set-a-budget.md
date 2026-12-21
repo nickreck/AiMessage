@@ -25,7 +25,7 @@ guild usage
 
 This prints spend, budget, tokens and token budget for each agent and the total, flagged `near limit` at 80 percent and `over` at 100 percent. A spend marked `+` leaves out models with no known price, so the real figure is at least that.
 
-When any limit is at 80 percent or more, starting a session asks first: `Start anyway?` on the command line, a **Start anyway** button in the app.
+When any limit is at 80 percent or more, starting a session asks first: `Start anyway?` on the command line, a **Start it** button in the app's Budget dialog.
 
 ## Give a commission its own budget
 

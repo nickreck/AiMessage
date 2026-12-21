@@ -32,7 +32,7 @@ Look at the changes first with `guild diff SESSION`.
 
 Ship (`p`) opens a sheet with Commit, Push and Open PR switches, a title, a body, a Base branch field (empty uses the session's base branch, then the repository default) and a Draft with AI button. Merge appears once a pull request exists, with a method of merge, squash or rebase. The session row links to its pull request. Drafting only happens when you press the button. With `pr_summary` off the button fills the title and body from the branch's commits instead of asking the agent.
 
-Editor and lazygit helper terminals in the session's worktree are in the session menu if you want to review or stage by hand.
+Editor and lazygit helper terminals in the session's worktree are in the Errand menu if you want to review or stage by hand.
 
 ## Issue reports
 
