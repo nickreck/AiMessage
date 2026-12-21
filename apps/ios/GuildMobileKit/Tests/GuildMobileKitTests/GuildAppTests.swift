@@ -193,6 +193,22 @@ final class GuildAppTests: XCTestCase {
         XCTAssertNil(credentials.pairing)
     }
 
+    func testAPairingLinkOpenedFromOutsidePairsOnlyWhenWaitingToPair() async throws {
+        let link = try XCTUnwrap(URL(string: samplePairingLink))
+        let signingIn = makeApp()
+        await signingIn.open(link)
+        XCTAssertTrue(pairer.calls.isEmpty, "not signed in yet")
+
+        try credentials.saveGitHubToken("gho_token")
+        let app = makeApp()
+        await app.open(link)
+        guard case .home = app.screen else { return XCTFail("expected home, got \(app.screen)") }
+        XCTAssertEqual(pairer.calls.map(\.code), ["PAIRCODE123"])
+
+        await app.open(link)
+        XCTAssertEqual(pairer.calls.count, 1, "an already paired phone ignores the link")
+    }
+
     func testForgettingTheMacKeepsTheGitHubSignIn() throws {
         try signInAndPair()
         let app = makeApp()

@@ -71,6 +71,11 @@ final class CommissionModelTests: XCTestCase {
                                                body: #"{"entry":7,"text":"Use whichever is cheaper"}"#)])
     }
 
+    func testLeavingTheChoiceToTheMasterPostsYouDecide() async throws {
+        await model.leaveToMaster(try XCTUnwrap(model.waiting.first))
+        XCTAssertEqual(transport.posts, [.init(method: "POST", path: "/v1/work/w1/answer", body: #"{"entry":7,"you_decide":true}"#)])
+    }
+
     func testApprovingPostsThePlanVersion() async {
         transport.answer("POST", "/v1/work/w1/approve", Self.page(phase: "ready", open: []))
         let done = await model.approve(model.waiting[1])

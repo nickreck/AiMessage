@@ -90,6 +90,12 @@ public final class CommissionModel: MacEventReceiver {
         return await act("answer", ["entry": entry.id, "text": words])
     }
 
+    /// Leaves the choice to the master.
+    @discardableResult
+    public func leaveToMaster(_ entry: WorkEntry) async -> Bool {
+        await act("answer", ["entry": entry.id, "you_decide": true])
+    }
+
     @discardableResult
     public func approve(_ entry: WorkEntry) async -> Bool {
         await act("approve", ["version": entry.version])

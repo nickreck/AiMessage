@@ -1,0 +1,248 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		6D0A00000000000000000101 /* GuildMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D0A00000000000000000201 /* GuildMobileApp.swift */; };
+		6D0A00000000000000000102 /* GuildMobileKit in Frameworks */ = {isa = PBXBuildFile; productRef = 6D0A00000000000000000601 /* GuildMobileKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		6D0A00000000000000000201 /* GuildMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuildMobileApp.swift; sourceTree = "<group>"; };
+		6D0A00000000000000000202 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		6D0A00000000000000000203 /* GuildMobile.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GuildMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		6D0A00000000000000000204 /* GuildMobileKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = GuildMobileKit; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		6D0A00000000000000000301 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6D0A00000000000000000102 /* GuildMobileKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		6D0A00000000000000000401 = {
+			isa = PBXGroup;
+			children = (
+				6D0A00000000000000000204 /* GuildMobileKit */,
+				6D0A00000000000000000402 /* GuildMobile */,
+				6D0A00000000000000000403 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		6D0A00000000000000000402 /* GuildMobile */ = {
+			isa = PBXGroup;
+			children = (
+				6D0A00000000000000000201 /* GuildMobileApp.swift */,
+				6D0A00000000000000000202 /* Info.plist */,
+			);
+			path = GuildMobile;
+			sourceTree = "<group>";
+		};
+		6D0A00000000000000000403 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				6D0A00000000000000000203 /* GuildMobile.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		6D0A00000000000000000501 /* GuildMobile */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6D0A00000000000000000803 /* Build configuration list for PBXNativeTarget "GuildMobile" */;
+			buildPhases = (
+				6D0A00000000000000000502 /* Sources */,
+				6D0A00000000000000000301 /* Frameworks */,
+				6D0A00000000000000000503 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = GuildMobile;
+			packageProductDependencies = (
+				6D0A00000000000000000601 /* GuildMobileKit */,
+			);
+			productName = GuildMobile;
+			productReference = 6D0A00000000000000000203 /* GuildMobile.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		6D0A00000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2730;
+				LastUpgradeCheck = 2730;
+			};
+			buildConfigurationList = 6D0A00000000000000000801 /* Build configuration list for PBXProject "GuildMobile" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 6D0A00000000000000000401;
+			packageReferences = (
+				6D0A00000000000000000701 /* XCLocalSwiftPackageReference "GuildMobileKit" */,
+			);
+			productRefGroup = 6D0A00000000000000000403 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				6D0A00000000000000000501 /* GuildMobile */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		6D0A00000000000000000503 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		6D0A00000000000000000502 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6D0A00000000000000000101 /* GuildMobileApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		6D0A00000000000000000811 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		6D0A00000000000000000812 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		6D0A00000000000000000821 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = GuildMobile/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.guild.mobile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		6D0A00000000000000000822 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = GuildMobile/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.guild.mobile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		6D0A00000000000000000801 /* Build configuration list for PBXProject "GuildMobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6D0A00000000000000000811 /* Debug */,
+				6D0A00000000000000000812 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6D0A00000000000000000803 /* Build configuration list for PBXNativeTarget "GuildMobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6D0A00000000000000000821 /* Debug */,
+				6D0A00000000000000000822 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		6D0A00000000000000000701 /* XCLocalSwiftPackageReference "GuildMobileKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = GuildMobileKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		6D0A00000000000000000601 /* GuildMobileKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = GuildMobileKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 6D0A00000000000000000001 /* Project object */;
+}
