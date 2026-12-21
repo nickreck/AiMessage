@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -164,7 +165,7 @@ func argsCheck[T any](check func(T) error) func([]byte) error {
 		if err := dec.Decode(&a); err != nil {
 			return fmt.Errorf("bad args: %w", err)
 		}
-		if dec.More() {
+		if err := dec.Decode(new(json.RawMessage)); err != io.EOF {
 			return errors.New("bad args: more than one JSON value")
 		}
 		return check(a)

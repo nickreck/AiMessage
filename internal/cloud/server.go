@@ -138,6 +138,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ghauth.ErrRejected):
 		ae = &apiError{http.StatusUnauthorized, wire.CodeGitHub, err.Error()}
 	case errors.Is(err, ghauth.ErrUnreachable), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		// A context ends while a check waits on GitHub; the caller has gone or given up.
 		ae = &apiError{http.StatusServiceUnavailable, wire.CodeGitHubUnreachable, ghauth.ErrUnreachable.Error()}
 	default:
 		slog.Error("cloud request failed", "method", r.Method, "path", r.URL.Path, "err", err)
@@ -158,8 +159,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, wire.MaxBody))
 	err := dec.Decode(v)
-	if err == nil && dec.More() {
-		err = errors.New("more than one JSON value")
+	if err == nil {
+		if err = dec.Decode(new(json.RawMessage)); err == io.EOF {
+			err = nil
+		} else if err == nil {
+			err = errors.New("more than one JSON value")
+		}
 	}
 	var tooLarge *http.MaxBytesError
 	switch {

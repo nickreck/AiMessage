@@ -78,10 +78,10 @@ func (s *Server) feed(w http.ResponseWriter, r *http.Request) error {
 		if f.seq, err = strconv.ParseInt(last, 10, 64); err != nil || f.seq < 0 {
 			return fail(http.StatusBadRequest, wire.CodeBadRequest, "Last-Event-ID %q is not a record seq", last)
 		}
-	} else if f.seq, err = s.store.counter(ctx, slug, "seq"); err != nil {
+	} else if f.seq, err = s.store.counter(ctx, slug, recordSeq); err != nil {
 		return err
 	}
-	if f.change, err = s.store.counter(ctx, slug, "changes"); err != nil {
+	if f.change, err = s.store.counter(ctx, slug, commandChange); err != nil {
 		return err
 	}
 

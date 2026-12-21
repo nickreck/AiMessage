@@ -232,19 +232,30 @@ func (s *store) touchMachine(ctx context.Context, machineID string, now time.Tim
 	return err
 }
 
-// nextCounter bumps the repo's counter column (seq or changes) and returns its new value.
-func nextCounter(tx *sql.Tx, repo, column string) (int64, error) {
+// counter is a per-repo counter: a column of the repos table.
+type counter string
+
+const (
+	// recordSeq numbers the repo's record writes; it is the feed's event id.
+	recordSeq counter = "seq"
+	// commandChange numbers the repo's command writes, so a feed can read those it has not seen.
+	commandChange counter = "changes"
+)
+
+// next bumps the repo's counter and returns its new value.
+func (c counter) next(tx *sql.Tx, repo string) (int64, error) {
 	var n int64
-	err := tx.QueryRow(`INSERT INTO repos (slug, `+column+`) VALUES (?, 1)
-		ON CONFLICT (slug) DO UPDATE SET `+column+` = `+column+` + 1
-		RETURNING `+column, repo).Scan(&n)
+	col := string(c)
+	err := tx.QueryRow(`INSERT INTO repos (slug, `+col+`) VALUES (?, 1)
+		ON CONFLICT (slug) DO UPDATE SET `+col+` = `+col+` + 1
+		RETURNING `+col, repo).Scan(&n)
 	return n, err
 }
 
-// counter returns the repo's counter column (seq or changes), 0 for a repo never written.
-func (s *store) counter(ctx context.Context, repo, column string) (int64, error) {
+// counter returns the repo's counter c, 0 for a repo never written.
+func (s *store) counter(ctx context.Context, repo string, c counter) (int64, error) {
 	var n int64
-	err := s.db.QueryRowContext(ctx, `SELECT `+column+` FROM repos WHERE slug = ?`, repo).Scan(&n)
+	err := s.db.QueryRowContext(ctx, `SELECT `+string(c)+` FROM repos WHERE slug = ?`, repo).Scan(&n)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -282,7 +293,7 @@ func (s *store) putRecord(ctx context.Context, repo string, in wire.Record, now 
 			rec = old
 			return nil
 		}
-		seq, err := nextCounter(tx, repo, "seq")
+		seq, err := recordSeq.next(tx, repo)
 		if err != nil {
 			return err
 		}
@@ -396,7 +407,7 @@ func (s *store) addCommand(ctx context.Context, c command, now time.Time) (out c
 		case !errors.Is(err, errNotFound):
 			return err
 		}
-		if c.Change, err = nextCounter(tx, c.Repo, "changes"); err != nil {
+		if c.Change, err = commandChange.next(tx, c.Repo); err != nil {
 			return err
 		}
 		c.ID, c.Status, c.Message = id.New(), wire.StatusPending, ""
@@ -431,7 +442,7 @@ func (s *store) finishCommand(ctx context.Context, repo, cid string, res wire.Co
 		if out.Status != wire.StatusPending {
 			return errAnswered
 		}
-		if out.Change, err = nextCounter(tx, repo, "changes"); err != nil {
+		if out.Change, err = commandChange.next(tx, repo); err != nil {
 			return err
 		}
 		out.Status, out.Message, out.WorkID, out.UpdatedAt = res.Status, res.Message, res.WorkID, stamp(now)

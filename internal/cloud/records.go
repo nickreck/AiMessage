@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 
@@ -71,7 +72,7 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	q := r.URL.Query()
-	after, err := queryInt(q.Get("after"), 0, 0, 1<<62)
+	after, err := queryInt(q.Get("after"), 0, 0, math.MaxInt64)
 	if err != nil {
 		return badRequest(fmt.Errorf("after: %w", err))
 	}

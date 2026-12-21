@@ -115,6 +115,7 @@ func TestCheckCommand(t *testing.T) {
 		{KindWork, ActionWorkMessage, `{"text":""}`},
 		{KindWork, ActionWorkMessage, `{"text":"hi","extra":1}`},
 		{KindWork, ActionWorkMessage, `{"text":"hi"} {}`},
+		{KindWork, ActionWorkMessage, `{"text":"hi"}}`},
 		{KindWork, ActionWorkMessage, `[]`},
 		{KindSession, ActionChatPermission, `{"allow":true}`},
 		{KindTodo, ActionTodoUpdate, `{}`},

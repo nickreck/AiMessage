@@ -206,7 +206,10 @@ func TestBadRecordWrites(t *testing.T) {
 	// The machine must be one of the caller's.
 	put(wire.KindWork, "w1", wire.RecordPut{MachineID: "m2", Version: 1, Body: []byte(`{}`)}).refused(t, http.StatusForbidden, wire.CodeMachine)
 	put(wire.KindWork, "w1", wire.RecordPut{MachineID: "nobody", Version: 1, Body: []byte(`{}`)}).refused(t, http.StatusForbidden, wire.CodeMachine)
-	e.do(http.MethodPut, recordPath(repo, wire.KindWork, "w1"), alice, []byte(`{"version":1}{}`)).refused(t, http.StatusBadRequest, wire.CodeBadRequest)
+	for _, trailing := range []string{`{}`, `}`, `x`} {
+		e.do(http.MethodPut, recordPath(repo, wire.KindWork, "w1"), alice, []byte(`{"machine_id":"m1","version":1,"body":{}}`+trailing)).
+			refused(t, http.StatusBadRequest, wire.CodeBadRequest)
+	}
 }
 
 func TestRecordsOutliveARestart(t *testing.T) {
