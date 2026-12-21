@@ -71,7 +71,7 @@ The `audience` setting changes how much technical detail a person sees. An **eng
 
 - Show a key hint only through the shared helpers (`model.tip`, the hint bar, the palette's hint column). Don't print keys in your own strings.
 - Keep wording plain enough for a domain expert. Technical detail belongs where engineers look for it.
-- Check the change as both an engineer and a domain expert in the preview build, and say in the PR body which you checked.
+- In the PR body, say what to check in the preview build as an engineer and as a domain expert.
 
 ## How review works here
 
