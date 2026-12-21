@@ -101,7 +101,7 @@ origin_group() {
 		--filters "Name=vpc-id,Values=$vpc" "Name=group-name,Values=CloudFront-VPCOrigins-Service-SG*" \
 		--query 'SecurityGroups[0].GroupId' --output text
 }
-found_origin_group() { [ "$(origin_group)" != None ]; }
+found_origin_group() { [[ $(origin_group) == sg-* ]]; }
 wait_until "CloudFront's VPC origin security group in $vpc" 600 found_origin_group
 group=$(origin_group)
 if [ "$(parameter CloudFrontOriginSecurityGroupId)" != "$group" ]; then

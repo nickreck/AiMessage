@@ -73,6 +73,7 @@ jobs:
     needs: build
     if: vars.AWS_ROLE_ARN == ''
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
@@ -96,6 +97,7 @@ jobs:
     needs: build
     if: vars.AWS_ROLE_ARN != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: read
       id-token: write
