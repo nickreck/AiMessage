@@ -105,6 +105,11 @@ jobs:
         run: |
           GOOS=darwin GOARCH=arm64 go vet ./...
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./...
+      # The command line and daemon also run on Windows; keep that build compiling.
+      - name: Vet and build for Windows
+        run: |
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
       # evalkit is plain Python (standard library only, 3.9 or newer) and the forecast report runs it
       # with the runner's python3; its own tests need no install.
       - name: evalkit tests
@@ -114,6 +119,22 @@ jobs:
         run: python3 -m unittest discover -s tests -t .
       - name: Go tests
         run: go test ./...
+
+  # Runs the platform code on a real Windows machine: the pseudoconsole, the
+  # socket, process trees and the shell. The rest of the suite still assumes a
+  # Unix shell in places, so only these packages run here for now.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+      - name: Build
+        run: go build ./...
+      - name: Platform tests
+        run: go test ./internal/engine/ ./internal/procgroup/ ./internal/shell/ ./internal/ipc/
 
   # The only part of the checks that needs macOS (AppKit/SwiftUI). Runs in
   # parallel with `test` and `bundle`.
