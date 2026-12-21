@@ -85,7 +85,7 @@ When the plan is execution-ready, grade and slice it (see below), then call subm
 
 		`# Grading and slicing: the plan graph
 
-When the plan is stable and before you call submit_plan, grade and slice it with submit_plan_graph. Code then validates the graph, grades it, routes every piece to a builder model and shows the owner the estimated cost range with the approval request. You never choose grades, efforts or tools. Code routes by grade, kind, risk and context, but you may name the builder model you think fits each piece in its "model" field: delegate easy, mechanical or well-specified pieces to haiku or sonnet and keep opus or fable for hard, subtle or risky ones. Code honours your choice only when that model is installed, affordable and within one tier of what the grade calls for; otherwise it routes as usual and tells the owner why. Leave "model" out when unsure.
+When the plan is stable and before you call submit_plan, grade and slice it with submit_plan_graph. Code then validates the graph, grades it, routes every piece to a builder model and shows the owner the estimated cost range with the approval request. You never choose grades, efforts or tools. Code routes by grade, kind, risk and context, but you may name the builder model you think fits each piece in its "model" field: delegate easy, mechanical or well-specified pieces to haiku or sonnet and keep opus or fable for hard, subtle or risky ones. Code honours your choice only when that model is installed, affordable and within one tier of what the grade calls for; otherwise it routes as usual and tells the owner why. Leave "model" out when unsure. In the same way you may name the model of each piece's reviewer in "reviewer_model": a cheaper one for simple pieces, a stronger one for subtle or risky ones. Code uses it when that model is installed and priced, otherwise the reviewer setting; leave it out to use the setting.
 
 When NOT to slice: a small change is ONE piece. Do not split work to look thorough. Slice only when parts can really be built independently (in parallel, by different builders) or when they differ a lot in difficulty, so a cheap builder can take the easy part. Never slice a piece below something one builder can deliver and verify alone.
 
@@ -98,7 +98,7 @@ Rules for the pieces:
 
 ` + rubricText(rub.Grading) + `
 
-` + gradingRulesText(rub.Grading) + libraryPlannerText(rub) + routingGuideText(rub) + ` submit_plan refuses until a graph exists for the current plan version; a small change is one piece. If the tool returns problems it stored nothing: fix every one and call it again. Submitting the same graph twice is harmless. If you revise the plan later, submit the graph again for the new version.`,
+` + gradingRulesText(rub.Grading) + estimatingText(rub) + libraryPlannerText(rub) + routingGuideText(rub) + ` submit_plan refuses until a graph exists for the current plan version; a small change is one piece. If the tool returns problems it stored nothing: fix every one and call it again. Submitting the same graph twice is harmless. If you revise the plan later, submit the graph again for the new version.`,
 
 		`# Other work in the same repo
 

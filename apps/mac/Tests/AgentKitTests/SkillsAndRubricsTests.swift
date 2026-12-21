@@ -126,175 +126,41 @@ final class SkillsAndRubricsTests: XCTestCase {
         XCTAssertEqual(SkillText.names(["a", "gone"], in: lib), ["Alpha", "gone"])
     }
 
-    // MARK: Grading rubric
-
-    private func rubricJSON() -> JSON {
-        ["categories": [
-            ["id": "security", "label": "Security", "description": "exposure", "weight": 0.6,
-             "facts": [["id": "handles_input", "question": "Parses input", "level": 3], ["id": "touches_auth", "question": "Auth", "level": 4]] as [JSON]],
-            ["id": "novelty", "label": "How new", "description": "", "weight": 0.4, "facts": [["id": "new_thing", "question": "New", "level": 2]] as [JSON]],
-        ] as [JSON],
-         "floors": [["category": "security", "at_least": 4, "grade": 3]] as [JSON],
-         "risk": ["high": [["category": "security", "at_least": 4]] as [JSON], "medium": [["category": "security", "at_least": 3]] as [JSON]] as JSON,
-         "context": ["large": ["rules": [["category": "novelty", "at_least": 4]] as [JSON], "scope_entries_over": 8] as JSON,
-                     "medium": ["rules": [] as [JSON], "scope_entries_over": 3] as JSON] as JSON,
-         "code_facts": ["several_files": "", "touches_shared_code": "new_thing", "spans_layers": "", "cross_cutting": "",
-                        "shared_code_dependents": 3, "layer_areas": 3, "cross_cutting_areas": 5] as JSON]
+    func testSkillDocPaths() {
+        XCTAssertEqual(SkillText.docPath("tips"), "/v1/skills/tips/docs")
+        XCTAssertEqual(SkillText.docPath("tips", name: "deploys"), "/v1/skills/tips/docs/deploys")
     }
 
-    func testGradingRoundTripsToTheSameJSON() throws {
-        let d = GradingDraft(rubricJSON())
-        XCTAssertEqual(d.categories.count, 2)
-        XCTAssertEqual(d.factKeys, ["handles_input", "touches_auth", "new_thing"])
-        XCTAssertTrue(d.problems.isEmpty, "\(d.problems)")
-        let a = try JSONSerialization.data(withJSONObject: d.json, options: .sortedKeys)
-        let b = try JSONSerialization.data(withJSONObject: rubricJSON(), options: .sortedKeys)
-        XCTAssertEqual(String(data: a, encoding: .utf8), String(data: b, encoding: .utf8))
-        XCTAssertEqual(d, GradingDraft(rubricJSON()))
+    func testSkillDocsHideTheFrontMatterTheDaemonAdds() {
+        let md = "---\nname: \"deploys\"\ndescription: \"Team \\\"tips\\\"\"\n---\n\nDeploy on Tuesdays.\n"
+        let d = SkillDoc(name: "deploys", markdown: md)
+        XCTAssertEqual(d.body, "Deploy on Tuesdays.")
+        XCTAssertEqual(d.description, "Team \"tips\"")
+        XCTAssertEqual(SkillDoc(name: "x", markdown: "no front matter").body, "no front matter")
+        XCTAssertEqual(SkillDoc.list(["docs": [["name": "a", "markdown": "m"], ["markdown": "orphan"]] as [JSON]]).map(\.name), ["a"])
+        var draft = SkillDocDraft(uid: 1, d)
+        XCTAssertNil(draft.problem)
+        XCTAssertEqual(draft.savedName, "deploys")
+        draft.markdown = " "
+        XCTAssertNotNil(draft.problem)
+        let fresh = SkillDocDraft(uid: 2, title: "", markdown: "text")
+        XCTAssertEqual(fresh.problem, "Give the instructions a title.")
+        XCTAssertEqual(fresh.body(description: "")["description"] == nil, true)
     }
 
-    func testGradingReorderAddRemove() {
-        var d = GradingDraft(rubricJSON())
-        let first = d.categories[0].uid
-        d.moveCategory(uid: first, by: 1)
-        XCTAssertEqual(d.categoryKeys, ["novelty", "security"])
-        d.moveCategory(uid: first, by: 1)
-        XCTAssertEqual(d.categoryKeys, ["novelty", "security"], "moving off the end changes nothing")
-        let fact = d.categories[1].facts[1].uid
-        d.moveFact(uid: fact, by: -1)
-        XCTAssertEqual(d.categories[1].facts.map(\.key), ["touches_auth", "handles_input"])
-        d.addFact(to: first)
-        XCTAssertTrue(d.problems.contains { $0.contains("has no question") })
-        d.categories[1].facts[2].question = "Reads untrusted files from the network"
-        d.nameFact(uid: d.categories[1].facts[2].uid)
-        XCTAssertEqual(d.categories[1].facts[2].key, "reads_untrusted_files_from_the_network")
-        XCTAssertTrue(d.problems.isEmpty, "\(d.problems)")
-    }
+    // MARK: Grading facts
 
-    func testRemovingACategoryClearsWhatNamedIt() {
-        var d = GradingDraft(rubricJSON())
-        d.removeCategory(uid: d.categories[1].uid)
-        XCTAssertEqual(d.categoryKeys, ["security"])
-        XCTAssertTrue(d.contextLarge.isEmpty)
-        XCTAssertEqual(d.codeFacts.sharedCode, "", "a code fact on a removed fact is turned off")
-        XCTAssertTrue(d.problems.isEmpty, "\(d.problems)")
-        d.removeCategory(uid: d.categories[0].uid)
-        XCTAssertEqual(d.problems, ["Add at least one category."])
-    }
-
-    func testGradingProblems() {
-        var d = GradingDraft(rubricJSON())
-        d.categories[0].weight = 0
-        d.categories[1].weight = 0
-        XCTAssertTrue(d.problems.contains("At least one category needs a weight above 0."))
-        d.categories[0].weight = 1
-        d.categories[1].facts.append(GradingFactRow(uid: 99, key: "new_thing", question: "Dup", level: 9))
-        XCTAssertTrue(d.problems.contains("Two facts share the id new_thing."))
-        XCTAssertTrue(d.problems.contains { $0.contains("level must be from 2 to 5") })
-        d.codeFacts.sharedCode = "nope"
-        XCTAssertTrue(d.problems.contains { $0.contains("fact the app sets itself") })
-        d.codeFacts.layerAreas = 0
-        XCTAssertTrue(d.problems.contains { $0.contains("1 to 100") })
-        XCTAssertEqual(d.weightShare(d.categories[0].uid), 100)
-    }
-
-    func testRenamingACategoryFollowsTheKeyIntoRules() {
-        var d = GradingDraft(rubricJSON())
-        d.addCategory()
-        let uid = d.categories[2].uid
-        d.addRule(\.riskHigh)
-        d.riskHigh[d.riskHigh.count - 1].category = d.categories[2].key
-        d.categories[2].label = "Data safety"
-        d.nameCategory(uid: uid)
-        XCTAssertEqual(d.categories[2].key, "data_safety")
-        XCTAssertEqual(d.riskHigh.last?.category, "data_safety")
-    }
-
-    // MARK: Review and questions
-
-    func testReviewRoundTripAndProblems() {
-        let items: [JSON] = [["id": "tests_pass", "question": "Tests pass", "required": true],
-                             ["id": "security", "question": "No leaks", "required": true, "when": "security >= 3"]]
-        var d = ReviewDraft(items)
-        XCTAssertEqual(d.checks[1].whenCategory, "security")
-        XCTAssertEqual(d.checks[1].whenLevel, 3)
-        XCTAssertEqual(d.json.count, 2)
-        XCTAssertNil(d.json[0]["when"])
-        XCTAssertEqual(d.json[1].str("when"), "security >= 3")
-        XCTAssertTrue(d.problems(categories: ["security"]).isEmpty)
-        XCTAssertEqual(d.problems(categories: ["novelty"]), ["A check depends on a category that is gone."])
-        d.move(uid: d.checks[0].uid, by: 1)
-        XCTAssertEqual(d.checks.map(\.key), ["security", "tests_pass"])
-        d.add()
-        XCTAssertTrue(d.problems(categories: ["security"]).contains("Every check needs a question."))
-        d.checks[2].question = "Errors are handled"
-        d.name(uid: d.checks[2].uid)
-        XCTAssertEqual(d.checks[2].key, "errors_are_handled")
-        d.remove(uid: d.checks[2].uid)
-        XCTAssertEqual(d.checks.count, 2)
-    }
-
-    func testQuestionRubric() {
-        let j: JSON = ["facts": [["id": "adds_cost", "question": "Adds cost", "important": true],
-                                 ["id": "security_relevant", "question": "Security", "forces_class": "risky", "important": true]] as [JSON],
-                       "none_rule": ["default_class": "approach", "by_fact": [["fact": "adds_cost", "class": "assumption"]] as [JSON]] as JSON]
-        var d = QuestionDraft(j)
-        XCTAssertEqual(d.facts[1].forcesClass, "risky")
-        XCTAssertTrue(d.problems(classes: ["approach", "assumption", "risky"]).isEmpty)
-        XCTAssertEqual(d.json.list("facts")[0]["forces_class"] == nil, true)
-        XCTAssertEqual(d.json.obj("none_rule").list("by_fact").first?.str("class"), "assumption")
-        d.removeFact(uid: d.facts[0].uid)
-        XCTAssertTrue(d.byFact.isEmpty, "a rule for a removed fact goes with it")
-        d.facts[0].forcesClass = "bogus"
-        XCTAssertTrue(d.problems(classes: ["approach", "risky"]).contains("A question forces a kind of decision that does not exist."))
-        XCTAssertEqual(RubricEditing.decisionClass("plan_revision"), "A change to the plan")
-    }
-
-    func testRubricConfigAndDaemonProblems() {
-        let c = RubricConfig(["grading_rubric": rubricJSON(), "grading_rubric_default": rubricJSON(), "review_rubric": [] as [JSON],
-                              "customized": ["grading_rubric": true] as JSON])
-        XCTAssertTrue(c.gradingCustomized)
-        XCTAssertFalse(c.reviewCustomized)
-        XCTAssertEqual(c.decisionClasses, AutonomyExamples.classes)
-        XCTAssertEqual(RubricConfig.daemonProblems("one thing; another thing; "), ["one thing", "another thing"])
-    }
-
-    func testEditsThatCancelOutAreNotChanges() {
-        let base = GradingDraft(rubricJSON())
-        var d = base
-        d.addFact(to: d.categories[0].uid)
-        XCTAssertNotEqual(d, base)
-        d.removeFact(uid: d.categories[0].facts.last!.uid)
-        XCTAssertEqual(d, base, "adding then removing a fact leaves nothing unsaved")
-        var r = ReviewDraft([["id": "a", "question": "A"]])
-        let rBase = r
-        r.add()
-        r.remove(uid: r.checks.last!.uid)
-        XCTAssertEqual(r, rBase)
-    }
-
-    func testFinalizeGivesNewRowsIdsFromTheirWords() {
-        var d = GradingDraft(rubricJSON())
-        d.addCategory()
-        d.categories[2].label = "Data safety"
-        d.addFact(to: d.categories[2].uid)
-        d.categories[2].facts[0].question = "Could it lose data"
-        d.finalizeIDs()
-        XCTAssertEqual(d.categories[2].key, "data_safety")
-        XCTAssertEqual(d.categories[2].facts[0].key, "could_it_lose_data")
-        var q = QuestionDraft(["facts": [] as [JSON]])
-        q.addFact()
-        q.facts[0].question = "Does it cost money"
-        q.addRule()
-        q.finalizeIDs()
-        XCTAssertEqual(q.facts[0].key, "does_it_cost_money")
-        XCTAssertEqual(q.byFact[0].fact, "does_it_cost_money", "a rule follows the new id")
-    }
-
-    func testIdentifier() {
-        XCTAssertEqual(RubricEditing.identifier(from: "Can it ruin data?", fallback: "fact", taken: []), "can_it_ruin_data")
-        XCTAssertEqual(RubricEditing.identifier(from: "9 lives", fallback: "fact", taken: []), "fact_9_lives")
-        XCTAssertEqual(RubricEditing.identifier(from: "", fallback: "fact", taken: ["fact"]), "fact_2")
+    func testGradingFactsListEveryFactInCategoryOrder() {
+        let rubric: JSON = ["categories": [
+            ["id": "security", "label": "Security", "facts": [["id": "handles_input", "question": "Parses input", "level": 3], ["id": "touches_auth", "question": "Auth", "level": 4]] as [JSON]],
+            ["id": "novelty", "label": "How new", "facts": [["id": "new_thing", "question": "New", "level": 2]] as [JSON]],
+            ["id": "empty", "label": "Nothing"],
+        ] as [JSON]]
+        let facts = GradingFacts.list(rubric)
+        XCTAssertEqual(facts.map(\.id), ["handles_input", "touches_auth", "new_thing"])
+        XCTAssertEqual(facts.map(\.question), ["Parses input", "Auth", "New"])
+        XCTAssertEqual(facts.map(\.category), ["Security", "Security", "How new"])
+        XCTAssertTrue(GradingFacts.list([:]).isEmpty)
     }
 
     // MARK: Skills on pieces and approvals

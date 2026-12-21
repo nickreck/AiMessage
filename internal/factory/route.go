@@ -84,7 +84,7 @@ func (t Table) Validate(pr Prices) []string {
 			if strings.TrimSpace(c.Model) == "" {
 				errs = append(errs, where+": model is empty")
 			} else if pr != nil {
-				if _, ok := pr.Cost(c.Model, pricing.UsageBreakdown{Input: 1000}, 1); !ok {
+				if !priced(pr, c.Model) {
 					errs = append(errs, fmt.Sprintf("%s: unknown model %q (no price is known for it)", where, c.Model))
 				}
 			}
@@ -225,10 +225,12 @@ type Assignment struct {
 	EstHighMicros int64    `json:"est_high_micros"`
 	Reason        string   `json:"reason"`
 	Overridden    bool     `json:"overridden,omitempty"`
-	// Preferred is the model the planner asked for; Honoured says whether routing used it.
-	Preferred   string       `json:"preferred,omitempty"`
-	Considered  []Considered `json:"considered"`
-	Escalations []Escalation `json:"escalations,omitempty"`
+	// Preferred is the model the piece asked for (Model is what routing used) and PreferredScript
+	// the owner's routing script that chose it; empty when the planner did.
+	Preferred       string       `json:"preferred,omitempty"`
+	PreferredScript string       `json:"preferred_script,omitempty"`
+	Considered      []Considered `json:"considered"`
+	Escalations     []Escalation `json:"escalations,omitempty"`
 }
 
 // Blocked reports whether no candidate could take the piece.
@@ -244,15 +246,41 @@ func Route(r Request, cfg Config, av Availability, pr Prices, b Budget) Assignme
 	return routeAt(r, tier, steps, cfg, av, pr, b)
 }
 
-// RoutePreferred is Route for a piece whose planner prefers a model. The preference is tried in the
-// derived tier first, then one tier cheaper, then one tier stronger, using only that model's
-// candidates there (so availability, price and budget still decide). When none can take the piece
-// the piece is routed as usual and the reason says why the preference was not used. An empty
-// preference is Route.
-func RoutePreferred(r Request, prefer string, cfg Config, av Availability, pr Prices, b Budget) Assignment {
-	if prefer == "" {
+// Preference is the builder model a piece asks for, and who asked: one of the owner's routing
+// scripts, else the planner.
+type Preference struct {
+	Model string
+	// Script is the routing script that chose Model; empty when the planner did.
+	Script string
+}
+
+// PreferenceOf is the builder a piece asks for: a routing script's choice (ScriptRoute.Builder)
+// beats the planner's (Model). The zero Preference asks for nothing.
+func PreferenceOf(p Piece) Preference {
+	if p.ScriptRoute != nil && p.ScriptRoute.Builder != "" {
+		return Preference{Model: p.ScriptRoute.Builder, Script: p.ScriptRoute.BuilderScript}
+	}
+	return Preference{Model: p.Model}
+}
+
+// who is who asked, as routing reasons name it.
+func (p Preference) who() string {
+	if p.Script != "" {
+		return "routing script " + p.Script
+	}
+	return "planner"
+}
+
+// RoutePreferred is Route for a piece that prefers a model. The preference is tried in the derived
+// tier first, then one tier cheaper, then one tier stronger, using only that model's candidates
+// there (so availability, price and budget still decide). When none can take the piece the piece
+// is routed as usual and the reason says why the preference was not used. An empty preference is
+// Route.
+func RoutePreferred(r Request, prefer Preference, cfg Config, av Availability, pr Prices, b Budget) Assignment {
+	if prefer.Model == "" {
 		return Route(r, cfg, av, pr, b)
 	}
+	model, who := prefer.Model, prefer.who()
 	tier, steps := DeriveTier(r)
 	for _, t := range []int{tier, tier - 1, tier + 1} {
 		if t < 1 || t > 5 {
@@ -260,7 +288,7 @@ func RoutePreferred(r Request, prefer string, cfg Config, av Availability, pr Pr
 		}
 		var only []Candidate
 		for _, c := range cfg.Table[t] {
-			if c.Model == prefer {
+			if c.Model == model {
 				only = append(only, c)
 			}
 		}
@@ -269,19 +297,19 @@ func RoutePreferred(r Request, prefer string, cfg Config, av Availability, pr Pr
 		}
 		sub := cfg
 		sub.Table = Table{t: only}
-		st := append(append([]string(nil), steps...), fmt.Sprintf("planner chose %s", prefer))
+		st := append(append([]string(nil), steps...), fmt.Sprintf("%s chose %s", who, model))
 		if t != tier {
-			st = append(st, fmt.Sprintf("tier %d is where %s is offered", t, prefer))
+			st = append(st, fmt.Sprintf("tier %d is where %s is offered", t, model))
 		}
 		if a := routeAt(r, t, st, sub, av, pr, b); !a.Blocked() {
-			a.Preferred = prefer
-			a.Reason = fmt.Sprintf("the planner chose %s; %s", prefer, a.Reason)
+			a.Preferred, a.PreferredScript = model, prefer.Script
+			a.Reason = fmt.Sprintf("the %s chose %s; %s", who, model, a.Reason)
 			return a
 		}
 	}
 	a := Route(r, cfg, av, pr, b)
-	a.Preferred = prefer
-	a.Reason = fmt.Sprintf("the planner asked for %s but it could not take this piece, so %s", prefer, a.Reason)
+	a.Preferred, a.PreferredScript = model, prefer.Script
+	a.Reason = fmt.Sprintf("the %s asked for %s but it could not take this piece, so %s", who, model, a.Reason)
 	return a
 }
 
@@ -388,6 +416,77 @@ func Escalate(prev Assignment, reason string, cfg Config, av Availability, pr Pr
 	next := routeAt(prev.Request, prev.Tier+1, steps, cfg, av, pr, b)
 	next.Escalations = out.Escalations
 	return next
+}
+
+// Who chose a reviewer model (ReviewerChoice.By).
+const (
+	ReviewerByScript   = "script"
+	ReviewerByMaster   = "master"
+	ReviewerBySetting  = "setting"
+	ReviewerByFallback = "fallback"
+)
+
+// ReviewerChoice is the model a piece's reviewer runs on, who chose it and why, in plain words.
+type ReviewerChoice struct {
+	Model string `json:"model"`
+	By    string `json:"by"`
+	// Script is the routing script that chose the model (By script, or the one a fallback refused).
+	Script string `json:"script,omitempty"`
+	Reason string `json:"reason"`
+}
+
+// ChooseReviewer is the reviewer model of a piece: a routing script's choice (ScriptRoute.Reviewer),
+// else the planner's (ReviewerModel), else setting (work_reviewer_model). A chosen model is used
+// only when its tool is installed and it has a price; otherwise the setting is, and the reason
+// says why. With av or pr nil (what is installed and priced is not known) a chosen model cannot be
+// checked, so the setting is used. The whole change's reviewer is not a piece's: it always uses the
+// setting.
+func ChooseReviewer(p Piece, setting string, av Availability, pr Prices) ReviewerChoice {
+	chosen := ReviewerChoice{Model: p.ReviewerModel, By: ReviewerByMaster, Reason: "the master chose it"}
+	if p.ScriptRoute != nil && p.ScriptRoute.Reviewer != "" {
+		chosen = ReviewerChoice{Model: p.ScriptRoute.Reviewer, By: ReviewerByScript, Script: p.ScriptRoute.ReviewerScript,
+			Reason: fmt.Sprintf("your routing script %s chose it", p.ScriptRoute.ReviewerScript)}
+	}
+	if chosen.Model == "" {
+		return ReviewerSetting(setting)
+	}
+	why := ""
+	switch {
+	case av == nil || pr == nil:
+		unchecked := ReviewerUnchecked(setting)
+		unchecked.Script = chosen.Script
+		return unchecked
+	case !av.Installed(chosen.Model):
+		why = fmt.Sprintf("%s was not available", chosen.Model)
+	case !priced(pr, chosen.Model):
+		why = fmt.Sprintf("no price is known for %s", chosen.Model)
+	default:
+		return chosen
+	}
+	return ReviewerChoice{Model: setting, By: ReviewerByFallback, Script: chosen.Script, Reason: why + ", so the reviewer setting was used"}
+}
+
+// ReviewerSetting is the choice of the reviewer setting (work_reviewer_model).
+func ReviewerSetting(model string) ReviewerChoice {
+	return ReviewerChoice{Model: model, By: ReviewerBySetting, Reason: "the reviewer setting"}
+}
+
+// ReviewerUnchecked is the reviewer setting used because the model chosen for a piece could not be
+// checked (or what was chosen could not be read).
+func ReviewerUnchecked(setting string) ReviewerChoice {
+	return ReviewerChoice{Model: setting, By: ReviewerByFallback, Reason: "the chosen reviewer model could not be checked, so the reviewer setting was used"}
+}
+
+// ReviewerRecovered is the reviewer model a session already runs on when what chose it was not
+// recorded before a restart and cannot be told now.
+func ReviewerRecovered(model string) ReviewerChoice {
+	return ReviewerChoice{Model: model, By: ReviewerByFallback, Reason: "recorded after a restart"}
+}
+
+// priced reports whether a model has a price at all.
+func priced(pr Prices, model string) bool {
+	_, ok := pr.Cost(model, pricing.UsageBreakdown{Input: 1000}, 1)
+	return ok
 }
 
 func tierHow(tier int, steps []string) string {

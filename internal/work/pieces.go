@@ -262,7 +262,7 @@ func (s *Service) RouteForStart(w store.Work, gx *ExecGraph, row store.WorkPiece
 	if row.Overridden && row.Model != "" {
 		return factory.Override(req, row.Model, row.Effort, env.Config, env.Avail, env.Prices), nil
 	}
-	return factory.RoutePreferred(req, piece.Model, env.Config, env.Avail, env.Prices, b), nil
+	return factory.RoutePreferred(req, factory.PreferenceOf(piece), env.Config, env.Avail, env.Prices, b), nil
 }
 
 // ClaimPiece is the one place a builder is decided on: under the work item's lock the piece goes

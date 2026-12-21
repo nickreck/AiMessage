@@ -191,7 +191,7 @@ struct SpendCard: View {
                 }
                 if let board = detail.board {
                     let line = WorkBudgetText.line(spentMicros: detail.costMicros, capMicros: detail.capMicros,
-                                                   estLowMicros: board.estLowMicros, estHighMicros: board.estHighMicros)
+                                                   estLowMicros: board.estLowMicros, estHighMicros: board.estHighMicros, timeText: board.timeText)
                     if !line.isEmpty { Text(line).font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                 }
                 if let split = WorkCostSplit.split(detail.sessions.map { ($0.role, model.stats[$0.id]?.costUSD) }) {
