@@ -19,6 +19,7 @@
 | `internal/ship`, `internal/github`, `internal/gitx`, `internal/issues` | Git, `gh`, pull requests, issue reports |
 | `internal/ipc`, `internal/frames`, `internal/client`, `internal/events` | Socket, attach frames, daemon client, event bus |
 | `apps/mac` | SwiftUI app: `Guild` (UI) and `AgentKit` (client, JSON, logic), with tests |
+| `apps/windows` | Windows desktop app: a Wails program, its bridge to the daemon, and the UI in `frontend` (React and TypeScript). Its own Go module; see its README |
 | `api/openapi.json` | Checked-in API contract |
 | `scripts/windows` | `install-deps.ps1` and `build.ps1` for Windows; see [Guild on Windows](windows.md) |
 | `scripts` | `build-mac-app.sh`, `smoke-test.sh`, `install-preview.sh`, `check-versions.sh`, `bump-version.sh`, `release-decide.sh`, `fetch-onnxruntime.sh` |

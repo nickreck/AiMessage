@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-  Installs what Guild needs on Windows: Git, Go 1.26+, the GitHub CLI and Claude Code.
+  Installs what Guild needs on Windows: Git, Go 1.26+, the GitHub CLI, Claude Code, and for the
+  desktop app Node.js (to build its UI) and the WebView2 runtime (to show it).
 
 .DESCRIPTION
   Checks each tool first and installs only what is missing, with winget
@@ -65,13 +66,22 @@ if (-not (Have 'claude')) {
     Refresh-Path
 }
 
+if (-not (Have 'node')) { Winget-Install 'OpenJS.NodeJS.LTS' 'Node.js LTS' }
+
+# The desktop app draws its window with WebView2, which Windows 11 has built in. Some Windows 10 PCs do not.
+$wv = @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+        'HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
+        'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}') |
+      Where-Object { Test-Path $_ }
+if (-not $wv) { Winget-Install 'Microsoft.EdgeWebView2Runtime' 'WebView2 runtime' }
+
 if ($WithPython -and -not (Have 'py') -and -not (Have 'python')) {
     Winget-Install 'Python.Python.3.13' 'Python 3'
 }
 
 Write-Host ''
 Write-Host 'Installed:' -ForegroundColor Green
-foreach ($c in @(@('git', '--version'), @('go', 'version'), @('gh', '--version'), @('claude', '--version'))) {
+foreach ($c in @(@('git', '--version'), @('go', 'version'), @('gh', '--version'), @('claude', '--version'), @('node', '--version'))) {
     if (Have $c[0]) {
         $line = (& $c[0] $c[1] 2>&1 | Select-Object -First 1)
         Write-Host ("  {0,-7} {1}" -f $c[0], $line)

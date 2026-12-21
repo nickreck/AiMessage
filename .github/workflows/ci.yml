@@ -121,8 +121,9 @@ jobs:
         run: go test ./...
 
   # Runs the platform code on a real Windows machine: the pseudoconsole, the
-  # socket, process trees and the shell. The rest of the suite still assumes a
-  # Unix shell in places, so only these packages run here for now.
+  # socket, process trees and the shell, then builds and tests the desktop app.
+  # The rest of the Go suite still assumes a Unix shell in places, so only these
+  # packages run here for now.
   windows:
     runs-on: windows-latest
     steps:
@@ -135,6 +136,25 @@ jobs:
         run: go build ./...
       - name: Platform tests
         run: go test ./internal/engine/ ./internal/procgroup/ ./internal/shell/ ./internal/ipc/
+      # The desktop app (apps/windows): its UI's tests and build, then the Wails program and its bridge.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/windows/frontend/package-lock.json
+      - name: App UI
+        working-directory: apps/windows/frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build
+      - name: App
+        working-directory: apps/windows
+        run: |
+          go mod tidy
+          go vet -tags desktop,production . ./bridge/ ./cmd/...
+          go test ./bridge/
+          go build -tags desktop,production -ldflags "-H windowsgui" -o guild-app.exe .
 
   # The only part of the checks that needs macOS (AppKit/SwiftUI). Runs in
   # parallel with `test` and `bundle`.

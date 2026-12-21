@@ -1,18 +1,20 @@
 <#
 .SYNOPSIS
-  Builds guild.exe from this checkout, installs it for the current user and
-  runs the Windows platform tests.
+  Builds guild.exe (the command line and daemon) and guild-app.exe (the desktop
+  app) from this checkout, installs them for the current user and runs the
+  Windows tests.
 
 .DESCRIPTION
-  Installs to %LOCALAPPDATA%\Programs\Guild\guild.exe and adds that folder to
-  your user PATH. Stop the daemon first if one is running (guild daemon stop
-  or Task Manager), since Windows will not replace a running .exe.
+  Installs both into %LOCALAPPDATA%\Programs\Guild, adds that folder to your
+  user PATH and puts Guild in the Start menu. Quit the app and stop the daemon
+  first (end guild.exe in Task Manager), since Windows will not replace a
+  running .exe.
 
   Run from the repository root:
     powershell -ExecutionPolicy Bypass -File scripts\windows\build.ps1
-  -SkipTests skips the tests.
+  -SkipTests skips the tests; -SkipApp builds only the command line.
 #>
-param([switch]$SkipTests)
+param([switch]$SkipTests, [switch]$SkipApp)
 
 $ErrorActionPreference = 'Stop'
 $repo = Resolve-Path (Join-Path $PSScriptRoot '..\..')
@@ -42,6 +44,48 @@ if (-not (($userPath -split ';') -contains $dest)) {
 }
 $env:Path = "$env:Path;$dest"
 
+if (-not $SkipApp) {
+    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+        throw 'Node.js is not on PATH. Run scripts\windows\install-deps.ps1, open a new PowerShell window, or use -SkipApp.'
+    }
+    Write-Host 'Building the desktop app UI ...' -ForegroundColor Cyan
+    Push-Location apps\windows\frontend
+    try {
+        npm ci --no-audit --no-fund
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed.' }
+        if (-not $SkipTests) {
+            npm test
+            if ($LASTEXITCODE -ne 0) { throw 'The UI tests failed.' }
+        }
+        npm run build
+        if ($LASTEXITCODE -ne 0) { throw 'Building the UI failed.' }
+    } finally { Pop-Location }
+
+    Write-Host 'Building guild-app.exe ...' -ForegroundColor Cyan
+    Push-Location apps\windows
+    try {
+        # The app is its own Go module (Wails stays out of the main one); tidy fills in its go.sum.
+        go mod tidy
+        if ($LASTEXITCODE -ne 0) { throw 'go mod tidy failed in apps\windows.' }
+        $appExe = Join-Path $dest 'guild-app.exe'
+        go build -tags desktop,production -trimpath -ldflags "-s -w -H windowsgui" -o $appExe .
+        if ($LASTEXITCODE -ne 0) { throw 'Building guild-app.exe failed.' }
+        if (-not $SkipTests) {
+            go test ./bridge/
+            if ($LASTEXITCODE -ne 0) { throw 'The bridge tests failed.' }
+        }
+    } finally { Pop-Location }
+
+    $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Guild.lnk'
+    $shell = New-Object -ComObject WScript.Shell
+    $sc = $shell.CreateShortcut($lnk)
+    $sc.TargetPath = $appExe
+    $sc.WorkingDirectory = $dest
+    $sc.Description = 'Guild'
+    $sc.Save()
+    Write-Host "Added Guild to the Start menu."
+}
+
 if (-not $SkipTests) {
     Write-Host 'Running the Windows platform tests ...' -ForegroundColor Cyan
     go test ./internal/engine/ ./internal/procgroup/ ./internal/shell/ ./internal/ipc/
@@ -50,4 +94,5 @@ if (-not $SkipTests) {
 
 Write-Host ''
 Write-Host "Installed $exe" -ForegroundColor Green
+if (-not $SkipApp) { Write-Host "Installed $appExe (Start menu: Guild, or run guild with no arguments)" -ForegroundColor Green }
 Write-Host 'Next:  guild setup     then  guild doctor'
