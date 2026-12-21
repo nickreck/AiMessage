@@ -43,9 +43,9 @@ It prints the tier and how it was reached, every candidate with why it was or wa
 
 ## Guide the master with a routing guide
 
-A routing guide is your own rubric for choosing models, in plain words: for example "docs and renames go to haiku; anything touching billing goes to opus". Upload or paste it in **Settings, Rubrics, Your rubrics** (it is the `work_routing_guide` setting). The master reads it and names a preferred model for each piece.
+A routing guide is your own rubric for choosing models, in plain words: for example "docs and renames go to haiku; anything touching billing goes to opus, and billing is reviewed by opus too". Write it, or drop a markdown file, in **Settings, Rubrics, Picking builders and reviewers**; it is a file in `$GUILD_HOME/rubrics/routing`, and you can have several. The master reads them and names a preferred builder (`model`) and reviewer (`reviewer_model`) for each piece. A routing script in the same section can choose them in code instead, and its choice comes before the master's.
 
-Code still has the last word: it honours the master's choice only when that model is installed, priced, within budget and offered in the piece's tier or one tier either side. Otherwise the piece is routed as usual and its route says why. A commission keeps the guide it was created with.
+Code still has the last word: it honours a builder choice only when that model is installed, priced, within budget and offered in the piece's tier or one tier either side. Otherwise the piece is routed as usual and its route says why. A commission keeps the guides it was created with.
 
 ## Choose the model for one piece
 

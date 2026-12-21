@@ -96,90 +96,44 @@ The grade of a piece is deterministic: the same facts always give the same grade
 
 The **plan grade** is the highest piece grade, plus one (capped at 5) when the plan has more than 6 pieces or any piece depends on 3 or more others. The reasons are recorded.
 
-## Your own rubrics: the rubric library
+## Your rubric files
 
-On top of the three structured rubrics you can write rubrics of your own: zero, one or many. A rubric has two parts, and either can be empty:
+On top of the structured rubrics you can write rubrics of your own: plain files, zero, one or many, grouped by what they are for. Each **use** holds any number of markdown files (`.md`, free text with no fixed format) and Python scripts (`.py`):
 
-- **Rules** (markdown) for what only a reader can judge, such as "prefer small functions". The master and the builders are told them, and the reviewer must answer one required review item for each rubric that has rules (`rubric_<id>`, "Meets the rubric ..."). A fail asks for changes like any required item.
-- **Checks** (Python scripts) for what a program can test. Code runs each check, so no model decides the result.
+| Use (folder) | Markdown | Python scripts |
+|---|---|---|
+| **Code review** (`code-review`) | Builders follow it and the reviewer judges it: one required review item for each file with text (`rubric_<id>`, "Meets the rubric ..."). A fail asks for changes like any required item. | Checks code runs on a finished branch (see below). Exit code 0 passes; a failure asks for changes. |
+| **Estimating cost and time** (`estimating`) | Guidance the master reads when it answers the grading facts of each piece ("# The owner's estimating guidance" in its prompt). Code still computes the grade, cost and time. | Run when the master submits the graph; each reports grading facts per piece, which only ever raise a grade (and so the cost and time). |
+| **Picking builders and reviewers** (`routing`) | Guides the master reads when it sets each piece's `model` (builder) and `reviewer_model`. Code still ignores a model that is unavailable or over budget, and a builder more than one tier from the grade. | Run when the master submits the graph; each chooses the builder and reviewer model per piece, within the same limits, ahead of the master's choice. |
 
-Files: `$GUILD_HOME/rubrics/<id>/RUBRIC.md` and `checks/<name>.py`. The setting `rubric_library` holds only the entries (name, description, projects). Limits: 64 KB of rules, 256 KB per script, 20 checks. A rubric applies to every project or to the projects you name.
+Files: `$GUILD_HOME/rubrics/<use>/<name>.md` and `<name>.py`. The files are the source of truth: the file name is the rubric's name, there is no description, every file applies to every project, and a file you add in Finder counts like one added in the app. A name is 1 to 80 characters, does not start with a dot and has no slash or control character; names are unique per use and kind, ignoring case. Limits: 64 KB of markdown, 256 KB per script, UTF-8 text. Other files and folders in a use folder are ignored (so is a file over the limit). Writes are atomic (a temporary file renamed into place). Scripts are standalone: they are not attached to a markdown file.
 
-**Create, edit, delete**: Settings, Rubrics, Your rubrics; the setup wizard's Rubrics step; or the API (`GET`/`POST /v1/rubrics`, `GET`/`PUT`/`DELETE /v1/rubrics/{id}`). There are no rubrics until you write one, and a work item with none behaves exactly as before.
+**Create, edit, delete**: Settings, Rubrics (one section per use, with an editor and drag and drop of `.md` and `.py` files); the setup wizard's Rubrics step; Finder; or the API:
 
-**A request keeps its copy.** When a work item is created it records the rubrics that apply to its project, rules and scripts included (the `library` part of its rubric record). Editing or deleting a rubric changes only requests made afterwards; the work detail says when a request runs older rules.
+- `GET /v1/rubrics`: `{uses: [{id, title, files: [{file, name, kind, content, modified_at}]}]}`, files sorted by name ignoring case, markdown first. `kind` is `markdown` or `python`.
+- `POST /v1/rubrics/{use}` `{file, content}`: add a file. `file` ends in `.md` (or `.markdown`) or `.py`; the file is stored with `.md` or `.py`. A taken name becomes "<name> 2", "<name> 3" and so on. The reply is the stored file.
+- `PUT /v1/rubrics/{use}/{file}` `{file?, content}`: save, and rename when `file` differs. A rename cannot change between markdown and Python. `409` when the new name is taken, `404` when the file is missing.
+- `DELETE /v1/rubrics/{use}/{file}`.
 
-**How a check runs.** When a builder reports a piece done (and again for the whole integrated change), the daemon first saves the builder's uncommitted work, checks the branch out into a throwaway detached worktree, and runs every check there with `python3`, from the top folder, with `GUILD_BRANCH` and `GUILD_BASE` set and the daemon's own `GUILD_*` variables removed. Exit code 0 passes. A check that cannot run (no `python3`, no checkout, more than 10 minutes) fails with the reason, so nothing passes unchecked. The end of the output (4 KB) is kept. The results are written to the ledger (`checks_run`) before the reviewer is asked, so the request carries them and a restart does not run them twice for the same round.
+Invalid input is a `400` with a plain sentence; an unknown use is a `404`. Escape the file name in the path (spaces and other characters round-trip). The app reads a dropped file itself and sends its text, so the daemon never reads a path you name. There are no rubric files until you write one, and a work item with none behaves exactly as before.
 
-**A failed check decides.** If any check failed, the verdict is `changes_requested` whatever the reviewer found, and the master is shown which checks failed with their output, so it can send the same builder back with the exact failure. Checks run on your Mac with your permissions, not in the reviewer's sandbox, and they read a branch an agent wrote. A check is code you wrote: keep it to reading and testing, and do not give it anything you would not run yourself.
+**A request keeps its copy.** When a work item is created it records every file of every use with text: the code-review markdown in `library`, the estimating markdown in `estimating`, the routing markdown in `routing_guides`, and the scripts in `review_scripts`, `estimating_scripts` and `routing_scripts` of its rubric record (each document or script named by a unique slug of its file name). Editing or deleting a file changes only requests made afterwards; the work detail says when a request runs older rules. A request created before rubrics were files per use keeps what it recorded then (library rubrics with their own checks, and a routing guide), with the same prompts, checks and hash.
 
-## Rubrics are settings
+**How a check runs.** Code-review scripts run as checks named `review/<name>` (the checks of an older request's library rubrics keep their names, `<rubric>/<check>`). When a builder reports a piece done (and again for the whole integrated change), the daemon first saves the builder's uncommitted work, checks the branch out into a throwaway detached worktree, and runs every check there with `python3`, from the top folder, with `GUILD_BRANCH` and `GUILD_BASE` set and the daemon's own `GUILD_*` variables removed. Exit code 0 passes. A check that cannot run (no `python3`, no checkout, more than 10 minutes) fails with the reason, so nothing passes unchecked. The end of the output (4 KB) is kept. The results are written to the ledger (`checks_run`) before the reviewer is asked, so the request carries them and a restart does not run them twice for the same round. Builders and reviewers are told the names of the checks.
 
-Three rubrics are settings, so they change without a new build. `null` means the shipped rubric, which reproduces what was built in exactly (a test grades random answers under both).
+**A failed check decides.** If any check failed, the verdict is `changes_requested` whatever the reviewer found, and the master is shown which checks failed with their output, so it can send the same builder back with the exact failure. Scripts run on your Mac with your permissions, not in the reviewer's sandbox, and they read a branch an agent wrote. A script is code you wrote: keep it to reading and testing, and do not give it anything you would not run yourself.
 
-### Grading rubric: `work_grading_rubric`
+**From the old settings.** Before rubrics were files per use, Settings had a rubric library (`rubric_library`, with files in `$GUILD_HOME/rubrics/<id>`), a separate routing guide (`work_routing_guide`) and forms for the structured rubrics. The first daemon start of a version with rubric files migrates them once, before it serves anything:
 
-```json
-{
-  "categories": [
-    {"id": "security", "label": "Security", "description": "exposure to attack, leaks or lost limits", "weight": 0.15,
-     "facts": [{"id": "handles_untrusted_input", "question": "Parses or acts on input from users, files, the network or agents", "level": 3}]}
-  ],
-  "floors": [{"category": "security", "at_least": 5, "grade": 4}, {"category": "security", "at_least": 4, "grade": 3}],
-  "risk": {"high": [{"category": "security", "at_least": 4}], "medium": [{"category": "security", "at_least": 3}]},
-  "context": {"large": {"rules": [{"category": "blast_radius", "at_least": 4}], "scope_entries_over": 8},
-              "medium": {"rules": [{"category": "blast_radius", "at_least": 3}], "scope_entries_over": 3}},
-  "code_facts": {"several_files": "several_files", "touches_shared_code": "touches_shared_code", "spans_layers": "spans_layers", "cross_cutting": "cross_cutting",
-                 "shared_code_dependents": 3, "layer_areas": 3, "cross_cutting_areas": 5}
-}
-```
+1. Each old rubric folder moves to `$GUILD_HOME/rubrics/.backup-<UTC time>/<id>`, and the settings it clears are written to `settings.json` in that folder.
+2. Each library rubric's markdown becomes `code-review/<name>.md`, and each of its checks `code-review/<name> - <check>.py`. The routing guide becomes `routing/Routing guide.md`.
+3. `rubric_library`, `work_routing_guide`, `work_grading_rubric`, `work_review_rubric`, `work_question_rubric` and `work_routing_weights` are cleared, so the shipped rubrics apply.
 
-- `categories[]`: `id` (lowercase letters, digits, underscores), `label`, `description` (shown to the master), `weight` (0 or more, not all zero) and `facts[]` of `{id, question, level 2-5}`. Fact ids are unique across the rubric.
-- `floors[]`: `{category, at_least 1-5, grade 2-5}`; the largest grade of the floors that apply is the minimum grade.
-- `risk.high` and `risk.medium`: lists of `{category, at_least}`; any one met is enough.
-- `context.large` and `context.medium`: `{rules: [{category, at_least}], scope_entries_over}`; any rule met, or more scope entries than `scope_entries_over` (0 turns the scope test off), is enough.
-- `code_facts`: the fact id each code-set fact sets (`""` turns it off) and the thresholds, each 1 to 100.
-
-`work_routing_weights` (the older setting) is folded in: when no grading rubric is stored, its weights are the shipped rubric's category weights, so a config written before the rubric was a setting loses nothing. A stored grading rubric carries its own weights and wins. `POST /v1/work/routing {weights}` edits the weights of the stored rubric, or sets `work_routing_weights` when there is none. A value written for the old five categories (it has `breadth` or `risk_score`) reads as the shipped weights.
-
-### Review rubric: `work_review_rubric`
-
-A list of `{id, question, required?, when?}` (see [Review](#review)). Items can be added, removed and edited freely; `when` is `<category> >= N` and the category must be one of the grading rubric. While the setting is `null`, the shipped items whose `when` names a category the grading rubric lacks are left out. The whole-change review uses the items with the ids `acceptance_met`, `tests_pass`, `no_unrelated_changes`, `contracts` and `repo_rules` (conditions removed), or all items when none has those ids.
-
-### Question rubric: `work_question_rubric`
-
-The yes or no facts `answer_worker` requires, and the rule of the [gate](work.md#gated-answers):
-
-```json
-{
-  "facts": [
-    {"id": "changes_acceptance_or_scope", "question": "The answer changes the acceptance criteria or the scope of the work.", "forces_class": "scope", "important": true},
-    {"id": "irreversible_or_external", "question": "...", "forces_class": "risky", "important": true},
-    {"id": "security_relevant", "question": "...", "forces_class": "risky", "important": true},
-    {"id": "adds_cost", "question": "...", "important": true},
-    {"id": "owner_preference_only", "question": "...", "important": true}
-  ],
-  "none_rule": {"default_class": "approach", "by_fact": [{"fact": "owner_preference_only", "class": "assumption"}]}
-}
-```
-
-- A true fact with `forces_class` makes the question that [decision class](work.md#autonomy) whatever the master stated; when several force a class the strongest wins (`risky` over `scope` over the rest, in the order approach, assumption, handoff, plan_revision, scope, risky).
-- A true fact with `important` makes the decision important.
-- `none_rule`: a question stated as class `none` (a pure lookup) with any true fact is still a decision: the class of the first `by_fact` entry whose fact is true, else `default_class`.
-
-The `answer_worker` tool schema, its description, the master prompt and the consult message are generated from it.
-
-### One rubric per request
-
-A work item records the rubrics (grading, review, question and sensitive paths) in force **when it is created**: the JSON and a hash, on the work row (`rubrics_json`, `rubrics_hash`). Its master prompt, its `submit_plan_graph` and `answer_worker` schemas (served per session by the work MCP server through `POST /v1/work/tools`), the validation and grading of its graphs, the gate and its reviewers use that record, so editing Settings never changes a request that is already running. A request created before rubrics were recorded uses the shipped rubrics. A graph records `rubric_version` and `rubric_hash`, the hash of the rubrics it was graded with. `GET /v1/work/{id}` answers `rubrics: {hash, current_hash, differs, shipped}`: `differs` is true when the settings have changed since the request was created.
-
-### Validation
-
-Saving any of them validates the whole result and a `400` lists every problem at once: ids that are not lowercase letters, digits and underscores or are not unique, levels outside 2 to 5, negative weights or all weights zero, no category or no fact, a floor, risk, context, `code_facts`, sensitive-path, review `when` or `forces_class` that names something that does not exist, and over-long or empty text.
+It runs once: the store remembers it ran, so a structured rubric you set afterwards (through `POST /v1/settings` or `POST /v1/work/routing`) is kept. A failure partway undoes what it did, keeps the settings, logs the error, and the next start tries again without duplicating files. Requests already running keep the rubrics they recorded.
 
 ## Rubrics are settings
 
-Three rubrics are settings, so they change without a new build. `null` means the shipped rubric, which reproduces what was built in exactly (a test grades random answers under both).
+Three rubrics are settings, so they change without a new build. `null` means the shipped rubric, which reproduces what was built in exactly (a test grades random answers under both). They are not edited in the Mac app (Settings, Rubrics holds [your rubric files](#your-rubric-files)), and the [migration](#your-rubric-files) to rubric files cleared them once; set them through the API.
 
 ### Grading rubric: `work_grading_rubric`
 
