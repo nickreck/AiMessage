@@ -72,3 +72,36 @@ func TestGraphSchemaFactsAreGeneratedFromTheRubric(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewerModelIsInTheSchemaAndThePrompt(t *testing.T) {
+	piece := graphSchema(factory.DefaultGrading(), nil)["properties"].(props)["pieces"].(props)["items"].(map[string]any)
+	rm, ok := piece["properties"].(props)["reviewer_model"].(props)
+	if !ok || strings.Join(rm["enum"].([]string), ",") != strings.Join(factory.PlannerModels, ",") || !strings.Contains(rm["description"].(string), "reviewer setting") {
+		t.Fatalf("reviewer_model: %+v", piece["properties"].(props)["reviewer_model"])
+	}
+	for _, r := range piece["required"].([]string) {
+		if r == "reviewer_model" {
+			t.Fatal("reviewer_model is optional")
+		}
+	}
+	if p := ManagerPrompt(store.Work{Autonomy: 5}, Resolve(5)); !strings.Contains(p, `"reviewer_model"`) {
+		t.Fatal("the planner prompt does not mention reviewer_model")
+	}
+}
+
+// A reviewer_model that is not a planner model is refused with the rest of the graph's problems.
+func TestSubmitPlanGraphRejectsAnUnknownReviewerModel(t *testing.T) {
+	f := newSvc(t, 5)
+	f.Routing = func(store.Work) RoutingEnv { return newTestEnv(factory.Budget{}) }
+	f.call(t, "update_plan", map[string]any{"body": "Plan.", "change_note": "first", "change_class": "plan_revision"}, "")
+	args := graphArgs("a", answers(factory.DefaultGrading().FactIDs()), "pkg/a.go")
+	args["graph"].(map[string]any)["pieces"].([]any)[0].(map[string]any)["reviewer_model"] = "gpt-9"
+	if _, err := f.Call("w1", RoleManager, "submit_plan_graph", args, ""); err == nil || !strings.Contains(err.Error(), `reviewer_model "gpt-9" is not one of`) {
+		t.Fatalf("%v", err)
+	}
+	args["graph"].(map[string]any)["pieces"].([]any)[0].(map[string]any)["reviewer_model"] = "haiku"
+	f.call(t, "submit_plan_graph", args, "")
+	if gv, _ := f.Graph("w1"); gv == nil || len(gv.Pieces) != 1 {
+		t.Fatalf("stored: %+v", gv)
+	}
+}

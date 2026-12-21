@@ -22,8 +22,4 @@ func TestValidateRubricLibrary(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	e := RubricEntry{Projects: []string{"app"}}
-	if !e.AllowedIn("app") || e.AllowedIn("other") || e.AllowedIn("") {
-		t.Error("AllowedIn")
-	}
 }

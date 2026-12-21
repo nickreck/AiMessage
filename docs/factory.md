@@ -13,7 +13,7 @@ intake, plan, **grade**, **slice**, **route**, build, verify, deliver.
 1. The master investigates and keeps a versioned plan, as in [structured work](work.md).
 2. When the plan is stable it calls the manager tool `submit_plan_graph` with the **plan graph**: pieces, each with a yes or no answer to every fact of the rubric below.
 3. Code validates the graph (it returns every problem at once), grades every piece and the plan, routes every piece, stores the graph against the plan version and writes the ledger. The master never picks models.
-4. The master calls `submit_plan`. The approval request carries the estimated cost range and the plan grade.
+4. The master calls `submit_plan`. The approval request carries the estimated cost range, the estimated time and the plan grade.
 
 A graph is **required**: `submit_plan` is refused until a graph exists for the current plan version ("grade and slice first; a small change is one piece"). The single worker, which runs on `work_worker_model` and `work_worker_effort`, remains only for work that was already in flight, and for work items from before the graph was required.
 
@@ -33,7 +33,11 @@ Each piece of the graph has:
 | `facts` | The answer to **every** fact of the [rubric](#the-rubric): `{fact_id: {yes, evidence}}`. A `yes` needs evidence (a path or a sentence). |
 | `review` | Optional list of requirements for the piece's [reviewer](#review), beyond the shipped review rubric. |
 | `skills` | Optional list of [skill](skills.md#skills-in-a-plan) ids the piece's builder needs, from the skills its project allows (an enum in the tool schema). |
+| `model` | Optional builder model the master prefers (`haiku`, `sonnet`, `opus` or `fable`). Code uses it only when it fits (see [preferred models](#preferred-models)). |
+| `reviewer_model` | Optional model of the piece's [reviewer](#review), one of the same four. Code uses it when that model is installed and priced, else `work_reviewer_model`. |
 | `rationale` | Optional one-liner for the owner. It never changes a grade. |
+
+The stored graph also carries `script_facts` and `script_route` on each piece: what your [estimating and routing scripts](#estimating-and-routing-scripts) said when the graph was submitted. The daemon fills them; whatever a master puts there is overwritten.
 
 The master gives no risk, context or holistic grade: risk and context are [derived](#grading) from the facts, and the grade is computed. A graph stored before the fact rubric (`rubric_version` 0) keeps the grades it was given and is never regraded; a revised graph must use the new form.
 
@@ -96,90 +100,61 @@ The grade of a piece is deterministic: the same facts always give the same grade
 
 The **plan grade** is the highest piece grade, plus one (capped at 5) when the plan has more than 6 pieces or any piece depends on 3 or more others. The reasons are recorded.
 
-## Your own rubrics: the rubric library
+## Your rubric files
 
-On top of the three structured rubrics you can write rubrics of your own: zero, one or many. A rubric has two parts, and either can be empty:
+On top of the structured rubrics you can write rubrics of your own: plain files, zero, one or many, grouped by what they are for. Each **use** holds any number of markdown files (`.md`, free text with no fixed format) and Python scripts (`.py`):
 
-- **Rules** (markdown) for what only a reader can judge, such as "prefer small functions". The master and the builders are told them, and the reviewer must answer one required review item for each rubric that has rules (`rubric_<id>`, "Meets the rubric ..."). A fail asks for changes like any required item.
-- **Checks** (Python scripts) for what a program can test. Code runs each check, so no model decides the result.
+| Use (folder) | Markdown | Python scripts |
+|---|---|---|
+| **Code review** (`code-review`) | Builders follow it and the reviewer judges it: one required review item for each file with text (`rubric_<id>`, "Meets the rubric ..."). A fail asks for changes like any required item. | Checks code runs on a finished branch (see below). Exit code 0 passes; a failure asks for changes. |
+| **Estimating cost and time** (`estimating`) | Guidance the master reads when it answers the grading facts of each piece ("# The owner's estimating guidance" in its prompt). Code still computes the grade, cost and time. | Run when the master submits the graph; each reports grading facts per piece, which only ever raise a grade (and so the cost and time). |
+| **Picking builders and reviewers** (`routing`) | Guides the master reads when it sets each piece's `model` (builder) and `reviewer_model`. Code still ignores a model that is unavailable or over budget, and a builder more than one tier from the grade. | Run when the master submits the graph; each chooses the builder and reviewer model per piece, within the same limits, ahead of the master's choice. |
 
-Files: `$GUILD_HOME/rubrics/<id>/RUBRIC.md` and `checks/<name>.py`. The setting `rubric_library` holds only the entries (name, description, projects). Limits: 64 KB of rules, 256 KB per script, 20 checks. A rubric applies to every project or to the projects you name.
+Files: `$GUILD_HOME/rubrics/<use>/<name>.md` and `<name>.py`. The files are the source of truth: the file name is the rubric's name, there is no description, every file applies to every project, and a file you add in Finder counts like one added in the app. A name is 1 to 80 characters, does not start with a dot and has no slash or control character; names are unique per use and kind, ignoring case. Limits: 64 KB of markdown, 256 KB per script, UTF-8 text. Other files and folders in a use folder are ignored (so is a file over the limit). Writes are atomic (a temporary file renamed into place). Scripts are standalone: they are not attached to a markdown file.
 
-**Create, edit, delete**: Settings, Rubrics, Your rubrics; the setup wizard's Rubrics step; or the API (`GET`/`POST /v1/rubrics`, `GET`/`PUT`/`DELETE /v1/rubrics/{id}`). There are no rubrics until you write one, and a work item with none behaves exactly as before.
+**Create, edit, delete**: Settings, Rubrics (one section per use, with an editor and drag and drop of `.md` and `.py` files); the setup wizard's Rubrics step; Finder; or the API:
 
-**A request keeps its copy.** When a work item is created it records the rubrics that apply to its project, rules and scripts included (the `library` part of its rubric record). Editing or deleting a rubric changes only requests made afterwards; the work detail says when a request runs older rules.
+- `GET /v1/rubrics`: `{uses: [{id, title, files: [{file, name, kind, content, modified_at}]}]}`, files sorted by name ignoring case, markdown first. `kind` is `markdown` or `python`.
+- `POST /v1/rubrics/{use}` `{file, content}`: add a file. `file` ends in `.md` (or `.markdown`) or `.py`; the file is stored with `.md` or `.py`. A taken name becomes "<name> 2", "<name> 3" and so on. The reply is the stored file.
+- `PUT /v1/rubrics/{use}/{file}` `{file?, content}`: save, and rename when `file` differs. A rename cannot change between markdown and Python. `409` when the new name is taken, `404` when the file is missing.
+- `DELETE /v1/rubrics/{use}/{file}`.
 
-**How a check runs.** When a builder reports a piece done (and again for the whole integrated change), the daemon first saves the builder's uncommitted work, checks the branch out into a throwaway detached worktree, and runs every check there with `python3`, from the top folder, with `GUILD_BRANCH` and `GUILD_BASE` set and the daemon's own `GUILD_*` variables removed. Exit code 0 passes. A check that cannot run (no `python3`, no checkout, more than 10 minutes) fails with the reason, so nothing passes unchecked. The end of the output (4 KB) is kept. The results are written to the ledger (`checks_run`) before the reviewer is asked, so the request carries them and a restart does not run them twice for the same round.
+Invalid input is a `400` with a plain sentence; an unknown use is a `404`. Escape the file name in the path (spaces and other characters round-trip). The app reads a dropped file itself and sends its text, so the daemon never reads a path you name. There are no rubric files until you write one, and a work item with none behaves exactly as before.
 
-**A failed check decides.** If any check failed, the verdict is `changes_requested` whatever the reviewer found, and the master is shown which checks failed with their output, so it can send the same builder back with the exact failure. Checks run on your Mac with your permissions, not in the reviewer's sandbox, and they read a branch an agent wrote. A check is code you wrote: keep it to reading and testing, and do not give it anything you would not run yourself.
+**A request keeps its copy.** When a work item is created it records every file of every use with text: the code-review markdown in `library`, the estimating markdown in `estimating`, the routing markdown in `routing_guides`, and the scripts in `review_scripts`, `estimating_scripts` and `routing_scripts` of its rubric record (each document or script named by a unique slug of its file name). Editing or deleting a file changes only requests made afterwards; the work detail says when a request runs older rules. A request created before rubrics were files per use keeps what it recorded then (library rubrics with their own checks, and a routing guide), with the same prompts, checks and hash.
+
+**How a check runs.** Code-review scripts run as checks named `review/<name>` (the checks of an older request's library rubrics keep their names, `<rubric>/<check>`). When a builder reports a piece done (and again for the whole integrated change), the daemon first saves the builder's uncommitted work, checks the branch out into a throwaway detached worktree, and runs every check there with `python3`, from the top folder, with `GUILD_BRANCH` and `GUILD_BASE` set and the daemon's own `GUILD_*` variables removed. Exit code 0 passes. A check that cannot run (no `python3`, no checkout, more than 10 minutes) fails with the reason, so nothing passes unchecked. The end of the output (4 KB) is kept. The results are written to the ledger (`checks_run`) before the reviewer is asked, so the request carries them and a restart does not run them twice for the same round. Builders and reviewers are told the names of the checks.
+
+**A failed check decides.** If any check failed, the verdict is `changes_requested` whatever the reviewer found, and the master is shown which checks failed with their output, so it can send the same builder back with the exact failure. Scripts run on your Mac with your permissions, not in the reviewer's sandbox, and they read a branch an agent wrote. A script is code you wrote: keep it to reading and testing, and do not give it anything you would not run yourself.
+
+### Estimating and routing scripts
+
+Your estimating and routing scripts run **once, when the master submits a graph** (`submit_plan_graph`), from the request's own copy and in file-name order; never when the graph is viewed or routed again. What they said is stored on the graph's pieces (`script_facts`, `script_route`), so grading and routing stay repeatable. Each runs with `python3` through the same runner as the checks, in a fresh empty folder that is removed afterwards, with the daemon's `GUILD_*` variables removed, for at most 2 minutes. It reads a JSON document on stdin and prints JSON on stdout (nothing at all means it has nothing to say). Like the checks, they run on your Mac with your permissions: keep them to reading. `repo` is the path of the request's repository, so a script may read it.
+
+**Estimating scripts** run before grading. stdin: `{"repo": "/path/to/repo", "facts": [{"id", "category", "question", "level"}], "pieces": [{"id", "title", "kind", "scope", "depends_on"}]}`, every fact of the request's grading rubric and every piece. stdout: the facts that are true per piece, `{"api": ["new_mechanism", "on_hot_path"]}`. Each is graded like a [fact set by code](#facts-set-by-code), with the reason `script <name>`: it only ever raises the piece's grade, and so its cost and time. A fact two scripts set keeps the first script's reason.
+
+```python
+import json, sys
+graph = json.load(sys.stdin)
+out = {p["id"]: ["handles_secrets_or_credentials"] for p in graph["pieces"] if any("vault" in s for s in p["scope"])}
+print(json.dumps(out))
+```
+
+**Routing scripts** run after grading. stdin: `{"repo", "models": ["haiku", "sonnet", "opus", "fable"], "pieces": [{"id", "title", "kind", "scope", "depends_on", "grade", "tier", "risk", "context", "facts"}]}`, where `facts` are the ids of the piece's true facts. stdout: `{"api": {"builder": "opus", "reviewer": "sonnet"}}`, either key optional. Per field, the first script by file name that names a model wins. The builder is a [preferred model](#preferred-models) that beats the master's `model`, within the same limits; the reviewer beats the master's `reviewer_model` (see [Review](#review)).
+
+**A script that fails is left out.** A script that exits non-zero, runs out of time, prints something that is not the JSON above, names a piece, fact or model the graph or rubric does not have, or prints more than 64 KB is dropped whole (none of its output counts), and so is one that cannot run because `python3` is missing. The graph is still graded, routed and stored without it. You get a `script_failed` entry ("Your estimating script <name> failed") with the reason and the end of its output, and the master's `submit_plan_graph` reply says which scripts were left out (`failed_scripts`, and its `note`).
+
+**From the old settings.** Before rubrics were files per use, Settings had a rubric library (`rubric_library`, with files in `$GUILD_HOME/rubrics/<id>`), a separate routing guide (`work_routing_guide`) and forms for the structured rubrics. The first daemon start of a version with rubric files migrates them once, before it serves anything:
+
+1. Each old rubric folder moves to `$GUILD_HOME/rubrics/.backup-<UTC time>/<id>`, and the settings it clears are written to `settings.json` in that folder.
+2. Each library rubric's markdown becomes `code-review/<name>.md`, and each of its checks `code-review/<name> - <check>.py`. The routing guide becomes `routing/Routing guide.md`.
+3. `rubric_library`, `work_routing_guide`, `work_grading_rubric`, `work_review_rubric`, `work_question_rubric` and `work_routing_weights` are cleared, so the shipped rubrics apply.
+
+It runs once: the store remembers it ran, so a structured rubric you set afterwards (through `POST /v1/settings` or `POST /v1/work/routing`) is kept. A failure partway undoes what it did, keeps the settings, logs the error, and the next start tries again without duplicating files. Requests already running keep the rubrics they recorded.
 
 ## Rubrics are settings
 
-Three rubrics are settings, so they change without a new build. `null` means the shipped rubric, which reproduces what was built in exactly (a test grades random answers under both).
-
-### Grading rubric: `work_grading_rubric`
-
-```json
-{
-  "categories": [
-    {"id": "security", "label": "Security", "description": "exposure to attack, leaks or lost limits", "weight": 0.15,
-     "facts": [{"id": "handles_untrusted_input", "question": "Parses or acts on input from users, files, the network or agents", "level": 3}]}
-  ],
-  "floors": [{"category": "security", "at_least": 5, "grade": 4}, {"category": "security", "at_least": 4, "grade": 3}],
-  "risk": {"high": [{"category": "security", "at_least": 4}], "medium": [{"category": "security", "at_least": 3}]},
-  "context": {"large": {"rules": [{"category": "blast_radius", "at_least": 4}], "scope_entries_over": 8},
-              "medium": {"rules": [{"category": "blast_radius", "at_least": 3}], "scope_entries_over": 3}},
-  "code_facts": {"several_files": "several_files", "touches_shared_code": "touches_shared_code", "spans_layers": "spans_layers", "cross_cutting": "cross_cutting",
-                 "shared_code_dependents": 3, "layer_areas": 3, "cross_cutting_areas": 5}
-}
-```
-
-- `categories[]`: `id` (lowercase letters, digits, underscores), `label`, `description` (shown to the master), `weight` (0 or more, not all zero) and `facts[]` of `{id, question, level 2-5}`. Fact ids are unique across the rubric.
-- `floors[]`: `{category, at_least 1-5, grade 2-5}`; the largest grade of the floors that apply is the minimum grade.
-- `risk.high` and `risk.medium`: lists of `{category, at_least}`; any one met is enough.
-- `context.large` and `context.medium`: `{rules: [{category, at_least}], scope_entries_over}`; any rule met, or more scope entries than `scope_entries_over` (0 turns the scope test off), is enough.
-- `code_facts`: the fact id each code-set fact sets (`""` turns it off) and the thresholds, each 1 to 100.
-
-`work_routing_weights` (the older setting) is folded in: when no grading rubric is stored, its weights are the shipped rubric's category weights, so a config written before the rubric was a setting loses nothing. A stored grading rubric carries its own weights and wins. `POST /v1/work/routing {weights}` edits the weights of the stored rubric, or sets `work_routing_weights` when there is none. A value written for the old five categories (it has `breadth` or `risk_score`) reads as the shipped weights.
-
-### Review rubric: `work_review_rubric`
-
-A list of `{id, question, required?, when?}` (see [Review](#review)). Items can be added, removed and edited freely; `when` is `<category> >= N` and the category must be one of the grading rubric. While the setting is `null`, the shipped items whose `when` names a category the grading rubric lacks are left out. The whole-change review uses the items with the ids `acceptance_met`, `tests_pass`, `no_unrelated_changes`, `contracts` and `repo_rules` (conditions removed), or all items when none has those ids.
-
-### Question rubric: `work_question_rubric`
-
-The yes or no facts `answer_worker` requires, and the rule of the [gate](work.md#gated-answers):
-
-```json
-{
-  "facts": [
-    {"id": "changes_acceptance_or_scope", "question": "The answer changes the acceptance criteria or the scope of the work.", "forces_class": "scope", "important": true},
-    {"id": "irreversible_or_external", "question": "...", "forces_class": "risky", "important": true},
-    {"id": "security_relevant", "question": "...", "forces_class": "risky", "important": true},
-    {"id": "adds_cost", "question": "...", "important": true},
-    {"id": "owner_preference_only", "question": "...", "important": true}
-  ],
-  "none_rule": {"default_class": "approach", "by_fact": [{"fact": "owner_preference_only", "class": "assumption"}]}
-}
-```
-
-- A true fact with `forces_class` makes the question that [decision class](work.md#autonomy) whatever the master stated; when several force a class the strongest wins (`risky` over `scope` over the rest, in the order approach, assumption, handoff, plan_revision, scope, risky).
-- A true fact with `important` makes the decision important.
-- `none_rule`: a question stated as class `none` (a pure lookup) with any true fact is still a decision: the class of the first `by_fact` entry whose fact is true, else `default_class`.
-
-The `answer_worker` tool schema, its description, the master prompt and the consult message are generated from it.
-
-### One rubric per request
-
-A work item records the rubrics (grading, review, question and sensitive paths) in force **when it is created**: the JSON and a hash, on the work row (`rubrics_json`, `rubrics_hash`). Its master prompt, its `submit_plan_graph` and `answer_worker` schemas (served per session by the work MCP server through `POST /v1/work/tools`), the validation and grading of its graphs, the gate and its reviewers use that record, so editing Settings never changes a request that is already running. A request created before rubrics were recorded uses the shipped rubrics. A graph records `rubric_version` and `rubric_hash`, the hash of the rubrics it was graded with. `GET /v1/work/{id}` answers `rubrics: {hash, current_hash, differs, shipped}`: `differs` is true when the settings have changed since the request was created.
-
-### Validation
-
-Saving any of them validates the whole result and a `400` lists every problem at once: ids that are not lowercase letters, digits and underscores or are not unique, levels outside 2 to 5, negative weights or all weights zero, no category or no fact, a floor, risk, context, `code_facts`, sensitive-path, review `when` or `forces_class` that names something that does not exist, and over-long or empty text.
-
-## Rubrics are settings
-
-Three rubrics are settings, so they change without a new build. `null` means the shipped rubric, which reproduces what was built in exactly (a test grades random answers under both).
+Three rubrics are settings, so they change without a new build. `null` means the shipped rubric, which reproduces what was built in exactly (a test grades random answers under both). They are not edited in the Mac app (Settings, Rubrics holds [your rubric files](#your-rubric-files)), and the [migration](#your-rubric-files) to rubric files cleared them once; set them through the API.
 
 ### Grading rubric: `work_grading_rubric`
 
@@ -277,11 +252,26 @@ Routing is a pure function: the same piece, table, availability, prices and budg
 3. Of the eligible candidates, pick the one with the **lowest estimated cost**. Ties go to table order, then model id.
 4. When none is eligible the piece is **blocked** with a reason per candidate, and the owner is asked what to do (an `owner_question` with `data.kind` `piece_blocked`).
 
+### Preferred models
+
+A piece may prefer a builder model: the one your [routing script](#estimating-and-routing-scripts) chose, else the master's `model`. The preference is tried in the derived tier, then one tier cheaper, then one tier stronger, using only that model's candidates there, so availability, price and budget still decide. When it fits, the reason starts "the routing script pick chose opus; ..." (or "the planner chose opus; ...") and the assignment records `preferred` (and `preferred_script` for a script). When it does not, the piece is routed as usual and the reason says so: "the routing script pick asked for opus but it could not take this piece, so ...". The same applies when the piece starts and is routed again with the live budget.
+
 ### Estimates
 
 The estimated cost of a piece is a token estimate times the model's price, with a range: the **low** is 0.6 times and the **high** 2.0 times the estimate.
 
 The token estimate (`work_token_estimates`) is a table by grade: fresh input, output, cache-read tokens and the number of model requests, for a typical piece of that grade. It is scaled by kind (`kind_scale`, for example docs 0.5 and refactor 1.2), the output by effort (`effort_scale`: low 0.7, medium 1, high 1.4, xhigh 1.8, max 2.4) and the input and cache reads by context (`context_scale`: small 0.6, medium 1, large 2.5). The price uses the catalog rates at list price, including the **long-context** rate: it applies when one request's prompt (the usage divided by the number of requests) is above the model's threshold, not the whole run's.
+
+### Time estimate
+
+Next to the cost range you see how long the plan is likely to take: "Likely done in about 1 h, up to 3 h after you approve". It runs from the moment you approve and covers building and reviewing the pieces. The time you take to approve is not in it. The time a builder spends waiting for an answer during a piece is: it is part of how long past pieces took, so it is part of the estimate.
+
+Code works it out (`factory.EstimateDuration`, no model involved) from this Mac's past pieces:
+
+1. **How long one piece takes.** From the merged pieces of the same grade, the median (**P50**, the likely time) and the 85th percentile (**P85**, the time most pieces stay under), each measured from the first `piece_started` to `piece_merged` in the ledger. It reads the newest 200 merged pieces of all your requests. A grade with fewer than 3 merged pieces uses all grades together. With fewer than 3 merged pieces in all, it uses the shipped defaults, and the Mac app adds "(rough guess)". The defaults, in minutes (P50 / P85): grade 1: 10 / 25, grade 2: 20 / 45, grade 3: 40 / 90, grade 4: 75 / 180, grade 5: 120 / 300.
+2. **How long the plan takes.** The pieces are scheduled the way [execution](#execution-parallel-builders) runs them: a piece starts after the pieces it depends on, at most `work_max_builders` at once, the highest grade first. The plan's P50 is the finish of that schedule with every piece at its P50, and its P85 the same with every piece at its P85. Pieces that are already merged or skipped take no time and the pieces that waited for them can start at once; a piece that is being built counts in full, so once building has started the estimate is the time left, and errs on the long side (the Mac app then says "about 1 h more" instead of "after you approve").
+
+The estimate is recomputed whenever the graph is viewed and is not stored. The history it reads is kept for 5 minutes and read again at once when a piece merges. Once every piece is finished or failed there is nothing left to estimate and it is left out. It is `estimate_p50_sec`, `estimate_p85_sec` (seconds) and `estimate_time_basis` (`history` or `defaults`) in `GET /v1/work/{id}/graph`, in the `plan_graded` entry, in the handoff `approval_request` and in the reply of `submit_plan_graph`.
 
 ### Worked example
 
@@ -353,7 +343,7 @@ Everything is derived from the database and git, and reconcile is idempotent. Af
 
 Every piece of a work item built by pieces is reviewed by an independent agent before the master may accept it. A work item with the single worker has no review.
 
-**Reviewer.** A Claude chat session (role `reviewer`) that may not change the code, in a scratch checkout of the builder's branch. There is one per piece, reused across rounds so it can check its own earlier findings; it is closed when the piece is merged, failed or skipped. It runs on `work_reviewer_model` (default `sonnet`) and `work_reviewer_effort` (default `medium`). Its cost counts in the piece's cost and under the cost cap. The reviewer can ask the master questions with `consult_manager`, which are recorded like the builders' ([questions](work.md#questions)).
+**Reviewer.** A Claude chat session (role `reviewer`) that may not change the code, in a scratch checkout of the builder's branch. There is one per piece, reused across rounds so it can check its own earlier findings; it is closed when the piece is merged, failed or skipped. It runs on `work_reviewer_effort` (default `medium`) and on a model chosen for the piece: your routing script's `reviewer`, else the master's `reviewer_model`, else `work_reviewer_model` (default `sonnet`). A chosen model is used only when its tool is installed and it has a price; otherwise the setting is used and the reason says why ("opus was not available, so the reviewer setting was used"). When what is installed and priced cannot be read, a chosen model cannot be checked and the setting is used too ("the chosen reviewer model could not be checked, so the reviewer setting was used"). A reviewer that was started but not recorded before the daemon stopped is recorded with the model its session runs on; if that is no longer what would be chosen, the reason is "recorded after a restart". The reviewer of the whole change always uses the setting. The `review_started` entry records the model, who chose it (`model_by`: `script`, `master`, `setting` or `fallback`) and why (`model_reason`); the graph shows it as the piece's `reviewer` `{model, by, reason}`, and the Mac app's piece detail says it in plain words. Its cost counts in the piece's cost and under the cost cap. The reviewer can ask the master questions with `consult_manager`, which are recorded like the builders' ([questions](work.md#questions)).
 
 **What it checks.** The review rubric is a list of items `{id, question, required, when?}`; `when` limits an item to pieces whose category scores high enough (for example `security >= 3`). The shipped items: acceptance criteria met, only the piece's scope changed, new behaviour has tests, tests and build pass, no unrelated changes, errors are handled, security (required when security is 3 or more), public contracts change only as planned (required when outside effects is 3 or more) and the repository's own rules are followed. Settings can replace the list (`work_review_rubric`, see [Rubrics are settings](#rubrics-are-settings)); a request keeps the list it was created with. The reviewer also checks the piece's own `review` requirements from the graph.
 
@@ -422,11 +412,12 @@ All routes are in [`api/openapi.json`](https://github.com/nickreck/Guild/blob/ma
 ## Ledger entries
 
 - **`routing`** (system to owner; from `owner` for an override): one per piece each time a graph is routed. `title` is "Piece api: sonnet/high (tier 4)", `body` the reason. `data`: `{piece, title, version, kind, inputs: {kind, grade, risk, context, computed_grade, mean}, grade, tier, tier_steps, status, model, effort, tool, overridden, est_low_micros, est_high_micros, est_low_usd, est_high_usd, reason, considered: [...], assignment}`; an override adds `previous: {model, effort, overridden}`.
-- **`plan_graded`** (system to owner): `title` "Plan graded 4 of 5". `data`: `{version, plan_grade, max_piece_grade, reasons?, estimate_low_usd, estimate_high_usd, estimate_low_micros, estimate_high_micros, pieces, blocked_pieces, hash}`.
-- The **`approval_request`** of kind `handoff` gains `data.estimate_low_usd`, `data.estimate_high_usd` (and the `_micros` pair), `data.plan_grade`, `data.pieces` and `data.blocked_pieces` when a graph exists for the plan version, whether it was submitted before or after `submit_plan`; an override refreshes them.
+- **`plan_graded`** (system to owner): `title` "Plan graded 4 of 5". `data`: `{version, plan_grade, max_piece_grade, reasons?, estimate_low_usd, estimate_high_usd, estimate_low_micros, estimate_high_micros, estimate_p50_sec, estimate_p85_sec, estimate_time_basis, pieces, blocked_pieces, hash}`.
+- The **`approval_request`** of kind `handoff` gains `data.estimate_low_usd`, `data.estimate_high_usd` (and the `_micros` pair), `data.estimate_p50_sec`, `data.estimate_p85_sec`, `data.estimate_time_basis`, `data.plan_grade`, `data.pieces` and `data.blocked_pieces` when a graph exists for the plan version, whether it was submitted before or after `submit_plan`; an override refreshes them.
 - An **`owner_question`** with `data.kind` `piece_blocked` (`data.piece`, `data.reason`) asks what to do about a piece no candidate can take. It is withdrawn when the piece routes.
+- **`script_failed`** (system to owner): one of your [estimating or routing scripts](#estimating-and-routing-scripts) failed when a graph was submitted and was left out. `title` "Your routing script pick failed", `body` the reason and the end of its output. `data`: `{use, script, reason, output, version}`. The same failure on the same graph is recorded once.
 
-- **Piece lifecycle entries**, each with `data.piece`: `piece_started` (`{session, worktree, branch, model, effort, tier, attempt}`; the sessions it lists are what the piece's cost is summed from), `piece_done` (the builder's `{summary, verification, after_conflict}`), `piece_accepted` (`{note, review_round, verdict, waived?, waive_reason?, unverified?, unverified_note?}`), `review_requested` and `review` (`{piece, round, verdict, items, findings, summary, reviewer_session, model, unverified?, unverified_required?}`; `integration: true` and no piece for the whole-change review), `piece_merged` (`{sha, session, branch, integration_branch}`), `piece_failed` (`{reason, escalations, branch}`), `piece_escalated` (`{reason, from_tier, to_tier, model, effort, old_session, escalations}`), `merge_conflict` (`{files, attempt, integration_branch, branch}`) and `deliverable` (`{kind: "pr", url, number, title, state, branch}`; it notifies you). A `routing` entry written when a piece starts has `data.live` and `data.attempt`.
+- **Piece lifecycle entries**, each with `data.piece`: `piece_started` (`{session, worktree, branch, model, effort, tier, attempt}`; the sessions it lists are what the piece's cost is summed from), `review_started` (`{session, worktree, model, effort, model_by, model_reason}`; empty piece for the whole change), `piece_done` (the builder's `{summary, verification, after_conflict}`), `piece_accepted` (`{note, review_round, verdict, waived?, waive_reason?, unverified?, unverified_note?}`), `review_requested` and `review` (`{piece, round, verdict, items, findings, summary, reviewer_session, model, unverified?, unverified_required?}`; `integration: true` and no piece for the whole-change review), `piece_merged` (`{sha, session, branch, integration_branch}`), `piece_failed` (`{reason, escalations, branch}`), `piece_escalated` (`{reason, from_tier, to_tier, model, effort, old_session, escalations}`), `merge_conflict` (`{files, attempt, integration_branch, branch}`) and `deliverable` (`{kind: "pr", url, number, title, state, branch}`; it notifies you). A `routing` entry written when a piece starts has `data.live` and `data.attempt`.
 - **`owner_question`** kinds for pieces: `piece_blocked`, `piece_failed`, `merge_conflict` (each with `data.piece`) and `pr_failed`.
 
 Submitting the same graph again, with the same routing, writes nothing. A graph whose pieces are already being built is not replaced (`409`). Entries are keyed by a hash of the graph and its routing, so a restart cannot duplicate them.
