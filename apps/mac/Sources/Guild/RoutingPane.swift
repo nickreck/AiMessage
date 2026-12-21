@@ -109,7 +109,7 @@ struct RoutingPane: View {
             if let config = editor.config {
                 Form {
                     Section {
-                        Text("Each piece of a commission is graded from 1 to 5 on yes or no facts about it (see the Rubrics tab), and the grade picks a level. The cheapest builder listed for that level that can run right now takes the piece.")
+                        Text("Each piece of a commission is graded from 1 to 5 on yes or no facts about it, and the grade picks a level. Your estimating rubrics, in the Rubrics tab, guide how the master answers those facts. The cheapest builder listed for that level that can run right now takes the piece.")
                             .font(AppFont.body).foregroundStyle(.secondary)
                     }
                     ForEach(RoutingDraft.tiers, id: \.self) { tier in tierSection(tier, config) }
@@ -275,7 +275,7 @@ struct RoutingPane: View {
             }
             if let problem = editor.review.roundsError { Text(problem).font(AppFont.meta).foregroundStyle(.red) }
         } header: { Text("Review") } footer: {
-            Text("When a builder says a piece is done, a separate reviewer checks it and the master then sends it back or accepts it. After this many send-backs a piece moves to a stronger builder. What the reviewer checks is in the Rubrics tab.")
+            Text("When a builder says a piece is done, a separate reviewer checks it and the master then sends it back or accepts it. After this many send-backs a piece moves to a stronger builder. Your code review rubrics, in the Rubrics tab, add to what the reviewer checks.")
         }
     }
 

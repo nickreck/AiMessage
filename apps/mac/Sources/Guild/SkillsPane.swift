@@ -16,7 +16,7 @@ final class SkillsEditorModel: ObservableObject {
     func load(_ model: AppModel) async {
         if SnapshotFixture.useFixtures {
             skills = SkillItem.list(SnapshotFixture.skills)
-            facts = GradingDraft(SnapshotFixture.routing.obj("grading_rubric")).facts
+            facts = GradingFacts.list(SnapshotFixture.routing.obj("grading_rubric"))
             loaded = true
             return
         }
@@ -26,7 +26,7 @@ final class SkillsEditorModel: ObservableObject {
         } catch {
             self.error = "Could not load skills: \(errorText(error))"
         }
-        if let routing = try? await model.getJSON("/v1/work/routing") { facts = GradingDraft(routing.obj("grading_rubric")).facts }
+        if let routing = try? await model.getJSON("/v1/work/routing") { facts = GradingFacts.list(routing.obj("grading_rubric")) }
         await model.reloadProjects()
         loaded = true
     }

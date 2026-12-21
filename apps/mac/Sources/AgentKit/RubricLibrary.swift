@@ -1,172 +1,308 @@
 import Foundation
 
-// The owner's written rubrics (docs/factory.md, /v1/rubrics): markdown a reviewer judges and Python checks the
-// daemon runs on a branch. The pure model and editing logic behind Settings > Rubrics > Your rubrics and the setup
-// step. Every field is read tolerantly.
+// The owner's rubric files (docs/factory.md, "Your rubric files", /v1/rubrics): markdown and Python files grouped by
+// what they are for. The pure model behind Settings > Rubrics and the setup step: reading the list, the request
+// bodies, which dropped files are taken, and the editor's draft. Every field is read tolerantly.
 
-/// One Python check of a rubric: it passes when the script exits with 0.
-public struct RubricCheckDraft: Identifiable, Equatable, Sendable {
-    public let uid: Int
-    public var name: String
-    public var script: String
-    public var id: Int { uid }
+/// What a rubric file holds: free markdown, or a Python script.
+public enum RubricFileKind: String, Equatable, Sendable {
+    case markdown
+    case python
 
-    public init(uid: Int, name: String = "", script: String = "") {
-        self.uid = uid
-        self.name = name
-        self.script = script
+    /// The extension a new file of this kind gets.
+    public var ext: String { self == .python ? "py" : "md" }
+
+    /// The largest file of this kind the daemon keeps (internal/rubrics).
+    public var maxBytes: Int { self == .python ? 256 << 10 : 64 << 10 }
+
+    /// What one file of this kind is called in the app.
+    public var noun: String { self == .python ? "script" : "rubric" }
+
+    /// The kind a file name says, from its extension in any case: .md and .markdown are markdown, .py is Python.
+    public init?(file: String) {
+        switch (file as NSString).pathExtension.lowercased() {
+        case "md", "markdown": self = .markdown
+        case "py": self = .python
+        default: return nil
+        }
     }
 }
 
-/// A rubric of the library, as the daemon lists it.
-public struct RubricDocItem: Identifiable, Equatable, Sendable {
-    public let id: String
+/// One rubric file, as the daemon lists it.
+public struct RubricFile: Identifiable, Equatable, Sendable {
+    /// The file's name in its use folder, extension included.
+    public let file: String
+    /// The rubric's name: the file name without its extension.
     public let name: String
-    public let description: String
-    /// `["*"]` for every project, else repo names.
-    public let projects: [String]
-    public let markdown: String
-    public let checks: [(name: String, script: String)]
+    public let kind: RubricFileKind
+    public let content: String
+    public var id: String { file }
+
+    public init?(_ j: JSON) {
+        file = j.str("file")
+        guard !file.isEmpty, let k = RubricFileKind(rawValue: j.str("kind")) ?? RubricFileKind(file: file) else { return nil }
+        let n = j.str("name")
+        name = n.isEmpty ? (file as NSString).deletingPathExtension : n
+        kind = k
+        content = j.str("content")
+    }
+}
+
+/// One use of the rubric files with its files, in the daemon's order.
+public struct RubricUse: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let title: String
+    public let files: [RubricFile]
 
     public init?(_ j: JSON) {
         id = j.str("id")
         if id.isEmpty { return nil }
-        name = j.str("name").isEmpty ? id : j.str("name")
-        description = j.str("description")
-        let p = j.strings("projects")
-        projects = p.isEmpty ? ["*"] : p
-        markdown = j.str("markdown")
-        checks = j.list("checks").map { ($0.str("name"), $0.str("script")) }
+        title = j.str("title").isEmpty ? RubricText.sentence(id) : j.str("title")
+        files = j.list("files").compactMap(RubricFile.init)
     }
 
-    public static func == (a: RubricDocItem, b: RubricDocItem) -> Bool {
-        a.id == b.id && a.name == b.name && a.description == b.description && a.projects == b.projects && a.markdown == b.markdown
-            && a.checks.map { [$0.name, $0.script] } == b.checks.map { [$0.name, $0.script] }
+    /// One plain line on who reads this use's files and what its scripts do.
+    public var summary: String {
+        switch id {
+        case RubricFiles.codeReview:
+            return "Builders follow these rules and the reviewer checks the finished work against them. A script runs on the finished work: it passes when it ends without an error, and a failed script always asks for changes."
+        case RubricFiles.estimating:
+            return "The master reads these when it sizes each piece of work, which sets what it is expected to cost and how long it takes. A script can mark facts about each piece itself; they only ever make a piece bigger."
+        case RubricFiles.routing:
+            return "The master reads these when it picks the model that builds each piece and the one that reviews it. A script can pick them itself. A model that cannot run or is over budget is never used."
+        default:
+            return ""
+        }
     }
 
-    public var allProjects: Bool { projects.contains("*") }
-
-    /// "Every project", or the display titles of its projects.
-    public func projectsText(titles: [String: String]) -> String {
-        allProjects ? "Every project" : projects.map { titles[$0] ?? $0 }.joined(separator: ", ")
+    /// The text a new script of this use starts from: what it is given and what it prints.
+    public var scriptTemplate: String {
+        switch id {
+        case RubricFiles.estimating: return RubricFiles.estimatingTemplate
+        case RubricFiles.routing: return RubricFiles.routingTemplate
+        default: return RubricFiles.reviewTemplate
+        }
     }
-
-    /// "Written rules and 2 checks": what it holds, in one line.
-    public var holdsText: String {
-        var parts: [String] = []
-        if !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append("Written rules") }
-        if !checks.isEmpty { parts.append(checks.count == 1 ? "1 check" : "\(checks.count) checks") }
-        return parts.isEmpty ? "Empty" : parts.joined(separator: " and ")
-    }
-
-    public static func list(_ j: JSON) -> [RubricDocItem] { j.list("rubrics").compactMap(RubricDocItem.init) }
 }
 
-/// The fields of a rubric being added or edited, with the checks the form shows before anything is sent.
-public struct RubricDocDraft: Equatable, Sendable {
-    public var name = ""
-    public var description = ""
-    public var everyProject = true
-    public var projects: Set<String> = []
-    public var markdown = ""
-    public var checks: [RubricCheckDraft] = []
-    private var nextUID = 1
+/// GET /v1/rubrics: every use with its files, and why the move of the old rubric settings failed, if it did.
+public struct RubricLibrary: Equatable, Sendable {
+    public let uses: [RubricUse]
+    /// Worded for the owner; empty when the move did not fail.
+    public let migrationError: String
 
-    /// The daemon's limits (internal/rubrics).
-    public static let maxChecks = 20
-    public static let maxMarkdownBytes = 64 << 10
-    public static let maxScriptBytes = 256 << 10
-
-    public init() {}
-
-    public init(_ item: RubricDocItem) {
-        name = item.name
-        description = item.description
-        everyProject = item.allProjects
-        projects = item.allProjects ? [] : Set(item.projects)
-        markdown = item.markdown
-        for c in item.checks { addCheck(name: c.name, script: c.script) }
+    public init(_ j: JSON) {
+        uses = j.list("uses").compactMap(RubricUse.init)
+        migrationError = j.str("migration_error")
     }
 
-    @discardableResult
-    public mutating func addCheck(name: String = "", script: String = "") -> Int {
-        let uid = nextUID
-        nextUID += 1
-        checks.append(RubricCheckDraft(uid: uid, name: name, script: script))
-        return uid
-    }
+    public var fileCount: Int { uses.reduce(0) { $0 + $1.files.count } }
+}
 
-    /// A check name is lowercase letters, digits, dashes and underscores, up to 40 characters.
-    public static func checkNameProblem(_ name: String) -> String? {
-        if name.isEmpty { return "Give each check a name." }
-        let ok = name.unicodeScalars.allSatisfy { ($0.value >= 97 && $0.value <= 122) || ($0.value >= 48 && $0.value <= 57) || $0 == "-" || $0 == "_" }
-        if !ok || name.count > 40 || name.first == "-" || name.first == "_" {
-            return "Check name “\(name)”: use lowercase letters, digits, dashes and underscores (up to 40)."
-        }
-        return nil
-    }
+public enum RubricFiles {
+    /// The uses the daemon knows (internal/rubrics).
+    public static let codeReview = "code-review"
+    public static let estimating = "estimating"
+    public static let routing = "routing"
 
-    /// What is wrong before saving, one plain line each.
-    public var problems: [String] {
-        var out: [String] = []
-        if name.trimmingCharacters(in: .whitespaces).isEmpty { out.append("Give the rubric a name.") }
-        if markdown.utf8.count > Self.maxMarkdownBytes { out.append("The written rules are too long (64 KB at most).") }
-        if checks.count > Self.maxChecks { out.append("A rubric has at most \(Self.maxChecks) checks.") }
-        var seen = Set<String>()
-        for c in checks {
-            if let p = Self.checkNameProblem(c.name) { out.append(p); continue }
-            if !seen.insert(c.name).inserted { out.append("Two checks are called “\(c.name)”.") }
-            if c.script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { out.append("Check “\(c.name)” has no script.") }
-            if c.script.utf8.count > Self.maxScriptBytes { out.append("Check “\(c.name)” is too long (256 KB at most).") }
-        }
-        if !everyProject && projects.isEmpty { out.append("Pick at least one project, or choose every project.") }
-        if markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && checks.isEmpty {
-            out.append("Write some rules or add a check.")
+    /// The longest rubric name the daemon takes, in characters.
+    public static let maxNameLength = 80
+
+    /// The path of an api call: the list, a use, or one file of a use, escaped for a URL.
+    public static func path(_ use: String? = nil, file: String? = nil) -> String {
+        func escape(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: segmentAllowed) ?? s }
+        var out = "/v1/rubrics"
+        if let use {
+            out += "/" + escape(use)
+            if let file { out += "/" + escape(file) }
         }
         return out
     }
 
-    /// The body of POST /v1/rubrics (a create) and PUT /v1/rubrics/{id} (a full replace).
-    public var body: JSON {
-        [
-            "name": name.trimmingCharacters(in: .whitespaces),
-            "description": description.trimmingCharacters(in: .whitespacesAndNewlines),
-            "projects": everyProject ? ["*"] : projects.sorted(),
-            "markdown": markdown,
-            "checks": checks.map { ["name": $0.name, "script": $0.script] },
-        ]
+    /// The characters a path segment keeps as they are: a slash or percent sign in a name is escaped.
+    private static let segmentAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/%"))
+
+    /// The body of POST /v1/rubrics/{use}, which adds a file.
+    public static func createBody(file: String, content: String) -> JSON { ["file": file, "content": content] }
+
+    /// "No files", "1 file", "3 files": the summary of the setup step.
+    public static func count(_ n: Int) -> String { n == 0 ? "No files" : n == 1 ? "1 file" : "\(n) files" }
+
+    // MARK: Dropped files
+
+    /// A dropped file the app copies in: its name and text.
+    public struct Upload: Equatable, Sendable {
+        public let file: String
+        public let content: String
     }
 
-    /// True when saving would change what the daemon holds.
-    public func differs(from item: RubricDocItem) -> Bool {
-        var original = RubricDocDraft(item)
-        original.nextUID = nextUID
-        return normalizedForCompare != original.normalizedForCompare
+    /// What a drop gives: the files to copy in, and one plain line on any that were refused (empty when none was).
+    public struct Drop: Equatable, Sendable {
+        public let uploads: [Upload]
+        public let refused: String
     }
 
-    private var normalizedForCompare: [String] {
-        [name.trimmingCharacters(in: .whitespaces), description.trimmingCharacters(in: .whitespacesAndNewlines), everyProject ? "*" : projects.sorted().joined(separator: ","), markdown]
-            + checks.flatMap { [$0.name, $0.script] }
+    /// Reads dropped files: markdown (.md, .markdown) and Python (.py) files of text within the limits are taken,
+    /// anything else is refused and named in `refused`.
+    public static func read(_ urls: [URL]) -> Drop {
+        var uploads: [Upload] = []
+        var wrongKind: [String] = []
+        var unreadable: [String] = []
+        var tooLarge: [String] = []
+        for url in urls {
+            let name = url.lastPathComponent
+            guard let kind = RubricFileKind(file: name) else { wrongKind.append(name); continue }
+            guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { unreadable.append(name); continue }
+            guard data.count <= kind.maxBytes else { tooLarge.append(name); continue }
+            uploads.append(Upload(file: name, content: text))
+        }
+        var lines: [String] = []
+        if !wrongKind.isEmpty { lines.append("Only Markdown (.md) and Python (.py) files can be added, so \(list(wrongKind)) \(wrongKind.count == 1 ? "was" : "were") not.") }
+        if !unreadable.isEmpty { lines.append("\(list(unreadable)) could not be read as text.") }
+        if !tooLarge.isEmpty { lines.append("\(list(tooLarge)) \(tooLarge.count == 1 ? "is" : "are") too large (64 KB for Markdown, 256 KB for a script).") }
+        return Drop(uploads: uploads, refused: lines.joined(separator: " "))
     }
-}
 
-public enum RubricLibraryText {
-    /// The path of an api call for one rubric, safe in a URL.
-    public static func path(_ id: String? = nil) -> String {
-        guard let id else { return "/v1/rubrics" }
-        return "/v1/rubrics/" + (id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)
+    /// "a.png", "a.png and b.txt", "a.png, b.txt and c.pdf".
+    private static func list(_ names: [String]) -> String {
+        let quoted = names.map { "“\($0)”" }
+        guard quoted.count > 1 else { return quoted.first ?? "" }
+        return quoted.dropLast().joined(separator: ", ") + " and " + quoted[quoted.count - 1]
     }
 
-    /// A starter for a new check, so a blank editor is not a blank page.
-    public static let checkTemplate = """
-    # Exits 0 to pass, anything else to fail. It runs from the root of the branch's files.
-    import subprocess, sys
+    // MARK: Script templates
 
-    out = subprocess.run(["git", "diff", "--name-only", "HEAD~1"], capture_output=True, text=True).stdout
-    print(out)
+    /// A code-review script: a check on the finished work.
+    public static let reviewTemplate = """
+    # A check on the finished work. It runs with python3 from the top folder of the branch,
+    # with GUILD_BRANCH and GUILD_BASE set. Exit 0 to pass; anything else asks for changes,
+    # and what it prints is shown. It runs with your permissions: keep it to reading and testing.
+    import os, subprocess, sys
+
+    base = os.environ.get("GUILD_BASE", "master")
+    changed = subprocess.run(["git", "diff", "--name-only", base + "...HEAD"],
+                             capture_output=True, text=True).stdout.split()
+    print("\\n".join(changed))
     sys.exit(0)
     """
 
-    /// One line for the summary of a rubric count ("No rubrics", "2 rubrics").
-    public static func count(_ n: Int) -> String { n == 0 ? "No rubrics" : n == 1 ? "1 rubric" : "\(n) rubrics" }
+    /// An estimating script: grading facts per piece.
+    public static let estimatingTemplate = """
+    # Marks grading facts on pieces of a plan. It runs with python3 when the master submits the plan.
+    # Reads from stdin:
+    #   {"repo": "/path/to/repo",
+    #    "facts": [{"id": "...", "category": "...", "question": "...", "level": 3}],
+    #    "pieces": [{"id": "...", "title": "...", "kind": "...", "scope": ["..."], "depends_on": ["..."]}]}
+    # Prints to stdout the facts that are true, per piece id (print nothing for none):
+    #   {"piece-id": ["fact_id"]}
+    # A fact can only raise a piece's grade. It runs with your permissions: keep it to reading.
+    import json, sys
+
+    plan = json.load(sys.stdin)
+    out = {}
+    for piece in plan["pieces"]:
+        if any("migrations" in path for path in piece.get("scope", [])):
+            out[piece["id"]] = ["changes_stored_data_or_schema"]
+    print(json.dumps(out))
+    """
+
+    /// A routing script: the builder and reviewer models per piece.
+    public static let routingTemplate = """
+    # Picks the models that build and review pieces of a plan. It runs with python3 after grading.
+    # Reads from stdin:
+    #   {"repo": "/path/to/repo", "models": [...],
+    #    "pieces": [{"id": "...", "title": "...", "kind": "...", "scope": ["..."], "depends_on": ["..."],
+    #                "grade": 3, "tier": "...", "risk": "low", "context": "...", "facts": ["fact_id"]}]}
+    # Prints to stdout, per piece id, a builder and/or a reviewer (either may be left out):
+    #   {"piece-id": {"builder": "opus", "reviewer": "sonnet"}}
+    # A model that cannot run or is over budget is not used. It runs with your permissions: keep it to reading.
+    import json, sys
+
+    plan = json.load(sys.stdin)
+    out = {}
+    for piece in plan["pieces"]:
+        if piece["grade"] >= 4:
+            out[piece["id"]] = {"reviewer": "opus"}
+    print(json.dumps(out))
+    """
+}
+
+/// A rubric file being written or edited in the editor sheet.
+public struct RubricFileDraft: Equatable, Sendable {
+    public let use: String
+    public let kind: RubricFileKind
+    /// The file as the daemon holds it; nil until a new file is saved.
+    public private(set) var original: RubricFile?
+    public var name: String
+    public var content: String
+    /// What a new file started with, so an untouched template is not a change.
+    private let startContent: String
+
+    /// A draft of an existing file.
+    public init(use: String, file: RubricFile) {
+        self.use = use
+        kind = file.kind
+        original = file
+        name = file.name
+        content = file.content
+        startContent = file.content
+    }
+
+    /// A draft of a new file, starting from `content`.
+    public init(use: String, kind: RubricFileKind, content: String = "") {
+        self.use = use
+        self.kind = kind
+        name = ""
+        self.content = content
+        startContent = content
+    }
+
+    public var isNew: Bool { original == nil }
+    public var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// True when there is something a Cancel would lose.
+    public var isDirty: Bool {
+        guard let original else { return !trimmedName.isEmpty || content != startContent }
+        return trimmedName != original.name || content != original.content
+    }
+
+    /// What stops a save, in one plain line each (the daemon checks the same).
+    public var problems: [String] {
+        var out: [String] = []
+        let n = trimmedName
+        if n.isEmpty {
+            out.append("Give the \(kind.noun) a name.")
+        } else {
+            if n.count > RubricFiles.maxNameLength { out.append("The name is too long (\(RubricFiles.maxNameLength) characters at most).") }
+            if n.hasPrefix(".") { out.append("The name cannot start with a dot.") }
+            if n.contains("/") || n.contains("\\") { out.append("The name cannot contain a slash.") }
+            if n.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) { out.append("The name cannot contain control characters.") }
+        }
+        if content.utf8.count > kind.maxBytes { out.append("The text is too long (\(kind.maxBytes >> 10) KB at most).") }
+        return out
+    }
+
+    public var canSave: Bool { isDirty && problems.isEmpty }
+
+    /// The file name sent: the name with the original file's extension, or the kind's for a new file.
+    public var fileName: String {
+        let ext = original.map { ($0.file as NSString).pathExtension } ?? kind.ext
+        return trimmedName + "." + ext
+    }
+
+    /// The call that saves the draft: a POST that adds a new file, or a PUT that replaces one (and renames it when
+    /// the name changed).
+    public var request: (method: String, path: String, body: JSON) {
+        guard let original else { return ("POST", RubricFiles.path(use), RubricFiles.createBody(file: fileName, content: content)) }
+        var body: JSON = ["content": content]
+        if trimmedName != original.name { body["file"] = fileName }
+        return ("PUT", RubricFiles.path(use, file: original.file), body)
+    }
+
+    /// After a save: `saved` is what the daemon now holds. The name follows it (a new file may have become
+    /// "<name> 2") unless it was changed while saving; the text is left as typed.
+    public mutating func markSaved(_ saved: RubricFile, sentName: String) {
+        original = saved
+        if trimmedName == sentName { name = saved.name }
+    }
 }
