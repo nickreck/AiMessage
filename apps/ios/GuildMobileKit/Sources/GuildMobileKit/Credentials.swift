@@ -2,12 +2,11 @@ import AgentKit
 import Foundation
 import Security
 
-/// The two secrets the phone keeps. Both live only in the Keychain, never in UserDefaults.
+/// The secrets the phone keeps. They live only in the Keychain, never in UserDefaults.
 public enum SecretKey: String, CaseIterable, Sendable {
-    /// The person's GitHub token, from the device flow or pasted.
-    case githubToken = "github-token"
-    /// The token the Mac handed out at pairing.
-    case deviceToken = "device-token"
+    /// The GitHub App sign-in: the access token, the refresh token and when each expires, as
+    /// one JSON item, so a refresh replaces both tokens at once.
+    case githubTokens = "github-tokens"
 }
 
 /// Where the secrets are kept. The app uses the Keychain; tests use a dictionary.
@@ -61,82 +60,66 @@ public struct KeychainStore: SecretStore {
     }
 }
 
-/// The Mac this phone is paired with: where to find it and the certificate to expect. None of it
-/// is secret, so it is kept in UserDefaults; the device token is kept apart, in the Keychain.
-public struct PairedMac: Codable, Equatable, Sendable {
-    public var hosts: [String]
-    public var port: Int
-    /// The pinned certificate's SHA-256, as 64 lowercase hex characters.
-    public var fingerprint: String
-    public var deviceID: String
-    /// The GitHub account the Mac paired this phone to.
-    public var githubLogin: String
-
-    public init(hosts: [String], port: Int, fingerprint: String, deviceID: String, githubLogin: String) {
-        self.hosts = hosts
-        self.port = port
-        self.fingerprint = fingerprint
-        self.deviceID = deviceID
-        self.githubLogin = githubLogin
-    }
-}
-
-/// A complete pairing: the Mac and the device token it gave this phone.
-public struct Pairing: Equatable, Sendable {
-    public let mac: PairedMac
-    public let deviceToken: String
-}
-
-extension Pairing: SecretRedacting {
-    public var redactedFields: [(String, Any)] { [("mac", mac), ("deviceToken", redacted(deviceToken))] }
-}
-
-/// Reads and writes the GitHub sign-in and the pairing. It holds no secret itself: every read
-/// goes to the store.
+/// Reads and writes the sign-in: the GitHub tokens in the Keychain, and the cloud's address and
+/// the repos added by hand in UserDefaults, as neither is secret. It holds nothing itself: every
+/// read goes to the stores.
 public final class CredentialStore {
     private let secrets: any SecretStore
     private let defaults: UserDefaults
 
-    /// The UserDefaults key of the paired Mac.
-    static let pairedMacKey = "guild.pairedMac"
+    /// The UserDefaults keys.
+    static let cloudURLKey = "guild.cloudURL"
+    static let addedReposKey = "guild.addedRepos"
 
     public init(secrets: any SecretStore, defaults: UserDefaults) {
         self.secrets = secrets
         self.defaults = defaults
     }
 
-    /// The GitHub token, or nil until the person signs in.
-    public var githubToken: String? { nonEmpty(secrets.secret(.githubToken)) }
-
-    public func saveGitHubToken(_ token: String) throws { try secrets.setSecret(token, .githubToken) }
-
-    public func forgetGitHubToken() { secrets.removeSecret(.githubToken) }
-
-    /// The pairing, or nil until the phone pairs (or when half of it is missing).
-    public var pairing: Pairing? {
-        guard let data = defaults.data(forKey: Self.pairedMacKey),
-              let mac = try? JSONDecoder().decode(PairedMac.self, from: data),
-              let token = nonEmpty(secrets.secret(.deviceToken))
+    /// The GitHub tokens, or nil until the person signs in (or when what is stored is unreadable).
+    public var tokens: GitHubTokens? {
+        guard let text = secrets.secret(.githubTokens),
+              let tokens = try? JSONDecoder().decode(GitHubTokens.self, from: Data(text.utf8)),
+              !tokens.accessToken.isEmpty
         else { return nil }
-        return Pairing(mac: mac, deviceToken: token)
+        return tokens
     }
 
-    public func savePairing(_ mac: PairedMac, deviceToken: String) throws {
-        try secrets.setSecret(deviceToken, .deviceToken)
-        defaults.set(try JSONEncoder().encode(mac), forKey: Self.pairedMacKey)
+    public func saveTokens(_ tokens: GitHubTokens) throws {
+        try secrets.setSecret(String(decoding: try JSONEncoder().encode(tokens), as: UTF8.self), .githubTokens)
     }
 
-    public func forgetPairing() {
-        secrets.removeSecret(.deviceToken)
-        defaults.removeObject(forKey: Self.pairedMacKey)
+    /// Forgets the tokens only, as when GitHub ends the sign-in: the cloud's address stays, so
+    /// signing in again needs no retyping.
+    public func forgetTokens() { secrets.removeSecret(.githubTokens) }
+
+    /// The Guild cloud's address, or nil until the person enters one.
+    public var cloudURL: URL? {
+        defaults.string(forKey: Self.cloudURLKey).flatMap(CloudClient.address)
     }
 
-    private func nonEmpty(_ text: String?) -> String? { text?.isEmpty == false ? text : nil }
+    public func saveCloudURL(_ url: URL) { defaults.set(url.absoluteString, forKey: Self.cloudURLKey) }
+
+    /// The repos the person added by hand, beyond those their Macs sync.
+    public var addedRepos: [CloudRepo] {
+        (defaults.stringArray(forKey: Self.addedReposKey) ?? []).compactMap(CloudRepo.init)
+    }
+
+    public func saveAddedRepos(_ repos: [CloudRepo]) {
+        defaults.set(repos.map(\.slug), forKey: Self.addedReposKey)
+    }
+
+    /// Forgets everything: the tokens, the cloud's address and the added repos.
+    public func signOut() {
+        forgetTokens()
+        defaults.removeObject(forKey: Self.cloudURLKey)
+        defaults.removeObject(forKey: Self.addedReposKey)
+    }
 }
 
 extension CredentialStore: SecretRedacting {
-    /// Only whether each part is there; the secrets store's own fields are never shown.
+    /// Whether the tokens are there, never what they are.
     public var redactedFields: [(String, Any)] {
-        [("githubToken", redacted(githubToken ?? "")), ("pairing", pairing as Any)]
+        [("tokens", tokens as Any), ("cloudURL", cloudURL as Any)]
     }
 }

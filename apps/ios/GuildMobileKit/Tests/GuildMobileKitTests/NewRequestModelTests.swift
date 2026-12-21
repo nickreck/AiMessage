@@ -4,107 +4,104 @@ import XCTest
 
 @MainActor
 final class NewRequestModelTests: XCTestCase {
-    private var transport: StubTransport!
-    private var model: NewRequestModel!
+    private var rig: Rig!
+    private var home: HomeModel!
+    private let tools = CloudRepo("octo/tools")!
 
     override func setUp() async throws {
-        transport = StubTransport()
-        transport.answer("GET", "/v1/repos", ["repos": [["name": "shop", "title": "Web shop"], ["name": "api"]]])
-        transport.answer("GET", "/v1/work/policy", ["default": 3])
-        transport.answer("POST", "/v1/work", ["work": ["id": "w9", "title": "New"]])
-        transport.answer("POST", "/v1/sessions", ["id": "s9"])
-        model = NewRequestModel(connection: connection(transport))
-        await model.load()
+        rig = Rig(self)
+        rig.credentials.saveAddedRepos([Samples.docs])
+        home = await rig.loadedHome(machines: [Samples.machine("m1", name: "Studio", repos: [Samples.shop]),
+                                               Samples.machine("m2", name: "Laptop", repos: [Samples.shop, tools])])
     }
 
-    func testTheProjectPickerListsTheMacsProjects() {
-        XCTAssertEqual(model.projects, [.init(name: "shop", title: "Web shop"), .init(name: "api", title: "api")])
-        XCTAssertEqual(model.project, "shop", "the first project is picked")
+    func testItOffersOnlyReposAndMacsOfThePersonsOwn() {
+        let model = NewRequestModel(home: home)
+        XCTAssertEqual(model.repos, [Samples.shop, tools], "an added repo no Mac of theirs syncs is not offered")
+        XCTAssertEqual(model.repo, Samples.shop)
+        XCTAssertEqual(model.machines.map(\.machineID), ["m1", "m2"])
+        XCTAssertEqual(model.machineID, "m1")
+
+        model.repo = tools
+        XCTAssertEqual(model.machines.map(\.machineID), ["m2"])
+        XCTAssertEqual(model.machineID, "m2", "choosing a repo picks one of its Macs")
     }
 
-    func testACommissionNeedsAProjectAndAnObjective() {
-        XCTAssertFalse(model.canStart)
-        model.text = "Add gift cards"
+    func testItStartsInTheRepoAskedForWhenItIsOffered() {
+        XCTAssertEqual(NewRequestModel(home: home, repo: tools).repo, tools)
+        XCTAssertEqual(NewRequestModel(home: home, repo: tools).machineID, "m2")
+        XCTAssertEqual(NewRequestModel(home: home, repo: Samples.docs).repo, Samples.shop)
+    }
+
+    func testStartingSendsWorkCreateToTheChosenMac() async throws {
+        let model = NewRequestModel(home: home)
+        XCTAssertFalse(model.canStart, "it needs words")
+        model.machineID = "m2"
+        model.kind = .errand
+        model.text = "  Tidy the README \n"
         XCTAssertTrue(model.canStart)
-        model.project = ""
-        XCTAssertFalse(model.canStart)
-        model.kind = .errand
-        XCTAssertTrue(model.canStart, "an errand can run outside a project")
-    }
 
-    func testANewCommissionPostsTheObjectiveAtTheDefaultLevel() async throws {
-        model.text = "  Add gift cards "
-        let started = await model.start()
-        XCTAssertEqual(started, .commission("w9"))
-        let post = try XCTUnwrap(transport.posts.first)
-        XCTAssertEqual(post.path, "/v1/work")
-        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(post.body.utf8)) as? JSON)
-        XCTAssertEqual(body.str("repo"), "shop")
-        XCTAssertEqual(body.str("objective"), "Add gift cards")
-        XCTAssertEqual(body.int("autonomy"), 3)
-        XCTAssertFalse(body.bool("confirm_budget"))
-        XCTAssertEqual(model.text, "", "the form clears once it started")
-    }
-
-    func testAnOverBudgetCommissionAsksFirstThenGoesAhead() async throws {
-        let warning = Data(#"{"error":"over budget","budget_warning":"This month's budget is spent."}"#.utf8)
-        transport.fail("POST", "/v1/work", DaemonError.http(409, "over budget", warning))
-        model.text = "Add gift cards"
-        let first = await model.start()
-        XCTAssertNil(first)
-        XCTAssertEqual(model.warning, "This month's budget is spent.")
+        let started = try await unwrap(model.start())
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workCreate(kind: .errand, objective: "Tidy the README")])
+        XCTAssertEqual(rig.cloud.sent.first?.target, "m2")
+        XCTAssertEqual(rig.cloud.sent.first?.repo, Samples.shop)
+        XCTAssertEqual(started.title, "Start an errand on Laptop")
+        XCTAssertEqual(started.status, .pending)
+        XCTAssertEqual(home.sent.first?.id, started.id, "Home follows it")
+        XCTAssertEqual(model.text, "")
         XCTAssertNil(model.error)
-
-        transport.answer("POST", "/v1/work", ["work": ["id": "w9"]])
-        let second = await model.start(confirmed: true)
-        XCTAssertEqual(second, .commission("w9"))
-        XCTAssertNil(model.warning)
-        XCTAssertTrue(transport.posts.last?.body.contains(#""confirm_budget":true"#) ?? false)
     }
 
-    func testANewErrandChecksFirstThenStartsAsAChat() async throws {
-        model.kind = .errand
-        model.text = "Fix the footer"
-        let started = await model.start()
-        XCTAssertEqual(started, .errand("s9"))
-        XCTAssertEqual(transport.posts.map(\.path), ["/v1/sessions/preflight", "/v1/sessions"])
-        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(transport.posts[1].body.utf8)) as? JSON)
-        XCTAssertEqual(body.str("repo"), "shop")
-        XCTAssertEqual(body.str("prompt"), "Fix the footer")
-        XCTAssertEqual(body.str("mode"), "chat")
-        XCTAssertTrue(body.bool("new_branch"))
-        XCTAssertFalse(body.bool("no_repo"))
-        XCTAssertFalse(body.bool("confirm_budget"))
+    func testACommissionIsTheDefault() async throws {
+        let model = NewRequestModel(home: home)
+        model.text = "Add a checkout"
+        _ = try await unwrap(model.start())
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workCreate(kind: .commission, objective: "Add a checkout")])
+        XCTAssertEqual(rig.cloud.sent.first?.target, "m1")
     }
 
-    func testAnErrandThatClashesAsksBeforeStarting() async {
-        transport.answer("POST", "/v1/sessions/preflight", ["conflicts": ["Another errand is changing the footer"], "budget_warning": "Close to the budget."])
-        model.kind = .errand
-        model.text = "Fix the footer"
-        let first = await model.start()
-        XCTAssertNil(first)
-        XCTAssertEqual(model.warning, "Another errand is changing the footer\nClose to the budget.")
-        XCTAssertEqual(transport.posts.map(\.path), ["/v1/sessions/preflight"])
-
-        let second = await model.start(confirmed: true)
-        XCTAssertEqual(second, .errand("s9"))
-        XCTAssertEqual(transport.posts.map(\.path), ["/v1/sessions/preflight", "/v1/sessions"], "a confirmed errand skips the check")
-        XCTAssertTrue(transport.posts.last?.body.contains(#""confirm_budget":true"#) ?? false)
+    func testAMacThatDoesNotSyncTheRepoCannotBeChosen() {
+        let model = NewRequestModel(home: home)
+        model.text = "Add a checkout"
+        model.machineID = "someone-elses"
+        XCTAssertFalse(model.canStart)
+        model.repo = tools
+        model.machineID = "m1"
+        XCTAssertFalse(model.canStart, "m1 does not sync octo/tools")
     }
 
-    func testAnErrandOutsideAProjectSaysSo() {
-        model.project = ""
-        XCTAssertEqual(model.errandRequest(false).str("repo"), "")
-        XCTAssertTrue(model.errandRequest(false).bool("no_repo"))
+    func testADoubleTapStartsOnce() async {
+        let model = NewRequestModel(home: home)
+        model.text = "Add a checkout"
+        rig.cloud.holdSends()
+        let first = Task { await model.start() }
+        await eventually("the first tap reaches the cloud") { self.rig.cloud.sent.count == 1 }
+        XCTAssertFalse(model.canStart, "Start waits for the first")
+        let second = await model.start()
+        XCTAssertNil(second)
+        rig.cloud.releaseSends()
+        _ = await first.value
+        XCTAssertEqual(rig.cloud.sent.count, 1)
     }
 
-    func testAFailureIsShown() async {
-        transport.fail("POST", "/v1/work", DaemonError.http(400, "unknown project", Data()))
-        model.text = "Add gift cards"
+    func testARefusalSaysWhy() async {
+        rig.cloud.failNextSend(CloudError.machineRefused("That Mac does not sync octo/shop."))
+        let model = NewRequestModel(home: home)
+        model.text = "Add a checkout"
         let started = await model.start()
         XCTAssertNil(started)
-        XCTAssertEqual(model.error, "unknown project")
-        XCTAssertEqual(model.text, "Add gift cards", "the objective is kept to try again")
+        XCTAssertEqual(model.error, "That Mac does not sync octo/shop.")
+        XCTAssertEqual(model.text, "Add a checkout", "the words stay for another try")
         XCTAssertFalse(model.busy)
+    }
+
+    func testWithoutMacsThereIsNothingToStart() async {
+        let rig = Rig(self)
+        let home = await rig.loadedHome(machines: [])
+        let model = NewRequestModel(home: home)
+        model.text = "Add a checkout"
+        XCTAssertEqual(model.repos, [])
+        XCTAssertNil(model.repo)
+        XCTAssertFalse(model.canStart)
     }
 }

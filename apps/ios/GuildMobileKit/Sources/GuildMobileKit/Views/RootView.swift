@@ -1,8 +1,8 @@
 import Network
 import SwiftUI
 
-/// The whole app: sign in, pair, or the Mac's work. It reconnects when the app comes back to the
-/// foreground and when the network changes, and offers to pair with a guild://pair link opened from outside.
+/// The whole app: sign in, or the repos' work. It reconnects when the app comes back to the
+/// foreground and when the network changes.
 public struct RootView: View {
     let app: GuildApp
     @Environment(\.scenePhase) private var scenePhase
@@ -13,11 +13,9 @@ public struct RootView: View {
         Group {
             switch app.screen {
             case .signIn(let model): SignInView(model: model)
-            case .pair(let model): PairView(model: model)
             case .home(let home): HomeView(app: app, home: home)
             }
         }
-        .onOpenURL { app.open($0) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await app.resume() } }
         }
@@ -31,7 +29,7 @@ public struct RootView: View {
     }
 }
 
-/// The phone's network paths as they change: Wi-Fi to cellular, joining Tailscale, and so on.
+/// The phone's network paths as they change: Wi-Fi to cellular, and so on.
 enum NetworkChanges {
     static func stream() -> AsyncStream<Void> {
         AsyncStream { continuation in
@@ -43,7 +41,7 @@ enum NetworkChanges {
     }
 }
 
-/// How the link to the Mac is doing, over the top of Home; nothing while all is well.
+/// How the link to the cloud is doing, over the top of Home; nothing while all is well.
 struct ConnectionBanner: View {
     let state: ConnectionState
 

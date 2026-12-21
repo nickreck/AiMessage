@@ -4,112 +4,139 @@ import XCTest
 
 @MainActor
 final class CommissionModelTests: XCTestCase {
-    private var transport: StubTransport!
+    private var rig: Rig!
+    private var home: HomeModel!
     private var model: CommissionModel!
 
-    static let question: JSON = [
-        "id": 7, "kind": "owner_question", "body": "Which payment provider?",
-        "data": ["questions": [["question": "Which provider?", "options": [["label": "Stripe"], ["label": "Adyen"]]]]],
-    ]
-    static let approval: JSON = ["id": 8, "kind": "approval_request", "title": "Plan v2", "data": ["kind": "plan", "version": 2]]
-    static let budget: JSON = ["id": 9, "kind": "approval_request", "data": ["kind": "budget", "version": 2]]
-    static let progress: JSON = ["id": 3, "kind": "progress", "body": "Started the checkout piece"]
-
-    static func page(phase: String = "awaiting_approval", open: [JSON] = [question, approval, budget]) -> JSON {
-        ["work": ["id": "w1", "title": "Checkout", "phase": phase, "plan_version": 2],
-         "plan": ["version": 1, "body": "# Old plan", "state": "approved"],
-         "proposed_plan": ["version": 2, "body": "# New plan", "state": "proposed"],
-         "open_items": open + [["id": 10, "kind": "consult", "body": "for the master"]], "needs_you": open.count]
+    static func checkout(seq: Int64 = 1, phase: String = "awaiting_approval", status: String = "open") -> RawRecord {
+        Samples.work("w1", seq: seq, title: "Checkout", phase: phase, status: status,
+                     questions: [Samples.question(entry: 7, "Which provider?", options: ["Stripe", "Adyen"]),
+                                 Samples.question(entry: 7, "Which currency?", options: ["EUR", "USD"]),
+                                 Samples.question(entry: 9, "Anything else?")],
+                     plan: 2,
+                     entries: [["id": 3, "kind": "progress", "title": "Planned", "body": "Three pieces"],
+                               ["id": 4, "kind": "owner_question", "body": "Which provider?"]])
     }
 
     override func setUp() async throws {
-        transport = StubTransport()
-        transport.answer("GET", "/v1/work/w1", Self.page())
-        transport.answer("GET", "/v1/work/w1/entries", ["entries": [Self.progress], "last": 3])
-        model = CommissionModel(id: "w1", connection: connection(transport))
-        await model.load()
+        rig = Rig(self)
+        home = await rig.loadedHome(records: [Self.checkout()])
+        model = CommissionModel(repo: Samples.shop, id: "w1", home: home)
     }
 
-    func testItShowsThePlanWaitingForApprovalAndWhatWaitsOnThePerson() {
-        XCTAssertNil(model.error)
-        XCTAssertEqual(model.plan?.body, "# New plan")
-        XCTAssertEqual(model.waiting.map(\.id), [7, 8, 9], "the master's own items are left out")
-        XCTAssertEqual(model.waiting.map(CommissionModel.decision), [.answer, .approvePlan, .onMac])
-        XCTAssertEqual(model.activity.map(\.headline).count, 1)
-        XCTAssertEqual(transport.requests.map(\.path), ["/v1/work/w1", "/v1/work/w1/entries?after=0&limit=200"])
+    func testItShowsThePlanWaitingAndTheQuestionsByEntry() {
+        XCTAssertEqual(model.work?.title, "Checkout")
+        XCTAssertEqual(model.planWaiting?.version, 2)
+        XCTAssertEqual(model.questions.map(\.entry), [7, 9])
+        XCTAssertEqual(model.questions[0].parts.map(\.text), ["Which provider?", "Which currency?"])
+        XCTAssertEqual(model.questions[0].context, "For checkout")
+        XCTAssertFalse(model.questions[0].isFreeText)
+        XCTAssertTrue(model.questions[1].isFreeText)
+        XCTAssertEqual(model.activity.map(\.id), [4, 3], "newest first")
+        XCTAssertFalse(model.isReadOnly)
     }
 
-    func testTheLedgerIsFetchedFromWhereItLeftOff() async {
-        await model.load()
-        XCTAssertEqual(transport.requests.last?.path, "/v1/work/w1/entries?after=3&limit=200")
-        XCTAssertEqual(model.feed.entries.count, 1, "an entry fetched twice is held once")
+    func testAClosedCommissionWaitsOnNobody() async throws {
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.record(Self.checkout(seq: 2, phase: "cancelled").record))
+        await eventually("cancelled") { self.model.isReadOnly }
+        XCTAssertTrue(model.questions.isEmpty)
+        XCTAssertNil(model.planWaiting)
     }
 
-    func testAClosedCommissionWaitsOnNobody() async {
-        transport.answer("GET", "/v1/work/w1", Self.page(phase: "cancelled"))
-        await model.load()
-        XCTAssertTrue(model.waiting.isEmpty)
+    func testAMissingCommissionIsReadOnly() {
+        let gone = CommissionModel(repo: Samples.shop, id: "nope", home: home)
+        XCTAssertNil(gone.work)
+        XCTAssertTrue(gone.isReadOnly)
+        XCTAssertTrue(gone.questions.isEmpty)
     }
 
-    func testAnsweringWithAnOptionPostsTheAnswerKeyedByQuestion() async throws {
-        let entry = try XCTUnwrap(model.waiting.first)
-        var choices = ChatAnswers()
-        choices.pick(entry.questions[0], "Stripe")
-        let done = await model.answer(entry, choices: choices)
+    func testAnsweringWithOptionsSendsTheAnswersKeyedByQuestion() async throws {
+        let incomplete = await model.answer(model.questions[0], choices: ["Which provider?": "Stripe", "Which currency?": " "])
+        XCTAssertFalse(incomplete)
+        XCTAssertTrue(rig.cloud.sent.isEmpty, "every part needs an answer")
+
+        let done = await model.answer(model.questions[0], choices: ["Which provider?": "Stripe", "Which currency?": " EUR "])
         XCTAssertTrue(done)
-        XCTAssertEqual(transport.posts, [.init(method: "POST", path: "/v1/work/w1/answer",
-                                               body: #"{"answers":{"Which provider?":"Stripe"},"entry":7}"#)])
+        let sent = try XCTUnwrap(rig.cloud.sent.first)
+        XCTAssertEqual(sent.action, .workAnswer(entry: 7, answers: ["Which provider?": "Stripe", "Which currency?": "EUR"]))
+        XCTAssertEqual(sent.target, "w1")
+        XCTAssertEqual(sent.repo, Samples.shop)
+        XCTAssertFalse(sent.idemKey.isEmpty)
+        XCTAssertEqual(model.lastCommand?.title, "Answer a question on Checkout")
+        XCTAssertEqual(model.lastCommand?.statusText, "Waiting for the Mac that runs it…")
     }
 
-    func testAnsweringInOwnWordsPostsTheText() async throws {
-        let entry = try XCTUnwrap(model.waiting.first)
-        let empty = await model.answer(entry, text: "  \n")
+    func testAnsweringInOwnWordsSendsTheText() async {
+        let empty = await model.answer(model.questions[1], text: " \n ")
         XCTAssertFalse(empty)
-        XCTAssertTrue(transport.posts.isEmpty, "an empty answer is not sent")
-        await model.answer(entry, text: "  Use whichever is cheaper ")
-        XCTAssertEqual(transport.posts, [.init(method: "POST", path: "/v1/work/w1/answer",
-                                               body: #"{"entry":7,"text":"Use whichever is cheaper"}"#)])
+        await model.answer(model.questions[1], text: "  Use whichever is cheaper ")
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workAnswer(entry: 9, text: "Use whichever is cheaper")])
     }
 
-    func testLeavingTheChoiceToTheMasterPostsYouDecide() async throws {
-        await model.leaveToMaster(try XCTUnwrap(model.waiting.first))
-        XCTAssertEqual(transport.posts, [.init(method: "POST", path: "/v1/work/w1/answer", body: #"{"entry":7,"you_decide":true}"#)])
+    func testLeavingTheChoiceToTheMasterSendsYouDecide() async {
+        await model.leaveToMaster(model.questions[0])
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workAnswer(entry: 7, youDecide: true)])
     }
 
-    func testApprovingPostsThePlanVersion() async {
-        transport.answer("POST", "/v1/work/w1/approve", Self.page(phase: "ready", open: []))
-        let done = await model.approve(model.waiting[1])
-        XCTAssertTrue(done)
-        XCTAssertEqual(transport.posts, [.init(method: "POST", path: "/v1/work/w1/approve", body: #"{"version":2}"#)])
-        XCTAssertTrue(model.waiting.isEmpty, "the page the Mac answers with replaces the old one")
+    func testApprovingAndSendingBackNameThePlanVersion() async throws {
+        let plan = try XCTUnwrap(model.planWaiting)
+        let noReason = await model.reject(plan, reason: " \n ")
+        XCTAssertFalse(noReason)
+        XCTAssertTrue(rig.cloud.sent.isEmpty, "sending back needs a reason")
+        await model.reject(plan, reason: " Keep the old checkout \n")
+        await model.approve(plan)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workReject(version: 2, reason: "Keep the old checkout"),
+                                                     .workApprove(version: 2)])
+        XCTAssertNotEqual(rig.cloud.sent[0].idemKey, rig.cloud.sent[1].idemKey, "two actions are two commands")
     }
 
-    func testRejectingPostsTheVersionAndTheReason() async {
-        await model.reject(model.waiting[1], reason: " Keep the old checkout \n")
-        XCTAssertEqual(transport.posts, [.init(method: "POST", path: "/v1/work/w1/reject",
-                                               body: #"{"reason":"Keep the old checkout","version":2}"#)])
+    func testMessagingTheMasterSendsTheText() async {
+        let empty = await model.message("  ")
+        XCTAssertFalse(empty)
+        await model.message(" Please hurry ")
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workMessage(text: "Please hurry")])
+        XCTAssertEqual(model.lastCommand?.title, "Message the master of Checkout")
     }
 
-    func testSendingBackNeedsAReason() async {
-        let done = await model.reject(model.waiting[1], reason: " \n ")
-        XCTAssertFalse(done)
-        XCTAssertTrue(transport.posts.isEmpty, "an empty reason is not sent")
+    func testADoubleTapSendsOneCommand() async throws {
+        let plan = try XCTUnwrap(model.planWaiting)
+        rig.cloud.holdSends()
+        let first = Task { await self.model.approve(plan) }
+        let second = Task { await self.model.approve(plan) }
+        await eventually("both taps reach the cloud") { self.rig.cloud.sent.count == 2 }
+        rig.cloud.releaseSends()
+        _ = await (first.value, second.value)
+
+        XCTAssertEqual(rig.cloud.sent[0].idemKey, rig.cloud.sent[1].idemKey, "the second tap reuses the key")
+        XCTAssertEqual(home.sent.count, 1, "the cloud keeps one command, and so does the list")
     }
 
-    func testAFailedActionSaysWhyAndReportsFailure() async {
-        transport.fail("POST", "/v1/work/w1/approve", DaemonError.http(409, "this plan was already approved", Data()))
-        let done = await model.approve(model.waiting[1])
-        XCTAssertFalse(done)
-        XCTAssertEqual(model.error, "this plan was already approved")
+    func testARetryAfterALostAnswerReusesTheKeyButOneAfterTheResultDoesNot() async throws {
+        let plan = try XCTUnwrap(model.planWaiting)
+        rig.cloud.failNextSend(CloudError.unreachable("offline"))
+        let lost = await model.approve(plan)
+        XCTAssertFalse(lost)
+        XCTAssertEqual(model.error, "Can't reach Guild cloud.")
+        await model.approve(plan)
+        XCTAssertNil(model.error)
+        XCTAssertEqual(rig.cloud.sent[0].idemKey, rig.cloud.sent[1].idemKey, "the cloud may have the first one")
+
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.commandResult(rig.cloud.finish(try XCTUnwrap(model.lastCommand).id, .done)))
+        await eventually("done") { self.model.lastCommand?.status == .done }
+        await model.approve(plan)
+        XCTAssertNotEqual(rig.cloud.sent[2].idemKey, rig.cloud.sent[1].idemKey, "a finished command is not sent again")
+    }
+
+    func testARefusedCommandSaysWhyAndTheNextTryIsANewOne() async throws {
+        let plan = try XCTUnwrap(model.planWaiting)
+        rig.cloud.failNextSend(CloudError.noRepoAccess("needs push"))
+        let refused = await model.approve(plan)
+        XCTAssertFalse(refused)
+        XCTAssertEqual(model.error, "Your GitHub account can't do this in that repo.")
         XCTAssertFalse(model.acting)
-    }
-
-    func testOnlyItsOwnWorkEventsReloadIt() async {
-        let before = transport.requests.count
-        model.receive(MacEvent(Events.event("work", ["id": "other"]))!)
-        XCTAssertNil(model.reloader.running)
-        model.receive(MacEvent(Events.event("work", ["id": "w1"]))!)
-        await model.reloader.running?.value
-        XCTAssertEqual(transport.requests.count, before + 2)
+        await model.approve(plan)
+        XCTAssertNotEqual(rig.cloud.sent[0].idemKey, rig.cloud.sent[1].idemKey)
     }
 }

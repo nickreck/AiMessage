@@ -3,105 +3,247 @@ import Foundation
 import XCTest
 @testable import GuildMobileKit
 
-/// A daemon that answers from a table and records every request. Its event streams are scripted:
-/// each events() call takes the next script, and once they run out a stream stays open, like a
-/// live connection, until the caller lets go of it.
-final class StubTransport: DaemonTransport, @unchecked Sendable {
-    struct Request: Equatable, CustomStringConvertible {
-        let method: String
-        let path: String
-        /// The body as sorted-keys JSON text; empty without a body.
-        let body: String
-
-        var description: String { "\(method) \(path) \(body)" }
+/// A Guild cloud that answers from tables and records every call, with the access token it was
+/// signed with. Calls signed with a refused token fail as GitHub's refusal does. Each feed stays
+/// open until the test ends it; the test sends events down it.
+final class StubCloud: @unchecked Sendable {
+    struct Sent: Equatable {
+        let action: CloudAction
+        let target: String
+        let repo: CloudRepo
+        let idemKey: String
+        let token: String
     }
 
-    /// One scripted stream: its events, then whether it ends.
-    struct Script {
-        var events: [Data]
-        var ends = true
+    struct Feed {
+        let repo: CloudRepo
+        let after: String
+        let token: String
+        let continuation: AsyncStream<CloudFeedEvent>.Continuation
     }
 
     private let lock = NSLock()
-    private var answers: [String: Result<Data, Error>] = [:]
-    private var log: [Request] = []
-    private var scripts: [Script] = []
-    private var opened = 0
+    private var refused: Set<String> = []
+    private var machineAnswer: Result<[CloudMachine], Error> = .success([])
+    private var stored: [CloudRepo: [RawRecord]] = [:]
+    private var recordErrors: [CloudRepo: Error] = [:]
+    private var commands: [String: CloudCommand] = [:]
+    private var sendErrors: [Error] = []
+    private var lookupError: Error?
+    private var sendGate: [CheckedContinuation<Void, Never>]?
+    private var log: [String] = []
+    private var sentLog: [Sent] = []
+    private var feedLog: [Feed] = []
+    private var made: [String] = []
 
-    init(scripts: [Script] = []) { self.scripts = scripts }
-
-    /// Answers method path (without its query) with json, or with error.
-    func answer(_ method: String, _ path: String, _ json: Any) {
-        let data = try! JSONSerialization.data(withJSONObject: json)
-        lock.withLock { answers["\(method) \(path)"] = .success(data) }
-    }
-
-    func fail(_ method: String, _ path: String, _ error: Error) {
-        lock.withLock { answers["\(method) \(path)"] = .failure(error) }
-    }
-
-    var requests: [Request] { lock.withLock { log } }
-    var streamsOpened: Int { lock.withLock { opened } }
-
-    /// The requests other than GETs: what the phone asked the Mac to do.
-    var posts: [Request] { requests.filter { $0.method != "GET" } }
-
-    func call(_ method: String, _ path: String, _ body: Any?) async throws -> Data {
-        let text = body.map { String(decoding: try! JSONSerialization.data(withJSONObject: $0, options: .sortedKeys), as: UTF8.self) } ?? ""
-        let route = path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path
-        let answer = lock.withLock {
-            log.append(Request(method: method, path: path, body: text))
-            return answers["\(method) \(route)"]
-        }
-        return try (answer ?? .success(Data("{}".utf8))).get()
-    }
-
-    func events() -> AsyncStream<Data> {
-        let script = lock.withLock {
-            opened += 1
-            return scripts.isEmpty ? Script(events: [], ends: false) : scripts.removeFirst()
-        }
-        return AsyncStream { continuation in
-            script.events.forEach { continuation.yield($0) }
-            if script.ends { continuation.finish() }
+    /// Makes clients of this cloud, as the app's ClientMaker does.
+    var makeClient: ClientMaker {
+        { [self] _, token in
+            lock.withLock { made.append(token) }
+            return Client(cloud: self, token: token)
         }
     }
-}
 
-/// Events as the daemon and RemoteDaemonClient send them.
-enum Events {
-    static func event(_ type: String, _ data: JSON = [:]) -> Data {
-        try! JSONSerialization.data(withJSONObject: ["type": type, "data": data])
+    // MARK: Setting it up
+
+    /// Fails every call signed with token as GitHub's refusal does.
+    func refuse(_ token: String) { lock.withLock { _ = refused.insert(token) } }
+
+    func answerMachines(_ machines: [CloudMachine]) { lock.withLock { machineAnswer = .success(machines) } }
+    func failMachines(_ error: Error) { lock.withLock { machineAnswer = .failure(error) } }
+
+    /// Adds records to repo, as Macs wrote them.
+    func store(_ records: [RawRecord], in repo: CloudRepo) { lock.withLock { stored[repo, default: []] += records } }
+    func failRecords(in repo: CloudRepo, _ error: Error) { lock.withLock { recordErrors[repo] = error } }
+
+    /// Every command lookup fails with error, until it is set to nil.
+    func failLookups(_ error: Error?) { lock.withLock { lookupError = error } }
+
+    /// The next send fails with error.
+    func failNextSend(_ error: Error) { lock.withLock { sendErrors.append(error) } }
+
+    /// Holds every send that arrives until releaseSends.
+    func holdSends() { lock.withLock { sendGate = [] } }
+
+    func releaseSends() {
+        let waiting = lock.withLock {
+            defer { sendGate = nil }
+            return sendGate ?? []
+        }
+        waiting.forEach { $0.resume() }
     }
 
-    static let hello = event("hello")
-    static let disconnected = event("_disconnected")
-    static let githubUnreachable = Data(#"{"error":"github_unreachable","type":"_remote_error"}"#.utf8)
-
-    static func refused(_ part: RemoteAuthPart) -> Data {
-        Data(#"{"error":"unauthorized","part":"\#(part.rawValue)","type":"_remote_error"}"#.utf8)
+    /// Gives command id its result, as its Mac does, and returns it as the feed sends it.
+    @discardableResult
+    func finish(_ id: String, _ status: CloudCommandStatus, message: String = "") -> CloudCommand {
+        lock.withLock {
+            let old = commands[id]!
+            let done = Samples.command(id: old.id, target: old.targetID, action: old.request!, status: status, message: message)
+            commands[id] = done
+            return done
+        }
     }
-}
 
-/// Records each wait between reconnects and returns at once; the wait numbered stopAt throws,
-/// which ends the event loop.
-final class WaitRecorder: @unchecked Sendable {
-    private let lock = NSLock()
-    private var log: [Duration] = []
-    private let stopAt: Int
+    // MARK: What happened
 
-    init(stopAt: Int = .max) { self.stopAt = stopAt }
+    /// Every call, as "<name> <token>" (and the repo, for repo calls).
+    var calls: [String] { lock.withLock { log } }
+    var sent: [Sent] { lock.withLock { sentLog } }
+    var feeds: [Feed] { lock.withLock { feedLog } }
+    /// The tokens clients were made with, in order.
+    var clientTokens: [String] { lock.withLock { made } }
 
-    var waits: [Duration] { lock.withLock { log } }
+    /// The newest feed opened for repo.
+    func feed(_ repo: CloudRepo) -> Feed? { feeds.last { $0.repo == repo } }
 
-    var wait: Wait {
-        { duration in
-            let count = self.lock.withLock {
-                self.log.append(duration)
-                return self.log.count
+    // MARK: The client
+
+    struct Client: CloudAPI {
+        let cloud: StubCloud
+        let token: String
+
+        func machines() async throws -> [CloudMachine] {
+            try cloud.signed("machines", token).get()
+            return try cloud.lock.withLock { cloud.machineAnswer }.get()
+        }
+
+        func records(_ repo: CloudRepo, after: Int64, limit: Int) async throws -> CloudRecordPage {
+            try cloud.signed("records \(repo) after=\(after) limit=\(limit)", token).get()
+            return try cloud.lock.withLock {
+                if let error = cloud.recordErrors[repo] { throw error }
+                let page = (cloud.stored[repo] ?? []).filter { $0.seq > after }.sorted { $0.seq < $1.seq }.prefix(limit)
+                return Samples.decode(["records": page.map(\.json), "next": page.last?.seq ?? after])
             }
-            if count >= self.stopAt { throw CancellationError() }
         }
+
+        func send(_ action: CloudAction, to target: String, in repo: CloudRepo, idemKey: String) async throws -> CloudCommand {
+            try cloud.signed("send \(repo)", token).get()
+            await cloud.waitAtGate(Sent(action: action, target: target, repo: repo, idemKey: idemKey, token: token))
+            return try cloud.lock.withLock {
+                if !cloud.sendErrors.isEmpty { throw cloud.sendErrors.removeFirst() }
+                // The same key returns the command already made, as the cloud does.
+                let id = "cmd-\(idemKey)"
+                if let known = cloud.commands[id] { return known }
+                let command = Samples.command(id: id, target: target, action: action)
+                cloud.commands[id] = command
+                return command
+            }
+        }
+
+        func command(_ id: String, in repo: CloudRepo) async throws -> CloudCommand {
+            try cloud.signed("command \(id)", token).get()
+            return try cloud.lock.withLock {
+                if let error = cloud.lookupError { throw error }
+                guard let command = cloud.commands[id] else { throw CloudError.notFound("") }
+                return command
+            }
+        }
+
+        func feed(_ repo: CloudRepo, machineID: String, after lastEventID: String) -> AsyncStream<CloudFeedEvent> {
+            let refused = cloud.lock.withLock {
+                cloud.log.append("feed \(repo) after=\(lastEventID) \(token)")
+                return cloud.refused.contains(token)
+            }
+            return AsyncStream { continuation in
+                if refused {
+                    continuation.yield(.ended(.signInAgain))
+                    continuation.finish()
+                    return
+                }
+                cloud.lock.withLock {
+                    cloud.feedLog.append(Feed(repo: repo, after: lastEventID, token: token, continuation: continuation))
+                }
+            }
+        }
+    }
+
+    /// Logs a call and says whether its token is refused.
+    private func signed(_ call: String, _ token: String) -> Result<Void, Error> {
+        lock.withLock {
+            log.append("\(call) \(token)")
+            return refused.contains(token) ? .failure(CloudError.signInAgain) : .success(())
+        }
+    }
+
+    private func waitAtGate(_ sent: Sent) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let held = lock.withLock {
+                sentLog.append(sent)
+                guard sendGate != nil else { return false }
+                sendGate!.append(continuation)
+                return true
+            }
+            if !held { continuation.resume() }
+        }
+    }
+
+    /// Ends every feed, so no task is left reading one.
+    func endFeeds() { feeds.forEach { $0.continuation.finish() } }
+}
+
+/// GitHub's device flow: a fixed code, then whatever the test resolves; refreshes answer from a
+/// script, and can be held until the test lets them go.
+final class StubAuth: GitHubAuth, @unchecked Sendable {
+    static let code = GitHubDeviceCode(deviceCode: "device-secret", userCode: "WDJB-MJHT",
+                                       verificationURI: URL(string: "https://github.com/login/device")!,
+                                       expiresIn: 900, interval: 5)
+
+    private let lock = NSLock()
+    private var pending: CheckedContinuation<GitHubTokens, Error>?
+    private var early: Result<GitHubTokens, Error>?
+    private var refreshAnswer: Result<GitHubTokens, Error> = .success(Samples.freshTokens)
+    private var refreshLog: [String] = []
+    private var refreshGate: [CheckedContinuation<Void, Never>]?
+
+    func start() async throws -> GitHubDeviceCode { Self.code }
+
+    func tokens(for code: GitHubDeviceCode) async throws -> GitHubTokens {
+        try await withCheckedThrowingContinuation { continuation in
+            let ready: Result<GitHubTokens, Error>? = lock.withLock {
+                if let early { return early }
+                pending = continuation
+                return nil
+            }
+            if let ready { continuation.resume(with: ready) }
+        }
+    }
+
+    /// Ends the wait for approval with tokens or an error.
+    func resolve(_ result: Result<GitHubTokens, Error>) {
+        let waiting: CheckedContinuation<GitHubTokens, Error>? = lock.withLock {
+            defer { pending = nil }
+            if pending == nil { early = result }
+            return pending
+        }
+        waiting?.resume(with: result)
+    }
+
+    func refresh(_ refreshToken: String) async throws -> GitHubTokens {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let held = lock.withLock {
+                refreshLog.append(refreshToken)
+                guard refreshGate != nil else { return false }
+                refreshGate!.append(continuation)
+                return true
+            }
+            if !held { continuation.resume() }
+        }
+        return try lock.withLock { refreshAnswer }.get()
+    }
+
+    func answerRefresh(_ result: Result<GitHubTokens, Error>) { lock.withLock { refreshAnswer = result } }
+
+    /// The refresh tokens refreshes were asked with.
+    var refreshes: [String] { lock.withLock { refreshLog } }
+
+    func holdRefreshes() { lock.withLock { refreshGate = [] } }
+
+    func releaseRefreshes() {
+        let waiting = lock.withLock {
+            defer { refreshGate = nil }
+            return refreshGate ?? []
+        }
+        waiting.forEach { $0.resume() }
     }
 }
 
@@ -114,37 +256,86 @@ final class MemorySecrets: SecretStore {
     func removeSecret(_ key: SecretKey) { values[key] = nil }
 }
 
-/// GitHub's device flow, answering with a fixed code and then whatever the test resolves.
-final class StubDeviceFlow: DeviceSignIn, @unchecked Sendable {
-    static let code = GitHubDeviceCode(deviceCode: "device-secret", userCode: "WDJB-MJHT",
-                                       verificationURI: URL(string: "https://github.com/login/device")!,
-                                       expiresIn: 900, interval: 5)
+/// A record as the cloud sends it: its JSON, which the records pages are made of, and its
+/// decoded form, which the feed carries.
+struct RawRecord: @unchecked Sendable {
+    let json: [String: Any]
 
-    private let lock = NSLock()
-    private var pending: CheckedContinuation<String, Error>?
-    private var early: Result<String, Error>?
+    var record: CloudRecord { Samples.decode(json) }
+    var seq: Int64 { json["seq"] as! Int64 }
+}
 
-    func start() async throws -> GitHubDeviceCode { Self.code }
+/// Wire values as the cloud sends them, decoded the way the app decodes them.
+enum Samples {
+    static let cloudURL = URL(string: "https://d111111abcdef8.cloudfront.net")!
+    static let tokens = GitHubTokens(accessToken: "ghu_old", refreshToken: "ghr_old")
+    static let freshTokens = GitHubTokens(accessToken: "ghu_new", refreshToken: "ghr_new")
+    static let shop = CloudRepo("octo/shop")!
+    static let docs = CloudRepo("octo/docs")!
 
-    func token(for code: GitHubDeviceCode) async throws -> String {
-        try await withCheckedThrowingContinuation { continuation in
-            let ready: Result<String, Error>? = lock.withLock {
-                if let early { return early }
-                pending = continuation
-                return nil
-            }
-            if let ready { continuation.resume(with: ready) }
-        }
+    static func decode<T: Decodable>(_ json: Any) -> T {
+        try! JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
-    /// Ends the wait for approval with a token or an error.
-    func resolve(_ result: Result<String, Error>) {
-        let waiting: CheckedContinuation<String, Error>? = lock.withLock {
-            defer { pending = nil }
-            if pending == nil { early = result }
-            return pending
+    static func machine(_ id: String, name: String, repos: [CloudRepo]) -> CloudMachine {
+        decode(["machine_id": id, "name": name, "repos": repos.map(\.slug)])
+    }
+
+    static func record(_ kind: String, _ id: String, seq: Int64, body: [String: Any]?, login: String = "alice") -> RawRecord {
+        var json: [String: Any] = ["kind": kind, "id": id, "machine_id": "m-\(login)", "login": login,
+                                   "version": seq, "seq": seq, "deleted": body == nil]
+        json["body"] = body ?? NSNull()
+        return RawRecord(json: json)
+    }
+
+    static func question(entry: Int64, _ text: String, options: [String] = []) -> [String: Any] {
+        ["entry": entry, "text": text, "context": "For checkout", "options": options, "class": "product"]
+    }
+
+    static func work(_ id: String, seq: Int64, title: String = "Checkout", phase: String = "implementing",
+                     status: String = "open", questions: [[String: Any]] = [], plan: Int? = nil,
+                     entries: [[String: Any]] = [], updated: String = "2026-12-21T10:00:00Z", login: String = "alice") -> RawRecord {
+        var body: [String: Any] = ["id": id, "title": title, "objective": "Build it", "repo_slug": "octo/shop",
+                                   "kind": "commission", "phase": phase, "status": status, "spend_usd": 1.5,
+                                   "autonomy": 1, "questions": questions, "entries": entries, "updated_at": updated]
+        body["plan"] = plan.map { ["version": $0, "body": "# Plan v\($0)"] } ?? NSNull()
+        return record("work", id, seq: seq, body: body, login: login)
+    }
+
+    static func session(_ id: String, seq: Int64, name: String = "Fix the footer", status: String = "working",
+                        workID: String = "", updated: String = "2026-12-21T10:00:00Z") -> RawRecord {
+        record("session", id, seq: seq, body: ["id": id, "name": name, "status": status, "agent": "claude",
+                                               "model": "sonnet", "work_id": workID, "updated_at": updated])
+    }
+
+    static func chat(_ session: String, _ index: Int, seq: Int64, role: String = "assistant",
+                     parts: [[String: Any]]) -> RawRecord {
+        record("chat", "\(session)/\(index)", seq: seq,
+               body: ["session_id": session, "index": index, "role": role, "at": "2026-12-21T10:00:00Z", "parts": parts])
+    }
+
+    static func command(id: String, target: String, action: CloudAction, status: CloudCommandStatus = .pending,
+                        message: String = "") -> CloudCommand {
+        decode(["id": id, "kind": action.targetKind, "target_id": target, "action": action.name, "args": args(action),
+                "login": "octocat", "status": status.rawValue, "message": message])
+    }
+
+    /// An action's arguments as the cloud stores them.
+    static func args(_ action: CloudAction) -> [String: Any] {
+        switch action {
+        case let .workAnswer(entry, answers, text, youDecide):
+            return ["entry": entry, "answers": answers, "text": text, "you_decide": youDecide]
+        case let .workApprove(version, reason), let .workReject(version, reason):
+            return ["version": version, "reason": reason]
+        case let .workMessage(text), let .chatSend(text):
+            return ["text": text]
+        case let .chatPermission(id, allow):
+            return ["id": id, "allow": allow]
+        case let .todoUpdate(title, done, notes):
+            return ["title": title as Any, "done": done as Any, "notes": notes as Any].compactMapValues { $0 }
+        case let .workCreate(kind, objective, title):
+            return ["kind": kind.rawValue, "objective": objective, "title": title]
         }
-        waiting?.resume(with: result)
     }
 }
 
@@ -172,36 +363,66 @@ func eventually(_ what: String, timeout: Duration = .seconds(15), _ condition: (
     }
 }
 
-let samplePairingLink = "guild://pair?v=1&code=PAIRCODE123&fp=\(String(repeating: "ab", count: 32))&port=7787&h=mac.local,100.64.0.2"
-
-/// A connection over transport whose events loop never runs unless the test starts it.
+/// The phone's pieces over a stub cloud and a stub GitHub, signed in unless asked not to be.
+/// Everything it starts ends with the test.
 @MainActor
-func connection(_ transport: StubTransport, wait: WaitRecorder = WaitRecorder()) -> MacConnection {
-    MacConnection(transport: transport, wait: wait.wait)
-}
+final class Rig {
+    let secrets = MemorySecrets()
+    let defaults: UserDefaults
+    let credentials: CredentialStore
+    let cloud = StubCloud()
+    let auth = StubAuth()
+    /// The clock the link reads; tests move it.
+    nonisolated(unsafe) var now = Date(timeIntervalSince1970: 1_800_000_000)
+    /// What each end of the sign-in said.
+    private(set) var signedOut: [String] = []
+    private var homes: [HomeModel] = []
 
-/// Pairing as the Mac answers it, recording what the phone sent.
-final class StubPairer: @unchecked Sendable {
-    struct Call: Equatable {
-        let code: String
-        let deviceName: String
-        let githubToken: String
-    }
-
-    private let lock = NSLock()
-    private var answer: Result<RemotePairResult, Error> = .success(RemotePairResult(deviceID: "dev1", token: "device-secret", githubLogin: "octocat"))
-    private var log: [Call] = []
-
-    var calls: [Call] { lock.withLock { log } }
-
-    func answer(_ result: Result<RemotePairResult, Error>) { lock.withLock { answer = result } }
-
-    var pair: Pairer {
-        { link, name, token in
-            try self.lock.withLock {
-                self.log.append(Call(code: link.code, deviceName: name, githubToken: token))
-                return try self.answer.get()
-            }
+    init(_ test: XCTestCase, signedIn: Bool = true, tokens: GitHubTokens = Samples.tokens) {
+        defaults = isolatedDefaults(test)
+        credentials = CredentialStore(secrets: secrets, defaults: defaults)
+        if signedIn {
+            try! credentials.saveTokens(tokens)
+            credentials.saveCloudURL(Samples.cloudURL)
+        }
+        test.addTeardownBlock { @MainActor [self] in
+            homes.forEach { $0.stop() }
+            cloud.endFeeds()
+            auth.releaseRefreshes()
+            cloud.releaseSends()
         }
     }
+
+    func link() -> CloudLink {
+        let link = CloudLink(credentials: credentials, auth: auth, makeClient: cloud.makeClient, now: { [unowned self] in now })
+        link.onSignedOut = { [unowned self] in signedOut.append($0) }
+        return link
+    }
+
+    func home(pageSize: Int = 500) -> HomeModel {
+        let home = HomeModel(link: link(), pageSize: pageSize)
+        homes.append(home)
+        return home
+    }
+
+    /// Home after a reload, with the person's Macs and the repos' records set up first.
+    func loadedHome(machines: [CloudMachine] = [Samples.machine("m1", name: "Studio", repos: [Samples.shop])],
+                    records: [RawRecord] = []) async -> HomeModel {
+        cloud.answerMachines(machines)
+        cloud.store(records, in: Samples.shop)
+        let home = home()
+        await home.reload()
+        return home
+    }
+
+    /// Waits until a feed is open for repo, and returns it.
+    func openFeed(_ repo: CloudRepo = Samples.shop, file: StaticString = #filePath, line: UInt = #line) async -> StubCloud.Feed? {
+        await eventually("the \(repo) feed", { cloud.feed(repo) != nil }, file: file, line: line)
+        return cloud.feed(repo)
+    }
+}
+
+/// XCTUnwrap for a value an await produces, which XCTUnwrap's autoclosure cannot take.
+func unwrap<T>(_ value: T?, file: StaticString = #filePath, line: UInt = #line) throws -> T {
+    try XCTUnwrap(value, file: file, line: line)
 }

@@ -4,145 +4,98 @@ import Observation
 
 /// What the app reads from its Info.plist.
 public struct AppConfiguration: Equatable, Sendable {
-    /// The GitHub OAuth App's client id for the device flow. Empty in the repo: the owner fills
-    /// it in, and until then only pasting a token is offered.
+    /// The Guild GitHub App's client id, for the device flow. It is public.
     public let githubClientID: String
+    /// The cloud address the sign-in screen starts with; empty in the repo, which holds no
+    /// deploy's address.
+    public let cloudURL: String
 
     public init(info: [String: Any]) {
-        githubClientID = (info["GuildGitHubClientID"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        func value(_ key: String) -> String { (info[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        githubClientID = value("GuildGitHubClientID")
+        cloudURL = value("GuildCloudURL")
     }
 
     /// The device flow for the client id; nil without one.
-    public var deviceFlow: (any DeviceSignIn)? { githubClientID.isEmpty ? nil : GitHubDeviceFlow(clientID: githubClientID) }
+    public var auth: (any GitHubAuth)? { githubClientID.isEmpty ? nil : GitHubDeviceFlow(clientID: githubClientID) }
 }
 
-/// Opens the transport to a paired Mac with the GitHub token.
-typealias Connector = (Pairing, String) -> any DaemonTransport
-
-/// The app as a whole: which screen shows (sign in, pair, or the Mac's work) and what sends the
-/// person back to signing in or pairing.
+/// The app as a whole: which screen shows (sign in, or the repos' work) and what sends the person
+/// back to signing in.
 @MainActor
 @Observable
 public final class GuildApp {
     public enum Screen {
         case signIn(SignInModel)
-        case pair(PairModel)
         case home(HomeModel)
     }
 
     public private(set) var screen: Screen
 
     @ObservationIgnored let credentials: CredentialStore
-    @ObservationIgnored private let deviceFlow: (any DeviceSignIn)?
-    @ObservationIgnored private let deviceName: String
-    @ObservationIgnored private let pair: Pairer
-    @ObservationIgnored private let connect: Connector
-    @ObservationIgnored private let wait: Wait
+    @ObservationIgnored private let configuration: AppConfiguration
+    @ObservationIgnored private let auth: (any GitHubAuth)?
+    @ObservationIgnored private let makeClient: ClientMaker
+    @ObservationIgnored private let now: @Sendable () -> Date
 
-    init(credentials: CredentialStore, deviceFlow: (any DeviceSignIn)?, deviceName: String, pair: @escaping Pairer,
-         connect: @escaping Connector, wait: @escaping Wait) {
+    init(credentials: CredentialStore, configuration: AppConfiguration, auth: (any GitHubAuth)?,
+         makeClient: @escaping ClientMaker, now: @escaping @Sendable () -> Date = { Date() }) {
         self.credentials = credentials
-        self.deviceFlow = deviceFlow
-        self.deviceName = deviceName
-        self.pair = pair
-        self.connect = connect
-        self.wait = wait
-        screen = Self.screen(credentials: credentials, deviceFlow: deviceFlow, deviceName: deviceName, pair: pair,
-                             connect: connect, wait: wait, notice: nil)
+        self.configuration = configuration
+        self.auth = auth
+        self.makeClient = makeClient
+        self.now = now
+        screen = Self.screen(credentials: credentials, configuration: configuration, auth: auth, makeClient: makeClient,
+                             now: now, notice: nil)
         attach(screen)
     }
 
-    /// The app on a phone: the Keychain, UserDefaults, GitHub and the pinned remote client.
-    public static func live(info: [String: Any], deviceName: String) -> GuildApp {
-        GuildApp(
-            credentials: CredentialStore(secrets: KeychainStore(), defaults: .standard),
-            deviceFlow: AppConfiguration(info: info).deviceFlow,
-            deviceName: deviceName,
-            pair: { link, name, token in try await RemoteDaemonClient.pair(link, deviceName: name, githubToken: token) },
-            connect: { pairing, token in
-                RemoteDaemonClient(hosts: pairing.mac.hosts, port: pairing.mac.port, deviceToken: pairing.deviceToken,
-                                   githubToken: token, fingerprint: pairing.mac.fingerprint)
-            },
-            wait: { try await Task.sleep(for: $0) })
-    }
-
-    /// The connection to the Mac while Home shows.
-    public var connection: MacConnection? {
-        if case .home(let home) = screen { return home.connection }
-        return nil
+    /// The app on a phone: the Keychain, UserDefaults, GitHub and the cloud.
+    public static func live(info: [String: Any]) -> GuildApp {
+        let configuration = AppConfiguration(info: info)
+        return GuildApp(credentials: CredentialStore(secrets: KeychainStore(), defaults: .standard),
+                        configuration: configuration, auth: configuration.auth,
+                        makeClient: { url, token in CloudClient(baseURL: url.absoluteString, token: token) })
     }
 
     /// Moves to the screen that fits what is stored. notice says why the person is back.
     private func route(notice: String?) {
-        connection?.stop()
-        screen = Self.screen(credentials: credentials, deviceFlow: deviceFlow, deviceName: deviceName, pair: pair,
-                             connect: connect, wait: wait, notice: notice)
+        if case .home(let home) = screen { home.stop() }
+        screen = Self.screen(credentials: credentials, configuration: configuration, auth: auth, makeClient: makeClient,
+                             now: now, notice: notice)
         attach(screen)
     }
 
-    /// The screen for what is stored: no GitHub token means signing in, no pairing means pairing,
-    /// and both mean following the Mac.
-    private static func screen(credentials: CredentialStore, deviceFlow: (any DeviceSignIn)?, deviceName: String,
-                               pair: @escaping Pairer, connect: Connector, wait: @escaping Wait, notice: String?) -> Screen {
-        guard let token = credentials.githubToken else {
-            return .signIn(SignInModel(flow: deviceFlow, credentials: credentials, notice: notice))
+    /// The screen for what is stored: the tokens, the cloud's address and a way to renew the
+    /// tokens mean Home; anything less means signing in.
+    private static func screen(credentials: CredentialStore, configuration: AppConfiguration, auth: (any GitHubAuth)?,
+                               makeClient: @escaping ClientMaker, now: @escaping @Sendable () -> Date,
+                               notice: String?) -> Screen {
+        guard let auth, credentials.tokens != nil, credentials.cloudURL != nil else {
+            return .signIn(SignInModel(auth: auth, credentials: credentials, defaultAddress: configuration.cloudURL,
+                                       notice: notice))
         }
-        guard let pairing = credentials.pairing else {
-            return .pair(PairModel(credentials: credentials, githubToken: token, deviceName: deviceName, notice: notice,
-                                   pair: pair))
-        }
-        return .home(HomeModel(connection: MacConnection(transport: connect(pairing, token), wait: wait)))
+        return .home(HomeModel(link: CloudLink(credentials: credentials, auth: auth, makeClient: makeClient, now: now)))
     }
 
-    /// Points the screen's way out back at the app, and starts following the Mac on Home.
+    /// Points the screen's way out back at the app.
     private func attach(_ screen: Screen) {
         switch screen {
-        case .signIn(let model):
-            model.onSignedIn = { [weak self] in self?.route(notice: nil) }
-        case .pair(let model):
-            model.onPaired = { [weak self] in self?.route(notice: nil) }
-            model.onRefused = { [weak self] in self?.refused($0) }
-        case .home(let home):
-            home.connection.onRefused = { [weak self] in self?.refused($0) }
-            home.connection.start()
+        case .signIn(let model): model.onSignedIn = { [weak self] in self?.route(notice: nil) }
+        case .home(let home): home.link.onSignedOut = { [weak self] in self?.route(notice: $0) }
         }
     }
 
-    /// The Mac refused a sign-in. A refused GitHub token means signing in again, and the pairing
-    /// stays; a refused device token means this phone's pairing is gone, so it pairs again.
-    func refused(_ part: RemoteAuthPart) {
-        switch part {
-        case .github: credentials.forgetGitHubToken()
-        case .device: credentials.forgetPairing()
-        }
-        route(notice: RemoteError.unauthorized(part: part).errorDescription)
-    }
-
-    /// The app came back to the foreground or the network changed: the stream may be dead
-    /// without knowing it, so open it again and refresh Home.
+    /// The app came back to the foreground or the network changed: the feeds may be dead
+    /// without knowing it, so open them again and catch up.
     public func resume() async {
         guard case .home(let home) = screen else { return }
-        home.connection.reconnect()
-        await home.reload()
+        await home.resume()
     }
 
-    /// A guild://pair link opened from outside the app, such as the Camera app scanning the Mac's
-    /// QR code. Any page or app can open one, so it only waits on the pairing screen for the
-    /// person to confirm; it is ignored on any other screen.
-    public func open(_ url: URL) {
-        guard case .pair(let model) = screen else { return }
-        model.review(url.absoluteString)
-    }
-
-    /// Unpairs this phone from its Mac. The Mac still lists it until it is revoked there.
-    public func forgetMac() {
-        credentials.forgetPairing()
-        route(notice: nil)
-    }
-
-    /// Signs out of GitHub; the pairing stays.
+    /// Signs out: forgets the tokens, the cloud's address and the added repos.
     public func signOut() {
-        credentials.forgetGitHubToken()
+        credentials.signOut()
         route(notice: nil)
     }
 }
