@@ -8,6 +8,8 @@ The work page lists every commission and errand, grouped by project, with **Need
 
 Three buttons start work. **New commission** starts a commission. **Quick errand** opens a small panel: describe the problem, pick the project and the model, and one agent works on it in the background. **Mend a PR** opens a list of the project's open pull requests with their state ("CI failing · Changes requested", "Checks running", "All green", "Draft"). Pick one, choose what to fix (CI and comments, Failing CI or Review comments), add a note if it helps, pick a model and start. An agent works on the pull request's own branch in the background: it fixes what you chose, runs the tests, pushes, replies on each review thread it fixed and resolves it, and reports what it did and didn't fix. It never force-pushes, merges or opens a new pull request. New errand…, New errand in background… and Compare Claude and Grok… are in File, New and the palette. With nothing open, the start box on the right starts a commission or an errand.
 
+![The work page: Needs me first, filters, the list view, and a plan approved from its notification](https://raw.githubusercontent.com/nickreck/Guild/master/assets/work.gif)
+
 Guide: [Structured work](work.md), [Quick mode](sessions.md#quick-mode)
 
 ## The request page
@@ -27,6 +29,8 @@ Click a request in the list on the left. Top to bottom:
 
 The request menu (More) pauses and resumes, changes the budget, restarts an agent, opens the agents' chats (**Open session**) and cancels or closes the request.
 
+![A commission from the request to the plan approval, then its progress, agents and spend](https://raw.githubusercontent.com/nickreck/Guild/master/assets/commission.gif)
+
 Guide: [Structured work](work.md#in-the-mac-app)
 
 ## Projects
@@ -36,6 +40,8 @@ Projects are managed in **Settings > Projects**: **Add a project** takes a folde
 ## Talk to an agent
 
 An errand opens as a conversation drawn like a text thread: your messages on the right, the agent's replies on the left, tool calls as small rows you can expand. When a tool call needs approval you get an Allow or Deny card. The strip at the top shows the model, permission mode, cost, tokens, context left, branch and pull request.
+
+![A Quick errand started from the work page, then its chat while the agent works](https://raw.githubusercontent.com/nickreck/Guild/master/assets/errand.gif)
 
 Guide: [Chat view](sessions.md#chat-view)
 
@@ -73,7 +79,17 @@ Guide: [To-dos](todos.md)
 
 `ga` opens Analytics, in tabs: Overview, Delivery, Quality (bugs found after delivery), Costs, Agents, Code, Memory, Questions and Explore. Switch between day, week, month, quarter and year, or copy the hours as CSV for a timesheet. Spend and time are also listed per request, and Explore can group by request or by role (master, builder, reviewer, errand).
 
+![Every Analytics tab, from Overview to Explore](https://raw.githubusercontent.com/nickreck/Guild/master/assets/analytics.gif)
+
 Guide: [Analytics](analytics.md) and [Models and budget](models-and-budget.md)
+
+## Engineer or domain expert
+
+Settings, General asks who you are. An **Engineer** sees key hints everywhere (the hint bar, tooltips, menus, the palette and the Keys tab), and the master raises technical decisions with you. A **Domain expert** sees no key hints, though every key still works, and the master asks only business questions and tells you about technical consequences in plain words.
+
+![Settings, General: switching from Engineer to Domain expert hides the key hints](https://raw.githubusercontent.com/nickreck/Guild/master/assets/audience.gif)
+
+Guide: [Settings](settings.md)
 
 ## And the rest
 

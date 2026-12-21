@@ -68,6 +68,8 @@ When memory is on and you give a prompt, the daemon looks up what memory knows a
 
 In the Mac app a session opens as a chat: your messages in blue on the right, the agent's replies on the left, with tool calls as small expandable rows, an Allow or Deny card when a tool call needs approval, and a card with buttons when the agent asks you something. A strip across the top shows the model, the agent's permission mode, cost, tokens, how much of the context window is left, and the branch, git state and pull request. Claude, Grok and Cursor Agent all have it.
 
+![A Quick errand started from the work page, then its chat while the agent works](https://raw.githubusercontent.com/nickreck/Guild/master/assets/errand.gif)
+
 The daemon can switch a session between the chat and the agent's own terminal (`POST /v1/sessions/{id}/mode`); the Mac app has no button for it. The agent restarts on the same conversation, so nothing it knows is lost; a turn in progress is cut short. Set `session_view` to `terminal` to open new sessions in the terminal instead. The command line and compare always use the terminal.
 
 Claude runs as `claude -p` with stream-json, and Grok Build as `agent stdio` (the Agent Client Protocol). Grok Build follows its own permission mode from `~/.grok/config.toml`; with `always-approve` there is nothing to approve.

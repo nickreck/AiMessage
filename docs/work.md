@@ -278,6 +278,8 @@ The app speaks business language: a work item is a **request**, the parts of its
 
 **Starting.** Press `shift+cmd+j` (or New, New commission… on the work page or the bar, File, New Commission…, or the command palette). The start box asks what you want built (with attachments), which project (add one from a folder or a web address), how involved you want to be (the autonomy slider with its three-group summary), who plans it (the model chip: a Claude model, and under **How much care** an effort; the default is the `work_manager_model` and `work_manager_effort` settings, or `work_planner_model` when it exists) and an optional budget (`cost_cap_usd`). It sends `POST /v1/work`. A budget warning from the daemon (409) is shown before it starts anyway. Choosing **Errand** in the box instead of **Commission** (or **Quick errand** in the New menu) skips all of that except the project and starts a [quick session](sessions.md#quick-mode). The last choices are remembered. From a [to-do](todos.md#planning-a-to-do-as-a-commission), `w` in the To-dos sheet opens the same start box with the to-do's text and project filled in and links the two.
 
+![A commission from the request to the plan approval, then its progress, agents and spend](https://raw.githubusercontent.com/nickreck/Guild/master/assets/commission.gif)
+
 **Notices.** Each notice in the window and each macOS notification carries one of four icons:
 
 | State of the commission | What it means | Notice | A click |

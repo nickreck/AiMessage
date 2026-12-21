@@ -39,7 +39,11 @@ A **commission** is the careful way to work. You describe what you want and choo
 4. **Review.** An independent reviewer checks every piece against its acceptance criteria. Pieces that fail go back to their builder.
 5. **Deliver.** The pieces are merged into one integration branch and delivered as one pull request. You review it and decide.
 
+![A commission from the request to the plan approval, then its progress, agents and spend](assets/commission.gif)
+
 An **errand** is the quick way: one agent, straight away, in a chat or its terminal. Commissions and errands sit in one window and start from the same New menu.
+
+![The work page: Needs me first, filters, the list view, and a plan approved from its notification](assets/work.gif)
 
 Read more: [Structured work](docs/work.md), [The factory](docs/factory.md), [Tour](docs/tour.md).
 
