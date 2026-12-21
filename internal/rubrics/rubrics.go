@@ -218,7 +218,8 @@ func List(use string) ([]File, error) {
 }
 
 func readFile(dir, file, name string, kind Kind) (File, error) {
-	path := filepath.Join(dir, file)
+	// file is a listed or validated name with no slash; Base keeps it inside dir all the same.
+	path := filepath.Join(dir, filepath.Base(file))
 	st, err := os.Stat(path)
 	if err != nil {
 		return File{}, err
@@ -252,7 +253,7 @@ func taken(dir string, files []File, name string, kind Kind, except string) bool
 	if strings.EqualFold(file, except) {
 		return false
 	}
-	_, err := os.Lstat(filepath.Join(dir, file))
+	_, err := os.Lstat(filepath.Join(dir, filepath.Base(file)))
 	return err == nil
 }
 
