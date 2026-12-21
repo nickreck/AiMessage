@@ -7,9 +7,10 @@ final class CloudClientTests: XCTestCase {
     private static let repo = CloudRepo("acme/app")!
     private static let feedPath = "GET /v1/repos/acme/app/feed"
 
-    private func client(_ stub: HTTPStub, waits: RecordedWaits = RecordedWaits()) throws -> CloudClient {
+    private func client(_ stub: HTTPStub, waits: RecordedWaits = RecordedWaits(),
+                        bodyLimit: Int = CloudClient.successBodyLimit) throws -> CloudClient {
         try XCTUnwrap(CloudClient(baseURL: "https://\(stub.host)", token: "ghu_secret",
-                                  configuration: HTTPStub.configuration(), wait: { waits.record($0) }))
+                                  configuration: HTTPStub.configuration(), wait: { waits.record($0) }, bodyLimit: bodyLimit))
     }
 
     private func failure(_ status: Int, _ body: String) async throws -> Error? {
@@ -37,7 +38,7 @@ final class CloudClientTests: XCTestCase {
     private static let recordEvent = """
         event: record
         id: 7
-        data: {"kind":"todo","id":"t1","seq":7,"body":{"id":"t1","title":"Hi"}}
+        data: {"kind":"todo","id":"t1","version":1,"seq":7,"body":{"id":"t1","title":"Hi"}}
 
 
         """
@@ -91,7 +92,7 @@ final class CloudClientTests: XCTestCase {
     func testMachinesAndRecordsDecode() async throws {
         let stub = HTTPStub.make(self, [
             "GET /v1/machines": [.json(200, #"[{"machine_id":"mac-1","name":"Studio","repos":["acme/app"]}]"#)],
-            "GET /v1/repos/acme/app/records": [.json(200, #"{"records":[{"kind":"todo","id":"t1","seq":8,"body":{"id":"t1"}}],"next":8}"#)],
+            "GET /v1/repos/acme/app/records": [.json(200, #"{"records":[{"kind":"todo","id":"t1","version":1,"seq":8,"body":{"id":"t1"}}],"next":8}"#)],
         ])
         let cloud = try client(stub)
         let machines = try await cloud.machines()
@@ -251,6 +252,35 @@ final class CloudClientTests: XCTestCase {
         XCTAssertEqual(short.count, 10)
     }
 
+    func testASuccessIsReadNoFurtherThanOneBytePastTheLimit() async throws {
+        let limit = 1024
+        let huge = CountedBytes(total: limit * 4)
+        do {
+            _ = try await CloudClient.whole(huge, limit: limit)
+            XCTFail("expected a bad answer")
+        } catch {
+            XCTAssertEqual(error as? CloudError, .badAnswer("The answer is over 1024 bytes."))
+        }
+        XCTAssertEqual(huge.read.withLock { $0 }, limit + 1, "one byte past the limit shows it is too long")
+        let exact = try await CloudClient.whole(CountedBytes(total: limit), limit: limit)
+        XCTAssertEqual(exact.count, limit)
+        XCTAssertGreaterThan(CloudClient.successBodyLimit, 500 * 32 * 1024, "a full page of 32 KB records fits")
+    }
+
+    func testAnAnswerOverTheLimitIsABadAnswerEvenWhenItIsValid() async throws {
+        let json = #"{"login":"octo","id":1}"#
+        let stub = HTTPStub.make(self, ["GET /v1/me": [.json(200, json + String(repeating: " ", count: 2048)), .json(200, json)]])
+        let cloud = try client(stub, bodyLimit: 1024)
+        do {
+            _ = try await cloud.me()
+            XCTFail("expected a bad answer")
+        } catch {
+            XCTAssertEqual(error as? CloudError, .badAnswer("The answer is over 1024 bytes."))
+        }
+        let me = try await cloud.me()
+        XCTAssertEqual(me.login, "octo", "an answer within the limit is read")
+    }
+
     func testAnOversizedErrorBodyStillMapsByItsCode() async throws {
         let padding = String(repeating: " ", count: CloudClient.errorBodyLimit * 2)
         let error = try await failure(403, #"{"error":"no","code":"repo"}"# + padding)
@@ -277,9 +307,9 @@ final class CloudClientTests: XCTestCase {
 
 
             """)]])
-        let (events, ended) = try await take(client(stub).feed(Self.repo, machineID: "mac-1"), 5)
+        let (events, ended) = try await take(client(stub).feed(Self.repo, machineID: "mac-1"), 6)
         XCTAssertFalse(ended)
-        XCTAssertEqual(events.count, 5)
+        XCTAssertEqual(events.count, 6)
         XCTAssertEqual(events[0], .connected)
         guard case .record(let record) = events[1], case .command(let command) = events[2],
               case .commandResult(let result) = events[3] else { return XCTFail("got \(events)") }
@@ -287,7 +317,8 @@ final class CloudClientTests: XCTestCase {
         XCTAssertEqual(command.request, .todoUpdate(done: true))
         XCTAssertEqual(result.status, .rejected)
         XCTAssertEqual(result.message, "closed")
-        XCTAssertEqual(events[4], .dropped(nil), "unknown and unreadable events are skipped, then the stream ends")
+        XCTAssertEqual(events[4], .skipped(.badAnswer("record event: The given data was not valid JSON.")))
+        XCTAssertEqual(events[5], .dropped(nil), "an unknown event name is passed over, then the stream ends")
 
         let request = try XCTUnwrap(stub.requests.first)
         XCTAssertEqual(request.url?.absoluteString, "https://\(stub.host)/v1/repos/acme/app/feed?machine_id=mac-1")
@@ -307,6 +338,46 @@ final class CloudClientTests: XCTestCase {
         let sent = stub.requests.map { $0.value(forHTTPHeaderField: "Last-Event-ID") }
         XCTAssertEqual(Array(sent.prefix(2)), ["3", "7"], "the first from the caller, the next from the record")
         XCTAssertNil(stub.requests[0].url?.query, "no machine id, so no commands")
+        XCTAssertEqual(waits.all.first, .seconds(1))
+    }
+
+    func testAnUnreadableEventIsSkippedAndTheCursorStillMovesPastIt() async throws {
+        let stub = HTTPStub.make(self, [Self.feedPath: [Self.sse("""
+            event: record
+            id: 6
+            data: not json
+
+            event: record
+            id: 7
+            data: {"kind":"work","id":"w1","version":1,"seq":7,"body":{"id":"w1","title":7}}
+
+            event: command
+            data: {"id":"c1"}
+
+            \(Self.recordEvent.replacingOccurrences(of: "7", with: "8"))
+            """), Self.sse(": ping\n\n")]])
+        let (events, _) = try await take(client(stub).feed(Self.repo), 6)
+        XCTAssertEqual(events[0], .connected)
+        guard case .skipped(.badAnswer(let reason)) = events[1] else { return XCTFail("got \(events[1])") }
+        XCTAssertTrue(reason.hasPrefix("record event: "), reason)
+        guard case .record(let bad) = events[2] else { return XCTFail("got \(events[2])") }
+        XCTAssertEqual(bad.body, .undecodable(reason: "body.title: Expected to decode String but found number instead."),
+                       "a record with a bad body still arrives")
+        guard case .skipped = events[3], case .record(let good) = events[4] else { return XCTFail("got \(events)") }
+        XCTAssertEqual(good.seq, 8)
+        XCTAssertEqual(events[5], .dropped(nil))
+        try await stub.waitForRequests(2)
+        XCTAssertEqual(stub.requests[1].value(forHTTPHeaderField: "Last-Event-ID"), "8")
+    }
+
+    func testAFailureThatIsNotAURLErrorIsRetriedNotSwallowed() async throws {
+        let failure = NSError(domain: "test.stream", code: 7, userInfo: [NSLocalizedDescriptionKey: "stream broke"])
+        let stub = HTTPStub.make(self, [Self.feedPath: [.httpThenFail(200, [Data(Self.recordEvent.utf8)], failure),
+                                                        Self.sse(": ping\n\n")]])
+        let waits = RecordedWaits()
+        let (events, ended) = try await take(client(stub, waits: waits).feed(Self.repo), 2)
+        XCTAssertFalse(ended)
+        XCTAssertEqual(events, [.dropped(.unreachable("stream broke")), .connected], "it is reported, then retried")
         XCTAssertEqual(waits.all.first, .seconds(1))
     }
 

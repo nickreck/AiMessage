@@ -16,6 +16,8 @@ final class HTTPStub: Sendable {
         case hang
         /// A 302 to another address.
         case redirect(URL)
+        /// A status and the given chunks, then a failure that is not a URLError.
+        case httpThenFail(Int, [Data], NSError)
 
         static func json(_ status: Int, _ text: String) -> Reply { .http(status, [Data(text.utf8)]) }
     }
@@ -112,6 +114,11 @@ final class HTTPStubProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(code))
         case .hang:
             break
+        case .httpThenFail(let status, let chunks, let error):
+            let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            for chunk in chunks { client?.urlProtocol(self, didLoad: chunk) }
+            client?.urlProtocol(self, didFailWithError: error)
         case .redirect(let target):
             let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1",
                                            headerFields: ["Location": target.absoluteString])!

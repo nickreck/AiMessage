@@ -45,7 +45,8 @@ public struct CloudRepo: Hashable, Comparable, Codable, Sendable, CustomStringCo
     }
 }
 
-/// Any JSON value, for the parts of a record the apps pass along without reading.
+/// Any JSON value, for the parts of a record the apps pass along without reading. Numbers are
+/// Doubles, so an integer beyond 2^53 loses precision; nothing the apps act on is kept this way.
 public enum JSONValue: Codable, Equatable, Sendable {
     case null
     case bool(Bool)
@@ -146,18 +147,28 @@ public struct CloudRecord: Decodable, Equatable, Sendable {
         case updatedAt = "updated_at"
     }
 
+    /// The envelope is strict: kind, id, version and seq must be there, and nothing may have the
+    /// wrong type. The body is not: one that does not decode is kept as undecodable, so a page
+    /// or the feed's cursor still moves past it.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         kind = try c.decode(String.self, forKey: .kind)
         id = try c.decode(String.self, forKey: .id)
         machineID = try c.lenient(.machineID, "")
         login = try c.lenient(.login, "")
-        version = try c.lenient(.version, 0)
+        version = try c.decode(Int64.self, forKey: .version)
         deleted = try c.lenient(.deleted, false)
-        seq = try c.lenient(.seq, 0)
+        seq = try c.decode(Int64.self, forKey: .seq)
         updatedAt = try c.time(.updatedAt)
-        let hasBody = try c.contains(.body) && !c.decodeNil(forKey: .body)
-        body = hasBody ? try CloudRecordBody(kind: kind, from: c.superDecoder(forKey: .body)) : nil
+        guard try c.contains(.body) && !c.decodeNil(forKey: .body) else {
+            body = nil
+            return
+        }
+        do {
+            body = try CloudRecordBody(kind: kind, from: c.superDecoder(forKey: .body))
+        } catch let error as DecodingError {
+            body = .undecodable(reason: error.reason)
+        }
     }
 }
 
@@ -171,6 +182,8 @@ public enum CloudRecordBody: Equatable, Sendable {
     case repoSettings(CloudRepoSettings)
     /// A kind this version of the app does not know.
     case other
+    /// A body of a known kind that does not fit its shape, with why.
+    case undecodable(reason: String)
 
     init(kind: String, from decoder: Decoder) throws {
         switch kind {
@@ -470,7 +483,7 @@ public struct CloudRepoSettings: Decodable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         rubrics = try c.lenient(.rubrics, [])
         skills = try c.lenient(.skills, [])
-        memoryRules = try c.decodeIfPresent(CloudMemoryRules.self, forKey: .memoryRules) ?? CloudMemoryRules()
+        memoryRules = try c.lenient(.memoryRules, CloudMemoryRules())
     }
 }
 
@@ -607,30 +620,29 @@ public enum CloudAction: Equatable, Sendable {
         }
     }
 
-    /// The action named name with args, or nil for an action this version of the app does not know.
-    init?(name: String, args: Data) throws {
-        let decoder = JSONDecoder()
-        let args = args.isEmpty ? Data("{}".utf8) : args
+    /// The action named name with the arguments decoder reads, or nil for an action this version
+    /// of the app does not know.
+    init?(name: String, args decoder: Decoder) throws {
         switch name {
         case "work.answer":
-            let a = try decoder.decode(AnswerArgs.self, from: args)
+            let a = try AnswerArgs(from: decoder)
             self = .workAnswer(entry: a.entry, answers: a.answers ?? [:], text: a.text ?? "", youDecide: a.you_decide ?? false)
         case "work.approve":
-            let a = try decoder.decode(PlanArgs.self, from: args)
+            let a = try PlanArgs(from: decoder)
             self = .workApprove(version: a.version, reason: a.reason ?? "")
         case "work.reject":
-            let a = try decoder.decode(PlanArgs.self, from: args)
+            let a = try PlanArgs(from: decoder)
             self = .workReject(version: a.version, reason: a.reason ?? "")
-        case "work.message": self = .workMessage(text: try decoder.decode(TextArgs.self, from: args).text)
-        case "chat.send": self = .chatSend(text: try decoder.decode(TextArgs.self, from: args).text)
+        case "work.message": self = .workMessage(text: try TextArgs(from: decoder).text)
+        case "chat.send": self = .chatSend(text: try TextArgs(from: decoder).text)
         case "chat.permission":
-            let a = try decoder.decode(PermissionArgs.self, from: args)
+            let a = try PermissionArgs(from: decoder)
             self = .chatPermission(id: a.id, allow: a.allow)
         case "todo.update":
-            let a = try decoder.decode(TodoArgs.self, from: args)
+            let a = try TodoArgs(from: decoder)
             self = .todoUpdate(title: a.title, done: a.done, notes: a.notes)
         case "work.create":
-            let a = try decoder.decode(CreateArgs.self, from: args)
+            let a = try CreateArgs(from: decoder)
             self = .workCreate(kind: a.kind, objective: a.objective, title: a.title ?? "")
         default:
             return nil
@@ -717,14 +729,28 @@ public struct CloudCommand: Decodable, Equatable, Sendable, Identifiable {
         kind = try c.decode(String.self, forKey: .kind)
         targetID = try c.lenient(.targetID, "")
         action = try c.decode(String.self, forKey: .action)
-        let args = try c.decodeIfPresent(JSONValue.self, forKey: .args) ?? .null
-        request = try CloudAction(name: action, args: args == .null ? Data() : try JSONEncoder().encode(args))
+        request = try CloudAction(name: action, args: c.superDecoder(forKey: .args))
         login = try c.lenient(.login, "")
         status = try c.decode(CloudCommandStatus.self, forKey: .status)
         message = try c.lenient(.message, "")
         workID = try c.lenient(.workID, "")
         createdAt = try c.time(.createdAt)
         updatedAt = try c.time(.updatedAt)
+    }
+}
+
+extension DecodingError {
+    /// What went wrong and where, in one line, such as "title: Expected to decode String but found a number instead."
+    var reason: String {
+        let context: Context
+        switch self {
+        case .typeMismatch(_, let c), .valueNotFound(_, let c), .keyNotFound(_, let c), .dataCorrupted(let c): context = c
+        @unknown default: return String(describing: self)
+        }
+        let path = context.codingPath.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: ".")
+        var detail = context.debugDescription
+        if case .keyNotFound(let key, _) = self { detail = "\(key.stringValue) is missing." }
+        return path.isEmpty ? detail : "\(path): \(detail)"
     }
 }
 

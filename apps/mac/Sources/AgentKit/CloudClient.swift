@@ -13,6 +13,8 @@ public enum CloudFeedEvent: Equatable, Sendable {
     /// The connection dropped, with the error if it failed with one; the feed reconnects after
     /// a backoff.
     case dropped(CloudError?)
+    /// An event could not be read (a badAnswer saying why) and was skipped; the feed carries on.
+    case skipped(CloudError)
     /// The feed stopped for good with this error, such as a token GitHub refused. Open a new
     /// feed, from the last record seen, once the person has acted.
     case ended(CloudError)
@@ -28,6 +30,7 @@ public final class CloudClient: Sendable {
     private let token: String
     private let session: URLSession
     private let wait: @Sendable (Duration) async throws -> Void
+    private let bodyLimit: Int
 
     /// How long a call may wait for its answer.
     static let callTimeout: TimeInterval = 30
@@ -36,6 +39,10 @@ public final class CloudClient: Sendable {
     static let feedIdleTimeout: TimeInterval = 45
     /// The most of an error body read; an error body is a short JSON object.
     static let errorBodyLimit = 64 * 1024
+    /// The largest successful answer read; a larger one is a badAnswer. A records page has at most
+    /// 500 records, and real ones are a few KB each, so this is far above any page seen; a caller
+    /// that still meets it can ask for a smaller page.
+    static let successBodyLimit = 32 * 1024 * 1024
     /// The most bytes of the feed held before they go to the parser.
     static let feedChunkSize = 4096
 
@@ -44,14 +51,15 @@ public final class CloudClient: Sendable {
         self.init(baseURL: baseURL, token: token, configuration: .ephemeral, wait: { try await Task.sleep(for: $0) })
     }
 
-    /// Takes the URLSession configuration (tests stub the network through its protocol classes)
-    /// and the wait between reconnects.
+    /// Takes the URLSession configuration (tests stub the network through its protocol classes),
+    /// the wait between reconnects and the largest successful answer.
     init?(baseURL: String, token: String, configuration: URLSessionConfiguration,
-          wait: @escaping @Sendable (Duration) async throws -> Void) {
+          wait: @escaping @Sendable (Duration) async throws -> Void, bodyLimit: Int = successBodyLimit) {
         guard let url = Self.address(baseURL) else { return nil }
         self.baseURL = url
         self.token = token
         self.wait = wait
+        self.bodyLimit = bodyLimit
         let config = configuration.copy() as! URLSessionConfiguration
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -146,14 +154,15 @@ public final class CloudClient: Sendable {
                     if let decoded = Self.decode(event) { continuation.yield(decoded) }
                 }
                 continuation.yield(.dropped(nil))
-            } catch let error as CloudError {
-                guard error.isRetryable else {
-                    continuation.yield(.ended(error))
+            } catch {
+                // Only cancellation ends the feed quietly.
+                if Task.isCancelled { return }
+                let failure = error as? CloudError ?? .unreachable(error.localizedDescription)
+                guard failure.isRetryable else {
+                    continuation.yield(.ended(failure))
                     return
                 }
-                continuation.yield(.dropped(error))
-            } catch {
-                return // cancelled
+                continuation.yield(.dropped(failure))
             }
             do { try await wait(backoff.next()) } catch { return }
         }
@@ -172,13 +181,19 @@ public final class CloudClient: Sendable {
         try await network { try await Self.forEachEvent(in: bytes, onEvent) }
     }
 
-    private static func decode(_ event: ServerSentEvent) -> CloudFeedEvent? {
+    /// The feed event event stands for: skipped when it does not decode, and nil for an event
+    /// name this version of the app does not know.
+    static func decode(_ event: ServerSentEvent) -> CloudFeedEvent? {
         let decoder = JSONDecoder()
-        switch event.name {
-        case "record": return (try? decoder.decode(CloudRecord.self, from: event.data)).map { .record($0) }
-        case "command": return (try? decoder.decode(CloudCommand.self, from: event.data)).map { .command($0) }
-        case "command_result": return (try? decoder.decode(CloudCommand.self, from: event.data)).map { .commandResult($0) }
-        default: return nil
+        do {
+            switch event.name {
+            case "record": return .record(try decoder.decode(CloudRecord.self, from: event.data))
+            case "command": return .command(try decoder.decode(CloudCommand.self, from: event.data))
+            case "command_result": return .commandResult(try decoder.decode(CloudCommand.self, from: event.data))
+            default: return nil
+            }
+        } catch {
+            return .skipped(.badAnswer("\(event.name) event: \(Self.reason(error))"))
         }
     }
 
@@ -207,12 +222,16 @@ public final class CloudClient: Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         let bytes = try await answer(to: request)
-        let data = try await network { try await Self.prefix(of: bytes, limit: .max) } // the whole body
+        let data = try await network { try await Self.whole(bytes, limit: bodyLimit) }
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
-            throw CloudError.badAnswer(String(describing: error))
+            throw CloudError.badAnswer(Self.reason(error))
         }
+    }
+
+    private static func reason(_ error: Error) -> String {
+        (error as? DecodingError)?.reason ?? error.localizedDescription
     }
 
     /// Sends request and returns the body of a success; a failing status throws its CloudError,
@@ -227,15 +246,25 @@ public final class CloudClient: Sendable {
         return bytes
     }
 
-    /// Runs work, turning a network failure into CloudError.unreachable and URLSession's own
-    /// cancellation into the task's.
+    /// Runs work, turning any failure but its own CloudErrors into CloudError.unreachable, and
+    /// URLSession's cancellation into the task's.
     private func network<T>(_ work: () async throws -> T) async throws -> T {
         do {
             return try await work()
-        } catch let error as URLError {
+        } catch let error as CloudError {
+            throw error
+        } catch {
             if Task.isCancelled { throw CancellationError() }
             throw CloudError.unreachable(error.localizedDescription)
         }
+    }
+
+    /// All of bytes when they are at most limit long; a longer body is a badAnswer, read no
+    /// further than the one byte that shows it is too long.
+    static func whole<Bytes: AsyncSequence>(_ bytes: Bytes, limit: Int) async throws -> Data where Bytes.Element == UInt8 {
+        let body = try await prefix(of: bytes, limit: limit + 1)
+        guard body.count <= limit else { throw CloudError.badAnswer("The answer is over \(limit) bytes.") }
+        return body
     }
 
     /// The first limit bytes of bytes; the rest is never read.

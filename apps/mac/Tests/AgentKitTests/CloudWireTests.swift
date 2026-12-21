@@ -33,10 +33,34 @@ final class CloudWireTests: XCTestCase {
     }
 
     func testADeletedRecordHasNoBody() throws {
-        let rec = try decode(CloudRecord.self, #"{"kind":"session","id":"s1","deleted":true,"seq":3,"body":null}"#)
+        let rec = try decode(CloudRecord.self, #"{"kind":"session","id":"s1","version":2,"deleted":true,"seq":3,"body":null}"#)
         XCTAssertTrue(rec.deleted)
         XCTAssertNil(rec.body)
-        XCTAssertNil(try decode(CloudRecord.self, #"{"kind":"session","id":"s1","deleted":true}"#).body)
+        XCTAssertNil(try decode(CloudRecord.self, #"{"kind":"session","id":"s1","version":2,"deleted":true,"seq":3}"#).body)
+    }
+
+    func testTheEnvelopeIsStrict() {
+        for text in [#"{"kind":"todo","id":"t1","version":1,"body":{"id":"t1"}}"#,
+                     #"{"kind":"todo","id":"t1","seq":1,"body":{"id":"t1"}}"#,
+                     #"{"kind":"todo","id":"t1","version":"1","seq":1}"#,
+                     #"{"kind":"todo","id":"t1","version":1,"seq":1,"deleted":"no"}"#,
+                     #"{"id":"t1","version":1,"seq":1}"#] {
+            XCTAssertThrowsError(try decode(CloudRecord.self, text), text)
+        }
+    }
+
+    func testABodyThatDoesNotFitItsKindIsKeptAsUndecodable() throws {
+        let page = try decode(CloudRecordPage.self, """
+            {"records":[{"kind":"work","id":"w1","version":1,"seq":5,"body":{"id":"w1","title":7}},
+                        {"kind":"todo","id":"t1","version":1,"seq":6,"body":{"id":"t1","title":"Hi"}}],"next":6}
+            """)
+        XCTAssertEqual(page.records.map(\.seq), [5, 6], "one bad body does not fail the page")
+        XCTAssertEqual(page.records[0].body, .undecodable(reason: "records.0.body.title: Expected to decode String but found number instead."))
+        guard case .todo(let todo) = page.records[1].body else { return XCTFail("got \(String(describing: page.records[1].body))") }
+        XCTAssertEqual(todo.title, "Hi")
+
+        let missing = try record("chat", "s1/0", body: #"{"session_id":"s1"}"#)
+        XCTAssertEqual(missing.body, .undecodable(reason: "body: index is missing."))
     }
 
     func testARecordOfAnUnknownKindStillDecodes() throws {
@@ -200,11 +224,10 @@ final class CloudWireTests: XCTestCase {
         XCTAssertThrowsError(try decode(CloudTodo.self, #"{"id":"t1","done":"yes"}"#))
         XCTAssertThrowsError(try decode(CloudTodo.self, #"{"id":"t1","updated_at":"yesterday"}"#))
         XCTAssertThrowsError(try decode(CloudWork.self, #"{"title":"no id"}"#))
-        XCTAssertThrowsError(try record("chat", "s1/0", body: #"{"session_id":"s1"}"#), "a chat message needs its index")
     }
 
     func testAPageAndMachinesAndMe() throws {
-        let page = try decode(CloudRecordPage.self, #"{"records":[{"kind":"todo","id":"t1","seq":5,"body":{"id":"t1"}}],"next":5}"#)
+        let page = try decode(CloudRecordPage.self, #"{"records":[{"kind":"todo","id":"t1","version":1,"seq":5,"body":{"id":"t1"}}],"next":5}"#)
         XCTAssertEqual(page.records.map(\.seq), [5])
         XCTAssertEqual(page.next, 5)
         XCTAssertEqual(try decode(CloudRecordPage.self, #"{"records":null,"next":9}"#).records, [])
@@ -254,6 +277,11 @@ final class CloudWireTests: XCTestCase {
         XCTAssertEqual(command.workID, "w9")
     }
 
+    func testAnEntryIDBeyondDoublePrecisionSurvives() throws {
+        let command = try decode(CloudCommand.self, #"{"id":"c1","kind":"work","action":"work.answer","args":{"entry":9007199254740993,"text":"y"},"status":"done"}"#)
+        XCTAssertEqual(command.request, .workAnswer(entry: 9_007_199_254_740_993, text: "y"))
+    }
+
     func testACommandWithAnUnknownActionKeepsItsName() throws {
         let command = try decode(CloudCommand.self, #"{"id":"c3","kind":"work","action":"work.pause","args":{},"status":"pending"}"#)
         XCTAssertEqual(command.action, "work.pause")
@@ -285,7 +313,10 @@ final class CloudWireTests: XCTestCase {
             XCTAssertEqual(action.targetKind, kind, name)
             let encoded = try action.encodedArgs()
             XCTAssertEqual(String(decoding: encoded, as: UTF8.self), args)
-            XCTAssertEqual(try CloudAction(name: name, args: encoded), action)
+            let command = try decode(CloudCommand.self, """
+                {"id":"c1","kind":"\(kind)","action":"\(name)","args":\(args),"status":"pending"}
+                """)
+            XCTAssertEqual(command.request, action)
         }
     }
 
