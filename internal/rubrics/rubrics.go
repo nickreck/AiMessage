@@ -164,10 +164,17 @@ func validContent(kind Kind, content string) error {
 }
 
 func useDir(use string) (string, error) {
-	if _, ok := LookupUse(use); !ok {
+	u, ok := LookupUse(use)
+	if !ok {
 		return "", ErrUnknownUse
 	}
-	return UseDir(use), nil
+	return UseDir(u.ID), nil
+}
+
+// inDir is the path of file in dir. file is a listed or validated name with no slash, so this is
+// dir/file; cleaning it as a rooted path keeps any other input inside dir all the same.
+func inDir(dir, file string) string {
+	return filepath.Join(dir, filepath.Clean("/"+file))
 }
 
 // List returns a use's files, sorted by name ignoring case, then markdown before Python. A use
@@ -218,8 +225,7 @@ func List(use string) ([]File, error) {
 }
 
 func readFile(dir, file, name string, kind Kind) (File, error) {
-	// file is a listed or validated name with no slash; Base keeps it inside dir all the same.
-	path := filepath.Join(dir, filepath.Base(file))
+	path := inDir(dir, file)
 	st, err := os.Stat(path)
 	if err != nil {
 		return File{}, err
@@ -253,7 +259,7 @@ func taken(dir string, files []File, name string, kind Kind, except string) bool
 	if strings.EqualFold(file, except) {
 		return false
 	}
-	_, err := os.Lstat(filepath.Join(dir, filepath.Base(file)))
+	_, err := os.Lstat(inDir(dir, file))
 	return err == nil
 }
 
