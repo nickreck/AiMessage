@@ -72,7 +72,7 @@ struct PlannerDrawer: View {
                 Image(systemName: "xmark").font(AppFont.system(size: 12, weight: .semibold)).frame(width: 24, height: 24)
             }
             .buttonStyle(IconButtonStyle(tint: theme.muted))
-            .help("Close (Esc)")
+            .help("Close the chat")
             .accessibilityLabel("Close the chat")
         }
         .padding(.horizontal, AppSpacing.page).padding(.vertical, AppSpacing.xl)

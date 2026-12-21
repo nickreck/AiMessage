@@ -193,15 +193,15 @@ struct AppearancePane: View {
             Section {
                 HStack(spacing: AppSpacing.lg) {
                     Button { model.zoomOut() } label: { Image(systemName: "minus") }
-                        .disabled(!Zoom.canZoomOut(model.zoom)).help("Smaller (⌘−)")
+                        .disabled(!Zoom.canZoomOut(model.zoom)).help("Make text and icons smaller")
                     Text(Zoom.percentText(model.zoom)).monospacedDigit().frame(minWidth: 48)
                     Button { model.zoomIn() } label: { Image(systemName: "plus") }
-                        .disabled(!Zoom.canZoomIn(model.zoom)).help("Bigger (⌘+)")
+                        .disabled(!Zoom.canZoomIn(model.zoom)).help("Make text and icons bigger")
                     Spacer()
                     Button("Reset to 100%") { model.resetZoom() }.disabled(model.zoom == Zoom.standard)
                 }
             } header: { Text("Zoom") } footer: {
-                Text("Makes text and icons bigger or smaller. ⌘+ and ⌘− work anywhere in the app; ⌘0 goes back to 100%.")
+                Text("Makes text and icons bigger or smaller. Reset goes back to 100%.")
             }
 
             Section {
