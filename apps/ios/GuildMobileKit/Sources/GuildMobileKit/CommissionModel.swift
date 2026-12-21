@@ -15,8 +15,7 @@ public final class CommissionModel: MacEventReceiver {
     public private(set) var acting = false
 
     @ObservationIgnored private let connection: MacConnection
-    /// The reload under way, if any; tests wait on it.
-    @ObservationIgnored private(set) var refreshing: Task<Void, Never>?
+    @ObservationIgnored private(set) lazy var reloader = Reloader { [weak self] in await self?.load() }
 
     public init(id: String, connection: MacConnection) {
         self.id = id
@@ -67,11 +66,7 @@ public final class CommissionModel: MacEventReceiver {
 
     func receive(_ event: MacEvent) {
         let ours = event.type == "work" && event.data.str("id") == id
-        guard event.type == "hello" || ours, refreshing == nil else { return }
-        refreshing = Task {
-            await load()
-            refreshing = nil
-        }
+        if event.type == "hello" || ours { reloader.request() }
     }
 
     // MARK: Acting

@@ -101,9 +101,9 @@ final class CommissionModelTests: XCTestCase {
     func testOnlyItsOwnWorkEventsReloadIt() async {
         let before = transport.requests.count
         model.receive(MacEvent(Events.event("work", ["id": "other"]))!)
-        XCTAssertNil(model.refreshing)
+        XCTAssertNil(model.reloader.running)
         model.receive(MacEvent(Events.event("work", ["id": "w1"]))!)
-        await model.refreshing?.value
+        await model.reloader.running?.value
         XCTAssertEqual(transport.requests.count, before + 2)
     }
 }

@@ -111,7 +111,7 @@ private struct DecisionView: View {
     @ViewBuilder private var question: some View {
         Text(PieceDecisions.headline(entry) ?? "A decision for you").font(.headline)
         let context = entry.context.isEmpty ? entry.title : entry.context
-        if !context.isEmpty { Text(context).font(.callout) }
+        if !context.isEmpty { Text(context).font(.callout).fixedSize(horizontal: false, vertical: true) }
         if entry.questions.isEmpty {
             TextField("Your answer", text: $typed, axis: .vertical).lineLimit(1...6)
         } else {
@@ -145,12 +145,12 @@ struct QuestionForm: View {
                 if !question.header.isEmpty {
                     Text(question.header).font(.caption).foregroundStyle(.secondary)
                 }
-                Text(question.question).font(.subheadline.weight(.semibold))
+                Text(question.question).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                 ForEach(question.options, id: \.label) { option in
                     Button { answers.pick(question, option.label) } label: {
                         Label {
                             VStack(alignment: .leading) {
-                                Text(option.label)
+                                Text(option.label).fixedSize(horizontal: false, vertical: true)
                                 if !option.detail.isEmpty {
                                     Text(option.detail).font(.caption).foregroundStyle(.secondary)
                                 }

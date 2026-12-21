@@ -17,7 +17,7 @@ public struct AppConfiguration: Equatable, Sendable {
 }
 
 /// Opens the transport to a paired Mac with the GitHub token.
-public typealias Connector = (Pairing, String) -> any DaemonTransport
+typealias Connector = (Pairing, String) -> any DaemonTransport
 
 /// The app as a whole: which screen shows (sign in, pair, or the Mac's work) and what sends the
 /// person back to signing in or pairing.
@@ -71,9 +71,6 @@ public final class GuildApp {
         if case .home(let home) = screen { return home.connection }
         return nil
     }
-
-    /// The paired Mac, for the Mac screen.
-    public var pairedMac: PairedMac? { credentials.pairing?.mac }
 
     /// Moves to the screen that fits what is stored. notice says why the person is back.
     private func route(notice: String?) {

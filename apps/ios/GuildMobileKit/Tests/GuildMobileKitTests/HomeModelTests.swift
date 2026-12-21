@@ -74,7 +74,7 @@ final class HomeModelTests: XCTestCase {
         let connection = connection(transport, wait: WaitRecorder(stopAt: 1))
         let home = HomeModel(connection: connection)
         await connection.listen()
-        await home.refreshing?.value
+        await home.reloader.running?.value
         XCTAssertEqual(transport.requests.map(\.path), ["/v1/work", "/v1/sessions"])
     }
 }

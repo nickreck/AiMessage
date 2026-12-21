@@ -52,7 +52,6 @@ final class GuildAppTests: XCTestCase {
         try credentials.savePairing(Self.mac, deviceToken: "device-secret")
         let home = makeApp()
         guard case .home = home.screen else { return XCTFail("both: home, got \(home.screen)") }
-        XCTAssertEqual(home.pairedMac, Self.mac)
     }
 
     func testSigningInThenPairingStoresBothTokensInTheKeychainOnly() async throws {

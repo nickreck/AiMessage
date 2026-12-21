@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// Waits between reconnects. The app sleeps; tests record the wait and return at once.
-public typealias Wait = @Sendable (Duration) async throws -> Void
+typealias Wait = @Sendable (Duration) async throws -> Void
 
 /// How the phone's link to the Mac is doing, for the banner over every screen.
 public enum ConnectionState: Equatable, Sendable {

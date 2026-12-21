@@ -80,10 +80,10 @@ final class ChatModelTests: XCTestCase {
 
         model.receive(MacEvent(Events.event("chat", ["session": "s1", "epoch": "e1", "seq": 5, "type": "message", "message": message]))!)
         XCTAssertEqual(model.state.messages.map(\.text), ["Fix the footer", "On it"])
-        XCTAssertNil(model.loading)
+        XCTAssertNil(model.reloader.running)
 
         model.receive(MacEvent(Events.event("chat", ["session": "s1", "epoch": "e1", "seq": 9, "type": "status", "status": "idle"]))!)
-        await model.loading?.value
+        await model.reloader.running?.value
         XCTAssertEqual(transport.requests.filter { $0.method == "GET" }.count, 2, "a skipped change fetches the thread again")
     }
 }

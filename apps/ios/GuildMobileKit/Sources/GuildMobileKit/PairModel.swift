@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// Redeems a pairing link with the Mac: the link, this phone's name and the GitHub token.
-public typealias Pairer = @Sendable (PairingLink, String, String) async throws -> RemotePairResult
+typealias Pairer = @Sendable (PairingLink, String, String) async throws -> RemotePairResult
 
 /// The pairing screen: a pairing link from the Mac's QR code, scanned or pasted, redeemed for a
 /// device token that goes to the Keychain.

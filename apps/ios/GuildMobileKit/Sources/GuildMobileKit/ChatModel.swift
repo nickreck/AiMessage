@@ -13,8 +13,7 @@ public final class ChatModel: MacEventReceiver {
     public private(set) var error: String?
 
     @ObservationIgnored private let connection: MacConnection
-    /// The snapshot fetch under way, if any; tests wait on it.
-    @ObservationIgnored private(set) var loading: Task<Void, Never>?
+    @ObservationIgnored private(set) lazy var reloader = Reloader { [weak self] in await self?.load() }
 
     public init(sessionID: String, connection: MacConnection) {
         self.sessionID = sessionID
@@ -29,7 +28,7 @@ public final class ChatModel: MacEventReceiver {
         do {
             let snapshot = try await connection.json("GET", "\(path)?limit=\(ChatState.initialLimit)")
             error = nil
-            if state.load(snapshot) == .gap { reloadSoon() }
+            if state.load(snapshot) == .gap { reloader.request() }
         } catch {
             self.error = connection.explain(error)
         }
@@ -38,19 +37,11 @@ public final class ChatModel: MacEventReceiver {
     func receive(_ event: MacEvent) {
         switch event.type {
         case "chat" where event.data.str("session") == sessionID:
-            if state.apply(event.data) == .gap { reloadSoon() }
+            if state.apply(event.data) == .gap { reloader.request() }
         case "hello":
-            reloadSoon()
+            reloader.request()
         default:
             break
-        }
-    }
-
-    private func reloadSoon() {
-        guard loading == nil else { return }
-        loading = Task {
-            await load()
-            loading = nil
         }
     }
 

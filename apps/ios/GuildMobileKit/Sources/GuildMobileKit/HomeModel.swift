@@ -79,9 +79,7 @@ public final class HomeModel: MacEventReceiver {
     public private(set) var error: String?
 
     public let connection: MacConnection
-    /// The reload under way, if any; tests wait on it.
-    @ObservationIgnored private(set) var refreshing: Task<Void, Never>?
-    @ObservationIgnored private var refreshAgain = false
+    @ObservationIgnored private(set) lazy var reloader = Reloader { [weak self] in await self?.reload() }
 
     public init(connection: MacConnection) {
         self.connection = connection
@@ -104,25 +102,10 @@ public final class HomeModel: MacEventReceiver {
     func receive(_ event: MacEvent) {
         switch event.type {
         case "hello", "work", "session", "git", "notify":
-            scheduleReload()
+            reloader.request()
         default:
             break
         }
     }
 
-    /// Reloads once, and once more if events came in meanwhile, so a burst of events costs at
-    /// most two reloads.
-    private func scheduleReload() {
-        if refreshing != nil {
-            refreshAgain = true
-            return
-        }
-        refreshing = Task {
-            repeat {
-                refreshAgain = false
-                await reload()
-            } while refreshAgain
-            refreshing = nil
-        }
-    }
 }
