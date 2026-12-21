@@ -440,7 +440,8 @@ func (s *Server) workRepoName(w store.Work) string {
 func (s *Server) workSkills(w store.Work) []work.SkillInfo {
 	repo := s.workRepoName(w)
 	var out []work.SkillInfo
-	for _, sk := range configOf(s.store).Skills {
+	cfg, _ := s.skillsFor(repo)
+	for _, sk := range cfg.Skills {
 		if sk.AllowedIn(repo) {
 			out = append(out, work.SkillInfo{ID: sk.ID, Name: sk.Name, Description: sk.Description, ReadOnly: sk.ReadOnly, Risk: append([]string{}, sk.Risk...)})
 		}

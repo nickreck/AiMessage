@@ -66,6 +66,8 @@ func (it SharedItem) usable() bool { return it.State == StateReady || it.State =
 
 // Shared is what this Mac takes of a synced repo's shared settings.
 type Shared struct {
+	// Slug is the repo's; empty when it does not sync.
+	Slug string
 	// Rubrics and Skills are the items it uses: valid, not given way to the owner's own, and
 	// approved when they run code. Each skill is allowed in the repo only.
 	Rubrics []rubrics.Shared
@@ -91,7 +93,7 @@ func SharedFor(st *store.Store, cfg config.Config, repo string, secrets *skills.
 	if err != nil {
 		return Shared{}, err
 	}
-	var out Shared
+	out := Shared{Slug: r.Slug}
 	seen := map[string]bool{}
 	// add lists an item: a problem that keeps it from use comes first, then approval of what runs
 	// code, then the secrets it still needs. It reports whether the item is used.
@@ -129,7 +131,7 @@ func SharedFor(st *store.Store, cfg config.Config, repo string, secrets *skills.
 		raw, _ := json.MarshalIndent(ss.Skill, "", "  ")
 		it := SharedItem{Kind: ItemSkill, ID: sk.ID, Name: sk.Name, Content: string(raw), SHA256: skillSHA(ss.Skill), RunsCode: runsCode(sk)}
 		state, reason := skillProblem(cfg, out.Skills, ss, sk)
-		if add(it, state, reason, missingSecrets(sk, secrets)) {
+		if add(it, state, reason, missingSecrets(r.Slug, sk, secrets)) {
 			out.Skills = append(out.Skills, sk)
 		}
 	}
@@ -193,15 +195,16 @@ func skillProblem(cfg config.Config, used []config.Skill, ss SharedSkill, sk con
 	return "", ""
 }
 
-// missingSecrets are the skill's secret references that have no value here; none are looked up
-// without secrets.
-func missingSecrets(sk config.Skill, secrets *skills.Resolver) []string {
+// missingSecrets are the secret references of a skill shared through the repo slug that have no
+// value in its own namespace (skills.SharedSecrets); none are looked up without secrets.
+func missingSecrets(slug string, sk config.Skill, secrets *skills.Resolver) []string {
 	if secrets == nil {
 		return nil
 	}
+	own := skills.Resolver{Store: skills.SharedSecrets(secrets.Store, slug, sk.ID), Getenv: secrets.Getenv}
 	var missing []string
 	for _, ref := range sk.SecretRefs() {
-		if !secrets.IsSet(sk.ID, ref) {
+		if !own.IsSet(sk.ID, ref) {
 			missing = append(missing, ref)
 		}
 	}

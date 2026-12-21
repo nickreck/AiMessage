@@ -116,7 +116,7 @@ func (k *Keychain) Get(skill, name string) (string, error) {
 		return "", err
 	}
 	v, err := k.read(Service(skill), name)
-	if !errors.Is(err, ErrNotSet) {
+	if !errors.Is(err, ErrNotSet) || !config.ValidSkillID(skill) { // a shared skill's key had no earlier name
 		return v, err
 	}
 	v, err = k.read(legacyService(skill), name)

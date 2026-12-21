@@ -138,6 +138,9 @@ type Manager struct {
 	// retry, fallback and every other relaunch carry the same settings. Nil changes nothing.
 	// Set it before sessions start.
 	Profile func(store.Session) agents.Profile
+	// SharedSkills are the skills a synced repo's teammates shared that this Mac may use in the repo
+	// (by name), which a session there may be given as well as the owner's own. Nil adds none.
+	SharedSkills func(repo string) []config.Skill
 }
 
 // Session roles. A session without a role is an ordinary one.
@@ -445,6 +448,9 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		}
 		sess.Repo, sess.RepoPath = repo.Name, repo.Path
 		dir = repo.Path
+		if m.SharedSkills != nil && len(req.Skills) > 0 {
+			cfg = cfg.WithSkills(m.SharedSkills(repo.Name))
+		}
 		if err := cfg.CheckSessionSkills(req.Skills, repo.Name, ReadOnlySession(sess)); err != nil {
 			return Row{}, err
 		}

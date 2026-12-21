@@ -191,6 +191,9 @@ func (r *recorder) Write(p []byte) (int, error) {
 // commands from this server.
 func (s *Server) newCloudAgent(o cloudsync.Options) *cloudsync.Agent {
 	o.Store, o.Bus, o.Local = s.store, s.bus, cloudLocal{s: s}
+	if s.mem != nil {
+		o.Memory = s.mem
+	}
 	if o.Tokens == nil {
 		o.Tokens = cloudsync.KeychainTokens()
 	}

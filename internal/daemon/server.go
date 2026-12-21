@@ -132,7 +132,8 @@ func Run() error {
 	srv.namer = srv.nameWithClaude
 	srv.sess.OnRateLimit = srv.reportRateLimitEvent
 	srv.sess.Profile = srv.profileFor // before Restore, which relaunches through it
-	srv.watchTripwire()               // before the tick loop, which reads srv.tw
+	srv.sess.SharedSkills = srv.sharedSkills
+	srv.watchTripwire() // before the tick loop, which reads srv.tw
 	trackMemory(mem, st)
 	ln, err := ipc.Listen(paths.Socket())
 	if err != nil {
@@ -456,6 +457,9 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/cloud/records", s.cloudRecords},
 		{"POST /v1/cloud/commands", s.cloudSendCommand},
 		{"GET /v1/cloud/commands/{owner}/{name}/{cid}", s.cloudCommand},
+		{"GET /v1/cloud/approvals", s.cloudApprovals},
+		{"POST /v1/cloud/approvals", s.cloudApprove},
+		{"POST /v1/cloud/share", s.cloudShare},
 		{"GET /v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(OpenAPI())

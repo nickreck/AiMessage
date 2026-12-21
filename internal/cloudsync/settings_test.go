@@ -251,8 +251,16 @@ func TestSharedSkillIsTheReposAndCarriesNoSecret(t *testing.T) {
 	if len(sh.Skills) != 1 || !sh.Skills[0].AllowedIn("app") || sh.Skills[0].AllowedIn("site") || sh.Skills[0].Plugin {
 		t.Fatalf("used skills %+v", sh.Skills)
 	}
-	if it := item(t, b.shared(&skills.Resolver{Store: keychain}), ItemSkill, "db"); it.State != StateReady {
-		t.Fatalf("with the secrets set: %+v", it)
+	// Alice's secrets are in this Keychain under the skill's own id, as a local skill "db" of bob's
+	// would keep them: a shared skill never reads those.
+	if it := item(t, b.shared(&skills.Resolver{Store: keychain}), ItemSkill, "db"); it.State != StateNeedsSecret {
+		t.Fatalf("a shared skill took a local skill's secrets: %+v", it)
+	}
+	bobs := skills.NewMemStore()
+	_ = bobs.Set(skills.SharedSkillKey(appSlug, "db"), "pg-pass", "bobs-pg-secret")
+	_ = bobs.Set(skills.SharedSkillKey(appSlug, "db"), "db-token", "bobs-db-token")
+	if it := item(t, b.shared(&skills.Resolver{Store: bobs}), ItemSkill, "db"); it.State != StateReady {
+		t.Fatalf("with bob's secrets for the shared skill: %+v", it)
 	}
 
 	// Bob's own skill of that id wins.
