@@ -61,7 +61,7 @@ With `policy: "readonly"` the session may read, search, run tests, builds and di
 
 A manager session is created by `POST /v1/work`, not by hand (see [Structured work](work.md)); it is `role: "manager"`, `policy: "readonly"` with `work_id` set.
 
-The session row reports `role`, `work_id` and `policy` when they are set. Manager and worker sessions do not raise `notify` events, do not move in the sidebar when a prompt reaches them, and get no memory recall or stop reminder.
+The session row reports `role`, `work_id` and `policy` when they are set. Manager and worker sessions do not raise `notify` events, do not move up the list when a prompt reaches them, and get no memory recall or stop reminder.
 
 A chat message from something other than the owner carries `source` (`manager`, `worker` or `system`; absent for the owner) in the snapshot and in `chat` events. Its text also starts with a tag such as `[from manager]`.
 

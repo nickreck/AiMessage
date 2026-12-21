@@ -33,10 +33,6 @@ Guide: [Structured work](work.md#in-the-mac-app)
 
 Projects are managed in **Settings > Projects**: **Add a project** takes a folder or a web address (and asks what to call it), the pencil renames it and the bin removes it from the list. The folder and its requests stay where they are.
 
-## Spend
-
-This month against your budget, per tool, then what each request cost. **Open full analytics** opens [Analytics](analytics.md) for the hours, tokens, models and everything else.
-
 ## Talk to an agent
 
 An errand opens as a conversation drawn like a text thread: your messages on the right, the agent's replies on the left, tool calls as small rows you can expand. When a tool call needs approval you get an Allow or Deny card. The strip at the top shows the model, permission mode, cost, tokens, context left, branch and pull request.
@@ -75,7 +71,7 @@ Guide: [To-dos](todos.md)
 
 ## Know where the time and money went
 
-`ga` opens Analytics: active hours, spend, tokens, tool calls, models, workflow, git, memory, time, repos, branches and pull requests. Switch between day, week and month, or copy the hours as CSV for a timesheet. Spend and time are also listed per request, and Explore can group by request or by role (planner, builder, quick).
+`ga` opens Analytics, in tabs: Overview, Delivery, Quality (bugs found after delivery), Costs, Agents, Code, Memory, Questions and Explore. Switch between day, week, month, quarter and year, or copy the hours as CSV for a timesheet. Spend and time are also listed per request, and Explore can group by request or by role (master, builder, reviewer, errand).
 
 Guide: [Analytics](analytics.md) and [Models and budget](models-and-budget.md)
 

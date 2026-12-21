@@ -152,7 +152,7 @@ The keymap maps an action to a list of bindings. A binding is a single key (`n`,
 | `search_prev` (Previous search match) | `N` | (none) |
 | `settings` | `gs`, `cmd+,` | `s`, `cmd+,` |
 | `ship` (Ship) | `p`, `shift+cmd+g` | `p`, `shift+cmd+g` |
-| `sidebar` | `h`, `\`, `cmd+\` | `\`, `cmd+\` |
+| `sidebar` (work page) | `h`, `\`, `cmd+\` | `\`, `cmd+\` |
 | `text_normal` | `esc`, `ctrl+[` | `esc`, `ctrl+[` |
 | `todos` | `gd`, `shift+cmd+d` | `d`, `shift+cmd+d` |
 | `top` | `gg`, `home` | `gg`, `home` |

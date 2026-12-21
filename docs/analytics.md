@@ -49,7 +49,7 @@ Live recording needs `activity_log` on (the default). Pauses of up to `idle` min
 - **Sessions**: each session with repo, tool, and its typing, watching and agent time, largest first.
 - **Trends**: per day, then busy hours of the day and days of the week as bars.
 
-In the Mac app (`t`) the same data is in tabs: Overview, Time, Repos, Branches, Pull requests, Agents, Sessions, Trends and Spend, for a day, week or month.
+In the Mac app (`ga`) the data is in tabs: Overview (what was delivered, what it cost and where your time went), Delivery (what is in flight and what waits on you), Quality (bugs found after delivery and how pull requests reach a merge), Costs, Agents, Code (commits, pull requests, branches, reviews and issues), Memory, Questions (what builders and reviewers asked the master) and Explore, for a day, week, month, quarter or year.
 
 ## Explore
 

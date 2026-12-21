@@ -303,11 +303,9 @@ A notice already on screen turns into a Closed one when its commission closes, a
 
 **Projects.** Settings > Projects lists the repositories. **Add a project** takes a folder or a web address and asks for a name; the pencil renames a project and the bin removes it from the list (its folder and requests stay).
 
-**Spend.** This month's spend against each tool's budget, then what each request cost, and **Open full analytics**.
-
 **Budget.** The Spend card and the request menu set this request's own budget (0 removes it, so the Settings default applies); Settings, General, Requests has the defaults (master, builder, involvement, rounds before the loop guard pauses `work_loop_rounds`, and the budget `work_cost_cap_usd`).
 
-**Cost.** The page, the sidebar row and [Analytics](analytics.md) all count the master and builder together. In Analytics, group `activity` or `sessions` by `work` for a request's spend and time, and by `role` to compare the masters, builders, reviewers and errands (the table reads Master, Builder, Reviewer and Errand; the stored role values stay `manager`, `worker`, `reviewer` and `quick`).
+**Cost.** The request page, its card on the work page and [Analytics](analytics.md) all count the master and builder together. In Analytics, group `activity` or `sessions` by `work` for a request's spend and time, and by `role` to compare the masters, builders, reviewers and errands (the table reads Master, Builder, Reviewer and Errand; the stored role values stay `manager`, `worker`, `reviewer` and `quick`).
 
 ## Command line
 
