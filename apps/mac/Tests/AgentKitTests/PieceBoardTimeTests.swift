@@ -34,6 +34,13 @@ final class PieceBoardTimeTests: XCTestCase {
         XCTAssertEqual(try board(guess, statuses: ["merged", "planned"]).timeText, "Likely done in about 1 h more, up to 3 h (rough guess)")
     }
 
+    func testABlockedPieceDoesNotMeanBuildingStarted() throws {
+        let graph: JSON = ["estimate_p50_sec": 3_600, "estimate_p85_sec": 10_800, "estimate_time_basis": "history"]
+        XCTAssertEqual(try board(graph, statuses: ["blocked", "planned"]).timeText, "Likely done in about 1 h, up to 3 h after you approve")
+        XCTAssertEqual(try board(graph, statuses: ["blocked", "failed"]).timeText, "Likely done in about 1 h more, up to 3 h")
+        XCTAssertEqual(try board(graph, statuses: ["planned", "failed"]).timeText, "Likely done in about 1 h more, up to 3 h")
+    }
+
     func testAnOlderDaemonHasNoTimeEstimate() throws {
         let b = try board([:])
         XCTAssertEqual(b.estP50Sec, 0)
