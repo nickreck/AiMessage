@@ -53,6 +53,7 @@ struct QualityReportBody: View {
             times
             costAndTriage
             breakdowns
+            kindsOfBug
             trend
             topCommissions
             pullRequestFlow
@@ -81,6 +82,7 @@ struct QualityReportBody: View {
             ("From merge to the bug being found", t.mergeToFound),
             ("From found to a fix starting", t.foundToFixStarted),
             ("From found to fixed", t.foundToFixed),
+            ("From a fix merged to deployed", t.mergeToDeployed),
         ] + t.inStatus.map { ("Time spent \($0.label.lowercased())", $0.spread) }
         return ReportSection("How long things take", note: "Typical is the middle case. Nine in ten are quicker than the slow end.") {
             SpreadTable(unit: "Bugs", rows: rows)
@@ -108,6 +110,10 @@ struct QualityReportBody: View {
                                detail: "You started the way the assistant suggested (\(g.kindCompared) compared).")
                     ReportStat(label: "Suggested severity kept", value: QualityFormat.percent(g.severityAgreementPct),
                                detail: "You left the assistant's rating as it was (\(g.severityCompared) compared).")
+                    ReportStat(label: "Suggested kind of bug kept", value: QualityFormat.percent(g.categoryAgreementPct),
+                               detail: "You left the assistant's kind of bug as it was (\(g.categoryCompared) compared).")
+                    ReportStat(label: "Suggested impact kept", value: QualityFormat.percent(g.impactAgreementPct),
+                               detail: "You left the assistant's impact as it was (\(g.impactCompared) compared).")
                     ReportStat(label: "Could not be sorted", value: "\(g.failed)", detail: "Bugs the assistant could not rate or suggest a fix for.")
                 }
             }
@@ -138,7 +144,7 @@ struct QualityReportBody: View {
                 }
                 ForEach(b.groups, id: \.value) { g in
                     GridRow {
-                        Text(QualityFormat.groupLabel(g.value)).font(AppFont.body).lineLimit(1)
+                        Text(QualityFormat.label(key: b.key, value: g.value)).font(AppFont.body).lineLimit(1)
                         Text("\(g.bugs)").font(AppFont.body).monospacedDigit()
                         Text("\(g.fixed)").font(AppFont.body).monospacedDigit()
                         Text(g.fixCostUSD > 0 ? BusinessFormat.money(g.fixCostUSD) : "-").font(AppFont.body).monospacedDigit()
@@ -147,6 +153,35 @@ struct QualityReportBody: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    // MARK: Kinds of bug
+
+    private var kindsOfBug: some View {
+        ReportSection("Kinds of bug, side by side", note: "Each kind on its own, so deployment bugs can be read apart from the rest.") {
+            if report.byCategory.isEmpty {
+                Text("No bugs to group yet.").font(AppFont.body).foregroundStyle(.secondary)
+            } else {
+                Grid(alignment: .leading, horizontalSpacing: AppSpacing.xl, verticalSpacing: AppSpacing.sm) {
+                    GridRow {
+                        ForEach(["Kind of bug", "Found", "Fixed", "Still to fix", "Typical time to fix"], id: \.self) { Text($0).font(AppFont.meta).foregroundStyle(.secondary) }
+                    }
+                    ForEach(report.byCategory, id: \.category) { c in
+                        GridRow {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(c.label).font(AppFont.body).lineLimit(1)
+                                Text(c.severities.map { "\(QualityFormat.groupLabel($0.value)) \($0.bugs)" }.joined(separator: ", "))
+                                    .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Text("\(c.found)").font(AppFont.body).monospacedDigit()
+                            Text("\(c.fixed)").font(AppFont.body).monospacedDigit()
+                            Text("\(c.open)").font(AppFont.body).monospacedDigit()
+                            Text(QualityFormat.typical(c.foundToFixed)).font(AppFont.body).monospacedDigit()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // MARK: Trend

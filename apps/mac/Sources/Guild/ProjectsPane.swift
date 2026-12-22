@@ -7,6 +7,8 @@ import SwiftUI
 struct ProjectsPane: View {
     @EnvironmentObject var model: AppModel
     @State private var repos: [(name: String, path: String)] = []
+    /// Each project's deploy workflow by project name; empty when it names none.
+    @State private var deployWorkflows: [String: String] = [:]
     @State private var error = ""
     @State private var busy = false
     @State private var loaded = false
@@ -14,6 +16,10 @@ struct ProjectsPane: View {
     @State private var renaming: String?
     @State private var renameText = ""
     @FocusState private var renameFocused: Bool
+    /// The project whose deploy workflow is being edited, and what is typed so far.
+    @State private var deploying: String?
+    @State private var deployText = ""
+    @FocusState private var deployFocused: Bool
 
     private var projects: [ProjectSummary] {
         Projects.summarize(repos: repos, works: model.works, spend: [:], titles: model.projectTitles)
@@ -49,7 +55,9 @@ struct ProjectsPane: View {
 
     @ViewBuilder
     private func row(_ p: ProjectSummary) -> some View {
-        if renaming == p.name {
+        if deploying == p.name {
+            deployRow(p)
+        } else if renaming == p.name {
             HStack(spacing: AppSpacing.xl) {
                 IconTile(symbol: "folder", size: 32)
                 VStack(alignment: .leading, spacing: 2) {
@@ -72,8 +80,11 @@ struct ProjectsPane: View {
                     Text(p.title).font(AppFont.label).lineLimit(1)
                     Text(p.path.isEmpty ? p.line : p.path).font(AppFont.meta).foregroundStyle(.secondary)
                         .lineLimit(1).truncationMode(.middle)
+                    Text(deployNote(p.name)).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: AppSpacing.md)
+                Button { startDeploy(p) } label: { Image(systemName: "shippingbox") }
+                    .buttonStyle(.borderless).help("Set the deploy workflow for this project").accessibilityLabel("Set the deploy workflow for \(p.title)")
                 Button { startRename(p) } label: { Image(systemName: "pencil") }
                     .buttonStyle(.borderless).help("Rename this project").accessibilityLabel("Rename \(p.title)")
                 if !p.path.isEmpty {
@@ -84,6 +95,50 @@ struct ProjectsPane: View {
                     .buttonStyle(.borderless).help("Remove this project from the list").accessibilityLabel("Remove \(p.title)")
             }
         }
+    }
+
+    /// The project's editing row for its deploy workflow: the GitHub Actions workflow whose runs say a fix is live.
+    private func deployRow(_ p: ProjectSummary) -> some View {
+        HStack(spacing: AppSpacing.xl) {
+            IconTile(symbol: "shippingbox", size: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                TextField("Deploy workflow, such as cloud-deploy.yml", text: $deployText)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($deployFocused)
+                    .onSubmit { Task { await saveDeploy(p.name) } }
+                    .onExitCommand { deploying = nil }
+                    .accessibilityLabel("Deploy workflow")
+                Text("Bugs marked Deployment count as fixed only after this GitHub Actions workflow succeeds. Leave it empty to mark those fixes deployed by hand.")
+                    .font(AppFont.meta).foregroundStyle(.secondary)
+            }
+            Button("Save") { Task { await saveDeploy(p.name) } }
+            Button("Cancel") { deploying = nil }.buttonStyle(.borderless)
+        }
+    }
+
+    /// "Deploy workflow: cloud-deploy.yml", or what happens while the project names none.
+    private func deployNote(_ name: String) -> String {
+        let workflow = deployWorkflows[name] ?? ""
+        return workflow.isEmpty ? "No deploy workflow. Deployment bugs wait until you mark them deployed." : "Deploy workflow: \(workflow)"
+    }
+
+    private func startDeploy(_ p: ProjectSummary) {
+        deployText = deployWorkflows[p.name] ?? ""
+        deploying = p.name
+        deployFocused = true
+    }
+
+    private func saveDeploy(_ name: String) async {
+        guard let body = Projects.deployWorkflowBody(deployText) else {
+            error = "A deploy workflow can be at most \(Projects.maxDeployWorkflow) characters."
+            return
+        }
+        error = ""
+        do {
+            _ = try await model.client.json("PATCH", Projects.deployWorkflowPath(name), body)
+            deploying = nil
+            await load()
+        } catch { self.error = errorText(error) }
     }
 
     private func startRename(_ p: ProjectSummary) {
@@ -121,10 +176,16 @@ struct ProjectsPane: View {
     private func load() async {
         do {
             let r = try await RepoSteps.repos(model)
-            repos = r.repos.map { ($0.str("name"), $0.str("path")) }
+            apply(r.repos)
             await model.reloadProjects()
         } catch { self.error = "Could not load projects: \(errorText(error))" }
         loaded = true
+    }
+
+    /// Takes the daemon's project list: the names and folders, and each project's deploy workflow.
+    private func apply(_ list: [JSON]) {
+        repos = list.map { ($0.str("name"), $0.str("path")) }
+        deployWorkflows = Dictionary(list.map { ($0.str("name"), $0.str("deploy_workflow")) }, uniquingKeysWith: { first, _ in first })
     }
 
     private func addFolder() {
@@ -146,7 +207,7 @@ struct ProjectsPane: View {
         defer { busy = false }
         do {
             let added = try await RepoSteps.add(model, path: path, url: url, title: title)
-            repos = added.repos.map { ($0.str("name"), $0.str("path")) }
+            apply(added.repos)
             await model.reloadProjects()
         } catch { self.error = errorText(error) }
     }

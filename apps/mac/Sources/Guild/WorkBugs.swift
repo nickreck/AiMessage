@@ -37,6 +37,11 @@ extension AppModel {
         await bugCall(workID) { _ = try await self.postJSON(BugRequests.reopen(bug.id)) }
     }
 
+    /// Says a bug's fix is deployed, for a bug waiting for its deploy. Returns why it failed, or nil.
+    func markBugDeployed(_ bug: BugItem, workID: String) async -> String? {
+        await bugCall(workID) { _ = try await self.postJSON(BugRequests.deployed(bug.id)) }
+    }
+
     private func bugCall(_ workID: String, _ call: () async throws -> Void) async -> String? {
         defer { if !workID.isEmpty { workController(for: workID).receiveBugs() } }
         do {
@@ -161,6 +166,8 @@ struct BugCard: View {
     @State private var error = ""
     @State private var budgetWarning = ""
     @State private var budgetKind = BugFixKind.errand
+    /// The area as typed, until it is saved.
+    @State private var areaText = ""
 
     private var work: String { bug.workID }
 
@@ -169,12 +176,14 @@ struct BugCard: View {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 header
                 meta
+                classification
                 link
                 if !bug.description.isEmpty {
                     Text(bug.description).font(AppFont.body).foregroundStyle(.secondary).lineLimit(6).textSelection(.enabled)
                 }
                 triage
                 fix
+                deploy
                 if bug.canStart { start }
                 actions
                 ErrorLine(text: error)
@@ -212,7 +221,7 @@ struct BugCard: View {
             Text(bug.severityText).foregroundStyle(theme.tone(Self.tone(bug.severity)))
         }
         .menuStyle(.button).controlSize(.small).fixedSize()
-        .disabled(!bug.canChangeSeverity || busy)
+        .disabled(!bug.canChangeFields || busy)
         .help(bug.severity.map { "\($0.meaning) \(bug.severityNote). Click to change it." } ?? "Click to rate how serious it is")
         .accessibilityLabel("Severity: \(bug.severityText)")
     }
@@ -230,6 +239,40 @@ struct BugCard: View {
             if !bug.severityNote.isEmpty { Text("·"); Text(bug.severityNote) }
         }
         .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
+    }
+
+    /// What kind of bug it is, who it hits and where it is. The menus change them; the area is typed.
+    private var classification: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.lg) {
+                ChoiceMenu(name: "Kind of bug", title: bug.categoryText, current: bug.category, suggested: bug.suggestedCategory,
+                           disabled: !bug.canChangeFields || busy) { change(BugRequests.category($0)) }
+                ChoiceMenu(name: "Who it hits", title: bug.impactText, current: bug.impact, suggested: bug.suggestedImpact,
+                           disabled: !bug.canChangeFields || busy) { change(BugRequests.impact($0)) }
+                areaField
+            }
+            if !bug.classificationNote.isEmpty {
+                Text(bug.classificationNote).font(AppFont.meta).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Where the bug is, typed in a few words: saved on Return or with Save, and kept as the daemon cleans it.
+    private var areaField: some View {
+        HStack(spacing: AppSpacing.sm) {
+            TextField("Where it is, such as Mac app: settings", text: $areaText)
+                .textFieldStyle(.roundedBorder).frame(maxWidth: 260)
+                .onSubmit { saveArea() }
+                .disabled(!bug.canChangeFields || busy)
+                .help("Where in the product it is. Up to \(BugArea.maxLength) characters.")
+                .accessibilityLabel("Area: \(bug.areaText)")
+            if areaText != bug.area {
+                Button("Save") { saveArea() }.buttonStyle(.bordered).controlSize(.small)
+                    .disabled(!BugArea.isValid(areaText) || busy)
+            }
+        }
+        .onAppear { areaText = bug.area }
+        .onChange(of: bug.area) { _, new in areaText = new }
     }
 
     /// Where the assistant found the bug came from: "Looking for where it came from…" while it reads, then its reason.
@@ -269,13 +312,39 @@ struct BugCard: View {
                 case .commission(let id):
                     Button("Open commission") { model.openWork(id) }.buttonStyle(.borderless)
                 }
-                if let n = bug.fixPRNumber, let url = URL(string: bug.fixPRURL) {
+                if bug.status != .awaitingDeploy, let n = bug.fixPRNumber, let url = URL(string: bug.fixPRURL) {
                     Link("Pull request #\(n)", destination: url).font(AppFont.meta)
                 }
             }
         }
         if bug.status == .duplicate, let original = all.bugs.first(where: { $0.id == bug.duplicateOf }) {
             Label("Duplicate of \(original.displayTitle)", systemImage: "doc.on.doc").font(AppFont.body).foregroundStyle(.secondary)
+        }
+    }
+
+    /// A deployment bug's fix is merged but not yet live: the fix's pull request, the last deploy run and its failures,
+    /// and the owner's way to count it fixed by hand.
+    @ViewBuilder private var deploy: some View {
+        if bug.canMarkDeployed {
+            VStack(alignment: .leading, spacing: AppSpacing.md) {
+                Label("The change is merged. The bug counts as fixed once it is live.", systemImage: "shippingbox")
+                    .font(AppFont.body).foregroundStyle(.secondary)
+                HStack(spacing: AppSpacing.lg) {
+                    if let n = bug.fixPRNumber, let url = URL(string: bug.fixPRURL) {
+                        Link("Pull request #\(n)", destination: url).font(AppFont.meta)
+                    }
+                    if let url = URL(string: bug.deployRunURL), !bug.deployRunURL.isEmpty {
+                        Link("Last deploy", destination: url).font(AppFont.meta)
+                    }
+                    if !bug.deployFailureText.isEmpty {
+                        Text(bug.deployFailureText).font(AppFont.meta).foregroundStyle(theme.tone(.bad))
+                    }
+                    Spacer(minLength: 0)
+                    Button("Mark deployed") { markDeployed() }
+                        .buttonStyle(.bordered).disabled(busy)
+                        .help("Count the fix as live now, without waiting for the deploy to finish.")
+                }
+            }
         }
     }
 
@@ -337,6 +406,15 @@ struct BugCard: View {
         run { await model.changeBug(bug, workID: work, body: body) }
     }
 
+    private func saveArea() {
+        guard let body = BugRequests.area(areaText) else { return }
+        change(body)
+    }
+
+    private func markDeployed() {
+        run { await model.markBugDeployed(bug, workID: work) }
+    }
+
     private func reopen() {
         run { await model.reopenBug(bug, workID: work) }
     }
@@ -355,7 +433,7 @@ struct BugCard: View {
 
     static func tone(_ status: BugStatus) -> Tone {
         switch status {
-        case .open, .fixing: return .wait
+        case .open, .fixing, .awaitingDeploy: return .wait
         case .fixed: return .good
         case .wontFix, .duplicate: return .quiet
         }
@@ -367,6 +445,34 @@ struct BugCard: View {
         case .medium: return .wait
         case .low, nil: return .quiet
         }
+    }
+}
+
+/// A menu that sets one short-list value of a bug. The one set is ticked and the one the assistant suggested is marked.
+private struct ChoiceMenu<Choice: BugChoice>: View {
+    let name: String
+    let title: String
+    let current: Choice?
+    let suggested: Choice?
+    let disabled: Bool
+    let pick: (Choice) -> Void
+
+    var body: some View {
+        Menu {
+            ForEach(Array(Choice.allCases)) { choice in
+                Button { pick(choice) } label: {
+                    let text = choice == suggested ? "\(choice.label) (suggested)" : choice.label
+                    if choice == current { Label(text, systemImage: "checkmark") } else { Text(text) }
+                }
+                .help(choice.meaning)
+            }
+        } label: {
+            Text("\(name): \(title)")
+        }
+        .menuStyle(.button).controlSize(.small).fixedSize()
+        .disabled(disabled)
+        .help("Click to change it")
+        .accessibilityLabel("\(name): \(title)")
     }
 }
 
