@@ -239,7 +239,7 @@ func (a *Agent) handle(ctx context.Context, c *client, machine string, r Repo, e
 			slog.Warn("cloud sent an unreadable presence", "repo", r.Slug, "err", err)
 			return nil
 		}
-		a.setPresence(r.Slug, slices.DeleteFunc(p.Viewers, func(v wire.Viewer) bool { return v.MachineID == machine }))
+		a.setPresence(r.Slug, slices.DeleteFunc(p.Viewers, func(v wire.Viewer) bool { return v.MachineID == machine && v.Device != wire.DevicePhone }))
 	case wire.EventCommandResult:
 		var cmd wire.Command
 		if err := json.Unmarshal([]byte(ev.data), &cmd); err == nil {
@@ -327,10 +327,9 @@ func (a *Agent) run(machine string, r Repo, cmd wire.Command) wire.CommandResult
 		return failed("%v", err)
 	}
 	workID, err := a.o.Local.Run(r, cmd)
-	var rej rejection
 	switch {
-	case errors.As(err, &rej):
-		return wire.CommandResult{Status: wire.StatusRejected, Message: rej.Error()}
+	case IsRejected(err):
+		return wire.CommandResult{Status: wire.StatusRejected, Message: err.Error()}
 	case err != nil:
 		return failed("%v", err)
 	}

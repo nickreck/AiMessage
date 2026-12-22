@@ -1,0 +1,213 @@
+package cloudsync
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
+)
+
+// samplePage is sampleWork with everything the Mac's commission page shows.
+func samplePage() WorkWith {
+	in := sampleWork()
+	in.CapUSD, in.PiecesDone, in.PiecesTotal = 5, 1, 2
+	in.Pieces = []work.PieceView{
+		{ID: "p1", Title: "Store", Status: store.PieceStatusMerged, Model: "opus", CostUSD: 0.75, Branch: "agent/p1", Worktree: "/Users/a/.guild/worktrees/p1"},
+		{ID: "p2", Title: "Routes", Status: store.PieceStatusBuilding, Model: "sonnet"},
+	}
+	in.Deliverables = []work.Deliverable{{Kind: "branch", URL: "https://github.com/acme/app/tree/x"},
+		{Kind: "pr", URL: "https://github.com/acme/app/pull/7", Number: 7, Title: "Cloud", State: "OPEN"}}
+	in.CI = work.CIPassing
+	in.Overlaps = []work.Overlap{{Kind: "errand", ID: "s9", Title: "Tidy", Basis: []string{work.BasisChangedScope}, Paths: []string{"a.go", "b.go"}}}
+	in.Consults = []store.WorkEntry{
+		{ID: 11, Kind: "consult", Body: "long form", Data: map[string]any{"kind": "ambiguity", "question": "Which table?"}},
+		{ID: 12, Kind: "consult", Body: "Only the body"},
+	}
+	in.Sessions = []store.Session{{ID: "s1", Role: "manager", Name: "Master", Model: "opus", Prompt: "secret", Worktree: "/Users/a/x"},
+		{ID: "s2", Role: "worker", Name: "Builder", Model: "sonnet"}}
+	in.Health = work.Health{Rounds: 2, Restarts: 1, Anomalies: 3}
+	in.Report = "Shipped the sync."
+	in.Work.Paused = true
+	return in
+}
+
+func TestWorkBodyCarriesTheCommissionPage(t *testing.T) {
+	b := NewWorkBody("acme/app", samplePage())
+	wantPieces := []PieceBody{{ID: "p1", Title: "Store", State: "merged", Model: "opus", CostUSD: 0.75}, {ID: "p2", Title: "Routes", State: "building", Model: "sonnet"}}
+	if !slices.Equal(b.Pieces, wantPieces) || b.PiecesDone != 1 || b.PiecesTotal != 2 || b.CapUSD != 5 || !b.Paused {
+		t.Errorf("pieces %+v, %d of %d, cap %v, paused %v", b.Pieces, b.PiecesDone, b.PiecesTotal, b.CapUSD, b.Paused)
+	}
+	if b.PullRequest == nil || *b.PullRequest != (PullRequestBody{URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Checks: "passing"}) {
+		t.Errorf("pull request %+v, want the first pull request among the deliverables", b.PullRequest)
+	}
+	if len(b.Overlaps) != 1 || b.Overlaps[0].Name != "Tidy" || b.Overlaps[0].Kind != "errand" || !slices.Equal(b.Overlaps[0].Files, []string{"a.go", "b.go"}) {
+		t.Errorf("overlaps %+v", b.Overlaps)
+	}
+	if !slices.Equal(b.Consults, []ConsultBody{{Entry: 11, Kind: "ambiguity", Question: "Which table?"}, {Entry: 12, Question: "Only the body"}}) {
+		t.Errorf("consults %+v", b.Consults)
+	}
+	if !slices.Equal(b.Agents, []AgentBody{{SessionID: "s1", Role: "manager", Name: "Master", Model: "opus"}, {SessionID: "s2", Role: "worker", Name: "Builder", Model: "sonnet"}}) {
+		t.Errorf("agents %+v", b.Agents)
+	}
+	if b.Health != (work.Health{Rounds: 2, Restarts: 1, Anomalies: 3}) {
+		t.Errorf("health %+v", b.Health)
+	}
+	if b.FinalReport == nil || *b.FinalReport != (ReportBody{Title: "Cloud", Body: "Shipped the sync."}) {
+		t.Errorf("final report %+v", b.FinalReport)
+	}
+	raw, _ := json.Marshal(b)
+	wantKeys(t, "piece", keysOf(t, b.Pieces[0]), "id", "title", "state", "model", "cost_usd")
+	wantKeys(t, "pull request", keysOf(t, b.PullRequest), "url", "number", "state", "checks")
+	wantKeys(t, "overlap", keysOf(t, b.Overlaps[0]), "name", "kind", "files")
+	wantKeys(t, "consult", keysOf(t, b.Consults[0]), "entry", "kind", "question")
+	wantKeys(t, "agent", keysOf(t, b.Agents[0]), "session_id", "role", "name", "model")
+	wantKeys(t, "final report", keysOf(t, b.FinalReport), "title", "body")
+	for _, bad := range []string{"agent/p1", "/Users/a", "secret", `"basis"`, "s9"} {
+		if strings.Contains(string(raw), bad) {
+			t.Errorf("the work body carries %s: %s", bad, raw)
+		}
+	}
+}
+
+func TestWorkBodyWithoutTheCommissionPage(t *testing.T) {
+	b := NewWorkBody("acme/app", WorkWith{Work: store.Work{ID: "w"}, Deliverables: []work.Deliverable{{Kind: "branch", URL: "x"}}, Report: " \n"})
+	raw, _ := json.Marshal(b)
+	for _, want := range []string{`"pieces":[]`, `"overlaps":[]`, `"consults":[]`, `"agents":[]`, `"pull_request":null`, `"final_report":null`,
+		`"budget_waiting":null`, `"plan_waiting":0`, `"cap_usd":0`, `"paused":false`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("body lacks %s: %s", want, raw)
+		}
+	}
+}
+
+func TestWorkBodyPendingApprovals(t *testing.T) {
+	approval := func(id int64, data map[string]any) store.WorkEntry {
+		return store.WorkEntry{ID: id, Kind: work.KindApprovalRequest, Data: data}
+	}
+	for _, c := range []struct {
+		name   string
+		open   []store.WorkEntry
+		plan   int
+		budget *BudgetBody
+	}{
+		{"none", nil, 0, nil},
+		{"a plan", []store.WorkEntry{approval(1, map[string]any{"kind": "handoff", "version": float64(3)})}, 3, nil},
+		{"a plan change", []store.WorkEntry{approval(1, map[string]any{"kind": "plan_revision", "version": float64(4)})}, 4, nil},
+		{"a start over the budget", []store.WorkEntry{approval(1, map[string]any{"kind": "budget", "version": float64(2), "warning": "w"})}, 0,
+			&BudgetBody{Version: 2, Kind: BudgetStart}},
+		{"the cost cap", []store.WorkEntry{approval(1, map[string]any{"kind": "budget", "cost_cap": true, "version": float64(2), "cap_usd": 7.5})}, 0,
+			&BudgetBody{Version: 2, Kind: BudgetCap, CapUSD: 7.5}},
+		{"both", []store.WorkEntry{approval(1, map[string]any{"kind": "handoff", "version": float64(3)}),
+			approval(2, map[string]any{"kind": "budget", "cost_cap": true, "version": float64(3), "cap_usd": 1.0})}, 3,
+			&BudgetBody{Version: 3, Kind: BudgetCap, CapUSD: 1}},
+	} {
+		b := NewWorkBody("acme/app", WorkWith{Work: store.Work{ID: "w"}, Open: c.open})
+		if b.PlanWaiting != c.plan || (b.BudgetWaiting == nil) != (c.budget == nil) || c.budget != nil && *b.BudgetWaiting != *c.budget {
+			t.Errorf("%s: plan %d, budget %+v; want %d, %+v", c.name, b.PlanWaiting, b.BudgetWaiting, c.plan, c.budget)
+		}
+		if len(b.Questions) != 0 {
+			t.Errorf("%s: an approval is not a question: %+v", c.name, b.Questions)
+		}
+	}
+	raw, _ := json.Marshal(NewWorkBody("acme/app", WorkWith{Work: store.Work{ID: "w"},
+		Open: []store.WorkEntry{approval(1, map[string]any{"kind": "budget", "version": float64(2)})}}))
+	if !strings.Contains(string(raw), `"budget_waiting":{"version":2,"kind":"start","cap_usd":0}`) {
+		t.Errorf("budget_waiting as sent: %s", raw)
+	}
+}
+
+// Every text the commission page adds is cleaned: a folder of this Mac is replaced and a key
+// redacted, before it is cut.
+func TestWorkBodyPageTextsAreCleaned(t *testing.T) {
+	dirty := "in /Users/a/src/app/x with " + awsKey
+	in := samplePage()
+	in.Pieces[0].Title, in.Pieces[0].Model = dirty, dirty
+	in.Overlaps[0].Title, in.Overlaps[0].Paths = dirty, []string{dirty}
+	in.Consults[0].Data["question"] = dirty
+	in.Sessions[0].Name, in.Sessions[0].Model = dirty, dirty
+	in.Report = dirty
+	in.Work.Title = dirty
+	b := cleaned[WorkBody](t, NewWorkBody("acme/app", in))
+	for what, got := range map[string]string{"piece title": b.Pieces[0].Title, "piece model": b.Pieces[0].Model, "overlap name": b.Overlaps[0].Name,
+		"overlap file": b.Overlaps[0].Files[0], "consult": b.Consults[0].Question, "agent name": b.Agents[0].Name, "agent model": b.Agents[0].Model,
+		"report title": b.FinalReport.Title, "report": b.FinalReport.Body} {
+		if got != "in [repo]/x with "+awsRedacted {
+			t.Errorf("%s %q", what, got)
+		}
+	}
+
+	in = samplePage()
+	in.Pieces[0].Title = keyAtTheCut("", nameCut.n)
+	in.Consults[0].Data["question"] = keyAtTheCut("", questionCut.n)
+	in.Report = keyAtTheCut("", entryCut.n)
+	b = cleaned[WorkBody](t, NewWorkBody("acme/app", in))
+	wantKeyRedactedAtTheCut(t, "piece title", b.Pieces[0].Title)
+	wantKeyRedactedAtTheCut(t, "consult", b.Consults[0].Question)
+	wantKeyRedactedAtTheCut(t, "report", b.FinalReport.Body)
+}
+
+// A commission with more of everything than a body lists, each text as long as it may be, still
+// fits the cloud's 1 MiB with room to spare, and the names read as one line.
+func TestWorkBodyOfALongCommissionStaysUnderTheCloudLimit(t *testing.T) {
+	long := strings.Repeat("word ", 2*entryCut.n)
+	in := samplePage()
+	in.Plan.Body = strings.Repeat("p", planCut.n)
+	in.Recent, in.Pieces, in.Overlaps, in.Consults, in.Sessions = nil, nil, nil, nil, nil
+	for range RecentEntries {
+		in.Recent = append(in.Recent, store.WorkEntry{Body: long})
+	}
+	for range MaxListed + 5 {
+		in.Pieces = append(in.Pieces, work.PieceView{Title: long, Model: long})
+		in.Overlaps = append(in.Overlaps, work.Overlap{Title: long, Paths: []string{long, long, long}})
+		in.Consults = append(in.Consults, store.WorkEntry{Body: long})
+		in.Sessions = append(in.Sessions, store.Session{Name: long, Model: long})
+	}
+	in.Report = long
+	resetCleanMemo()
+	t.Cleanup(resetCleanMemo)
+	raw, _, err := testScrubber().clean(NewWorkBody("acme/app", in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) > wire.MaxBody*3/4 {
+		t.Errorf("the body is %d bytes, over three quarters of the cloud's %d", len(raw), wire.MaxBody)
+	}
+	var b WorkBody
+	if err := json.Unmarshal(raw, &b); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Pieces) != MaxListed || len(b.Overlaps) != MaxListed || len(b.Consults) != MaxListed || len(b.Agents) != MaxListed {
+		t.Errorf("listed %d pieces, %d overlaps, %d consults, %d agents; want %d of each", len(b.Pieces), len(b.Overlaps), len(b.Consults), len(b.Agents), MaxListed)
+	}
+	if n := len([]rune(b.Pieces[0].Title)); n != nameCut.n+1 || strings.Contains(b.Pieces[0].Title, "  ") {
+		t.Errorf("a piece title is %d runes: %q", n, b.Pieces[0].Title)
+	}
+}
+
+func TestSessionBodyStatus(t *testing.T) {
+	s := store.Session{ID: "s1", PRURL: "https://github.com/acme/app/pull/3", PRState: "OPEN", Closed: true, Branch: "stored"}
+	b := NewSessionBody(SessionWith{Session: s, CostUSD: 1.5, Branch: "agent/fix",
+		Chat: chat.Snapshot{Context: 50_000, ContextWindow: 200_000, PermissionMode: "acceptEdits"}})
+	if b.CostUSD != 1.5 || b.Branch != "agent/fix" || b.PRURL != s.PRURL || b.PRState != "OPEN" || !b.Closed || b.PermissionMode != "acceptEdits" ||
+		b.ContextLeftPct == nil || *b.ContextLeftPct != 75 {
+		t.Errorf("body %+v (context left %v)", b, b.ContextLeftPct)
+	}
+	for _, c := range []struct {
+		used, window int64
+		want         int
+	}{{0, 100, 100}, {1, 3, 67}, {150, 100, 0}, {-5, 100, 100}} {
+		got := NewSessionBody(SessionWith{Chat: chat.Snapshot{Context: c.used, ContextWindow: c.window}}).ContextLeftPct
+		if got == nil || *got != c.want {
+			t.Errorf("%d of %d used: %v left, want %d", c.used, c.window, got, c.want)
+		}
+	}
+	raw, _ := json.Marshal(NewSessionBody(SessionWith{Chat: chat.Snapshot{Context: 10}}))
+	if !strings.Contains(string(raw), `"context_left_pct":null`) || !strings.Contains(string(raw), `"permission_mode":""`) {
+		t.Errorf("a chat that did not say its window: %s", raw)
+	}
+}

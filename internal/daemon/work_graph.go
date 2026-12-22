@@ -285,13 +285,19 @@ func (a workAgents) PieceCosts(w store.Work) map[string]int64 {
 
 // pieceCosts sums the cost of every builder session each piece has had.
 func (s *Server) pieceCosts(workID string) map[string]int64 {
+	events, err := s.store.ListUsage("", time.Time{})
+	if err != nil {
+		slog.Warn("the pieces' costs are unavailable: usage cannot be read", "work", workID, "err", err)
+		return map[string]int64{}
+	}
+	return s.pieceCostsFrom(workID, events)
+}
+
+// pieceCostsFrom is pieceCosts over usage events that are already loaded.
+func (s *Server) pieceCostsFrom(workID string, events []store.Usage) map[string]int64 {
 	out := map[string]int64{}
 	byPiece, err := s.store.PieceSessionMap(workID)
 	if err != nil || len(byPiece) == 0 {
-		return out
-	}
-	events, err := s.store.ListUsage("", time.Time{})
-	if err != nil {
 		return out
 	}
 	if revs, err := s.store.ReviewSessionMap(workID); err == nil {

@@ -284,6 +284,19 @@ func (s *Server) updateTodo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, td)
 }
 
+// todoPrompt is what an agent is asked to do for a to-do: its prompt, else its title and notes,
+// naming the GitHub issue it comes from.
+func todoPrompt(td store.Todo) string {
+	prompt := strings.TrimSpace(td.Prompt)
+	if prompt == "" {
+		prompt = strings.TrimSpace(td.Title + "\n\n" + td.Notes)
+	}
+	if td.IssueNumber > 0 {
+		prompt += fmt.Sprintf("\n\nThis is GitHub issue #%d (%s). Reference it in the pull request, e.g. \"Closes #%d\".", td.IssueNumber, td.IssueURL, td.IssueNumber)
+	}
+	return prompt
+}
+
 // runTodo starts a session on the todo's prompt and links it, so the todo
 // shows the session's branch, commit and pull request from then on.
 func (s *Server) runTodo(w http.ResponseWriter, r *http.Request) {
@@ -301,15 +314,8 @@ func (s *Server) runTodo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "no todo "+r.PathValue("id"))
 		return
 	}
-	prompt := strings.TrimSpace(td.Prompt)
-	if prompt == "" {
-		prompt = strings.TrimSpace(td.Title + "\n\n" + td.Notes)
-	}
-	if td.IssueNumber > 0 {
-		prompt += fmt.Sprintf("\n\nThis is GitHub issue #%d (%s). Reference it in the pull request, e.g. \"Closes #%d\".", td.IssueNumber, td.IssueURL, td.IssueNumber)
-	}
 	req := sessions.CreateRequest{
-		Name: td.Title, Repo: td.Repo, NoRepo: td.Repo == "", NewBranch: true, Prompt: prompt,
+		Name: td.Title, Repo: td.Repo, NoRepo: td.Repo == "", NewBranch: true, Prompt: todoPrompt(td),
 		Model: body.Model, Tool: body.Tool, Effort: body.Effort, ConfirmBudget: body.ConfirmBudget,
 		Role: sessions.RoleQuick,
 	}
