@@ -245,4 +245,82 @@ final class ChatModelTests: XCTestCase {
         await model.send()
         XCTAssertTrue(rig.cloud.sent.isEmpty)
     }
+
+    // MARK: Status strip, Stop and Close, read-only
+
+    private func show(_ record: RawRecord) async throws {
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.record(record.record))
+    }
+
+    private func richSession(status: String = "working", closed: Bool = false, workID: String = "") -> RawRecord {
+        Samples.session("s1", seq: 9, status: status, workID: workID, closed: closed,
+                        extra: ["cost_usd": 1.5, "context_left_pct": 40, "branch": "fix-footer",
+                                "pr_url": "https://github.com/octo/shop/pull/7"])
+    }
+
+    func testTheStripShowsCostAndPullRequestToEveryoneAndTheRestToEngineers() async throws {
+        try await show(richSession())
+        await eventually("the cost") { self.model.strip.first == "$1.50" }
+        XCTAssertEqual(model.strip, ["$1.50", "sonnet", "fix-footer", "40% context left"])
+        XCTAssertEqual(model.pullRequest?.absoluteString, "https://github.com/octo/shop/pull/7")
+
+        model.audience = .domainExpert
+        XCTAssertEqual(model.strip, ["$1.50"], "no model, branch or context for a domain expert")
+        XCTAssertNotNil(model.pullRequest)
+    }
+
+    func testStopSendsChatInterruptWhileWorking() async throws {
+        XCTAssertTrue(model.canStop)
+        let stopped = await model.stop()
+        XCTAssertTrue(stopped)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.chatInterrupt])
+        XCTAssertEqual(rig.cloud.sent.first?.target, "s1")
+    }
+
+    func testStopIsHiddenWhenTheAgentIsNotWorking() async throws {
+        try await show(richSession(status: "idle"))
+        await eventually("idle") { self.model.session?.status == "idle" }
+        XCTAssertFalse(model.canStop)
+    }
+
+    func testCloseSendsSessionClose() async {
+        let closed = await model.close()
+        XCTAssertTrue(closed)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.sessionClose])
+    }
+
+    func testARefusedStopSaysWhy() async {
+        rig.cloud.failNextSend(CloudError.machineRefused("That Mac is offline."))
+        let stopped = await model.stop()
+        XCTAssertFalse(stopped)
+        XCTAssertEqual(model.error, "That Mac is offline.")
+    }
+
+    func testAClosedErrandIsReadOnly() async throws {
+        try await show(richSession(status: "finished", closed: true))
+        await eventually("closed") { self.model.isReadOnly }
+        XCTAssertFalse(model.canSend)
+        XCTAssertFalse(model.canStop)
+        let stopped = await model.stop()
+        let closed = await model.close()
+        XCTAssertFalse(stopped || closed)
+        model.draft = "more"
+        await model.send()
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
+    }
+
+    func testACommissionsAgentIsReadOnly() async throws {
+        try await show(richSession(workID: "w1"))
+        await eventually("an agent") { self.model.isReadOnly }
+        XCTAssertFalse(model.canSend)
+        XCTAssertFalse(model.canStop)
+        let closed = await model.close()
+        XCTAssertFalse(closed)
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
+    }
+
+    func testAnErrandIsNotReadOnly() {
+        XCTAssertFalse(model.isReadOnly)
+    }
 }

@@ -16,7 +16,7 @@ final class NewRequestModelTests: XCTestCase {
     }
 
     func testItOffersOnlyReposAndMacsOfThePersonsOwn() {
-        let model = NewRequestModel(home: home)
+        let model = NewRequestModel(kind: .commission, home: home)
         XCTAssertEqual(model.repos, [Samples.shop, tools], "an added repo no Mac of theirs syncs is not offered")
         XCTAssertEqual(model.repo, Samples.shop)
         XCTAssertEqual(model.machines.map(\.machineID), ["m1", "m2"])
@@ -28,16 +28,15 @@ final class NewRequestModelTests: XCTestCase {
     }
 
     func testItStartsInTheRepoAskedForWhenItIsOffered() {
-        XCTAssertEqual(NewRequestModel(home: home, repo: tools).repo, tools)
-        XCTAssertEqual(NewRequestModel(home: home, repo: tools).machineID, "m2")
-        XCTAssertEqual(NewRequestModel(home: home, repo: Samples.docs).repo, Samples.shop)
+        XCTAssertEqual(NewRequestModel(kind: .commission, home: home, repo: tools).repo, tools)
+        XCTAssertEqual(NewRequestModel(kind: .commission, home: home, repo: tools).machineID, "m2")
+        XCTAssertEqual(NewRequestModel(kind: .commission, home: home, repo: Samples.docs).repo, Samples.shop)
     }
 
     func testStartingSendsWorkCreateToTheChosenMac() async throws {
-        let model = NewRequestModel(home: home)
+        let model = NewRequestModel(kind: .errand, home: home)
         XCTAssertFalse(model.canStart, "it needs words")
         model.machineID = "m2"
-        model.kind = .errand
         model.text = "  Tidy the README \n"
         XCTAssertTrue(model.canStart)
 
@@ -53,7 +52,7 @@ final class NewRequestModelTests: XCTestCase {
     }
 
     func testACommissionIsTheDefault() async throws {
-        let model = NewRequestModel(home: home)
+        let model = NewRequestModel(kind: .commission, home: home)
         model.text = "Add a checkout"
         _ = try await unwrap(model.start())
         XCTAssertEqual(rig.cloud.sent.map(\.action), [.workCreate(kind: .commission, objective: "Add a checkout")])
@@ -61,7 +60,7 @@ final class NewRequestModelTests: XCTestCase {
     }
 
     func testAMacThatDoesNotSyncTheRepoCannotBeChosen() {
-        let model = NewRequestModel(home: home)
+        let model = NewRequestModel(kind: .commission, home: home)
         model.text = "Add a checkout"
         model.machineID = "someone-elses"
         XCTAssertFalse(model.canStart)
@@ -71,7 +70,7 @@ final class NewRequestModelTests: XCTestCase {
     }
 
     func testADoubleTapStartsOnce() async {
-        let model = NewRequestModel(home: home)
+        let model = NewRequestModel(kind: .commission, home: home)
         model.text = "Add a checkout"
         rig.cloud.holdSends()
         let first = Task { await model.start() }
@@ -86,7 +85,7 @@ final class NewRequestModelTests: XCTestCase {
 
     func testARefusalSaysWhy() async {
         rig.cloud.failNextSend(CloudError.machineRefused("That Mac does not sync octo/shop."))
-        let model = NewRequestModel(home: home)
+        let model = NewRequestModel(kind: .commission, home: home)
         model.text = "Add a checkout"
         let started = await model.start()
         XCTAssertNil(started)
@@ -98,10 +97,24 @@ final class NewRequestModelTests: XCTestCase {
     func testWithoutMacsThereIsNothingToStart() async {
         let rig = Rig(self)
         let home = await rig.loadedHome(machines: [])
-        let model = NewRequestModel(home: home)
+        let model = NewRequestModel(kind: .commission, home: home)
         model.text = "Add a checkout"
         XCTAssertEqual(model.repos, [])
         XCTAssertNil(model.repo)
         XCTAssertFalse(model.canStart)
+    }
+
+    func testEachMenuItemHasItsKindAndWords() async throws {
+        let commission = NewRequestModel(kind: .commission, home: home)
+        XCTAssertEqual(commission.title, "New commission")
+        XCTAssertEqual(commission.prompt, "What should be done?")
+        let errand = NewRequestModel(kind: .errand, home: home)
+        XCTAssertEqual(errand.title, "Quick errand")
+        XCTAssertEqual(errand.prompt, "What should the agent do?")
+
+        commission.text = "Add a checkout"
+        _ = try await unwrap(commission.start())
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workCreate(kind: .commission, objective: "Add a checkout")])
+        XCTAssertEqual(rig.cloud.sent.first?.target, "m1")
     }
 }
