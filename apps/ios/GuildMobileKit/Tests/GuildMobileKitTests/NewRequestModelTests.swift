@@ -15,28 +15,19 @@ final class NewRequestModelTests: XCTestCase {
                                                Samples.machine("m2", name: "Laptop", repos: [Samples.shop, tools])])
     }
 
-    func testItOffersOnlyReposAndMacsOfThePersonsOwn() {
-        let model = NewRequestModel(kind: .commission, home: home)
-        XCTAssertEqual(model.repos, [Samples.shop, tools], "an added repo no Mac of theirs syncs is not offered")
-        XCTAssertEqual(model.repo, Samples.shop)
-        XCTAssertEqual(model.machines.map(\.machineID), ["m1", "m2"])
-        XCTAssertEqual(model.machineID, "m1")
-
-        model.repo = tools
-        XCTAssertEqual(model.machines.map(\.machineID), ["m2"])
-        XCTAssertEqual(model.machineID, "m2", "choosing a repo picks one of its Macs")
-    }
-
-    func testItStartsInTheRepoAskedForWhenItIsOffered() {
-        XCTAssertEqual(NewRequestModel(kind: .commission, home: home, repo: tools).repo, tools)
-        XCTAssertEqual(NewRequestModel(kind: .commission, home: home, repo: tools).machineID, "m2")
-        XCTAssertEqual(NewRequestModel(kind: .commission, home: home, repo: Samples.docs).repo, Samples.shop)
+    func testItStartsOnTheMacItsChoiceHolds() async throws {
+        let model = NewRequestModel(kind: .commission, home: home, repo: tools)
+        XCTAssertEqual(model.choice.repo, tools, "the repo asked for")
+        model.text = "Add a checkout"
+        _ = try await unwrap(model.start())
+        XCTAssertEqual(rig.cloud.sent.first?.target, "m2")
+        XCTAssertEqual(rig.cloud.sent.first?.repo, tools)
     }
 
     func testStartingSendsWorkCreateToTheChosenMac() async throws {
         let model = NewRequestModel(kind: .errand, home: home)
         XCTAssertFalse(model.canStart, "it needs words")
-        model.machineID = "m2"
+        model.choice.machineID = "m2"
         model.text = "  Tidy the README \n"
         XCTAssertTrue(model.canStart)
 
@@ -59,13 +50,11 @@ final class NewRequestModelTests: XCTestCase {
         XCTAssertEqual(rig.cloud.sent.first?.target, "m1")
     }
 
-    func testAMacThatDoesNotSyncTheRepoCannotBeChosen() {
+    func testAMacThatDoesNotSyncTheRepoCannotStart() {
         let model = NewRequestModel(kind: .commission, home: home)
         model.text = "Add a checkout"
-        model.machineID = "someone-elses"
-        XCTAssertFalse(model.canStart)
-        model.repo = tools
-        model.machineID = "m1"
+        model.choice.repo = tools
+        model.choice.machineID = "m1"
         XCTAssertFalse(model.canStart, "m1 does not sync octo/tools")
     }
 
@@ -99,8 +88,8 @@ final class NewRequestModelTests: XCTestCase {
         let home = await rig.loadedHome(machines: [])
         let model = NewRequestModel(kind: .commission, home: home)
         model.text = "Add a checkout"
-        XCTAssertEqual(model.repos, [])
-        XCTAssertNil(model.repo)
+        XCTAssertEqual(model.choice.repos, [])
+        XCTAssertNil(model.choice.repo)
         XCTAssertFalse(model.canStart)
     }
 
@@ -116,5 +105,56 @@ final class NewRequestModelTests: XCTestCase {
         _ = try await unwrap(commission.start())
         XCTAssertEqual(rig.cloud.sent.map(\.action), [.workCreate(kind: .commission, objective: "Add a checkout")])
         XCTAssertEqual(rig.cloud.sent.first?.target, "m1")
+    }
+}
+
+/// Which of the person's own Macs, for which repo: what New and New to-do offer.
+@MainActor
+final class MacChoiceTests: XCTestCase {
+    private var home: HomeModel!
+    private let tools = CloudRepo("octo/tools")!
+
+    override func setUp() async throws {
+        let rig = Rig(self)
+        rig.credentials.saveAddedRepos([Samples.docs])
+        home = await rig.loadedHome(machines: [Samples.machine("m1", name: "Studio", repos: [Samples.shop]),
+                                               Samples.machine("m2", name: "Laptop", repos: [Samples.shop, tools])])
+    }
+
+    func testItOffersOnlyReposAndMacsOfThePersonsOwn() {
+        let choice = MacChoice(home: home)
+        XCTAssertEqual(choice.repos, [Samples.shop, tools], "an added repo no Mac of theirs syncs is not offered")
+        XCTAssertEqual(choice.repo, Samples.shop)
+        XCTAssertEqual(choice.machines.map(\.machineID), ["m1", "m2"])
+        XCTAssertEqual(choice.machineID, "m1", "the first Mac")
+        XCTAssertEqual(choice.machine?.name, "Studio")
+
+        choice.repo = tools
+        XCTAssertEqual(choice.machines.map(\.machineID), ["m2"])
+        XCTAssertEqual(choice.machineID, "m2", "choosing a repo picks one of its Macs")
+    }
+
+    func testItStartsInTheRepoAskedForWhenItIsOffered() {
+        XCTAssertEqual(MacChoice(home: home, repo: tools).repo, tools)
+        XCTAssertEqual(MacChoice(home: home, repo: tools).machineID, "m2")
+        XCTAssertEqual(MacChoice(home: home, repo: Samples.docs).repo, Samples.shop, "no Mac of theirs syncs it")
+    }
+
+    func testAMacThatDoesNotSyncTheRepoIsNoChoice() {
+        let choice = MacChoice(home: home)
+        choice.machineID = "someone-elses"
+        XCTAssertNil(choice.machine)
+        choice.repo = tools
+        choice.machineID = "m1"
+        XCTAssertNil(choice.machine, "m1 does not sync octo/tools")
+    }
+
+    func testWithoutMacsThereIsNoChoice() async {
+        let rig = Rig(self)
+        let choice = MacChoice(home: await rig.loadedHome(machines: []))
+        XCTAssertEqual(choice.repos, [])
+        XCTAssertNil(choice.repo)
+        XCTAssertEqual(choice.machineID, "")
+        XCTAssertNil(choice.machine)
     }
 }

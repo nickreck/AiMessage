@@ -28,6 +28,17 @@ final class RepoMirrorTests: XCTestCase {
         XCTAssertNil(mirror.session("y"))
     }
 
+    func testTodosListTheLiveOnesAndADeletedOneDropsOut() {
+        var mirror = RepoMirror(repo: Samples.shop)
+        mirror.apply(Samples.todo("t1", seq: 1, title: "Buy milk").record)
+        mirror.apply(Samples.todo("t2", seq: 2, title: "Call Bob").record)
+        mirror.apply(Samples.work("t1", seq: 3).record)
+        XCTAssertEqual(mirror.todos.map(\.body.title).sorted(), ["Buy milk", "Call Bob"], "only todo records")
+
+        mirror.apply(Samples.record("todo", "t1", seq: 4, body: nil).record)
+        XCTAssertEqual(mirror.todos.map(\.body.id), ["t2"])
+    }
+
     func testChatMessagesAreFiledBySessionInOrder() {
         var mirror = RepoMirror(repo: Samples.shop)
         mirror.apply(Samples.chat("s1", 10, seq: 1, parts: [["type": "text", "text": "ten"]]).record)

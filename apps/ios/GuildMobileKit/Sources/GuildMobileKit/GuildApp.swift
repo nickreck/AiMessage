@@ -31,6 +31,8 @@ public final class GuildApp {
     }
 
     public private(set) var screen: Screen
+    /// The phone's own settings, kept through signing out.
+    public let settings: SettingsModel
 
     @ObservationIgnored let credentials: CredentialStore
     @ObservationIgnored private let configuration: AppConfiguration
@@ -38,9 +40,10 @@ public final class GuildApp {
     @ObservationIgnored private let makeClient: ClientMaker
     @ObservationIgnored private let now: @Sendable () -> Date
 
-    init(credentials: CredentialStore, configuration: AppConfiguration, auth: (any GitHubAuth)?,
+    init(credentials: CredentialStore, settings: SettingsModel, configuration: AppConfiguration, auth: (any GitHubAuth)?,
          makeClient: @escaping ClientMaker, now: @escaping @Sendable () -> Date = { Date() }) {
         self.credentials = credentials
+        self.settings = settings
         self.configuration = configuration
         self.auth = auth
         self.makeClient = makeClient
@@ -54,7 +57,7 @@ public final class GuildApp {
     public static func live(info: [String: Any]) -> GuildApp {
         let configuration = AppConfiguration(info: info)
         return GuildApp(credentials: CredentialStore(secrets: KeychainStore(), defaults: .standard),
-                        configuration: configuration, auth: configuration.auth,
+                        settings: SettingsModel(defaults: .standard), configuration: configuration, auth: configuration.auth,
                         makeClient: { url, token in CloudClient(baseURL: url.absoluteString, token: token) })
     }
 
@@ -97,5 +100,24 @@ public final class GuildApp {
     public func signOut() {
         credentials.signOut()
         route(notice: nil)
+    }
+}
+
+/// A page Home opens, with its model made for the audience Settings holds.
+enum OpenPage {
+    case commission(CommissionModel)
+    case errand(ChatModel)
+}
+
+extension GuildApp {
+    /// The page destination opens over home, showing as much technical detail as the person's
+    /// audience asks for.
+    func page(_ destination: Destination, in home: HomeModel) -> OpenPage {
+        switch destination {
+        case .commission(let repo, let id):
+            return .commission(CommissionModel(repo: repo, id: id, home: home, audience: settings.audience))
+        case .errand(let repo, let id):
+            return .errand(ChatModel(repo: repo, sessionID: id, home: home, audience: settings.audience))
+        }
     }
 }

@@ -419,6 +419,13 @@ enum Samples {
                                                "pending_permissions": permissions, "closed": closed].merging(extra) { $1 }, login: login)
     }
 
+    static func todo(_ id: String, seq: Int64, title: String = "Buy milk", notes: String = "", done: Bool = false,
+                     workID: String = "", sessionID: String = "", updated: String = "2026-12-21T10:00:00Z",
+                     login: String = "alice") -> RawRecord {
+        record("todo", id, seq: seq, body: ["id": id, "title": title, "notes": notes, "done": done, "work_id": workID,
+                                            "session_id": sessionID, "updated_at": updated], login: login)
+    }
+
     /// A step a session waits to be allowed, as its Mac lists it.
     static func permission(_ id: String, tool: String = "Bash", summary: String = "ls") -> [String: Any] {
         ["id": id, "tool": tool, "summary": summary]

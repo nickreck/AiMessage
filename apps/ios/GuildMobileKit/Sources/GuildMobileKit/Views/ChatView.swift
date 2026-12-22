@@ -6,9 +6,7 @@ struct ChatView: View {
     @State private var model: ChatModel
     @State private var confirmingClose = false
 
-    init(repo: CloudRepo, sessionID: String, home: HomeModel, audience: UserAudience = .engineer) {
-        _model = State(initialValue: ChatModel(repo: repo, sessionID: sessionID, home: home, audience: audience))
-    }
+    init(model: ChatModel) { _model = State(initialValue: model) }
 
     var body: some View {
         ScrollViewReader { scroller in

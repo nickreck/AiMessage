@@ -51,6 +51,14 @@ public struct RepoMirror: Equatable, Sendable {
         }
     }
 
+    /// The live bodies of every to-do.
+    public var todos: [Item<CloudTodo>] {
+        records.values.compactMap { record in
+            guard case .todo(let todo)? = record.body, !record.deleted else { return nil }
+            return Item(record: record, body: todo)
+        }
+    }
+
     public func work(_ id: String) -> Item<CloudWork>? {
         guard let record = records[Key(kind: CloudKind.work, id: id)], case .work(let work)? = record.body,
               !record.deleted

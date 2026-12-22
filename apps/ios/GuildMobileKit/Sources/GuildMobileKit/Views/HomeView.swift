@@ -1,19 +1,11 @@
 import AgentKit
 import SwiftUI
 
-/// A page Home's toolbar opens that later screens fill in.
+/// A page Home's toolbar opens as a sheet.
 enum ToolPage: String, Hashable, Identifiable {
     case todos, search, settings
 
     var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .todos: return "To-dos"
-        case .search: return "Search"
-        case .settings: return "Settings"
-        }
-    }
 }
 
 /// Home: the Mac's work page on the phone. Commissions and errands in one list, Needs me first,
@@ -98,15 +90,27 @@ struct HomeView: View {
             .sheet(item: $creating) { sheet in
                 NewRequestView(kind: sheet.kind, home: home) { creating = nil }
             }
-            .sheet(item: $tool) { ToolPageView(page: $0, app: app, home: home) }
+            .sheet(item: $tool, content: toolPage)
             .task { await home.reload() }
         }
     }
 
     @ViewBuilder private func page(_ destination: Destination) -> some View {
-        switch destination {
-        case .commission(let repo, let id): CommissionView(repo: repo, id: id, home: home)
-        case .errand(let repo, let id): ChatView(repo: repo, sessionID: id, home: home)
+        switch app.page(destination, in: home) {
+        case .commission(let model): CommissionView(model: model)
+        case .errand(let model): ChatView(model: model)
+        }
+    }
+
+    @ViewBuilder private func toolPage(_ page: ToolPage) -> some View {
+        switch page {
+        case .todos: TodosView(home: home)
+        case .search:
+            SearchView(home: home) { destination in
+                tool = nil
+                path = [destination]
+            }
+        case .settings: SettingsView(app: app, home: home)
         }
     }
 }
@@ -310,40 +314,6 @@ private struct HomeFilterBar: View {
             } else {
                 Text(count.map { "\(title) (\($0))" } ?? title)
             }
-        }
-    }
-}
-
-/// A toolbar page: To-dos and Search are placeholders later screens replace; Settings holds the
-/// repos and signing out.
-private struct ToolPageView: View {
-    let page: ToolPage
-    let app: GuildApp
-    let home: HomeModel
-    @State private var managingRepos = false
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Group {
-                if page == .settings {
-                    Form {
-                        Section {
-                            Button("Repos") { managingRepos = true }
-                        }
-                        Section {
-                            Button("Sign out", role: .destructive) { app.signOut() }
-                        }
-                    }
-                } else {
-                    ContentUnavailableView(page.title, systemImage: page == .todos ? "checklist" : "magnifyingglass",
-                                           description: Text("Coming in the next update."))
-                }
-            }
-            .navigationTitle(page.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .sheet(isPresented: $managingRepos) { ReposView(home: home) }
         }
     }
 }
