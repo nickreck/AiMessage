@@ -29,7 +29,7 @@ const (
 	deployGrace = 10 * time.Minute
 )
 
-// deployWatchLoop watches the deploys every interval, and once at once, until ctx ends.
+// deployWatchLoop watches the deploys once at the start and then every interval, until ctx ends.
 func (s *Server) deployWatchLoop(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
