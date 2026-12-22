@@ -5,7 +5,9 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -139,51 +141,48 @@ const (
 
 // workLinks lists the commissions and errands linked to w, suggested or kept, finished ones included,
 // for the planner's related_work. A link whose other end is gone is left out. Each linked item is read
-// once more for its objective or prompt and plan.
+// once, and a commission's current plan once more.
 func (s *Server) workLinks(w store.Work) ([]work.LinkedWork, error) {
 	links, err := s.store.LinksOf(w.ID)
 	if err != nil {
 		return nil, fmt.Errorf("reading the links: %w", err)
 	}
-	views, _, err := s.linkViews(links)
-	if err != nil {
-		return nil, err
-	}
 	out := []work.LinkedWork{}
-	for _, v := range views {
-		other := v.To
-		if v.ToID == w.ID {
-			other = v.From
+	for _, l := range links {
+		otherID := l.ToID
+		if otherID == w.ID {
+			otherID = l.FromID
 		}
-		summary, plan, err := s.linkedText(other)
+		other, summary, err := s.linkItemWithSummary(otherID)
+		if errors.Is(err, errNoItem) || errors.Is(err, errNotLinkable) {
+			slog.Debug("links: left out a link whose item is gone", "link", l.ID, "item", otherID)
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("resolving the linked items: %w", err)
+		}
+		plan, err := s.linkedPlan(other)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, work.LinkedWork{LinkID: v.ID, Kind: v.Kind, State: v.State, Direction: work.LinkDirection(v.Kind, v.FromID, w.ID),
-			ItemKind: other.Kind, ItemID: other.ID, Title: other.Title, Status: other.Status, Summary: summary, PRURL: other.PRURL, PlanExcerpt: plan})
+		out = append(out, work.LinkedWork{LinkID: l.ID, Kind: l.Kind, State: l.State, Direction: work.LinkDirection(l.Kind, l.FromID, w.ID),
+			ItemKind: other.Kind, ItemID: other.ID, Title: other.Title, Status: other.Status, Summary: store.Excerpt(summary, linkedSummaryMax),
+			PRURL: other.PRURL, PlanExcerpt: plan})
 	}
 	return out, nil
 }
 
-// linkedText is what a linked item was asked to do (a commission's objective, an errand's prompt) and
-// a commission's current plan, clipped.
-func (s *Server) linkedText(it LinkItem) (summary, plan string, err error) {
-	if it.Kind == naming.LinkErrand {
-		rec, err := s.store.GetSession(it.ID)
-		if err != nil {
-			return "", "", fmt.Errorf("reading errand %s: %w", it.ID, err)
-		}
-		return store.Excerpt(rec.Prompt, linkedSummaryMax), "", nil
-	}
-	wk, err := s.store.GetWork(it.ID)
-	if err != nil {
-		return "", "", fmt.Errorf("reading commission %s: %w", it.ID, err)
+// linkedPlan is a linked commission's current plan, clipped; "" for an errand or a commission
+// without one.
+func (s *Server) linkedPlan(it LinkItem) (string, error) {
+	if it.Kind != naming.LinkCommission {
+		return "", nil
 	}
 	p, _, err := s.store.PlanInState(it.ID, store.PlanCurrent)
 	if err != nil {
-		return "", "", fmt.Errorf("reading the plan of commission %s: %w", it.ID, err)
+		return "", fmt.Errorf("reading the plan of commission %s: %w", it.ID, err)
 	}
-	return store.Excerpt(wk.Objective, linkedSummaryMax), truncateText(p.Body, linkedPlanMax), nil
+	return truncateText(p.Body, linkedPlanMax), nil
 }
 
 // workChanged publishes the `work` event: the app refetches the item. A work item that closed

@@ -174,6 +174,18 @@ func TestANewErrandGetsSuggestedLinks(t *testing.T) {
 	}
 }
 
+// An errand started without a name is named from its prompt's first words, so only the prompt is sent.
+func TestAnUnnamedErrandIsSuggestedFromItsPrompt(t *testing.T) {
+	w := newWorkHarness(t)
+	seedCommission(t, w.srv, "w-old", "Search index", w.repo)
+	f := useSuggester(w.srv, nil)
+	w.create(sessions.CreateRequest{Repo: w.repo, Tool: "claude", Model: "opus", Mode: "chat", Prompt: "focus the search box on open"})
+	w.srv.triages.stop() // waits for every suggestion started
+	if calls := f.asked(); len(calls) != 1 || calls[0].subject != "focus the search box on open" {
+		t.Fatalf("asked %+v", calls)
+	}
+}
+
 // A commission's agents, and an errand without a prompt, never ask for suggestions.
 func TestAgentSessionsNeverSuggestLinks(t *testing.T) {
 	w := newWorkHarness(t)
@@ -253,6 +265,43 @@ func TestAFailedSuggestionIsRecordedInTheLedger(t *testing.T) {
 	}
 	if ids, ok := es[0].Data["links"].([]any); !ok || len(ids) != 0 {
 		t.Fatalf("links is an empty list: %+v", es[0].Data)
+	}
+}
+
+func TestASuggestionOfNoCandidateFails(t *testing.T) {
+	h := newLinkHarness(t)
+	a := h.commission("w-a", "New work")
+	h.commission("w-b", "Old work")
+	useSuggester(h.srv, func([]naming.LinkCandidate) ([]naming.SuggestedLink, error) {
+		return []naming.SuggestedLink{{Match: "C9", Kind: store.LinkRelatedTo, Reason: "made up"}}, nil
+	})
+	h.srv.suggestLinks(context.Background(), LinkItem{Kind: naming.LinkCommission, ID: a, Repo: h.repo}, h.key(), "New work")
+	if ls := storedLinks(t, h.srv, a); len(ls) != 0 {
+		t.Fatalf("%+v", ls)
+	}
+	es := linksSuggested(t, h.srv, a)
+	if len(es) != 1 || es[0].Data["failed"] != true || es[0].Data["error"] != `the model named "C9", which is not a candidate` {
+		t.Fatalf("%+v", es)
+	}
+}
+
+// An errand has no ledger: a failed suggestion for one writes nothing.
+func TestAFailedSuggestionForAnErrandWritesNothing(t *testing.T) {
+	h := newLinkHarness(t)
+	old := h.commission("w-old", "Old work")
+	e := h.errand("e-new", "New errand")
+	f := useSuggester(h.srv, func([]naming.LinkCandidate) ([]naming.SuggestedLink, error) {
+		return nil, errors.New("claude is not installed")
+	})
+	h.srv.suggestLinks(context.Background(), LinkItem{Kind: naming.LinkErrand, ID: e, Repo: "proj"}, repoKey{name: "proj", path: canonPath(h.repo)}, "New errand")
+	if len(f.asked()) != 1 {
+		t.Fatal("the suggester was asked")
+	}
+	if ls, err := h.srv.store.ListLinks(); err != nil || len(ls) != 0 {
+		t.Fatalf("%+v %v", ls, err)
+	}
+	if es := linksSuggested(t, h.srv, old); len(es) != 0 {
+		t.Fatalf("%+v", es)
 	}
 }
 

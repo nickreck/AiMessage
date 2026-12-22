@@ -22,7 +22,9 @@ When a commission or an errand is created, the cheap model (haiku) reads it agai
 - Suggestions appear marked "Suggested" until you choose **Keep** (the link becomes confirmed) or **Not related** (the suggestion is deleted).
 - Suggestions come only from the same project, and only for items created after links existed; items created before are not looked at again.
 - A suggestion cut short by the daemon quitting is not redone.
-- A commission's ledger records a `links_suggested` entry: the model, and the links it suggested (or that it found none, or that it failed).
+- No suggestion runs, and no `links_suggested` entry is written, when the project has no other commission or errand: the model is not asked.
+- An errand started without a prompt asks for no suggestions.
+- Otherwise a commission's ledger records a `links_suggested` entry: the model and the links it suggested ("Suggested related work: N"), "No related work found", or "Could not suggest related work" with the error when it failed.
 - A pair that is already linked, or a suggestion that would close a loop of builds-on links, is skipped.
 
 ## What the planner sees

@@ -185,7 +185,7 @@ func TestDeleteWorkRemovesItsLinks(t *testing.T) {
 
 // A database from before item_links opens and gains the table.
 func TestItemLinksMigrate(t *testing.T) {
-	path := seedDB(t, migrations[:migrationIndex(t, "CREATE TABLE item_links")])
+	path := seedDB(t, migrations[:migrationIndex(t, "CREATE TABLE IF NOT EXISTS item_links")])
 	for i := range 2 {
 		s, err := Open(path)
 		if err != nil {
@@ -198,5 +198,21 @@ func TestItemLinksMigrate(t *testing.T) {
 			t.Fatalf("open %d: %v, %v", i, linkIDs(got), err)
 		}
 		_ = s.Close()
+	}
+}
+
+// The item_links migration may run again on a database that already has the table: another
+// migration landing at its index moves it to the next version, which a database that ran it re-runs.
+func TestItemLinksMigrationRunsTwice(t *testing.T) {
+	i := migrationIndex(t, "CREATE TABLE IF NOT EXISTS item_links")
+	path := seedDB(t, append(slices.Clone(migrations[:i+1]), migrations[i]))
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	addLink(t, s, link("l1", LinkBuildsOn, "a", "b"))
+	if got, err := s.LinksOf("a"); err != nil || !sameIDs(got, "l1") {
+		t.Fatalf("%v, %v", linkIDs(got), err)
 	}
 }

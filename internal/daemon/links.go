@@ -69,29 +69,36 @@ type LinkCreateRequest struct {
 
 // linkItem finds the commission or errand with the given id.
 func (s *Server) linkItem(itemID string) (LinkItem, error) {
+	it, _, err := s.linkItemWithSummary(itemID)
+	return it, err
+}
+
+// linkItemWithSummary is linkItem that also returns what the item was asked to do: a commission's
+// objective or an errand's prompt.
+func (s *Server) linkItemWithSummary(itemID string) (LinkItem, string, error) {
 	wk, err := s.store.GetWork(itemID)
 	if err == nil {
 		it := LinkItem{Kind: naming.LinkCommission, ID: wk.ID, Title: wk.Title, Repo: wk.Repo, Status: wk.Phase, Closed: wk.Closed}
 		if d, ok := s.workPRDeliverable(wk.ID); ok {
 			it.PRNumber, it.PRURL = d.Number, d.URL
 		}
-		return it, nil
+		return it, wk.Objective, nil
 	}
 	if !errors.Is(err, store.ErrNoWork) {
-		return LinkItem{}, fmt.Errorf("reading commission %s: %w", itemID, err)
+		return LinkItem{}, "", fmt.Errorf("reading commission %s: %w", itemID, err)
 	}
 	rec, err := s.store.GetSession(itemID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return LinkItem{}, errNoItem
+		return LinkItem{}, "", errNoItem
 	}
 	if err != nil {
-		return LinkItem{}, fmt.Errorf("reading session %s: %w", itemID, err)
+		return LinkItem{}, "", fmt.Errorf("reading session %s: %w", itemID, err)
 	}
 	if !linkableErrand(rec) {
-		return LinkItem{}, errNotLinkable
+		return LinkItem{}, "", errNotLinkable
 	}
 	return LinkItem{Kind: naming.LinkErrand, ID: rec.ID, Title: rec.Name, Repo: rec.Repo, Status: errandStatus(rec), Closed: rec.Closed,
-		PRNumber: rec.PRNumber, PRURL: rec.PRURL}, nil
+		PRNumber: rec.PRNumber, PRURL: rec.PRURL}, rec.Prompt, nil
 }
 
 // buildsOnCycle reports whether adding "from builds on to" would close a loop of builds_on links
