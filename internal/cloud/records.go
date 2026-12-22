@@ -76,11 +76,17 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return badRequest(fmt.Errorf("after: %w", err))
 	}
-	limit, err := queryInt(q.Get("limit"), defaultPage, 1, maxPage)
-	if err != nil {
-		return badRequest(fmt.Errorf("limit: %w", err))
+	limit := defaultPage
+	if v := q.Get("limit"); v != "" {
+		// Parsed straight to int and bounded here, so there is no
+		// narrowing conversion for a large value to overflow.
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > maxPage {
+			return badRequest(fmt.Errorf("limit: %q is not a number from 1 to %d", v, maxPage))
+		}
+		limit = n
 	}
-	recs, err := s.store.recordsAfter(r.Context(), slug, after, int(limit))
+	recs, err := s.store.recordsAfter(r.Context(), slug, after, limit)
 	if err != nil {
 		return err
 	}
