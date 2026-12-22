@@ -41,6 +41,16 @@ type testEnv struct {
 // in the tests that ask for them.
 func newEnv(t *testing.T, ping ...time.Duration) *testEnv {
 	t.Helper()
+	return newEnvWith(t, func(o *Options) {
+		if len(ping) > 0 {
+			o.PingInterval = ping[0]
+		}
+	})
+}
+
+// newEnvWith starts the service with the options set changes.
+func newEnvWith(t *testing.T, set func(*Options)) *testEnv {
+	t.Helper()
 	gh := cloudtest.NewGitHub(t)
 	for _, u := range []struct {
 		token, login string
@@ -58,9 +68,7 @@ func newEnv(t *testing.T, ping ...time.Duration) *testEnv {
 	}
 	clock := cloudtest.NewClock()
 	o := Options{DB: filepath.Join(t.TempDir(), "cloud.db"), GitHubAPI: gh.URL, Now: clock.Now, PingInterval: time.Hour}
-	if len(ping) > 0 {
-		o.PingInterval = ping[0]
-	}
+	set(&o)
 	srv, err := New(o)
 	if err != nil {
 		t.Fatal(err)

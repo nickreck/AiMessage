@@ -10,6 +10,8 @@ RequiresMountsFor=/var/lib/guild-cloud
 User=guild-cloud
 Group=guild-cloud
 ExecStart=/opt/guild-cloud/current/guild-cloud --addr :8080 --db /var/lib/guild-cloud/guild-cloud.db
+# The push notification keys, which host-setup.sh writes from Parameter Store. Without them push is off.
+EnvironmentFile=-/etc/guild-cloud/push.env
 Restart=on-failure
 RestartSec=2
 # The service gives requests 10 seconds to finish when told to stop.

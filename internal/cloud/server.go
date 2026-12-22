@@ -35,6 +35,8 @@ type Options struct {
 	Now func() time.Time
 	// PingInterval is how often an idle feed pings; zero means DefaultPingInterval.
 	PingInterval time.Duration
+	// Pusher sends push notifications; nil turns them off, though phones can still register.
+	Pusher Pusher
 }
 
 // Server serves the cloud API.
@@ -46,6 +48,8 @@ type Server struct {
 	hub   *hub
 	// presence is who is looking at what, in memory only.
 	presence *presenceBook
+	// notifier pushes what newly waits on people to their phones.
+	notifier *notifier
 	mux      *http.ServeMux
 	// routes is every route and who may call it, in the order they were declared; tests walk it.
 	routes []route
@@ -65,6 +69,9 @@ func New(o Options) (*Server, error) {
 	if o.PingInterval <= 0 {
 		o.PingInterval = DefaultPingInterval
 	}
+	if o.Pusher == nil {
+		o.Pusher = noPush{}
+	}
 	st, err := openStore(o.DB)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", o.DB, err)
@@ -76,6 +83,7 @@ func New(o Options) (*Server, error) {
 		ping:     o.PingInterval,
 		hub:      newHub(),
 		presence: newPresenceBook(),
+		notifier: newNotifier(st, o.Pusher, pushDrainGrace),
 		mux:      http.NewServeMux(),
 		ending:   make(chan struct{}),
 	}
@@ -97,6 +105,8 @@ func New(o Options) (*Server, error) {
 	s.route("POST /v1/repos/{o}/{r}/commands", accessRepoWrite, s.sendCommand)
 	s.route("GET /v1/repos/{o}/{r}/commands/{cid}", accessRepoRead, s.getCommand)
 	s.route("POST /v1/repos/{o}/{r}/commands/{cid}/result", accessRepoWrite, s.commandResult)
+	s.route("PUT /v1/repos/{o}/{r}/push/{device}", accessRepoRead, s.putPushDevice)
+	s.route("DELETE /v1/repos/{o}/{r}/push/{device}", accessRepoRead, s.deletePushDevice)
 	return s, nil
 }
 
@@ -204,9 +214,10 @@ func repoOf(r *http.Request) string {
 // does not wait on them; its other requests run to the end.
 func (s *Server) EndFeeds() { s.endFeeds.Do(func() { close(s.ending) }) }
 
-// Close ends the feeds and closes the database.
+// Close ends the feeds, lets the queued push notifications go out and closes the database.
 func (s *Server) Close() error {
 	s.EndFeeds()
+	s.notifier.close()
 	return s.store.close()
 }
 
