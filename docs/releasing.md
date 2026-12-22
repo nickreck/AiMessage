@@ -1,6 +1,6 @@
 # Releasing
 
-Releases are automated. The authoritative steps are in [`.cursor/skills/release-master/SKILL.md`](https://github.com/nickreck/Guild/blob/master/.cursor/skills/release-master/SKILL.md) and [Development](development.md); follow those if this page ever differs.
+Releases are automated. This page is the source for the release steps; [Development](development.md) covers CI. Follow them if anything else in the repo ever differs.
 
 ## What ships
 
