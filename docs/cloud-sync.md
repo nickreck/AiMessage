@@ -89,7 +89,9 @@ Skill secrets are never shared. Each person sets their own secret values for a s
 This part is for whoever deploys the service.
 
 - The deploy is `.github/workflows/cloud-deploy.yml`, in region **us-east-2**. It runs on every merge to `master` that changes the service, and can be started by hand from the Actions tab.
+- **On a pull request** that changes the service, the same workflow checks `tofu fmt` and `tofu validate`, runs `tofu plan` and posts the plan as a comment on the pull request (updated on every push). A plan changes nothing in AWS and takes no lock. Until the first deploy has created the state bucket, the plan lists everything that deploy will create. Pull requests from forks get no plan. The comment hides the AWS account id and the alert email, because the repository is public. **On merge to `master`** the workflow applies the configuration and installs the release.
 - **Repo secrets:** `AWS_ACCESS_KEY` and `AWS_ACCESS_KEY_SECRET`.
+- **Role for pull request plans:** if you use `AWS_ROLE_ARN`, its trust policy must also allow the repository's pull request tokens (subject `repo:<owner>/<repo>:pull_request`), and the role needs read access to the infrastructure and the state bucket for plans.
 - **Repo variables:** `GUILD_CLOUD_ALERT_EMAIL` (required; the address the budget alarm writes to) and `AWS_ROLE_ARN` (optional; if set, the deploy uses GitHub's OIDC token to assume that role instead of the keys).
 - **The infrastructure** is the [OpenTofu](https://opentofu.org) configuration in `deploy/cloud/aws` (`*.tf`). The deploy applies it with `tofu apply`. Its state is kept in a private, versioned S3 bucket named `guild-cloud-tfstate-<account>-<region>`, which the first deploy creates. It contains:
   - CloudFront in front of a VPC origin, with no domain name; the address is `https://<id>.cloudfront.net`;

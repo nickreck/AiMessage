@@ -1,7 +1,9 @@
-# Deploys the Guild cloud service to AWS (us-east-2): on every merge to master that changes the
-# service, and by hand from the Actions tab. To roll back, run it by hand with an older commit.
+# The Guild cloud service on AWS (us-east-2). On a pull request that changes the service, it checks
+# the OpenTofu format and configuration and comments the plan on the pull request, changing nothing.
+# On every merge to master that changes the service, and by hand from the Actions tab, it applies
+# the configuration and installs the release. To roll back, run it by hand with an older commit.
 # The infrastructure is the OpenTofu configuration in deploy/cloud/aws; deploy.sh applies it and
-# installs the release.
+# installs the release, plan.sh plans it.
 #
 # Needs the repository secrets AWS_ACCESS_KEY and AWS_ACCESS_KEY_SECRET, or the repository
 # variable AWS_ROLE_ARN for a role GitHub's OIDC token can assume instead, and the variable
@@ -9,6 +11,15 @@
 name: Cloud deploy
 
 on:
+  pull_request:
+    paths:
+      - internal/cloud/**
+      - internal/id/**
+      - cmd/guild-cloud/**
+      - deploy/cloud/**
+      - go.mod
+      - go.sum
+      - .github/workflows/cloud-deploy.yml
   push:
     branches: [master]
     paths:
@@ -26,10 +37,11 @@ on:
         required: false
         default: ""
 
-# Deploys never overlap, and one that has started is never cancelled halfway.
+# Deploys never overlap, and one that has started is never cancelled halfway. A pull request's plan
+# has its own group, so it never waits for a deploy or cancels one, and a newer push replaces it.
 concurrency:
-  group: guild-cloud-deploy
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('guild-cloud-plan-{0}', github.event.pull_request.number) || 'guild-cloud-deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -79,10 +91,86 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  # On a pull request: plan only, never apply. Two plan jobs, so that only the role path may ask for an
+  # OIDC token (as with the deploy jobs). Pull requests from forks get no secrets and no plan.
+  plan-with-keys:
+    needs: build
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.AWS_ROLE_ARN == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY }}
+          aws-secret-access-key: ${{ secrets.AWS_ACCESS_KEY_SECRET }}
+      - name: Plan
+        id: plan
+        env:
+          GUILD_CLOUD_ALERT_EMAIL: ${{ vars.GUILD_CLOUD_ALERT_EMAIL }}
+          PLAN_OUT: ${{ runner.temp }}/plan
+          SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: deploy/cloud/aws/plan.sh "$SHA" "$RUN_URL"
+      - name: Comment the plan
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          PLAN_OUT: ${{ runner.temp }}/plan
+        run: deploy/cloud/aws/post-plan-comment.sh "$PR" "$PLAN_OUT/plan-comment.md"
+
+  plan-with-role:
+    needs: build
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.sha }}
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+      - name: Plan
+        id: plan
+        env:
+          GUILD_CLOUD_ALERT_EMAIL: ${{ vars.GUILD_CLOUD_ALERT_EMAIL }}
+          PLAN_OUT: ${{ runner.temp }}/plan
+          SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: deploy/cloud/aws/plan.sh "$SHA" "$RUN_URL"
+      - name: Comment the plan
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          PLAN_OUT: ${{ runner.temp }}/plan
+        run: deploy/cloud/aws/post-plan-comment.sh "$PR" "$PLAN_OUT/plan-comment.md"
+
   # Two deploy jobs, so that only the role path may ask GitHub for an OIDC token. Exactly one runs.
   deploy-with-keys:
     needs: build
-    if: vars.AWS_ROLE_ARN == ''
+    if: github.event_name != 'pull_request' && vars.AWS_ROLE_ARN == ''
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -110,7 +198,7 @@ jobs:
 
   deploy-with-role:
     needs: build
-    if: vars.AWS_ROLE_ARN != ''
+    if: github.event_name != 'pull_request' && vars.AWS_ROLE_ARN != ''
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:

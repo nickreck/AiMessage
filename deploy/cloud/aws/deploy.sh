@@ -37,29 +37,11 @@ wait_until() {
 email=${GUILD_CLOUD_ALERT_EMAIL:-}
 [ -n "$email" ] || fail "Set the repository variable GUILD_CLOUD_ALERT_EMAIL to the address the budget alarm should write to."
 
-# The state lives in a private, versioned S3 bucket named after the account and region, which this
-# script creates on the first deploy. The account id is looked up here and never stored.
-account=$(aws sts get-caller-identity --query Account --output text)
-state_bucket=guild-cloud-tfstate-$account-$region
-if out=$(aws s3api head-bucket --bucket "$state_bucket" 2>&1); then
-	:
-elif [[ $out == *"404"* || $out == *"Not Found"* ]]; then
-	echo "Creating the state bucket $state_bucket."
-	aws s3api create-bucket --bucket "$state_bucket" --region "$region" \
-		--create-bucket-configuration "LocationConstraint=$region" >/dev/null
-	aws s3api put-bucket-versioning --bucket "$state_bucket" --versioning-configuration Status=Enabled
-	aws s3api put-bucket-encryption --bucket "$state_bucket" \
-		--server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
-	aws s3api put-public-access-block --bucket "$state_bucket" \
-		--public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-else
-	fail "could not check the state bucket $state_bucket: $out"
-fi
-
+# The state lives in a private S3 bucket that tofu-init.sh creates on the first deploy.
+"$here/tofu-init.sh" create
 tofu_here() { tofu -chdir="$here" "$@"; }
 output() { tofu_here output -raw "$1"; }
 
-tofu_here init -input=false -backend-config="bucket=$state_bucket" -backend-config="region=$region"
 export TF_VAR_alert_email="$email"
 export TF_VAR_region="$region"
 echo "Applying the OpenTofu configuration in $region."

@@ -6,7 +6,9 @@ package aws
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -682,16 +684,31 @@ func TestDeployScriptMatchesConfig(t *testing.T) {
 	}
 }
 
+// jobs splits the workflow's jobs section into one text per job.
+func jobs(t *testing.T, wf string) map[string]string {
+	t.Helper()
+	_, section, ok := strings.Cut(wf, "\njobs:\n")
+	if !ok {
+		t.Fatal("cloud-deploy.yml has no jobs")
+	}
+	out := map[string]string{}
+	var name string
+	for _, line := range strings.SplitAfter(section, "\n") {
+		if m := regexp.MustCompile(`^  ([a-z-]+):\n$`).FindStringSubmatch(line); m != nil {
+			name = m[1]
+			continue
+		}
+		if name != "" {
+			out[name] += line
+		}
+	}
+	return out
+}
+
 func TestWorkflow(t *testing.T) {
 	wf := string(readFile(t, workflowPath))
 	for _, want := range []string{
-		"  push:\n    branches: [master]\n    paths:\n",
-		"      - internal/cloud/**\n",
-		"      - cmd/guild-cloud/**\n",
-		"      - deploy/cloud/**\n",
-		"      - .github/workflows/cloud-deploy.yml\n",
 		"  workflow_dispatch:\n",
-		"  group: guild-cloud-deploy\n  cancel-in-progress: false\n",
 		"permissions:\n  contents: read\n\n",
 		"  AWS_REGION: us-east-2\n",
 		"run: go test ./internal/cloud/... ./cmd/guild-cloud/... ./deploy/...\n",
@@ -708,21 +725,154 @@ func TestWorkflow(t *testing.T) {
 			t.Errorf("cloud-deploy.yml lacks %q", want)
 		}
 	}
-	// Only the role job may ask for an OIDC token, and the deploy jobs need the tests to pass.
-	if n := strings.Count(wf, "id-token: write"); n != 1 {
-		t.Errorf("id-token: write appears %d times, want once (the role job)", n)
-	}
-	if n := strings.Count(wf, "    needs: build\n"); n != 2 {
-		t.Errorf("%d jobs need the build job, want both deploy jobs", n)
-	}
-	// Every job that runs tofu installs it, without the wrapper that changes its output.
-	if n := strings.Count(wf, "uses: opentofu/setup-opentofu@"); n != 3 {
-		t.Errorf("setup-opentofu appears %d times, want in the build job and both deploy jobs", n)
-	}
-	if n := strings.Count(wf, "tofu_wrapper: false"); n != 3 {
-		t.Errorf("tofu_wrapper: false appears %d times, want 3", n)
-	}
 	if strings.Contains(wf, "cloudformation") || strings.Contains(wf, "template.json") {
 		t.Error("cloud-deploy.yml still mentions CloudFormation")
+	}
+
+	// Pull requests and pushes to master watch the same files.
+	paths := "    paths:\n      - internal/cloud/**\n      - internal/id/**\n      - cmd/guild-cloud/**\n      - deploy/cloud/**\n      - go.mod\n      - go.sum\n      - .github/workflows/cloud-deploy.yml\n"
+	for _, trigger := range []string{"  pull_request:\n", "  push:\n    branches: [master]\n"} {
+		if !strings.Contains(wf, trigger+strings.TrimPrefix(paths, "")) {
+			t.Errorf("cloud-deploy.yml lacks %q followed by the service paths", trigger)
+		}
+	}
+	// A plan has its own concurrency group; a deploy is never cancelled.
+	for _, want := range []string{"format('guild-cloud-plan-{0}', github.event.pull_request.number) || 'guild-cloud-deploy'", "cancel-in-progress: ${{ github.event_name == 'pull_request' }}"} {
+		if !strings.Contains(wf, want) {
+			t.Errorf("cloud-deploy.yml lacks %q", want)
+		}
+	}
+
+	byName := jobs(t, wf)
+	for _, name := range []string{"build", "plan-with-keys", "plan-with-role", "deploy-with-keys", "deploy-with-role"} {
+		if byName[name] == "" {
+			t.Fatalf("no job %s in %v", name, slices.Sorted(maps.Keys(byName)))
+		}
+	}
+	if len(byName) != 5 {
+		t.Errorf("jobs = %v, want build, two plan jobs and two deploy jobs", slices.Sorted(maps.Keys(byName)))
+	}
+	for name, job := range byName {
+		plan, deploy := strings.HasPrefix(name, "plan-"), strings.HasPrefix(name, "deploy-")
+		role := strings.HasSuffix(name, "-role")
+		// Only the role jobs may ask for an OIDC token.
+		if has := strings.Contains(job, "id-token: write"); has != role {
+			t.Errorf("%s: id-token: write = %v, want %v", name, has, role)
+		}
+		if plan || deploy {
+			if !strings.Contains(job, "    needs: build\n") {
+				t.Errorf("%s does not need the build job (the tests)", name)
+			}
+		}
+		if role != strings.Contains(job, "role-to-assume:") {
+			t.Errorf("%s: role-to-assume does not match its name", name)
+		}
+		if got, want := strings.Contains(job, "if: vars.AWS_ROLE_ARN") || strings.Contains(job, "vars.AWS_ROLE_ARN "), plan || deploy; got != want {
+			t.Errorf("%s: chooses by AWS_ROLE_ARN = %v, want %v", name, got, want)
+		}
+		switch {
+		case deploy:
+			// Never on a pull request: a deploy applies.
+			if !strings.Contains(job, "    if: github.event_name != 'pull_request' && ") {
+				t.Errorf("%s can run on a pull request, which would apply it", name)
+			}
+			if strings.Contains(job, "plan.sh") || strings.Contains(job, "pull-requests: write") {
+				t.Errorf("%s plans or comments; that is the plan jobs' work", name)
+			}
+		case plan:
+			if !strings.Contains(job, "    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ") {
+				t.Errorf("%s must run only on pull requests from this repository (forks get no secrets)", name)
+			}
+			if strings.Contains(job, "deploy.sh") || strings.Contains(job, "tofu apply") {
+				t.Errorf("%s applies", name)
+			}
+			for _, want := range []string{
+				"      pull-requests: write\n",
+				`run: deploy/cloud/aws/plan.sh "$SHA" "$RUN_URL"`,
+				`run: deploy/cloud/aws/post-plan-comment.sh "$PR" "$PLAN_OUT/plan-comment.md"`,
+				"        if: always()\n", // the comment also says when the plan failed
+				"SHA: ${{ github.event.pull_request.head.sha }}\n",
+			} {
+				if !strings.Contains(job, want) {
+					t.Errorf("%s lacks %q", name, want)
+				}
+			}
+		}
+		// Every job that runs tofu installs it, without the wrapper that changes its output.
+		if !strings.Contains(job, "uses: opentofu/setup-opentofu@") || !strings.Contains(job, "tofu_wrapper: false") {
+			t.Errorf("%s does not install OpenTofu without the wrapper", name)
+		}
+	}
+}
+
+// bashFunc runs a shell snippet after sourcing plan.sh, which then defines only its functions.
+func bashFunc(t *testing.T, env []string, snippet string) string {
+	t.Helper()
+	cmd := exec.Command("bash", "-c", `source ./plan.sh && `+snippet)
+	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}, env...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", snippet, err, out)
+	}
+	return string(out)
+}
+
+func TestPlanHidesAccountIdAndEmail(t *testing.T) {
+	plan := "arn:aws:iam::123456789012:role/x\nbucket guild-cloud-tfstate-123456789012-us-east-2\nowner@example.test gets mail\nsize = 8\n"
+	got := bashFunc(t, []string{"TF_VAR_alert_email=owner@example.test"}, "mask_secrets <<'EOF'\n"+plan+"EOF")
+	for _, leak := range []string{"123456789012", "owner@example.test"} {
+		if strings.Contains(got, leak) {
+			t.Errorf("masked plan still holds %q:\n%s", leak, got)
+		}
+	}
+	for _, keep := range []string{"arn:aws:iam::<account>:role/x", "tfstate-<account>-us-east-2", "<email> gets mail", "size = 8"} {
+		if !strings.Contains(got, keep) {
+			t.Errorf("masked plan lacks %q:\n%s", keep, got)
+		}
+	}
+	// Two ids side by side are both caught.
+	if got := bashFunc(t, nil, "mask_secrets <<'EOF'\n111111111111 222222222222\nEOF"); strings.Contains(got, "1111") || strings.Contains(got, "2222") {
+		t.Errorf("adjacent ids not masked: %q", got)
+	}
+}
+
+func TestPlanCommentIsCutToTheLimit(t *testing.T) {
+	long := strings.Repeat("a line of the plan\n", 200)
+	got := bashFunc(t, []string{"PLAN_LIMIT=500"}, "cut_to_limit <<'EOF'\n"+long+"EOF")
+	if len(got) > 500+200 || !strings.Contains(got, "cut here") {
+		t.Errorf("a long plan came back %d bytes without the note:\n%s", len(got), got)
+	}
+	if strings.Contains(got, "a line of the pl\n") {
+		t.Error("the cut landed inside a line")
+	}
+	short := bashFunc(t, []string{"PLAN_LIMIT=500"}, "cut_to_limit <<'EOF'\nPlan: 1 to add.\nEOF")
+	if strings.TrimSpace(short) != "Plan: 1 to add." {
+		t.Errorf("a short plan changed: %q", short)
+	}
+}
+
+func TestPlanScriptsUseOnlyDeclaredVariablesAndNeverApply(t *testing.T) {
+	c := loadConfig(t)
+	for _, f := range []string{"plan.sh", "tofu-init.sh", "post-plan-comment.sh"} {
+		script := string(readFile(t, f))
+		for _, m := range regexp.MustCompile(`TF_VAR_([a-z_]+)=`).FindAllStringSubmatch(script, -1) {
+			if _, ok := c.variables[m[1]]; !ok {
+				t.Errorf("%s sets the variable %s, which the configuration lacks", f, m[1])
+			}
+		}
+		if strings.Contains(script, "tofu apply") || strings.Contains(script, "-auto-approve") || strings.Contains(script, "destroy") {
+			t.Errorf("%s changes infrastructure", f)
+		}
+	}
+	plan := string(readFile(t, "plan.sh"))
+	if !strings.Contains(plan, "-lock=false") || !strings.Contains(plan, "tofu-init.sh\" no-create") {
+		t.Error("plan.sh must plan without the lock and without creating the state bucket")
+	}
+	if !strings.Contains(string(readFile(t, "deploy.sh")), `tofu-init.sh" create`) {
+		t.Error("deploy.sh must create the state bucket through tofu-init.sh")
+	}
+	comment := string(readFile(t, "post-plan-comment.sh"))
+	if !strings.Contains(comment, "<!-- guild-cloud-plan -->") || !strings.Contains(plan, "<!-- guild-cloud-plan -->") {
+		t.Error("the plan comment and its poster must share one marker")
 	}
 }
