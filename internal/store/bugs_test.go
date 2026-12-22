@@ -241,6 +241,56 @@ func TestBugCategoryColumnsMigrate(t *testing.T) {
 	}
 }
 
+// A deployment bug's wait round trips: the merge commit, when it waited and deployed, the last run
+// and the failures.
+func TestBugDeployFieldsRoundTrip(t *testing.T) {
+	s := openTest(t)
+	waiting := time.UnixMilli(1_700_000_000_000)
+	deployed := waiting.Add(20 * time.Minute)
+	fileBug(t, s, Bug{ID: "b1", WorkID: "w1", Repo: "o/r", Category: CategoryDeployment})
+	if _, err := s.UpdateBug("b1", func(b *Bug) ([]BugNote, error) {
+		b.Status, b.DeploySHA, b.DeployWaitingAt = BugAwaitingDeploy, "abc123", &waiting
+		b.DeployedAt, b.DeployRunURL, b.DeployFailures = &deployed, "https://github.com/o/r/actions/runs/5", 2
+		return []BugNote{{Kind: BugEventMergedAwaitingDeploy}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetBug("b1")
+	switch {
+	case err != nil:
+		t.Fatal(err)
+	case got.Status != BugAwaitingDeploy || got.DeploySHA != "abc123" || got.DeployRunURL != "https://github.com/o/r/actions/runs/5" || got.DeployFailures != 2:
+		t.Fatalf("deploy fields: %+v", got)
+	case got.DeployWaitingAt == nil || !got.DeployWaitingAt.Equal(waiting) || got.DeployedAt == nil || !got.DeployedAt.Equal(deployed):
+		t.Fatalf("deploy times: %+v", got)
+	}
+	if list, err := s.ListBugs(BugQuery{Status: BugAwaitingDeploy}); err != nil || len(list) != 1 {
+		t.Fatalf("the bugs awaiting deploy: %+v, %v", list, err)
+	}
+}
+
+// A database from before the deploy columns opens, its bugs read back with no wait.
+func TestBugDeployColumnsMigrate(t *testing.T) {
+	path := seedDB(t, migrations[:migrationIndex(t, "ADD COLUMN deploy_sha")])
+	raw, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO bugs(id, work_id, repo, title, status, found_at, created_at, updated_at) VALUES ('old', 'w', 'o/r', 'Old bug', 'fixed', 1, 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = raw.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	old, err := s.GetBug("old")
+	if err != nil || old.Status != BugFixed || old.DeploySHA != "" || old.DeployWaitingAt != nil || old.DeployedAt != nil || old.DeployRunURL != "" || old.DeployFailures != 0 {
+		t.Fatalf("the old bug = %+v, %v", old, err)
+	}
+}
+
 func TestBugClassValidators(t *testing.T) {
 	for _, c := range Categories {
 		if !ValidCategory(c) {

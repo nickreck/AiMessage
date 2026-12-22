@@ -23,6 +23,23 @@ type Repo struct {
 	// Title is the display name shown in the apps; empty means show Name.
 	// Name stays the identifier that work items, sessions and rows refer to.
 	Title string `json:"title,omitempty"`
+	// DeployWorkflow is the GitHub Actions workflow (its file name, like cloud-deploy.yml, or its
+	// name) that deploys the repo; empty when none does. A deployment bug's fix counts as fixed once
+	// a run of it succeeds on the fix's merge commit or a later commit of the default branch.
+	DeployWorkflow string `json:"deploy_workflow,omitempty"`
+}
+
+// MaxDeployWorkflow is the longest deploy workflow name a repo can have, in characters.
+const MaxDeployWorkflow = 200
+
+// CleanDeployWorkflow trims a deploy workflow's name and checks its length. An empty result is valid
+// and means the repo has no deploy workflow.
+func CleanDeployWorkflow(workflow string) (string, error) {
+	workflow = strings.TrimSpace(workflow)
+	if n := utf8.RuneCountInString(workflow); n > MaxDeployWorkflow {
+		return "", fmt.Errorf("a deploy workflow can be at most %d characters (this one is %d)", MaxDeployWorkflow, n)
+	}
+	return workflow, nil
 }
 
 // MaxRepoTitle is the longest display name a repo can have, in characters.
@@ -647,7 +664,7 @@ func expandHome(p string) string {
 }
 
 // Validate checks fields that have a closed set of values. It also tidies two fields in place:
-// repo titles are trimmed and keymap keeps only the entries that differ from the key_style preset.
+// repo titles and deploy workflows are trimmed and keymap keeps only the entries that differ from the key_style preset.
 func Validate(c *Config) error {
 	for i := range c.Repos {
 		t, err := CleanRepoTitle(c.Repos[i].Title)
@@ -655,6 +672,11 @@ func Validate(c *Config) error {
 			return fmt.Errorf("repos[%d].title: %w", i, err)
 		}
 		c.Repos[i].Title = t
+		wf, err := CleanDeployWorkflow(c.Repos[i].DeployWorkflow)
+		if err != nil {
+			return fmt.Errorf("repos[%d].deploy_workflow: %w", i, err)
+		}
+		c.Repos[i].DeployWorkflow = wf
 	}
 	switch c.UsageMode {
 	case "", "cost", "tokens":

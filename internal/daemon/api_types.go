@@ -180,6 +180,12 @@ type RepoPatchRequest struct {
 	Title string `json:"title"`
 }
 
+// RepoDeployRequest is PATCH /v1/repos/{name}/deploy: the GitHub Actions workflow that deploys the
+// repo (its file name, like cloud-deploy.yml, or its name; at most 200 characters), or empty to clear it.
+type RepoDeployRequest struct {
+	Workflow string `json:"workflow"`
+}
+
 // RepoAddReply is the repo that was added (or already existed).
 type RepoAddReply struct {
 	Name  string `json:"name"`

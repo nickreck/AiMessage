@@ -279,7 +279,7 @@ func TestFilingABugIsValidated(t *testing.T) {
 	if code := h.call("GET", "/v1/work/nope/bugs", nil, nil); code != 404 {
 		t.Fatalf("an unknown commission's bugs: %d", code)
 	}
-	if code := h.call("GET", "/v1/bugs?status=gone", nil, nil); code != 400 || !strings.Contains(h.lastBody, "open, fixing, fixed, wont_fix or duplicate") {
+	if code := h.call("GET", "/v1/bugs?status=gone", nil, nil); code != 400 || !strings.Contains(h.lastBody, "open, fixing, awaiting_deploy, fixed, wont_fix or duplicate") {
 		t.Fatalf("an unknown status: %d %s", code, h.lastBody)
 	}
 	for _, c := range []string{"gone", "Deployment", "user facing"} {
@@ -902,7 +902,7 @@ func TestStartingTheDaemonTriagesPendingBugs(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := h.file(h.feature, BugFileRequest{Description: "Already triaged"})
-	h.srv.retriagePending()
+	h.srv.startBugTasks()
 	got := h.triaged(pending.ID)
 	if got.TriageState != store.TriageStateDone || got.Title != "Search fails on empty input" || eventKinds(got) != "filed,triaged" {
 		t.Fatalf("the pending bug after start: %+v", got)

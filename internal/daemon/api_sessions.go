@@ -624,10 +624,8 @@ func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, RepoAddReply{Name: name, Path: path, Title: title})
 }
 
-// patchRepo sets or clears a repo's display name. A repo found under repos_dir
-// is saved to the list the first time it is renamed.
+// patchRepo sets or clears a repo's display name.
 func (s *Server) patchRepo(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
 	var body RepoPatchRequest
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -638,6 +636,12 @@ func (s *Server) patchRepo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.changeRepo(w, r.PathValue("name"), func(repo *config.Repo) { repo.Title = title })
+}
+
+// changeRepo makes change to the repo named name, saves the settings and replies with the repo. A
+// repo found under repos_dir is saved to the list the first time it is changed.
+func (s *Server) changeRepo(w http.ResponseWriter, name string, change func(*config.Repo)) {
 	cfg, _ := s.store.LoadConfig()
 	var found *config.Repo
 	for i := range cfg.Repos {
@@ -657,7 +661,7 @@ func (s *Server) patchRepo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "unknown repo "+name+" (GET /v1/repos lists them)")
 		return
 	}
-	found.Title = title
+	change(found)
 	if err := s.store.SaveConfig(cfg); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
