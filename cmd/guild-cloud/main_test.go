@@ -3,7 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
 	"io"
+	"log/slog"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"regexp"
@@ -18,7 +25,7 @@ func TestHelpPrintsTheFlags(t *testing.T) {
 	if code := run(context.Background(), []string{"--help"}, &out); code != 0 {
 		t.Fatalf("--help exited %d", code)
 	}
-	for _, want := range []string{"-addr", `":8080"`, "-db", githubAPIEnv} {
+	for _, want := range []string{"-addr", `":8080"`, "-db", githubAPIEnv, apnsKeyEnv, apnsKeyIDEnv, apnsTeamIDEnv, apnsTopicEnv} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("help has no %q:\n%s", want, out.String())
 		}
@@ -36,6 +43,7 @@ func TestBadArguments(t *testing.T) {
 
 func TestServesUntilStopped(t *testing.T) {
 	t.Setenv(githubAPIEnv, "http://127.0.0.1:1") // never asked: /healthz needs no sign-in
+	t.Setenv(apnsKeyEnv, "")
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	logs := &syncBuffer{}
@@ -64,6 +72,9 @@ func TestServesUntilStopped(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || string(body) != "ok" {
 		t.Fatalf("healthz: %d %q", resp.StatusCode, body)
 	}
+	if !strings.Contains(logs.String(), "push notifications are off") {
+		t.Errorf("the service did not say push is off:\n%s", logs.String())
+	}
 	stop()
 	select {
 	case code := <-exited:
@@ -91,4 +102,75 @@ func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
+}
+
+// p8 is a freshly made P-256 key as Apple's .p8 file holds it.
+func p8(t *testing.T) string {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+}
+
+// Push is on only with the key, its id and the team id, and a key that parses. The log says
+// which, and never holds the key.
+func TestAPNsPusherFromTheEnvironment(t *testing.T) {
+	key := p8(t)
+	all := map[string]string{apnsKeyEnv: key, apnsKeyIDEnv: "KEY123", apnsTeamIDEnv: "TEAM456"}
+	without := func(name string) map[string]string {
+		m := maps.Clone(all)
+		delete(m, name)
+		return m
+	}
+	badKey := maps.Clone(all)
+	badKey[apnsKeyEnv] = "-----BEGIN PRIVATE KEY-----\nc2VjcmV0\n-----END PRIVATE KEY-----\n"
+	for _, c := range []struct {
+		name string
+		env  map[string]string
+		on   bool
+		log  string
+	}{
+		{"nothing set", map[string]string{}, false, "push notifications are off"},
+		{"no key", without(apnsKeyEnv), false, "push notifications are off"},
+		{"no key id", without(apnsKeyIDEnv), false, "push notifications are off"},
+		{"no team id", without(apnsTeamIDEnv), false, "push notifications are off"},
+		{"a bad key", badKey, false, "the APNs key is not usable"},
+		{"all set", all, true, "push notifications are on"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			p := apnsPusher(func(name string) string { return c.env[name] }, slog.New(slog.NewTextHandler(&logs, nil)))
+			if (p != nil) != c.on {
+				t.Errorf("pusher %v, want on %v", p, c.on)
+			}
+			if got := logs.String(); !strings.Contains(got, c.log) || strings.Count(got, "push notifications") != 1 {
+				t.Errorf("log %q, want one line with %q", got, c.log)
+			}
+			for _, secret := range []string{"c2VjcmV0", strings.Split(key, "\n")[1]} {
+				if strings.Contains(logs.String(), secret) {
+					t.Errorf("the log holds the key: %s", logs.String())
+				}
+			}
+		})
+	}
+}
+
+func TestAPNsTopic(t *testing.T) {
+	env := map[string]string{apnsKeyEnv: p8(t), apnsKeyIDEnv: "K", apnsTeamIDEnv: "T"}
+	for topic, want := range map[string]string{"": defaultTopic, "dev.guild.other": "dev.guild.other"} {
+		env[apnsTopicEnv] = topic
+		var logs bytes.Buffer
+		if p := apnsPusher(func(name string) string { return env[name] }, slog.New(slog.NewTextHandler(&logs, nil))); p == nil {
+			t.Fatalf("topic %q: push is off: %s", topic, logs.String())
+		}
+		if !strings.Contains(logs.String(), "topic="+want) {
+			t.Errorf("topic %q: log %q, want topic=%s", topic, logs.String(), want)
+		}
+	}
 }
