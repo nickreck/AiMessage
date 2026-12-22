@@ -46,6 +46,7 @@ Every test must be isolated: no shared state, no dependence on order, no race co
 
 - Go: `go build ./...` and `go test` on the changed packages (for example `go test ./internal/analytics/`); keep `gofmt -l .` clean.
 - Mac app: `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` first, then `swift build && swift test` in `apps/mac`.
+- Run a built Guild binary only with `GUILD_HOME=$(mktemp -d)` (short path): otherwise it shares the owner's daemon, and quitting it can stop that daemon and close the owner's Guild.
 - After changing API types, regenerate `api/openapi.json` with `go run ./cmd/guild api-schema`.
 
 ## One view, two audiences
