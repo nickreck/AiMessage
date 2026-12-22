@@ -50,7 +50,7 @@ struct WorkBuilderPage: View {
             } else if pieceID == nil {
                 plan
             } else {
-                Text("This task is no longer part of the plan.").font(AppFont.body).foregroundStyle(.secondary)
+                Text("This piece is no longer part of the plan.").font(AppFont.body).foregroundStyle(.secondary)
             }
             if session.isEmpty {
                 Text("No builder has started on this yet.").font(AppFont.body).foregroundStyle(.secondary)

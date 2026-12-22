@@ -8,9 +8,22 @@ The app is called Guild, and so are the code, the command (`guild`) and the data
 - Push every commit to the branch's draft pull request right after committing. If the branch has no PR, open one as a draft (`gh pr create --draft`) with a title and description that say what the work is. Never work on `master` directly: if the current branch is `master`, or its PR is already merged or closed, create a new branch first and open the draft from that.
 - Every PR must ALWAYS carry exactly one release label, set the moment you open it and re-checked on every push (`gh pr view --json labels`) (`gh pr create --label patch`, or `gh pr edit N --add-label patch`): `major` (breaking), `minor` (new feature), `patch` (fix or small change) or `no-release` (CI, docs, nothing to ship). The `Release label` check fails without one, and the label decides the version bump on merge. If you open a PR without it, add it immediately. When unsure, `patch` for fixes and `minor` for features; the user may change it.
 - Give every PR a meaningful body: what changed and why, how it was checked, and what was not checked. Never leave a placeholder. Update the body (`gh pr edit --body-file`) whenever you push more work, so it always describes the whole PR.
-- Keep the PR a draft while work continues. Mark it ready for review (`gh pr ready`) only when the user asks, which they do after trying the PR's preview build (see docs/releasing.md, "PR previews"). Never mark it ready on your own, and never merge it.
+- Keep the PR a draft while work continues. When the work is done and every CI check on the draft PR has passed (`gh pr checks <N>`; a pending check means wait, a failing one means fix), mark it ready with `gh pr ready`. Never merge it. Say in the PR body what the owner may want to check in the preview build (docs/releasing.md, "PR previews"), as an engineer and, for UI changes, as a domain expert.
+- Every change must pass all unit tests. Before committing, run the tests of what you changed (see Tests and Building). CI runs the full suites, and a PR is never marked ready while any check is failing or pending.
+- Every change updates the docs and GIFs it affects (see Docs and walkthroughs), and the PR body lists them, or says none were affected.
 - Don't commit secrets or local settings (.env, .claude/settings.local.json).
 - Subagents follow this too: when an agent finishes a change, it commits and pushes it.
+
+## Docs and walkthroughs
+
+Every change updates every doc it makes out of date:
+
+- README.md, CONTRIBUTING.md and every page under `docs/`.
+- The route summaries in `internal/daemon/openapi.go`, with `api/openapi.json` regenerated.
+- The help text in the Mac app (tooltips, empty states, captions, settings descriptions).
+- Every GIF in `assets/` whose screens the change alters. Record GIFs with the procedure in docs/development.md, "Recording the GIF walkthroughs".
+
+The PR body lists the docs and GIFs you updated, or says none were affected.
 
 ## Memory
 
@@ -48,4 +61,4 @@ When you change the UI:
 
 - Show a key hint only through the shared helpers (`model.tip`, the hint bar, the palette's hint column), so a domain expert never sees one. Don't print keys in your own strings.
 - Keep wording plain enough for a domain expert; technical detail belongs where engineers look for it.
-- Check the change as both an engineer and a domain expert in the preview build, and say in the PR body which you checked.
+- In the PR body, say what to check in the preview build as an engineer and as a domain expert.

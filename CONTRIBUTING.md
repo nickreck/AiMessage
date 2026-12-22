@@ -54,8 +54,12 @@ The full rules are in [CLAUDE.md](CLAUDE.md#tests).
 2. Commit each logical change as soon as it builds and its tests pass. Say what changed and why.
 3. Open a **draft** pull request. Give it a meaningful body: what changed and why, how you checked it, and what you did not check. Keep the body up to date as you push more work, so it always describes the whole PR.
 4. Give it exactly one release label, as soon as you open it: `major` (breaking), `minor` (new feature), `patch` (fix or small change) or `no-release` (CI, docs, nothing to ship). The `Release label` check fails without one, and the label decides the version bump on merge. When unsure, use `patch` for fixes and `minor` for features.
-5. Every PR gets a preview build. Try it before you ask for review. [Releasing](docs/releasing.md) explains PR previews.
-6. Keep the PR a draft while the work continues, and mark it ready for review when you are done.
+5. Every PR gets a preview build. We recommend trying it. [Releasing](docs/releasing.md) explains PR previews.
+6. Keep the PR a draft while the work continues. When the work is done and every CI check on the draft PR has passed, mark it ready for review with `gh pr ready`. If a check is still running, wait. If one fails, fix it. Never merge it yourself.
+7. Every change must pass all unit tests. Run the tests of the packages you changed before you commit (`swift build && swift test` in `apps/mac` when you change the Mac app). CI runs the full suites, and a PR is never marked ready while a check is failing or pending.
+8. Update every doc your change makes out of date: README.md, this file, every page under `docs/`, the route summaries in `internal/daemon/openapi.go` (regenerate `api/openapi.json`) and the help text in the Mac app.
+9. Update every GIF in `assets/` whose screens your change alters, following "Recording the GIF walkthroughs" in [docs/development.md](docs/development.md).
+10. In the PR body, list the docs and GIFs you updated, or say none were affected. Say what to check in the preview build, as an engineer and, for UI changes, as a domain expert.
 
 Don't commit secrets or local settings such as `.env` or `.claude/settings.local.json`.
 
@@ -67,7 +71,7 @@ The `audience` setting changes how much technical detail a person sees. An **eng
 
 - Show a key hint only through the shared helpers (`model.tip`, the hint bar, the palette's hint column). Don't print keys in your own strings.
 - Keep wording plain enough for a domain expert. Technical detail belongs where engineers look for it.
-- Check the change as both an engineer and a domain expert in the preview build, and say in the PR body which you checked.
+- In the PR body, say what to check in the preview build as an engineer and as a domain expert.
 
 ## How review works here
 

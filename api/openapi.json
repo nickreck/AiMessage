@@ -10040,7 +10040,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Time and spend report for a window: period day, week, month, quarter or year (default month; page 0 is the current one, 1 the one before), or from/to dates. csv=1 returns the Hours table as text/csv instead. no_history=1 leaves out time imported from Claude Code transcripts, grok logs and git; idle is the idle threshold in minutes; refresh=1 imports history first."
+        "summary": "Time and spend report for a window: period day, week, month, quarter or year (default month; page 0 is the current one, 1 the one before), or from/to dates (YYYY-MM-DD, to inclusive); repo narrows it to one project. 400 for a from that is not a date or an idle that is not a number of minutes. csv=1 returns the Hours table as text/csv instead. no_history=1 leaves out time imported from Claude Code transcripts, grok logs and git; idle is the idle threshold in minutes; refresh=1 imports history first."
       }
     },
     "/v1/analytics/business": {
@@ -10093,7 +10093,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The business report for a day, week, month, quarter or year (period, default month; page 0 is the current one, 1 the one before): requests delivered, spend, lead time, your time against the agents' time, spend by project, type and stage with rework, time by stage, weekly trend, estimate accuracy and the request list, each number with the previous window's value. format=csv returns the request list as text/csv."
+        "summary": "The business report for a day, week, month, quarter or year (period, default month; page 0 is the current one, 1 the one before): requests delivered, spend, lead time, your time against the agents' time, spend by project, type and stage with rework, time by stage, weekly trend, estimate accuracy and the request list, each number with the previous window's value. format=csv returns the request list as text/csv. 400 for an unknown period or a page that is not a number from 0."
       }
     },
     "/v1/analytics/delivery": {
@@ -10146,7 +10146,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The delivery report for a project manager (period day, week, month, quarter or year, default month; page 0 is the current one): what is in flight and whether it is on track (stage, tasks done, expected finish, health), what waits on the owner, the projects, and for the window requests started and finished, time to finish, work in progress by stage, where requests wait, how often plans changed and how reliable delivery was, each number with the previous window's value. format=csv returns the in-flight list as text/csv."
+        "summary": "The delivery report for a project manager (period day, week, month, quarter or year, default month; page 0 is the current one): what is in flight and whether it is on track (stage, tasks done, expected finish, health), what waits on the owner, the projects, and for the window requests started and finished, time to finish, work in progress by stage, where requests wait, how often plans changed and how reliable delivery was, each number with the previous window's value. format=csv returns the in-flight list as text/csv. 400 for an unknown period or a page that is not a number from 0."
       }
     },
     "/v1/analytics/explore": {
@@ -10279,7 +10279,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Slice any dataset by any dimensions. dataset picks the rows; by is a comma list of dimensions to group by; measures is a comma list of numbers to sum; where (repeatable) is dim=a,b or dim!=a to filter; sort is a measure or dimension, - for descending; limit caps the groups; facets lists dimensions whose values to return for filter pickers. The window is period/page or from/to as in GET /v1/analytics. no_history=1 leaves out imported history; refresh=1 imports it first."
+        "summary": "Slice any dataset by any dimensions. dataset picks the rows (default activity); by is a comma list of dimensions to group by; measures is a comma list of numbers to sum; where (repeatable) is dim=a,b or dim!=a to filter; sort is a measure or dimension, - for descending; limit caps the groups; facets lists dimensions whose values to return for filter pickers. The window is period/page or from/to as in GET /v1/analytics. no_history=1 leaves out imported history; refresh=1 imports it first. 400 for a from that is not a date, a limit that is not a number, a where without =, or an unknown dataset, dimension or measure."
       }
     },
     "/v1/analytics/import": {
@@ -10351,7 +10351,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The quality report for a day, week, month, quarter or year (period, default month; page 0 is the current one, 1 the one before): the bugs found in the window by status (a deployment bug whose fix merged waits for a deploy and is not fixed until it deploys), fix rate, reopens, escape rate (commissions merged in the window with a bug), bugs per merged commission and per thousand changed lines; the median and 90th percentile of feature merge to found, found to fix started, found to fixed, fix merged to deployed and time waiting, being fixed or waiting for a deploy; fix cost against the feature's cost; how often triage's suggested way to fix, severity, kind of bug and impact were kept; the bugs broken down by severity, kind of bug, who it hits, area, source, project, request type, planner and builder model, autonomy, plan grade, number of tasks, whether the feature needed Mend and how it was fixed; the kinds of bug side by side (found, fixed, still open, found to fixed and the severity split); bugs found and fixed per week; the commissions with the most bugs; and the pull request flow (done to draft ready, CI failures, automatic and owner Mend runs and their success, draft ready to ready, ready to merged, merge wait, not merged). A rate, median or percentile with nothing to measure is null."
+        "summary": "The quality report for a day, week, month, quarter or year (period, default month; page 0 is the current one, 1 the one before): the bugs found in the window by status (a deployment bug whose fix merged waits for a deploy and is not fixed until it deploys), fix rate, reopens, escape rate (commissions merged in the window with a bug), bugs per merged commission and per thousand changed lines; the median and 90th percentile of feature merge to found, found to fix started, found to fixed, fix merged to deployed and time waiting, being fixed or waiting for a deploy; fix cost against the feature's cost; how often triage's suggested way to fix, severity, kind of bug and impact were kept; the bugs broken down by severity, kind of bug, who it hits, area, source, project, request type, planner and builder model, autonomy, plan grade, number of tasks, whether the feature needed Mend and how it was fixed; the kinds of bug side by side (found, fixed, still open, found to fixed and the severity split); bugs found and fixed per week; the commissions with the most bugs; and the pull request flow (done to draft ready, CI failures, automatic and owner Mend runs and their success, draft ready to ready, ready to merged, merge wait, not merged). A rate, median or percentile with nothing to measure is null. 400 for an unknown period or a page that is not a number from 0."
       }
     },
     "/v1/analytics/schema": {
@@ -11055,6 +11055,16 @@
     },
     "/v1/cost": {
       "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -11358,7 +11368,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Start a Mend run on an open pull request of a known repo (the Mend a PR panel): a quick session on its head branch whose prompt fixes the failing checks, the review comments or both (fix, default both), with the owner's note. 400 for an unknown repo or fix, 409 when the pull request is not open, 409 with budget_warning when over budget (resend with confirm_budget true), 502 when GitHub cannot be read."
+        "summary": "Start a Mend run on an open pull request of a known repo (the Mend a PR panel): a quick session on its head branch whose prompt fixes the failing checks, the review comments or both (fix, default both), with the owner's note. 400 for an unknown repo, an unknown fix or a pr that is not a pull request number, 409 when the pull request is not open, 409 with budget_warning when over budget (resend with confirm_budget true), 502 when GitHub cannot be read."
       }
     },
     "/v1/models": {
@@ -11422,7 +11432,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Set the default model (and tool)."
+        "summary": "Set the default model (and tool). 400 without a model or for one the setting does not take."
       }
     },
     "/v1/models/refresh": {
@@ -11554,7 +11564,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Add a repo by path, or clone one by url."
+        "summary": "Add a repo by path, or clone one by url (into repos_dir, or ~/src). The reply is the existing entry when the path is already known; a name that is taken gets -2, -3 and so on. 400 when the path is not a git repository, the clone fails or the title is over 60 characters."
       }
     },
     "/v1/repos/active": {
@@ -11584,7 +11594,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Set the active repo (must exist); empty name clears it."
+        "summary": "Set the active repo; an empty name clears it. 400 for an unknown repo. The reply is {active}."
       }
     },
     "/v1/repos/{name}": {
@@ -11644,7 +11654,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Set a repo's display name (title, 1 to 60 characters); an empty title clears it. The name stays the identifier."
+        "summary": "Set a repo's display name (title, 1 to 60 characters); an empty title clears it. The name stays the identifier. 400 for a longer title; 404 for an unknown repo."
       }
     },
     "/v1/repos/{name}/branches": {
@@ -11743,7 +11753,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The repo's open pull requests, newest first, each with ci (failing, pending, passing or none), review (gh's reviewDecision: CHANGES_REQUESTED, APPROVED, REVIEW_REQUIRED or empty) and draft. When GitHub cannot be asked (no remote, gh not signed in) the reply is still 200 with prs empty and error saying why."
+        "summary": "The repo's open pull requests, newest first, each with ci (failing, pending, passing or none), review (gh's reviewDecision: CHANGES_REQUESTED, APPROVED, REVIEW_REQUIRED or empty) and draft. It fetches from the remote first, when it can. When GitHub cannot be asked (no remote, gh not signed in) the reply is still 200 with prs empty and error saying why. 404 for an unknown repo."
       }
     },
     "/v1/rubrics": {
@@ -12046,7 +12056,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "List open sessions. closed=1 lists closed tasks instead: sessions with no work item that are not a manager, worker or reviewer, newest first, at most limit (default 200, at most 1000); pr_state on each says MERGED or CLOSED when its pull request ended."
+        "summary": "List open sessions. closed=1 lists closed tasks instead: sessions with no work item that are not a manager, worker or reviewer, newest first, at most limit (default 200, at most 1000); pr_state on each says MERGED or CLOSED when its pull request ended. 400 when limit is not a positive number (a larger one is capped at 1000)."
       },
       "post": {
         "requestBody": {
@@ -12081,7 +12091,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Create a session. 409 with budget_warning when over budget; resend with confirm_budget true to proceed."
+        "summary": "Create a session. 409 with budget_warning when over budget; resend with confirm_budget true to proceed. 400 when the session cannot be started (the reason is in error)."
       }
     },
     "/v1/sessions/preflight": {
@@ -12118,7 +12128,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Check a create request: branch and worktree conflicts, alternatives, budget warning."
+        "summary": "Check a create request: branch and worktree conflicts, alternatives, budget warning. 400 when the request could not start at all."
       }
     },
     "/v1/sessions/stats": {
@@ -12195,7 +12205,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "One session."
+        "summary": "One session. 404 when it does not exist."
       }
     },
     "/v1/sessions/{id}/activity": {
@@ -12240,7 +12250,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The commits and pull requests recorded for the session, each PR with its CI checks and comments, a one-line roll-up, and the last summary. With refresh=1 it first re-reads git and GitHub (gh); a failure to reach them is reported in error and recorded data is still returned."
+        "summary": "The commits and pull requests recorded for the session, each PR with its CI checks and comments, a one-line roll-up, and the last summary. With refresh=1 it first re-reads git and GitHub (gh); a failure to reach them is reported in error and recorded data is still returned. 404 for an unknown session."
       }
     },
     "/v1/sessions/{id}/attach": {
@@ -12268,6 +12278,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12292,7 +12310,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "A chat session's conversation as it is now: messages made of text, thinking and tool parts, working or idle, tool calls waiting for an answer. seq is the sequence number of the last change included; changes after it arrive on GET /v1/events as type chat events (session, seq and the change), and a gap in seq, or a different epoch (the agent was restarted), means a change was missed, so fetch this again. With limit (at most 500) only the last limit messages come back, has_older says earlier ones exist, and active holds earlier messages that still have a running tool call or background command. 404 when the session is not a running chat."
+        "summary": "A chat session's conversation as it is now: messages made of text, thinking and tool parts, working or idle, tool calls waiting for an answer. seq is the sequence number of the last change included; changes after it arrive on GET /v1/events as type chat events (session, seq and the change), and a gap in seq, or a different epoch (the agent was restarted), means a change was missed, so fetch this again. With limit (at most 500) only the last limit messages come back, has_older says earlier ones exist, and active holds earlier messages that still have a running tool call or background command. 400 when limit is not a positive number. 404 when the session is not a running chat."
       }
     },
     "/v1/sessions/{id}/chat/interrupt": {
@@ -12322,7 +12340,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Stop the turn a chat session is working on; the conversation stays open."
+        "summary": "Stop the turn a chat session is working on; the conversation stays open. 404 when the session is not a running chat; 409 when the agent has exited."
       }
     },
     "/v1/sessions/{id}/chat/messages": {
@@ -12332,6 +12350,30 @@
             "in": "path",
             "name": "id",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -12359,7 +12401,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "A page of a chat session's thread: up to limit (at most 500) messages immediately before or after the message named by before or after (give exactly one), in thread order, with has_older, has_newer, seq and epoch. 404 for an unknown message."
+        "summary": "A page of a chat session's thread: up to limit (at most 500) messages immediately before or after the message named by before or after (give exactly one), in thread order, with has_older, has_newer, seq and epoch. limit is required (a larger one is capped at 500). 400 unless exactly one of before and after is given, or for a limit that is missing or not a positive number. 404 when the session is not a running chat or the message is unknown."
       }
     },
     "/v1/sessions/{id}/chat/permission": {
@@ -12399,7 +12441,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Allow or deny the tool call a chat session's permission request asks about."
+        "summary": "Allow or deny the tool call a chat session's permission request asks about; answers (question text to answer) reply to a question the agent asked instead. 404 when the session is not a running chat; 409 when no such request is pending."
       }
     },
     "/v1/sessions/{id}/chat/permission-mode": {
@@ -12439,7 +12481,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Change how a Claude chat session decides whether to ask before a tool runs."
+        "summary": "Change how a Claude chat session decides whether to ask before a tool runs. 409 for an unknown mode, an agent without permission modes, an agent that has exited, or a session whose mode its role or policy fixes; 404 when the session is not a running chat."
       }
     },
     "/v1/sessions/{id}/chat/send": {
@@ -12479,7 +12521,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Send a message to a chat session. A message sent while the agent is working is queued."
+        "summary": "Send a message to a chat session. A message sent while the agent is working is queued. 400 for an empty message (no text and no attachments) or an attachment that cannot be saved; 404 when the session is not a running chat; 409 when the agent has exited."
       }
     },
     "/v1/sessions/{id}/chrome": {
@@ -12526,7 +12568,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Turn Claude in Chrome on or off for a Claude session. The agent restarts on the same conversation, so a turn in progress is cut short. 400 for other agents."
+        "summary": "Turn Claude in Chrome on or off for a Claude session. The agent restarts on the same conversation, so a turn in progress is cut short. 400 for other agents or an unknown session."
       }
     },
     "/v1/sessions/{id}/close": {
@@ -12648,7 +12690,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Switch a session between its terminal and the chat view (mode chat or terminal). The agent restarts on the same conversation, so a turn in progress is cut short. 400 when the agent has no chat view."
+        "summary": "Switch a session between its terminal and the chat view (mode chat or terminal). The agent restarts on the same conversation, so a turn in progress is cut short. 400 when the agent has no chat view or the session is unknown."
       }
     },
     "/v1/sessions/{id}/model": {
@@ -12735,7 +12777,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Pin or unpin a session. Pinned sessions list first."
+        "summary": "Pin or unpin a session. Pinned sessions list first. 400 for an unknown session."
       }
     },
     "/v1/sessions/{id}/pr": {
@@ -12867,7 +12909,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Tell a running session's terminal its new size (attach streams can send an R frame instead)."
+        "summary": "Tell a running session's terminal its new size (attach streams can send an R frame instead). 400 unless cols and rows are positive; 404 when the session has no running terminal."
       }
     },
     "/v1/sessions/{id}/retry": {
@@ -12930,7 +12972,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Commit, push and open a pull request for the session. When the session works on a to-do with a GitHub issue, the pull request body gets a Closes #N line unless it already names #N."
+        "summary": "Commit, push and open a pull request for the session. When the session works on a to-do with a GitHub issue, the pull request body gets a Closes #N line unless it already names #N. 400 when that fails (nothing to commit, push refused, gh not signed in); 404 for an unknown session."
       }
     },
     "/v1/sessions/{id}/ship/text": {
@@ -12997,7 +13039,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Sum the session up as cheaply as possible: refresh the record, then reuse the last summary when nothing changed (source cache), else ask the cheapest Claude model about a short digest (source model), else fall back to the free roll-up (source local)."
+        "summary": "Sum the session up as cheaply as possible: refresh the record, then reuse the last summary when nothing changed (source cache), else ask the cheapest Claude model about a short digest (source model), else fall back to the free roll-up (source local). 404 for an unknown session."
       }
     },
     "/v1/settings": {
@@ -13059,7 +13101,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Set one setting by key; returns the new settings."
+        "summary": "Set one setting by key; returns the new settings. 400 for an unknown key or a value the setting does not take."
       }
     },
     "/v1/setup": {
@@ -13086,7 +13128,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "What the welcome wizard shows: agents (found, signed in), repos folder, memory wiring, whether Homebrew exists, and the saved audience (empty when never chosen)."
+        "summary": "What the welcome wizard shows: agents (found, signed in), repos folder, memory wiring, whether Homebrew exists, whether Claude in Chrome is on, whether the wizard was completed, and the saved audience (empty when never chosen)."
       }
     },
     "/v1/setup/finish": {
@@ -13123,7 +13165,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Save the wizard's choices (agents, repos folder, default model, spend mode, memory, audience: engineer or domain_expert), wire memory and mark setup complete."
+        "summary": "Save the wizard's choices (agents, repos folder, default model, spend mode, Claude in Chrome, memory, audience: engineer or domain_expert), wire memory (or unwire it when memory is off) and mark setup complete; returns the settings. A model, spend mode or audience left empty stays as it was. 400 for an unknown agent or audience."
       }
     },
     "/v1/setup/jobs": {
@@ -13160,7 +13202,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Start an installer or sign-in (kind install or login, tool claude or grok) in the background with no terminal; poll the job."
+        "summary": "Start an installer or sign-in (kind install or login, tool claude or grok; method picks the Claude sign-in: claudeai, the default, console or sso) in the background with no terminal; poll the job. 400 for another kind or tool, a tool with no automatic installer, or a login for a tool that is not installed."
       }
     },
     "/v1/setup/jobs/{id}": {
@@ -13197,7 +13239,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "One setup job: running, done or failed, with the tail of its output."
+        "summary": "One setup job: running, done or failed, with the tail of its output. 404 for an unknown job."
       }
     },
     "/v1/shell/history": {
@@ -13267,7 +13309,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Add a skill (instructions are added by import). Settings hold secret references (keychain:NAME, env:NAME), never values; a literal credential is refused. 409 when the id exists."
+        "summary": "Add a skill (instructions are added by import). Settings hold secret references (keychain:NAME, env:NAME), never values; a literal credential is refused. 400 for an invalid skill; 409 when the id exists."
       }
     },
     "/v1/skills/import": {
@@ -13304,7 +13346,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Add a skill from a folder or .zip on this Mac: a Claude Code skill folder (with SKILL.md), a folder of skills, or a plugin folder. The files are copied into $GUILD_HOME/skills/ID/plugin. 400 for path traversal in a zip, a source over the size limit, or nothing to import; 409 when the id exists."
+        "summary": "Add a skill from a folder or .zip on this Mac: a Claude Code skill folder (with SKILL.md), a folder of skills, or a plugin folder. The files are copied into $GUILD_HOME/skills/ID/plugin. 400 for a path that is not absolute, an id that is not a slug, path traversal in a zip, a source over the size limit, or nothing to import; 409 when the id exists."
       }
     },
     "/v1/skills/{id}": {
@@ -13334,7 +13376,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Remove a skill, its files and its keychain items. 409 while an open session uses it."
+        "summary": "Remove a skill, its files and its keychain items. 404 when there is none; 409 while an open session uses it."
       },
       "get": {
         "parameters": [
@@ -13369,7 +13411,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "One skill, with secrets: [{name, ref, set}]."
+        "summary": "One skill, with secrets: [{name, ref, set}]. 404 when there is none."
       },
       "patch": {
         "parameters": [
@@ -13414,7 +13456,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Change the fields of a skill that are sent (id and plugin cannot change)."
+        "summary": "Change the fields of a skill that are sent (id and plugin cannot change). 400 for an invalid result (a literal credential, for one); 404 when there is none."
       }
     },
     "/v1/skills/{id}/docs": {
@@ -13451,7 +13493,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The skills (SKILL.md files) in the skill's plugin, with their markdown."
+        "summary": "The skills (SKILL.md files) in the skill's plugin, with their markdown. 404 when the skill does not exist."
       }
     },
     "/v1/skills/{id}/docs/{name}": {
@@ -13489,7 +13531,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Remove one skill's folder from the plugin. 404 when it is not there."
+        "summary": "Remove one skill's folder from the plugin. 404 when the skill or that folder is not there."
       },
       "put": {
         "parameters": [
@@ -13542,7 +13584,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Write or replace plugin/skills/NAME/SKILL.md (name: lowercase letters, digits, dashes). Markdown without front matter gets a name and a description. Creates the plugin when the skill has none. Other files of that skill are kept."
+        "summary": "Write or replace plugin/skills/NAME/SKILL.md (name: lowercase letters, digits, dashes). Markdown without front matter gets a name and a description. Creates the plugin when the skill has none. Other files of that skill are kept. 400 for a name that is not a slug or markdown over the size limit; 404 when the skill does not exist."
       }
     },
     "/v1/skills/{id}/secrets/{name}": {
@@ -13595,7 +13637,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Remove a keychain secret of the skill (the owner's, else a shared one, as for PUT)."
+        "summary": "Remove a keychain secret of the skill (the owner's, else a shared one, as for PUT). 404 when the skill does not exist or has no such reference."
       },
       "put": {
         "parameters": [
@@ -13656,7 +13698,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Set a keychain secret the skill refers to (keychain:NAME). Write-only: the value is stored in the macOS login Keychain and never returned. The skill is the owner's of that id, else one a synced repo shares (repo, owner/repo, says which when several do; 409 without it), whose secrets are kept apart from the owner's own. 404 when the skill has no such reference."
+        "summary": "Set a keychain secret the skill refers to (keychain:NAME). Write-only: the value is stored in the macOS login Keychain and never returned. The skill is the owner's of that id, else one a synced repo shares (repo, owner/repo, says which when several do; 409 without it), whose secrets are kept apart from the owner's own. 400 when the Keychain refuses it; 404 when the skill does not exist or has no such reference."
       }
     },
     "/v1/terminals": {
@@ -13791,7 +13833,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Change fields of a todo. priority is 0 (none) to 3 (high); session_id links a session. Setting done on a to-do with a GitHub issue closes the issue (reopening reopens it) in the background; issue_state follows once GitHub accepted it, and stays as it was when gh fails."
+        "summary": "Change fields of a todo. priority is 0 (none) to 3 (high), and a value outside that is clamped; session_id links a session (a to-do with no repo takes the session's); work_id links a commission (400 when it does not exist). Setting done on a to-do with a GitHub issue closes the issue (reopening reopens it) in the background; issue_state follows once GitHub accepted it, and stays as it was when gh fails. 404 for an unknown to-do."
       }
     },
     "/v1/todos/{id}/issue": {
@@ -13875,7 +13917,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Start a session on the todo's prompt (or its title and notes) and link it. A to-do with a GitHub issue tells the agent to reference it in the pull request (Closes #N). 409 with budget_warning when over budget; resend with confirm_budget true."
+        "summary": "Start a session on the todo's prompt (or its title and notes) and link it. A to-do with a GitHub issue tells the agent to reference it in the pull request (Closes #N). 404 for an unknown to-do; 409 with budget_warning when over budget; resend with confirm_budget true."
       }
     },
     "/v1/tools": {
@@ -14021,7 +14063,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Change a tool's path, args or fallback model."
+        "summary": "Change a tool's path, args or fallback model (field path, args or fallback; args is split on spaces). 400 for another field, an unknown tool or a value the setting does not take."
       }
     },
     "/v1/update": {
@@ -14148,6 +14190,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -14172,7 +14222,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Open work items (all=1 adds closed ones), newest first, each with the count of items waiting on the owner and its manager's status."
+        "summary": "Open work items (all=1 adds closed ones), newest first, at most limit (default 200, 1 to 1000; 400 otherwise), each with the count of items waiting on the owner, unread planner chat, its manager's status, planner model and effort, piece counts, cost and pull requests."
       },
       "post": {
         "requestBody": {
@@ -14183,7 +14233,7 @@
               }
             }
           },
-          "description": "objective and repo are required. autonomy is 1 to 9 (0 uses the work_autonomy setting). dials fine-tune the preset; code review and test level are always at the strictest, so values for them are ignored. The master decides the kind of objective itself. planner_model and planner_effort choose the planner (a Claude chat model; 400 otherwise) and override work_planner_model and work_planner_effort, which fall back to work_manager_model and work_manager_effort; manager_model and manager_effort are the older names of the same fields. Attachments are saved and their paths sent to the manager.",
+          "description": "objective and repo are required. autonomy is 1 to 9 (0 uses the work_autonomy setting). dials fine-tune the preset; code review and test level are always at the strictest, so values for them are ignored. The master decides the kind of objective itself. planner_model and planner_effort choose the planner (a Claude chat model; 400 otherwise) and override work_planner_model and work_planner_effort, which fall back to work_manager_model and work_manager_effort; manager_model and manager_effort are the older names of the same fields. cost_cap_usd is the item's own cost cap (0 uses work_cost_cap_usd); review_rounds (1 to 10) and consult_limit (1 to 100) override work_review_rounds and work_consult_limit. Attachments are saved and their paths sent to the manager.",
           "required": true
         },
         "responses": {
@@ -14208,7 +14258,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Create a work item: its row, a read-only manager session (role manager, policy readonly, work_id set) in a scratch checkout of repo at base, and the kickoff message the orchestrator delivers. 409 with budget_warning when over budget; resend with confirm_budget true."
+        "summary": "Create a work item: its row, a read-only manager session (role manager, policy readonly, work_id set) in a scratch checkout of repo at base, and the kickoff message the orchestrator delivers. 409 with budget_warning when over budget; resend with confirm_budget true. A request repeating an Idempotency-Key header (or client_key) that already created an item gets that item back with 200. 400 for a missing objective or repo, an invalid autonomy, dial, cost cap, review round or consult limit, or a planner that is not a Claude chat model; 500 when the item cannot be created."
       }
     },
     "/v1/work/call": {
@@ -14245,7 +14295,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "A tool call forwarded by `guild work-mcp` for a work session. Authenticated by session and per-launch token; tools are filtered by the session's role. Not for the app."
+        "summary": "A tool call forwarded by `guild work-mcp` for a work session. Authenticated by session and per-launch token; tools are filtered by the session's role. 403 when the session and token do not match an open work session; 404 for an unknown item; 409 when the item is closed or the call conflicts with its state; 400 when the tool refuses the call. Not for the app."
       }
     },
     "/v1/work/events": {
@@ -14397,7 +14447,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The routing configuration in force (table of tier to candidates, rubric weights, token estimates), the shipped defaults, what is customized, the default planner, and the models a table can name with their price and whether they can run now."
+        "summary": "The routing configuration in force (table of tier to candidates, category weights, token estimates, sensitive paths, and the grading, review and question rubrics) with the shipped defaults, what is customized, the default planner, the values kinds, risks, contexts, efforts and decision classes take, and the models a table can name with their price and whether they can run now."
       },
       "post": {
         "requestBody": {
@@ -14432,7 +14482,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Save routing settings: table, weights and estimates each replace that part when present; reset lists parts to return to the defaults. 400 with every problem for an unknown model, tier, effort or kind."
+        "summary": "Save routing settings: table, weights, estimates, sensitive_paths, grading_rubric, review_rubric and question_rubric each replace that part when present; reset lists parts to return to the defaults (table, weights, estimates, sensitive_paths, grading_rubric, review_rubric, question_rubric or all). 400 with every problem for an unknown model, tier, effort or kind, a weight for an unknown grading category, or a part reset that does not exist. Replies as GET does."
       }
     },
     "/v1/work/routing/simulate": {
@@ -14469,7 +14519,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Route a hypothetical piece with the configuration and availability in force: the tier and how it was derived, the chosen model and effort, every candidate considered with why it was rejected, and the cost range. Give grade, or rubric (the five sub-scores)."
+        "summary": "Route a hypothetical piece with the configuration and availability in force: the tier and how it was derived, the chosen model and effort, every candidate considered with why it was rejected, and the cost range. Give a grade of 1 to 5, or facts (the ids of the rubric facts that are true, all others no; the grade, risk and context are then derived); kind (default backend), risk (default low) and context (default medium) otherwise; budget_usd limits the spend to route within. 400 for neither grade nor facts, an unknown kind, risk, context or fact, or a negative budget."
       }
     },
     "/v1/work/summaries": {
@@ -14543,7 +14593,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The tool list of a work session, with the schemas of submit_plan_graph and answer_worker generated from the rubrics recorded on its work item. Authenticated by session and per-launch token, like /v1/work/call. Not for the app."
+        "summary": "The tool list of a work session, with the schemas of submit_plan_graph and answer_worker generated from the rubrics recorded on its work item. Authenticated by session and per-launch token, like /v1/work/call (403 when they do not match an open work session). Not for the app."
       }
     },
     "/v1/work/{id}": {
@@ -14580,7 +14630,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "One work item with its resolved policy, current plan, proposed plan, open owner items, sessions and summed cost."
+        "summary": "One work item with its resolved policy, current plan, proposed plan, open owner items, unanswered consults, unread planner chat, sessions, summed cost and cap, health, the plan graph with piece counts, and the planner's model and effort. 404 for an unknown item."
       }
     },
     "/v1/work/{id}/answer": {
@@ -14627,7 +14677,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Answer an open owner_question with answers (keyed by question text), text, or you_decide (delegates that one decision). The answer reaches the manager as a message, once. 400 when already answered."
+        "summary": "Answer an open owner_question with answers (keyed by question text), text, or you_decide (delegates that one decision). The answer reaches the manager as a message, once. 400 when none of answers, text or you_decide is given; 409 when it is already answered or the item is closed."
       }
     },
     "/v1/work/{id}/approve": {
@@ -14674,7 +14724,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Approve a plan version that an approval_request entry asks about: the handoff (phase ready) or a proposed revision (it becomes current). Approving what is already approved changes nothing; 400 for a version that is not waiting."
+        "summary": "Approve a plan version that an approval_request entry asks about: the handoff (phase ready), a proposed revision (it becomes current), or a held start (budget warning). For a cost cap request, raise_to is the new cap in dollars (absent raises it by half). Approving what is already approved changes nothing; 409 for a version that is not waiting or when the item is closed."
       }
     },
     "/v1/work/{id}/autonomy": {
@@ -14721,7 +14771,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Move the autonomy slider or fine-tune the job's dials: re-resolves and stores the policy, writes an autonomy_changed entry and delivers the new policy to the manager as a message. Code review and test level are always at the strictest: values sent for them are ignored. A level alone resets to that preset; other dials out of 1 to 5 are refused with 400. The policy already in force again changes nothing."
+        "summary": "Move the autonomy slider or fine-tune the job's dials: re-resolves and stores the policy, writes an autonomy_changed entry and delivers the new policy to the manager as a message. Code review and test level are always at the strictest: values sent for them are ignored. A level alone resets to that preset; other dials out of 1 to 5 are refused with 400. The policy already in force again changes nothing. 409 when the item is closed."
       }
     },
     "/v1/work/{id}/bugs": {
@@ -14939,7 +14989,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Mark the chat read up to a ledger entry id (up_to). The marker only moves forward."
+        "summary": "Mark the chat read up to a ledger entry id (up_to). The marker only moves forward. 400 for a negative up_to; 404 for an unknown item."
       }
     },
     "/v1/work/{id}/close": {
@@ -15111,7 +15161,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The newest plan graph of the item: each piece with its sub-scores, grade, tier, assignment (model, effort, reason, candidates considered) and estimated cost range, the plan grade and the total estimate. graph is null until the planner submits one."
+        "summary": "The newest plan graph of the item: each piece with its sub-scores, grade, tier, assignment (model, effort, reason, candidates considered) and estimated cost range, the plan grade and the total estimate. graph is null until the planner submits one. 404 for an unknown item."
       }
     },
     "/v1/work/{id}/handoff-session": {
@@ -15158,7 +15208,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Interim handoff: start an ordinary chat session in the item's repository (role quick, work_id set) whose first message is the current plan. 409 with budget_warning when over budget; 409 when there is no plan."
+        "summary": "Interim handoff: start an ordinary chat session in the item's repository (role quick, work_id set) whose first message is the current plan. 409 with budget_warning when over budget; 409 when there is no plan; 400 for an effort the model does not take or a session that cannot start."
       }
     },
     "/v1/work/{id}/mend": {
@@ -15252,7 +15302,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Send the manager a message from the owner."
+        "summary": "Send the manager a message from the owner. 400 for an empty message; 409 when the item is closed."
       }
     },
     "/v1/work/{id}/pause": {
@@ -15289,7 +15339,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Pause: the orchestrator delivers nothing and the manager's turn is interrupted. The phase is kept."
+        "summary": "Pause: the orchestrator delivers nothing and the manager's turn is interrupted. The phase is kept. 409 when the item is closed."
       }
     },
     "/v1/work/{id}/pieces/{piece}/retry": {
@@ -15334,7 +15384,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Run a failed or blocked piece again: its counters are cleared, its route is decided afresh when it starts and its branch is kept. Withdraws the decisions about the piece. 409 when the piece is not failed or blocked."
+        "summary": "Run a failed or blocked piece again: its counters are cleared, its route is decided afresh when it starts and its branch is kept. Withdraws the decisions about the piece. 400 for an unknown piece; 409 when the piece is not failed or blocked."
       }
     },
     "/v1/work/{id}/pieces/{piece}/reviews": {
@@ -15434,7 +15484,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Override the route of a piece: the model and effort the owner chooses. It is recorded as a routing entry and routing respects it whenever the graph is routed again. 400 for an unknown model, effort or piece."
+        "summary": "Override the route of a piece: the model and effort the owner chooses. It is recorded as a routing entry and routing respects it whenever the graph is routed again. 400 for an unknown model, effort or piece; 409 when the item has no plan graph yet or the piece has already started (escalation moves it up by itself)."
       }
     },
     "/v1/work/{id}/pieces/{piece}/skip": {
@@ -15489,7 +15539,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Drop a piece: it counts as done for the pieces that depend on it, which go ahead without it. confirm must be true (409 otherwise, listing the dependents)."
+        "summary": "Drop a piece: it counts as done for the pieces that depend on it, which go ahead without it. confirm must be true (409 otherwise, listing the dependents). 400 for an unknown piece; 409 when the piece is already done."
       }
     },
     "/v1/work/{id}/plans": {
@@ -15764,7 +15814,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Try again to push the work's branch (the integration branch, or the single builder's branch) and open the draft pull request after it failed (the pr_failed decision is withdrawn). 409 unless the work is done and has no pull request yet."
+        "summary": "Try again to push the work's branch (the integration branch, or the single builder's branch) and open the draft pull request after it failed (the pr_failed decision is withdrawn). 409 unless the work is done (phase done) and has no pull request yet."
       }
     },
     "/v1/work/{id}/questions": {
@@ -15848,7 +15898,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Decline a plan version with a reason; the manager is told and revises."
+        "summary": "Decline a plan version with a reason; the manager is told and revises. Declining a held start pauses the item; declining a cost cap request keeps the cap and the item paused. 409 for a version that is not waiting or when the item is closed."
       }
     },
     "/v1/work/{id}/restart": {
@@ -15900,7 +15950,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Resume a paused work item."
+        "summary": "Resume a paused work item; a session closed by hand is reopened first. 409 when the item is closed."
       }
     },
     "/v1/worktrees": {

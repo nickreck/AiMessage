@@ -14,12 +14,13 @@
 | `internal/hooks` | The `guild hook` command and per-session hook settings |
 | `internal/store`, `internal/config` | SQLite app database; the settings document |
 | `internal/memory` | Memory graph, MCP server, search, ingest, embeddings, projects, wire |
+| `internal/work`, `internal/factory`, `internal/rubrics`, `internal/skills` | Structured work (commissions): ledger, plan graph, routing, rubrics, skill library |
 | `internal/analytics`, `internal/usage` | Reports and history import; spend and budgets |
 | `internal/ship`, `internal/github`, `internal/gitx`, `internal/issues` | Git, `gh`, pull requests, issue reports |
 | `internal/ipc`, `internal/frames`, `internal/client`, `internal/events` | Socket, attach frames, daemon client, event bus |
 | `apps/mac` | SwiftUI app: `Guild` (UI) and `AgentKit` (client, JSON, logic), with tests |
 | `api/openapi.json` | Checked-in API contract |
-| `scripts` | `build-mac-app.sh`, `smoke-test.sh`, `install-preview.sh`, `check-versions.sh`, `bump-version.sh`, `release-decide.sh`, `fetch-onnxruntime.sh` |
+| `scripts` | `build-mac-app.sh`, `smoke-test.sh`, `install-preview.sh`, `demo-env.sh`, `check-versions.sh`, `bump-version.sh`, `release-decide.sh`, `fetch-onnxruntime.sh`, and `record/` for the GIF walkthroughs |
 | `Casks/guild.rb` | The Homebrew cask |
 
 ## Build and test
@@ -97,47 +98,109 @@ It runs the bundle's own `guild-cli daemon` against a throwaway short-path `GUIL
 
 Agents wrote and tested the structured work features without ever seeing the Mac app on a screen, and without a logged-in `claude` in their sandboxes. Install the PR's preview build ([Releasing](releasing.md#pr-previews)) and check these by eye. Use a tiny throwaway repo and Haiku at low effort for the real runs, and a scrubbed environment so your own memory and settings do not leak in.
 
-- [ ] **Autonomy slider (Settings).** It has five detents, the thumb snaps, arrow keys and `h` / `l` move it with the keyboard focus on it, and the three lists under it change with each stop.
+- [ ] **Autonomy slider (Settings).** It has nine positions, the thumb snaps, arrow keys and `h` / `l` move it with the keyboard focus on it, and the three lists under it change with each stop.
 - [ ] **How involved (a commission's page).** The same control as the New commission form, as an engineer (six dials, Reset while custom) and as a domain expert (Preset menu or Fine-tune). Each change applies at once and survives reopening the page; a closed or cancelled commission shows it dimmed and changes nothing.
-- [ ] **Keyboard focus.** After each sheet closes (New request, To-dos, Make a request) the sidebar list takes `j` and `k` again, and `;` labels the new controls. On Home, typing an answer in a decision card is never taken for a list key.
-- [ ] **Fast lane.** In New request switch on Fast lane (the involvement, planner and budget parts disappear), paste a screenshot with `cmd+v`, drop a file, drop a screen recording (its stills appear), then `cmd+return` starts a background session that has the images and shows under In progress on Home and in the sidebar. A third question from the agent is refused.
+- [ ] **Keyboard focus.** After each sheet closes (the start box, To-dos, a budget change) the work page list takes `j` and `k` again, and `;` labels the new controls. On the work page, typing an answer in a decision card is never taken for a list key.
+- [ ] **Quick errand.** Open Quick errand from the New menu, paste a screenshot with `cmd+v`, drop a file, drop a screen recording (its stills appear), then start it: a background errand that has the images shows on the work page. A third question from the agent is refused.
 - [ ] **Notifications and badge.** A question, an approval request, a stall and a violation each raise one system notification with the right wording and move the dock badge; a manager or worker session raises none of its own.
-- [ ] **Sidebar.** See the v2 shell checklist below; the requests are rows grouped by stage and `j` / `k`, `cmd+[` / `cmd+]` and `cmd+1` to `cmd+9` walk them in order.
-- [ ] **Sheet layouts.** The New request sheet (planned and fast lane), the To-dos sheet with a request link line, and the request page at a narrow and a wide window: nothing clipped or overlapping, long titles truncate.
+- [ ] **The list.** See the work page checklist below; `j` / `k`, `gt` / `gT` and `cmd+1` to `cmd+9` walk the rows in order.
+- [ ] **Sheet layouts.** The start box (Commission and Errand), the To-dos sheet with a request link line, and the request page at a narrow and a wide window: nothing clipped or overlapping, long titles truncate.
 - [ ] **A real round trip.** Create work on a tiny repo at Balanced. The manager posts checkpoints, asks one question, you answer it, it submits the plan, you approve, the worker starts, builds, consults the manager at least once (force one by naming an ambiguity in the objective), reports done, and the manager completes with a final report.
-- [ ] **Consult wait.** While the builder waits on a consult, the request page shows it under "The builder is waiting on the planner", not under Decisions; a slow answer arrives as a message, not twice.
+- [ ] **Consult wait.** While the builder waits on a consult, the request page shows it under "The builder is waiting on the master", not under Decisions; a slow answer arrives as a message, not twice.
 - [ ] **Read-only refusal.** Ask the manager (in its chat) to edit a file and to run `git commit`: both are refused, the owner's checkout is unchanged, and a violation notice appears only if the tripwire found a change.
 - [ ] **Restart mid-work.** Quit the app and the daemon during planning and again during implementation, then reopen: the work item, plan, feed and open questions are back, the agents resume, and no message is delivered twice.
-- [ ] **Side by side.** Open the planner and builder side by side from the request menu (Open session): both chats are readable, pasting an image goes to the focused composer only, the toolbar split button flips to one at a time and back, and opening any other session leaves the pair.
-- [ ] **To-do link.** Press `w` on a to-do, finish New request, see the "Request: ..." line on the to-do and open the work page from it; close the work and the to-do is done; cancel another work and its to-do stays open.
-- [ ] **Analytics.** The Tokens and Workflow tabs show the work item with the manager and worker summed, and Explore groups by Work item and by Session role.
-- [ ] **Loop guard.** Set `work_loop_rounds` to 2 (Settings, General, Requests), and make the worker and manager go back and forth without a code change (an ambiguous objective, with the worker told to keep asking). The work pauses, the page shows "The manager and the worker are going back and forth" with its last rounds, and the loop question under Needs you offers Continue, Redirect (typed under "Something else") and Cancel the work; each one does what it says, and answering the same question twice shows the daemon's message.
-- [ ] **Cost cap.** Create work with a tiny cap (for example `0.05` in the agents step, or Cost Cap... in the work menu). At 80% a checkpoint and a notification arrive; at 100% the work pauses and the approval card shows cap and spend with "Raise cap to $" prefilled at a half more; Approve with a higher number resumes and the agents card bar moves, a number at or below the cap is refused in the field, Reject keeps the pause.
+- [ ] **Side by side.** Open the master and builder side by side from the request menu (Open session): both chats are readable, pasting an image goes to the focused composer only, the toolbar split button flips to one at a time and back, and opening any other session leaves the pair.
+- [ ] **To-do link.** Press `w` on a to-do, start the commission from the box, see the "Request: ..." line on the to-do and open the work page from it; close the work and the to-do is done; cancel another work and its to-do stays open.
+- [ ] **Analytics.** The Costs and Agents tabs show the commission with the master and builders summed, and Explore groups by work item and by role.
+- [ ] **Loop guard.** Set `work_loop_rounds` to 2 (Settings, General, Requests), and make the worker and manager go back and forth without a code change (an ambiguous objective, with the worker told to keep asking). The work pauses, the page shows "The manager and the worker are going back and forth" with its last rounds, and the loop question under Decisions offers Continue, Redirect (typed under "Something else") and Cancel the work; each one does what it says, and answering the same question twice shows the daemon's message.
+- [ ] **Cost cap.** Create work with a tiny cap (for example `0.05` in the start box, or Budget… in the request menu). At 80% a checkpoint and a notification arrive; at 100% the work pauses and the approval card shows cap and spend with "Raise the budget to $" prefilled at a half more; Approve with a higher number resumes and the agents card bar moves, a number at or below the cap is refused in the field, Reject keeps the pause.
 - [ ] **Refresh workspace.** After the worker commits, the manager's `refresh_workspace` shows "Manager refreshed its checkout to <sha>" in the feed, with no violation notice.
 - [ ] **Owner message to the worker.** Type into the worker's chat: the worker gets it, the manager is told ("You told the worker, and the manager was told" in the feed), and the composer's hint says so.
 - [ ] **Details.** The collapsed Details disclosure on the work page lists rounds, restarts, send failures, panics and the last check.
 
-## Trying the v2 shell in a preview build
+## Trying the work page in a preview build
 
-Agents built the business shell (the sidebar, Home, New request, the request page, Projects, Spend, Under the hood) with build and unit tests only. None of it has been seen on a screen. Check these by eye in the PR's preview build.
+The work page, the start box and the request page are mostly checked by unit tests and by eye. Check these in the PR's preview build.
 
-- [ ] **One view.** The window has one view: nothing in the window header, View menu, palette or Settings (or `shift+cmd+u`) changes it. The New menu on the work page and in the bar, and File, New, offer New job…, New task…, New task in background…, Quick task… and Compare Claude and Grok…, and each one works, also by its key (`shift+cmd+j`, `n`, `N`, `a`, `v`). With nothing open the start box shows. The Go, Task and Reports menus and the toolbar's More menu are there, and no two menu items share a shortcut. The hint bar shows. After upgrading from a build with two views (either one chosen), the app opens in the one view.
-- [ ] **Tasks are Done when merged.** A task that finishes moves to Needs me as "Ready for review" (counted once, on the page and on the Dock icon), not to Done. Merge its pull request: within a few minutes it moves to Done as "Merged" and opens read-only with Reopen; Reopen brings it back as an open task. A task closed by hand shows as "Closed".
-- [ ] **To-dos.** Every open to-do has Run as task and Plan as job… (row buttons and right-click). Return runs it as a task and the sheet stays open; `w` opens New job filled in from it.
-- [ ] **Sidebar.** Home, Needs you (badge = open decisions across requests), Requests in groups (In progress, Waiting for you, Delivered, Closed), Projects, Spend. Each request row shows title, stage, project, spend and, with a plan graph, "n of m pieces". `j` / `k`, `gg` / `G`, `cmd+1` to `cmd+9`, `cmd+[` and `cmd+]` walk every row in that order, and the page on the right follows the highlight; Return opens a request so its message box takes typing.
-- [ ] **Home.** The three lanes with real requests in each state. A decision answers in place (question, plan approval, budget raise) and the request leaves the lane. In-progress cards show the stage indicator, "$x of $budget" with a bar, the planner's name and the latest activity. Delivered cards show deliverable links, spend and duration. With no requests, the empty state shows one New request button.
-- [ ] **New request.** The sheet at normal and small window sizes: the objective box, paste and drop of screenshots and a recording, the project picker with Add a project (folder, web address), the slider with its three lists, the planner picker (Claude models only, cost hint), the budget field, the Fast lane switch hiding the slider, planner and budget. `cmd+return` starts. A budget warning from the daemon asks before it starts. The next launch remembers the last choices.
-- [ ] **Request page.** Stages read Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered; paused and cancelled look different. Decisions, the plan summary with Full plan (versions and comparison), Spend, Deliverable, Activity in plain sentences (no "ledger", "consult", "worker"), Agents folded by default with "Planner: ..." and "Builder: ..." friendly model names and Open session.
-- [ ] **Projects and Spend.** Projects lists repos with counts and spend, expands to its requests, and adds a project. Spend shows this month against budget prominently, the per-request list, and Open full analytics.
-- [ ] **Pieces board.** A request with a plan graph shows a Pieces card under the Plan: one row per piece with its title, kind, grade chip, builder in friendly words ("Sonnet 4.5, careful", "(your choice)" after an override), a status pill (Waiting on <names>, Ready to build, Building, Reviewing, Merged, Blocked, Failed, Skipped), "Estimated $a to $b · spent $c" and "Needs X and Y first". Rows stay readable at the narrowest window. Change builder lists the considered builders with their cost (ones that cannot run say why) and the choice sticks; Try again and Skip... appear only on a failed or blocked piece, and Skip asks first and names what goes ahead without it. A request without a graph shows no card and still reads "n of m pieces" in the header.
-- [ ] **Piece decisions.** A blocked piece, a failed piece, a merge clash and a failed pull request each appear under Decisions (and on Home and Needs you) with a plain title such as "No builder can take "X" right now. What now?", and buttons that act (Try again, Skip it...) instead of a typed answer. No "POST", branch or id shows.
-- [ ] **Deliverable and budget.** The Deliverable card lists the pull request (number, title, state in words) and, after a pull request failure, a Try again button that opens it. Spend shows "Spent $x of your $y budget. Expected cost to build and review: likely $c, $a to $b." (while planning: "Planning is likely to cost …") and warns when the high estimate is above the budget.
-- [ ] **Rubrics, sensitive paths and Try it.** Settings has no Routing tab. Under Rubrics, Estimating cost and time lists Sensitive paths (a pattern and a fact each, Add a path, Back to Guild's list asks first, Save is enabled only after a change); under Picking builders and reviewers, Try it (kind, files, the true facts, Try it) names the builder and its thinking, who reviews it and the cost range, says which script chose, lists any script that was left out and, with no routing script on or no builder able to run, says nobody would build it. Every row has a switch; Show Guild's own rubrics lists the ones that ship (they cannot be edited, only copied, and switching one off changes the result of Try it). Check as an engineer and as a domain expert.
+- [ ] **One view.** The window has one view: commissions and errands are listed together on the work page, and the New menu on the page and in the bar, and File, offer New Commission…, New Errand…, New Errand in Background…, Quick Errand…, Mend a PR…, Attach Bug… and Compare Claude and Grok…. Each one works, also by its key.
+- [ ] **Needs me.** A commission with a decision open, an errand waiting for you and an errand that finished ("Ready for review") are listed under Needs me and counted once on the Dock icon. Merge an errand's pull request: within a few minutes it moves under Earlier as "Merged" and opens read-only with Reopen.
+- [ ] **The start box.** With nothing open it shows "What do you want built?", the project chip, the Commission or Errand choice, the model chip (with How much care for a commission), How involved and Budget in dollars. Paste and drop of screenshots and a screen recording work, Add a project takes a folder or a web address, and `cmd+return` starts. A budget warning from the daemon asks before it starts anyway.
+- [ ] **Quick errand.** The panel takes a problem, attachments, a project and a model, and starts a background errand that shows on the work page.
+- [ ] **Mend a PR.** The list shows each open pull request with its state; mending one works on its own branch and never force-pushes, merges or opens a new pull request.
+- [ ] **Request page.** Stages read Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered; paused and cancelled look different. Decisions, the Plan row, Pieces, Deliverable, Spend, How involved do you want to be?, Message the master, Activity in plain sentences and the Agents card (folded by default, with friendly model names and Open session).
+- [ ] **Pieces.** A request with a plan graph lists one row per piece with its title, builder in friendly words, a status pill and "Estimated $a to $b · spent $c".
+- [ ] **Piece decisions.** A blocked piece, a failed piece, a merge clash and a failed pull request each appear under Decisions with a plain title and buttons that act (Try again, Skip it…), not a typed answer.
+- [ ] **Deliverable and budget.** The Deliverable card lists the pull request and, after a failure, a Try again button. The Spend card shows "Spent $x of your $y budget. Expected cost to build and review: likely $c, $a to $b." (while planning: "Planning is likely to cost …") and warns when the high estimate is above the budget.
+- [ ] **Settings.** Projects lists the repositories. There is no Routing tab. Under Rubrics, Estimating cost and time lists Sensitive paths (a pattern and a fact each, Add a path, Back to Guild's list asks first, Save is enabled only after a change); under Picking builders and reviewers, Try it (kind, files, the true facts, Try it) names the builder and its thinking, who reviews it and the cost range, says which script chose, lists any script that was left out and, with no routing script on or no builder able to run, says nobody would build it. Every row has a switch; Show Guild's own rubrics lists the ones that ship (they cannot be edited, only copied, and switching one off changes the result of Try it). Check as an engineer and as a domain expert.
 - [ ] **Words.** No menu, empty state, toast or notification in the main UI says session, worker, manager, worktree, branch or a model id. Notifications read "Needs your decision", "Plan ready for your approval" and "Delivered".
 
 ## Help text and docs
 
 The command list lives in the `helpText` constant in `internal/cli/cli.go`; [Command line](command-line.md) embeds it. When you change one, change the other. A change in behavior should update the matching guide in this folder.
+
+## Recording the GIF walkthroughs
+
+The GIFs in `assets/` show the app as it is today. When a change alters a screen that a GIF shows, record that GIF again in the same pull request.
+
+| GIF | Shows | Embedded in |
+| --- | --- | --- |
+| `work.gif` | The work page (Needs me first, the cards and their progress rings), its filters and list view, the three ways to start (New commission, Quick errand, Mend a PR), and a plan approved from its notification | README, [Tour](tour.md) |
+| `commission.gif` | A commission from the request to the plan approval, then its progress, agents and spend on the request page | README, [Tour](tour.md), [Structured work](work.md), the landing page |
+| `errand.gif` | The Quick errand panel, then the errand's chat while the agent works | [Tour](tour.md), [Sessions](sessions.md), the landing page |
+| `analytics.gif` | Every Analytics tab, from Overview to Explore | [Tour](tour.md), [Analytics](analytics.md), the landing page |
+| `audience.gif` | Settings, General: switching from Engineer to Domain expert hides every key hint | [Tour](tour.md), [Settings](settings.md) |
+
+There is no GIF of a pull request page: the demo repositories are local only, and no demo may create a GitHub repository, push or open a pull request. Don't film the rubric settings.
+
+### What it may cost
+
+Real agents run for `commission.gif` and `errand.gif`; `work.gif` and `analytics.gif` are recorded after them, so their cards and numbers are real. Use Haiku for every agent, a budget of $1 per commission (set before it starts; Guild's own budget pauses a commission that reaches it), at most 3 commissions and 3 errands, and tiny tasks: at most $3 in all.
+
+Guild reports spend in two places that can disagree: `guild usage` and the All spend tile on the Analytics Overview. Note both and judge the $3 limit by the higher one. The December 2026 recording used 2 commissions and 2 errands: $0.14 by `guild usage`, while the All spend tile showed $0.87. That gap is a known discrepancy, reported separately. Say the totals in the pull request.
+
+### Keeping demo agents off your machine
+
+A demo agent works in a throwaway folder, but its shell is still your Mac. When the first recording asked for a JavaScript test and `node` was missing, the builder ran `brew install node` into the real Homebrew. So:
+
+- Give the agents a PATH with only `claude` and the system tools. `scripts/demo-env.sh real` does this, and writes shell profiles in the demo HOME, because a login shell gets `/opt/homebrew/bin` back from `path_helper`.
+- End every demo prompt with "Do not install anything. Do not use a package manager. Do not push or open pull requests."
+- Pick tasks that need no tools: Markdown or plain text edits.
+
+### Setting up
+
+1. Build the app from your branch: `scripts/build-mac-app.sh` (`GUILD_NO_ONNX=1` is fine).
+2. Start the demo: `scripts/demo-env.sh up "$PWD/dist/Guild.app"`. It makes its own HOME and `GUILD_HOME` under `/tmp/ac-demo`, three small local repositories and three stand-in errands, and prints the environment to use. Your real `~/.guild`, `~/.claude` and `~/.grok` are never used. The stand-in `claude` is enough for `audience.gif`.
+3. For real agents, sign in once inside the demo: `HOME=/tmp/ac-demo/home claude auth login`. This is a separate login stored in the demo folder; never copy credentials or API keys into it. Then run `scripts/demo-env.sh real "$PWD/dist/Guild.app"`. It restarts the demo daemon on the real `claude`, sets Haiku for every agent and a $1 budget per commission, and restricts the agents' PATH (see above).
+4. Open the app in the environment the last command printed (paste its `export` line), with `dist/Guild.app/Contents/MacOS/Guild &`. Run the recording tools from another shell: that PATH has no `screencapture`. Make the app's window 1180 by 740 points, so the text stays readable at 880 pixels wide. The Quick errand panel keeps its own model choice; set it to Haiku before the first errand.
+
+The terminal you record from needs Screen Recording and Accessibility (System Settings, Privacy & Security). If `screencapture` or the clicks fail with a permission error, grant them and restart the terminal; never record in your real environment instead.
+
+### Recording
+
+The helpers are in `scripts/record/`. Build the two Swift tools once:
+
+```bash
+swiftc -O scripts/record/winid.swift -o /tmp/winid    # winid PID: window id, x, y, width, height
+swiftc -O scripts/record/click.swift -o /tmp/click    # click X Y [right] | click X Y scroll LINES
+```
+
+1. Find the window: `/tmp/winid <app pid>` prints each window of the process, largest first.
+2. Start the capture: `scripts/record/capture.sh <window id> frames/work &` screenshots one window about three times a second. Pass `x,y,w,h` instead of a window id to capture a screen rectangle, which also catches sheets and the Settings window on top of the app.
+3. Drive the app. Keys go through System Events (`osascript -e 'tell application "System Events" to key code 43 using {command down}'`), after making the demo process frontmost by its pid, never by name: your real Guild may be running too. Clicks go through `/tmp/click` at screen points (a screenshot pixel divided by 2, plus the window origin). Wait 2 seconds after a sheet opens before typing, or the text is lost. Never click a menu item blind; a missed menu click can hit Quit.
+4. Stop the capture (`kill %1`). Look at the frames and move out any that show something you don't want in the GIF.
+5. Make the GIF: `python3 scripts/record/make-gif.py assets/work.gif frames/work [more folders]`. It needs Pillow. It plays the folders in order, merges near-identical frames, holds a still frame at most 2.5 seconds, scales to 880 pixels wide and uses 128 colours. Keep each GIF under 2 MB.
+
+### Afterwards
+
+Cancel the demo commissions (`guild work cancel` in the printed environment), then run `scripts/demo-env.sh down`. It stops the daemon, signs the demo `claude` out, stops the demo's agents and deletes `/tmp/ac-demo`. Check that no demo process is left (`pgrep -fl ac-demo`).
+
+`down` deletes only a folder that `up` made (it has `h/` and `home/code/`), and `DEMO_DIR` must be an absolute path other than `/`; anything else exits 2 and touches nothing. After changing `scripts/demo-env.sh` or `scripts/record/demo-path.sh`, run its test, which needs neither the app nor a login:
+
+```bash
+scripts/record/test-demo-env.sh
+```
+
+It runs `demo-env.sh` with stand-ins for `rm` and `pkill`, checks that `down` refuses a folder without the demo markers (and keeps it), a relative path, `/` and an empty `DEMO_DIR`, that it still takes a real demo env down, and that the agents' PATH finds no `brew`, `npm` or `node`, also in login shells.
 
 ## CI
 
@@ -146,7 +209,9 @@ The command list lives in the `helpText` constant in `internal/cli/cli.go`; [Com
 | Job | Runs on | What |
 | --- | --- | --- |
 | `version` | ubuntu | `scripts/check-versions.sh --cask`: `version.go` and `main.go` agree, and the cask is not ahead |
+| `cask` | macos-latest | `brew style` on `Casks/guild.rb` from inside a temporary tap |
 | `vuln` | ubuntu | `govulncheck` |
+| `changes` | ubuntu | Decides whether a PR touched Swift or API files, for `swift-test` |
 | `test` | ubuntu | `gofmt`, OpenAPI drift, `go vet`, build with `CGO_ENABLED=0`, a darwin vet and build, then `go test` |
 | `swift-test` | macos-latest | `swift test` (includes the contract test). On a PR it runs only if `apps/mac/`, `api/` or `ci.yml` changed (decided by the `changes` job); always on `master` |
 | `bundle` | macos-latest, in parallel with `test` | On a push, `release-decide.sh` plans the version (no commit). Builds the bundle once (with ONNX), verifies it and runs `scripts/smoke-test.sh`. On `master` it uploads `release-bundle`; on a PR it builds the preview and uploads `Guild-Preview-pr<N>` |

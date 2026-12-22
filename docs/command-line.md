@@ -3,18 +3,18 @@
 Every command talks to the daemon, which starts on demand. This block is the exact output of `guild --help`.
 
 ```text
-guild runs Claude Code and Grok sessions from one Mac app.
+Guild runs Claude Code and Grok sessions from one Mac app. Its command is guild.
 
   guild                         open the app
   guild PROMPT                  ask the agent once in this terminal
                                    (-t tool  -m model  -r repo  -c continue latest  -n new conversation)
   guild shell                   keep asking, with conversation continuity per repo
                                    (/repo /model /models /tool /new /resume /open /status /doctor /exit)
-  guild setup                   sign in and wire memory (-y --tools --no-memory --dry-run)
+  guild setup                   sign in, pick a default model, wire memory (-y --tools --model --no-memory --dry-run)
 
 Sessions
   guild new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
-                                   -t claude|grok|auto -n name --no-repo --no-worktree --compare
+                                   --new-branch -t claude|grok|auto -n name --no-repo --no-worktree --compare
                                    --read-only --default -d to stay detached)
                                    --quick starts a background quick session (--attach FILE, repeatable)
   guild ls [--watch|--history|--json]
@@ -28,27 +28,25 @@ Sessions
   guild history [query]
 
 Work (a read-only manager plans, you steer with an autonomy slider)
-  guild work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--dial NAME=1-5]...
-                     [-m|--planner MODEL] [--effort|--planner-effort E]
-                     [--attach FILE]... [--cap USD] [--json]
+  guild work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9]
+                     [--dial NAME=1-5]... [-m|--planner MODEL] [--effort|--planner-effort E]
+                     [--attach FILE]... [--cap USD] [--review-rounds 1-10] [--consult-limit 1-100] [--json]
   guild work ls [--all] [--json]
   guild work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
   guild work plan WORK [VERSION]
   guild work answer WORK ENTRY TEXT|--you-decide
   guild work message WORK TEXT
-  guild work chat WORK [--json]   the conversation with the planner: your messages, its replies, questions and updates
-  guild work autonomy WORK [1-9] [--dial NAME=1-5]...   a level alone resets to that preset; --dial fine-tunes it
-                     (dials: discovery, requirements, planner_freedom, plan_detail, supervision, consult_rights;
-                     code review and testing are always at the strictest and can't be changed)
+  guild work chat WORK [--json]   the conversation with the planner (your messages, its replies, questions and updates)
+  guild work autonomy WORK [1-9] [--dial NAME=1-5]...   a level alone resets to its preset; dials fine-tune it
   guild work approve|reject WORK [VERSION] [--reason TEXT] [--raise-to USD]
   guild work pause|resume WORK
   guild work cancel|close WORK
   guild work cap WORK USD        this item's cost cap in dollars (0 removes it; --cap USD at "work new")
   guild work restart WORK manager|worker [PIECE]   relaunch a session fresh from the plan and ledger (PIECE: that builder)
-  guild work questions [WORK] [--limit N] [--json]   what builders and reviewers asked the planner and what became of each (all requests without WORK)
-  guild work events [--work ID] [--since 30d|RFC3339] [--text] [--format jsonl|csv]   the job event stream, one event per line (jsonl, the default) or csv with attrs as one JSON column; every job without --work (it follows the daemon's pages to the end), --text adds message text
-  guild work summaries [--since 30d|RFC3339] [--format csv|jsonl]   one row per job: lead time, stages, spend, models, review rounds (csv by default)
   guild work pieces WORK [--json]   every piece: status, builder model, cost, branch
+  guild work questions [WORK] [--limit N] [--json]   what builders asked the planner and what became of it (all work items without WORK)
+  guild work events [--work ID] [--since 30d|RFC3339] [--text] [--format jsonl|csv]   the job event stream (every job without --work), jsonl by default
+  guild work summaries [--since 30d|RFC3339] [--format csv|jsonl]   one row per job, csv by default
   guild work piece retry WORK PIECE   run a failed or blocked piece again
   guild work piece skip WORK PIECE --confirm   drop a piece; its dependents go ahead without it
   guild work pr retry WORK        try again to open the pull request of a finished request
@@ -69,8 +67,13 @@ Setup
   guild repo use NAME           set the current repo (checked against repo ls)
   guild repo use --none         clear it; "repo use" alone prints it
   guild worktrees ls|prune|rm PATH [--force]
-  guild models [--refresh] [filter]   guild model ID
-  guild tools [check|add|remove claude|grok]
+  guild skill list|add ID NAME|import PATH|rm ID    the skill library (docs/skills.md)
+                                   add and import take [--description TEXT] [--project REPO]... [--read-only]
+                                   [--env VAR=keychain:NAME|env:NAME]... [--mcp FILE] [--allow-command CMD]...
+                                   import also takes [--id ID] [--name NAME]
+  guild skill secret set ID NAME|rm ID NAME         a skill's credential; "set" reads the value from stdin
+  guild models [--refresh] [filter]   guild model ID [tool]
+  guild tool claude|grok|auto         guild tools [check|add|remove claude|grok]
   guild config show|get KEY|set KEY VALUE|edit|path
   guild status
 
@@ -78,19 +81,22 @@ Insight
   guild usage [--json]          monthly spend and token budgets
   guild cost [--session ID] [--json]   last request and session total (default: the session that last had usage)
   guild session ID [--json]     one session: tool, model, time, events, tokens by kind, cost
-  guild analytics [--day|--week|--month|--quarter|--year] [-p|--previous N] [--from DATE --to DATE]
+  guild analytics [--day|--week|--month|--quarter|--year] [--period PERIOD] [-p|--previous N]
+                     [--from DATE --to DATE]
                      [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
                      [--no-history] [--refresh] [--detail] [--csv|--json]
   guild analytics import        read Claude Code, grok and git history now
-  guild analytics explore [DATASET] --by DIM,DIM --measure M,M [--where DIM=A,B] [--sort -KEY] [--limit N] [window] [--csv|--json]
-  guild analytics schema [DATASET]   datasets, dimensions and measures explore accepts
+  guild analytics explore [DATASET] --by DIM[,DIM] --measure M[,M] [--where DIM=A,B | --where DIM!=A]
+                     [--sort [-]KEY] [--limit N] [--day|--week|--month|--quarter|--year] [-p N]
+                     [--from DATE --to DATE] [--no-history] [--refresh] [--csv|--json]
+  guild analytics schema [DATASET]   list datasets, dimensions and measures
   guild analytics report [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
-                                   business report: requests, dollars and hours
+                                business report: requests, dollars and hours
   guild analytics delivery [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
-                                   delivery report: what is in flight, stuck and on whom
+                                what is in flight, stuck and on whom, when it lands
   guild timesheet               alias of analytics (Hours view)
   guild meetings ls|import FILE|clear
-  guild memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
+  guild memory status|search QUERY|ingest PATH|sources|explore NAME|review|tidy [--apply]|projects [--json]|wire|unwire
   guild prompts ls|add NAME TEXT|rm ID
   guild todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|issue ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
 
