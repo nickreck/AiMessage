@@ -182,7 +182,7 @@ final class CommissionModelTests: XCTestCase {
         XCTAssertFalse(model.sections.contains(.decisions))
         XCTAssertTrue(model.sections.contains(.spend))
         let pause = await model.pause()
-        let budget = await model.changeBudget(usd: 9)
+        let budget = await model.changeBudget(text: "9")
         let level = await model.setInvolvement(3)
         XCTAssertFalse(pause || budget || level)
         XCTAssertTrue(rig.cloud.sent.isEmpty, "a closed commission takes no command")
@@ -251,7 +251,7 @@ final class CommissionModelTests: XCTestCase {
         await model.resume()
         await model.cancel()
         await model.close()
-        await model.changeBudget(usd: 12.5)
+        await model.changeBudget(text: "12.5", locale: Locale(identifier: "en_US"))
         await model.setInvolvement(7)
         XCTAssertEqual(rig.cloud.sent.map(\.action), [.workPause, .workResume, .workCancel, .workClose,
                                                       .workCap(usd: 12.5), .workAutonomy(level: 7)])
@@ -271,11 +271,19 @@ final class CommissionModelTests: XCTestCase {
         XCTAssertEqual(home.sent.count, 1)
     }
 
-    func testABudgetOfZeroOrLessIsNotSent() async {
+    func testTheBudgetIsReadInThePersonsLocale() async {
         let model = await page([:])
-        let zero = await model.changeBudget(usd: 0)
-        let negative = await model.changeBudget(usd: -3)
-        XCTAssertFalse(zero || negative)
+        await model.changeBudget(text: " 12,5 ", locale: Locale(identifier: "de_DE"))
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workCap(usd: 12.5)])
+    }
+
+    func testABudgetThatIsNotAnAmountAboveZeroSaysSoAndIsNotSent() async {
+        let model = await page([:])
+        for text in ["0", "-3", "", "ten", "5 dollars"] {
+            let sent = await model.changeBudget(text: text, locale: Locale(identifier: "en_US"))
+            XCTAssertFalse(sent, text)
+            XCTAssertEqual(model.error, "Enter an amount above zero.", text)
+        }
         XCTAssertTrue(rig.cloud.sent.isEmpty)
     }
 
@@ -307,6 +315,62 @@ final class CommissionModelTests: XCTestCase {
         XCTAssertFalse(kept)
         XCTAssertEqual(model.involvement, 3, "refused: back to the commission's own level")
         XCTAssertNotNil(model.error)
+    }
+
+    func testARequestedLevelIsDroppedOnceTheCommissionPublishesItsOwn() async throws {
+        let model = await page(["autonomy": 3])
+        await model.setInvolvement(8)
+        XCTAssertEqual(model.requestedLevel, 8, "sent, and the Mac has not published yet")
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.record(Samples.work("w1", seq: 2, title: "Checkout", extra: ["autonomy": 8]).record))
+        await eventually("the Mac's level") { model.work?.autonomy == 8 }
+        XCTAssertEqual(model.involvement, 8)
+        XCTAssertNil(model.requestedLevel)
+    }
+
+    func testAnotherLevelFromTheMacWinsOverTheRequest() async throws {
+        let model = await page(["autonomy": 3])
+        await model.setInvolvement(8)
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.record(Samples.work("w1", seq: 2, title: "Checkout", extra: ["autonomy": 5]).record))
+        await eventually("the Mac's level") { model.work?.autonomy == 5 }
+        XCTAssertEqual(model.involvement, 5)
+        XCTAssertNil(model.requestedLevel)
+    }
+
+    func testCancelAndCloseAreRefusedOnAClosedCommission() async {
+        let model = await page([:], phase: "delivered", status: "closed")
+        let cancel = await model.cancel()
+        let close = await model.close()
+        XCTAssertFalse(cancel || close)
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
+    }
+
+    func testACancelledCommissionIsReadOnlyAndTakesNoControls() async {
+        let model = await page([:], phase: "cancelled")
+        XCTAssertTrue(model.isReadOnly)
+        XCTAssertFalse(model.sections.contains(.decisions))
+        XCTAssertFalse(model.sections.contains(.involvement))
+        let resume = await model.resume()
+        XCTAssertFalse(resume)
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
+    }
+
+    func testPlanWaitingBeatsAConflictingPhase() async {
+        let plan: [String: Any] = ["plan_waiting": 3, "plan": ["version": 3, "body": "# Plan"]]
+        let building = await page(plan, phase: "implementing")
+        XCTAssertEqual(building.planWaiting?.version, 3)
+        let budgetToo = await page(plan.merging(["budget_waiting": ["version": 4, "kind": "cap", "cap_usd": 5.0]]) { $1 },
+                                   phase: "awaiting_approval")
+        XCTAssertEqual(budgetToo.planWaiting?.version, 3, "both wait: the plan is still a plan")
+    }
+
+    func testWhatYouSentShowsWhetherOrNotDecisionsRemain() async {
+        let model = await page([:])
+        XCTAssertFalse(model.sections.contains(.decisions))
+        XCTAssertFalse(model.sections.contains(.sent))
+        await model.pause()
+        XCTAssertEqual(Array(model.sections.prefix(1)), [.sent])
     }
 
     func testInvolvementOutsideOneToNineIsClamped() async {

@@ -37,7 +37,7 @@ extension CloudWork {
 
 /// The parts of a commission's page, in the order the Mac's overview shows them.
 public enum CommissionSection: CaseIterable, Sendable {
-    case decisions, overlaps, builderWaiting, asked, progress, pieces, pullRequest, agents, spend, summary, involvement,
+    case sent, decisions, overlaps, builderWaiting, asked, progress, pieces, pullRequest, agents, spend, summary, involvement,
          message, activity, details
 }
 
@@ -65,8 +65,8 @@ public final class CommissionModel {
     public var filters = WorkFeedFilter.all { didSet { activityLimit = Self.activityPage } }
     /// Whether decisions the master made alone show in the activity.
     public var showQuiet = false { didSet { activityLimit = Self.activityPage } }
-    /// A level asked for and not yet seen in the commission, shown meanwhile; nil when none is.
-    public private(set) var requestedLevel: Int?
+    /// The level asked for and the commission's level when it was asked.
+    private var request: (level: Int, baseline: Int)?
     /// How many activity rows are shown.
     private var activityLimit = CommissionModel.activityPage
 
@@ -127,6 +127,7 @@ public final class CommissionModel {
     private func shows(_ section: CommissionSection) -> Bool {
         guard let work else { return false }
         switch section {
+        case .sent: return lastCommand != nil
         case .decisions: return planWaiting != nil || !questions.isEmpty || budgetWaiting != nil
         case .overlaps: return !work.overlaps.isEmpty
         case .builderWaiting: return !work.consults.isEmpty
@@ -190,21 +191,32 @@ public final class CommissionModel {
         return health.lines()
     }
 
+    /// A level asked for and not yet seen in the commission; nil once the commission's own level moved.
+    public var requestedLevel: Int? {
+        guard let request, work?.autonomy == request.baseline else { return nil }
+        return request.level
+    }
+
     /// The level to show for how involved the person wants to be.
     public var involvement: Int { requestedLevel ?? work?.autonomy ?? 0 }
 
     /// The newest activity rows, as many as asked for; the Mac's sentences and filters.
     public var activityLines: [ActivityLine] {
-        let ledger = (work?.entries ?? []).compactMap(WorkEntry.init(cloud:))
-        return WorkFeedView.visible(ledger, filters: filters, showQuiet: showQuiet).prefix(activityLimit).map {
+        let (ledger, shown) = feed
+        return shown.prefix(activityLimit).map {
             ActivityLine(id: $0.id, row: WorkFeedView.row($0, entries: ledger), at: SessionOrder.date($0.at))
         }
     }
 
+    /// The whole ledger, and the entries the filters leave, newest first.
+    private var feed: (ledger: [WorkEntry], shown: [WorkEntry]) {
+        let ledger = (work?.entries ?? []).compactMap(WorkEntry.init(cloud:))
+        return (ledger, WorkFeedView.visible(ledger, filters: filters, showQuiet: showQuiet))
+    }
+
     /// How many more rows "Show more" adds; 0 when all show.
     public var moreActivity: Int {
-        let ledger = (work?.entries ?? []).compactMap(WorkEntry.init(cloud:))
-        let hidden = WorkFeedView.visible(ledger, filters: filters, showQuiet: showQuiet).count - activityLimit
+        let hidden = feed.shown.count - activityLimit
         return max(0, min(Self.activityPage, hidden))
     }
 
@@ -224,7 +236,10 @@ public final class CommissionModel {
     /// The newest command sent from here about this commission.
     public var lastCommand: SentCommand? { home.latest(for: id, in: repo) }
 
-    private var name: String { work?.title.isEmpty == false ? work!.title : "the commission" }
+    private var name: String {
+        guard let title = work?.title, !title.isEmpty else { return "the commission" }
+        return title
+    }
 
     // MARK: Acting
 
@@ -297,10 +312,17 @@ public final class CommissionModel {
     @discardableResult
     public func close() async -> Bool { await controlling(.workClose, "Close \(name)") }
 
-    /// Sets the budget, which must be above zero.
+    /// Sets the budget from what was typed, read in `locale`; it must be an amount above zero.
     @discardableResult
-    public func changeBudget(usd: Double) async -> Bool {
-        guard usd > 0 else { return false }
+    public func changeBudget(text: String, locale: Locale = .current) async -> Bool {
+        let reader = NumberFormatter()
+        reader.locale = locale
+        reader.numberStyle = .decimal
+        let amount = reader.number(from: text.trimmingCharacters(in: .whitespacesAndNewlines))?.doubleValue
+        guard let usd = amount, usd > 0 else {
+            error = "Enter an amount above zero."
+            return false
+        }
         return await controlling(.workCap(usd: usd), "Change the budget of \(name)")
     }
 
@@ -310,9 +332,9 @@ public final class CommissionModel {
     public func setInvolvement(_ level: Int) async -> Bool {
         let level = WorkPolicySet.clamp(level)
         guard !isReadOnly else { return false }
-        requestedLevel = level
+        request = (level, work?.autonomy ?? 0)
         let sent = await act(.workAutonomy(level: level), "Change how involved you are in \(name)")
-        if !sent || work?.autonomy == level { requestedLevel = nil }
+        if !sent { request = nil }
         return sent
     }
 

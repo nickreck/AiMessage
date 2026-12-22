@@ -33,7 +33,7 @@ struct CommissionView: View {
         }
         .alert("Change budget", isPresented: $changingBudget) {
             TextField("Dollars", text: $budgetText).keyboardType(.decimalPad)
-            Button("Change") { Task { await model.changeBudget(usd: Double(budgetText) ?? 0) } }
+            Button("Change") { Task { await model.changeBudget(text: budgetText) } }
             Button("Not now", role: .cancel) {}
         } message: {
             Text("The most this commission may spend, in dollars.")
@@ -66,6 +66,8 @@ struct CommissionView: View {
     @ViewBuilder
     private func sectionView(_ section: CommissionSection, _ work: CloudWork) -> some View {
         switch section {
+        case .sent:
+            if let command = model.lastCommand { Section("You sent") { SentRow(command: command) } }
         case .decisions: decisions
         case .overlaps:
             Section("Overlapping work") {
@@ -141,12 +143,20 @@ struct CommissionView: View {
 
     @ViewBuilder
     private var decisions: some View {
-        if let command = model.lastCommand {
-            Section("You sent") { SentRow(command: command) }
-        }
         Section("Waiting for you") {
-            if let plan = model.planWaiting { PlanApproval(model: model, plan: plan) }
-            if let budget = model.budgetWaiting { BudgetApproval(model: model, budget: budget) }
+            if let plan = model.planWaiting {
+                ApprovalCard(model: model, title: plan.version > 1 ? "Approve a change to the plan?" : "Approve the plan?",
+                             detail: plan.version > 1 ? "The current plan stays in force until you approve this."
+                                                      : "Approving starts the work. Until then nothing is built.",
+                             onApprove: { await model.approve(plan) },
+                             onSendBack: { await model.reject(plan, reason: $0) })
+            }
+            if let budget = model.budgetWaiting {
+                ApprovalCard(model: model, title: model.budgetWords ?? "",
+                             detail: budget.capUSD > 0 ? "The budget is \(budget.capUSD.formatted(.currency(code: "USD"))). Approving lets the work go on." : "",
+                             onApprove: { await model.approve(budget) },
+                             onSendBack: { await model.reject(budget, reason: $0) })
+            }
             ForEach(model.questions) { QuestionView(model: model, question: $0) }
         }
     }
@@ -216,27 +226,27 @@ private struct ActivitySection: View {
     }
 }
 
-/// A budget waiting for approval: approve it or send it back with what should change.
-private struct BudgetApproval: View {
+/// An approval waiting on the person: approve it or send it back with what should change.
+private struct ApprovalCard: View {
     let model: CommissionModel
-    let budget: CloudBudgetWaiting
+    let title: String
+    let detail: String
+    let onApprove: () async -> Void
+    let onSendBack: (String) async -> Void
     @State private var rejecting = false
     @State private var reason = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(model.budgetWords ?? "").font(.headline)
-            if budget.capUSD > 0 {
-                Text("The budget is \(budget.capUSD.formatted(.currency(code: "USD"))). Approving lets the work go on.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
+            Text(title).font(.headline)
+            if !detail.isEmpty { Text(detail).font(.callout).foregroundStyle(.secondary) }
             if rejecting {
                 TextField("What should change? The master reads this.", text: $reason, axis: .vertical).lineLimit(2...5)
                     .onChange(of: reason) { _, _ in model.noteTyping() }
                 HStack {
                     Button("Cancel") { rejecting = false }
                     Spacer()
-                    Button("Send it back", role: .destructive) { Task { await model.reject(budget, reason: reason) } }
+                    Button("Send it back", role: .destructive) { Task { await onSendBack(reason) } }
                         .buttonStyle(.borderedProminent)
                         .disabled(reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -245,44 +255,7 @@ private struct BudgetApproval: View {
                 HStack {
                     Button("Send back") { rejecting = true }.buttonStyle(.bordered)
                     Spacer()
-                    Button("Approve") { Task { await model.approve(budget) } }.buttonStyle(.borderedProminent)
-                }
-            }
-        }
-        .padding(.vertical, 4)
-        .disabled(model.acting)
-    }
-}
-
-/// A plan waiting for approval: approve it or send it back with what should change.
-private struct PlanApproval: View {
-    let model: CommissionModel
-    let plan: CloudPlan
-    @State private var rejecting = false
-    @State private var reason = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(plan.version > 1 ? "Approve a change to the plan?" : "Approve the plan?").font(.headline)
-            Text(plan.version > 1 ? "The current plan stays in force until you approve this."
-                                  : "Approving starts the work. Until then nothing is built.")
-                .font(.callout).foregroundStyle(.secondary)
-            if rejecting {
-                TextField("What should change? The master reads this.", text: $reason, axis: .vertical).lineLimit(2...5)
-                    .onChange(of: reason) { _, _ in model.noteTyping() }
-                HStack {
-                    Button("Cancel") { rejecting = false }
-                    Spacer()
-                    Button("Send it back", role: .destructive) { Task { await model.reject(plan, reason: reason) } }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                .buttonStyle(.bordered)
-            } else {
-                HStack {
-                    Button("Send back") { rejecting = true }.buttonStyle(.bordered)
-                    Spacer()
-                    Button("Approve") { Task { await model.approve(plan) } }.buttonStyle(.borderedProminent)
+                    Button("Approve") { Task { await onApprove() } }.buttonStyle(.borderedProminent)
                 }
             }
         }
