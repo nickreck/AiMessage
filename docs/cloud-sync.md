@@ -104,11 +104,11 @@ This part is for whoever deploys the service.
 - **The infrastructure** is the [OpenTofu](https://opentofu.org) configuration in `deploy/cloud/aws` (`*.tf`). The deploy applies it with `tofu apply`. Its state is kept in a private, versioned S3 bucket named `guild-cloud-tfstate-<account>-<region>`, which the first deploy creates. It contains:
   - CloudFront in front of a VPC origin, with no domain name; the address is `https://<id>.cloudfront.net`;
   - a private t4g.micro instance running `guild-cloud`, installed from a release staged in S3;
-  - a t4g.nano NAT instance, so the private instance can reach GitHub, Systems Manager and S3;
+  - a t4g.micro NAT instance (a nano has too little memory to install its firewall), so the private instance can reach GitHub, Systems Manager and S3;
   - an encrypted 8 GB gp3 data disk with daily snapshots kept 7 days;
   - a private S3 bucket for releases (old releases expire after 30 days);
   - a monthly **$25 budget** alarm, which emails at 80% of actual spend and at 100% of forecast spend. It covers the **whole AWS account**, not only Guild.
-- **Cost:** about $15–17 a month: the micro about $6, the nano about $3, the public IPv4 addresses about $3.65, the disks and snapshots about $2, and CloudFront free at this traffic.
+- **Cost:** about $18–20 a month: the two micros about $6 each, the public IPv4 addresses about $3.65, the disks and snapshots about $2, and CloudFront free at this traffic.
 - **The first deploy is one apply.** CloudFront's VPC origin gets its own security group when it is created, and the same apply then lets that group reach the service. Watch the first run until the job summary shows the URL and the health check passes.
 - **Looking at a change by hand:** with AWS credentials, `tofu -chdir=deploy/cloud/aws init -backend-config=bucket=<state bucket> -backend-config=region=us-east-2`, then `TF_VAR_alert_email=<address> tofu -chdir=deploy/cloud/aws plan`. Needs OpenTofu 1.10 or later.
 - **Rollback:** run the workflow by hand and set `ref` to an older commit. The same deploy installs that commit.
