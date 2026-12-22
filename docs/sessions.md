@@ -66,7 +66,7 @@ When memory is on and you give a prompt, the daemon looks up what memory knows a
 
 ## Chat view
 
-In the Mac app a session opens as a chat: your messages in blue on the right, the agent's replies on the left, with tool calls as small expandable rows, an Allow or Deny card when a tool call needs approval, and a card with buttons when the agent asks you something. A strip across the top shows the model, the agent's permission mode, cost, tokens, how much of the context window is left, and the branch, git state and pull request. Claude and Grok have it, including a grok session running on the Cursor Agent fallback (see "Grok Build first" below).
+In the Mac app a session opens as a chat: your messages in blue on the right, the agent's replies on the left, with tool calls as small expandable rows, an Allow or Deny card when a tool call needs approval, and a card with buttons when the agent asks you something. A strip across the top shows the model, the agent's permission mode, cost, tokens, how much of the context window is left, and the branch, git state and pull request. Claude and Grok have it. A grok session on the Cursor Agent fallback (see "Grok Build first" below) also opens as a chat.
 
 ![A Quick errand started from the work page, then its chat while the agent works](https://raw.githubusercontent.com/nickreck/Guild/master/assets/errand.gif)
 

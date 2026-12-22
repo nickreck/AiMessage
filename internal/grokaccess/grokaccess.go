@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/headless"
 )
 
@@ -35,8 +36,12 @@ func New(kv KV, now func() time.Time) *Tracker {
 	return &Tracker{kv: kv, now: now}
 }
 
-// Refused reports whether Grok Build refused the account less than RetryAfter ago.
+// Refused reports whether Grok Build refused the account less than RetryAfter ago. A nil
+// Tracker never refuses.
 func (t *Tracker) Refused() bool {
+	if t == nil {
+		return false
+	}
 	at := t.refusedAt()
 	return !at.IsZero() && t.now().Before(at.Add(RetryAfter))
 }
@@ -74,6 +79,27 @@ func (t *Tracker) refusedAt() time.Time {
 		return time.Time{}
 	}
 	return at
+}
+
+// Paths are cfg's CLIs, with grok models looked up in Cursor Agent's list while t says Grok
+// Build refuses the account.
+func Paths(t *Tracker, cfg config.Config) agents.Paths {
+	p := cfg.AgentPaths()
+	p.Cursor = t.Refused()
+	return p
+}
+
+// AskTool runs a one-shot prompt on tool's default model. The grok tool goes through Ask when
+// t is set, so it runs on Cursor Agent while Grok Build refuses the account.
+func AskTool(ctx context.Context, t *Tracker, cfg config.Config, tool, prompt string, timeout time.Duration) (string, error) {
+	if tool == agents.Grok && t != nil {
+		return Ask(ctx, t, cfg.GrokPath, "", prompt, timeout)
+	}
+	info, err := agents.FindAny(tool, cfg.ClaudePath, cfg.GrokPath)
+	if err != nil {
+		return "", fmt.Errorf("finding %s: %w", tool, err)
+	}
+	return headless.RunModelContext(ctx, tool, info.Path, "", prompt, timeout)
 }
 
 // Ask runs a one-shot prompt on the grok tool. It uses Cursor Agent while t says Grok Build

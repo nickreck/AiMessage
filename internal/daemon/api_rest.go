@@ -16,6 +16,7 @@ import (
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/doctor"
 	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/grokaccess"
 	"github.com/nickreck/guild/internal/issues"
 	"github.com/nickreck/guild/internal/paths"
 	"github.com/nickreck/guild/internal/schemes"
@@ -346,7 +347,7 @@ func (s *Server) describeScheme(w http.ResponseWriter, r *http.Request) {
 	if tool == "" {
 		tool = agents.Claude
 	}
-	text, err := s.ask(configOf(s.store), tool, "Return only JSON with keys background, foreground, accent, warning, danger, muted as #RRGGBB colors for: "+body.Prompt, 0)
+	text, err := grokaccess.AskTool(r.Context(), s.sess.GrokAccess, configOf(s.store), tool, "Return only JSON with keys background, foreground, accent, warning, danger, muted as #RRGGBB colors for: "+body.Prompt, 0)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

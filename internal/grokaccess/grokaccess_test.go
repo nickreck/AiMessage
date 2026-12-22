@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/config"
 )
 
 type fakeKV struct {
@@ -286,5 +287,71 @@ func TestAskRefusalNotSavedStillFallsBack(t *testing.T) {
 	}
 	if len(kv.setKeys) != 1 {
 		t.Fatalf("one save attempted, got %v", kv.setKeys)
+	}
+}
+
+func TestNilTrackerNeverRefuses(t *testing.T) {
+	var tr *Tracker
+	if tr.Refused() {
+		t.Fatal("a nil Tracker refused")
+	}
+	if Paths(nil, config.Config{}).Cursor {
+		t.Fatal("Paths of a nil Tracker route to Cursor Agent")
+	}
+}
+
+func TestPathsFollowTheRefusal(t *testing.T) {
+	cfg := config.Config{ClaudePath: "/x/claude", GrokPath: "/x/grok"}
+	tr := New(newKV(), (&clock{at: t0}).now)
+	want := cfg.AgentPaths()
+	if got := Paths(tr, cfg); got != want {
+		t.Fatalf("not refused: %+v, want %+v", got, want)
+	}
+	if err := tr.RecordRefusal(); err != nil {
+		t.Fatal(err)
+	}
+	want.Cursor = true
+	if got := Paths(tr, cfg); got != want {
+		t.Fatalf("refused: %+v, want %+v", got, want)
+	}
+}
+
+func TestAskTool(t *testing.T) {
+	e := newAskEnv(t, grokOK, cursorOK)
+	claude := filepath.Join(t.TempDir(), "claude")
+	writeScript(t, claude, `case "$1" in
+--version) echo '2.0 (Claude Code)';;
+-p) echo 'from claude';;
+esac
+`)
+	cfg := config.Config{ClaudePath: claude, GrokPath: e.grok}
+	refused := New(newKV(), (&clock{at: t0}).now)
+	if err := refused.RecordRefusal(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, tool string
+		tr         *Tracker
+		want       string
+	}{
+		{"grok, nil tracker", agents.Grok, nil, "from grok"},
+		{"grok, not refused", agents.Grok, New(newKV(), (&clock{at: t0}).now), "from grok"},
+		{"grok, refused", agents.Grok, refused, "from cursor"},
+		{"claude, refused", agents.Claude, refused, "from claude"},
+		{"claude, nil tracker", agents.Claude, nil, "from claude"},
+	} {
+		out, err := AskTool(context.Background(), c.tr, cfg, c.tool, "hello", 15*time.Second)
+		if err != nil || out != c.want {
+			t.Fatalf("%s: %q %v, want %q", c.name, out, err, c.want)
+		}
+	}
+}
+
+func TestAskToolWithoutTheToolSaysWhichIsMissing(t *testing.T) {
+	newAskEnv(t, grokOK, cursorOK)
+	missing := filepath.Join(t.TempDir(), "claude")
+	_, err := AskTool(context.Background(), nil, config.Config{ClaudePath: missing}, agents.Claude, "hello", 15*time.Second)
+	if err == nil || !strings.Contains(err.Error(), "finding claude") {
+		t.Fatalf("err = %v", err)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/grokaccess"
 	"github.com/nickreck/guild/internal/pricing"
 	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/usage"
@@ -49,7 +50,7 @@ func (a routeAvailability) RateLimited(model string) bool {
 
 // routingAvailability is the availability right now.
 func (s *Server) routingAvailability(cfg config.Config) factory.Availability {
-	return routeAvailability{cfg: cfg, paths: s.agentPaths(cfg), lim: s.limits.get(), now: time.Now()}
+	return routeAvailability{cfg: cfg, paths: grokaccess.Paths(s.sess.GrokAccess, cfg), lim: s.limits.get(), now: time.Now()}
 }
 
 // routingEnv is what routing needs for a work item: the configuration, availability, prices and

@@ -1,10 +1,12 @@
 package daemon
 
 import (
+	"context"
 	"time"
 
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/grokaccess"
 )
 
 // captureLoop turns queued session transcripts into memory records using a
@@ -41,7 +43,7 @@ func (s *Server) summarize(prompt string) (string, error) {
 	}
 	var last error
 	for _, tool := range []string{agents.Claude, agents.Grok} {
-		out, err := s.ask(cfg, tool, prompt, 90*time.Second)
+		out, err := grokaccess.AskTool(context.Background(), s.sess.GrokAccess, cfg, tool, prompt, 90*time.Second)
 		if err == nil {
 			return out, nil
 		}

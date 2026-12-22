@@ -168,7 +168,7 @@ func TestSummarizeFallsBackToCursorWhenGrokBuildRefuses(t *testing.T) {
 	if !strings.Contains(readHome(t, h, "grok-print.log"), "sum this up") {
 		t.Fatal("Grok Build was not tried first")
 	}
-	if !h.srv.grokRefused() {
+	if !h.srv.sess.GrokAccess.Refused() {
 		t.Fatal("the refusal was not recorded")
 	}
 }

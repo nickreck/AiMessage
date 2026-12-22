@@ -323,7 +323,7 @@ func (m *Manager) resolveTool(cfg config.Config, req CreateRequest) (string, str
 	if model == "" {
 		model = cfg.Model
 	}
-	paths := m.agentPaths(cfg)
+	paths := grokaccess.Paths(m.GrokAccess, cfg)
 	tool := req.Tool
 	if tool == "" || tool == "auto" {
 		tool = agents.Pick(paths, model, cfg.DefaultTool())

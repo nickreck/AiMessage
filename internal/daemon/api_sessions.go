@@ -19,6 +19,7 @@ import (
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/github"
 	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/grokaccess"
 	"github.com/nickreck/guild/internal/id"
 	"github.com/nickreck/guild/internal/paths"
 	"github.com/nickreck/guild/internal/readonly"
@@ -329,7 +330,9 @@ func (s *Server) shipText(w http.ResponseWriter, r *http.Request) {
 	cfg, _ := s.store.LoadConfig()
 	var ask func(prompt string) (string, error)
 	if cfg.PrSummary && s.bin(row.Tool) != "" {
-		ask = func(prompt string) (string, error) { return s.ask(cfg, row.Tool, prompt, 0) }
+		ask = func(prompt string) (string, error) {
+			return grokaccess.AskTool(r.Context(), s.sess.GrokAccess, cfg, row.Tool, prompt, 0)
+		}
 	}
 	text, err := ship.DraftText(ask, dir, ship.ResolveBase(dir, "", row.BaseBranch))
 	if err != nil {

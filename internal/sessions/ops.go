@@ -14,7 +14,6 @@ import (
 	"github.com/nickreck/guild/internal/github"
 	"github.com/nickreck/guild/internal/gitx"
 	"github.com/nickreck/guild/internal/grokaccess"
-	"github.com/nickreck/guild/internal/headless"
 	"github.com/nickreck/guild/internal/id"
 	"github.com/nickreck/guild/internal/paths"
 	"github.com/nickreck/guild/internal/status"
@@ -68,7 +67,7 @@ func (m *Manager) ChangeModel(id, model, tool string, confirm bool, summary stri
 		return Row{}, err
 	}
 	if tool == "" || tool == "auto" {
-		tool = agents.Pick(m.agentPaths(cfg), model, row.Tool)
+		tool = agents.Pick(grokaccess.Paths(m.GrokAccess, cfg), model, row.Tool)
 	}
 	if tool != row.Tool && Restricted(row.Session) {
 		return Row{}, errRestricted("Changing the agent")
@@ -117,7 +116,7 @@ func (m *Manager) handoffSummary(cfg config.Config, rec store.Session) string {
 	prompt := "Summarize this coding session for another agent who will continue it. " +
 		"Include the goal, what was done, files touched, decisions made, open problems and next steps. Be brief.\n\n" +
 		"Original task: " + rec.Prompt + "\n\nTranscript:\n" + tail
-	out, err := m.ask(cfg, rec.Tool, prompt, handoffSummaryTimeout)
+	out, err := grokaccess.AskTool(context.Background(), m.GrokAccess, cfg, rec.Tool, prompt, handoffSummaryTimeout)
 	if err != nil || strings.TrimSpace(out) == "" {
 		return tail
 	}
@@ -125,19 +124,6 @@ func (m *Manager) handoffSummary(cfg config.Config, rec store.Session) string {
 }
 
 const handoffSummaryTimeout = 60 * time.Second
-
-// ask runs a one-shot prompt on tool. The grok tool goes through GrokAccess, so it runs on
-// Cursor Agent while Grok Build refuses the account.
-func (m *Manager) ask(cfg config.Config, tool, prompt string, timeout time.Duration) (string, error) {
-	if tool == agents.Grok && m.GrokAccess != nil {
-		return grokaccess.Ask(context.Background(), m.GrokAccess, cfg.GrokPath, "", prompt, timeout)
-	}
-	info, err := agents.FindAny(tool, cfg.ClaudePath, cfg.GrokPath)
-	if err != nil {
-		return "", fmt.Errorf("finding %s: %w", tool, err)
-	}
-	return headless.Run(tool, info.Path, prompt, timeout)
-}
 
 var ansi = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[@-Z\\-_]`)
 

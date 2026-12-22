@@ -18,25 +18,12 @@ import (
 // takes a chat over from Grok Build.
 const handoverTranscriptBytes = 16000
 
-// grokRefusedNow reports whether Grok Build refused the account within the last day.
-func (m *Manager) grokRefusedNow() bool {
-	return m.GrokAccess != nil && m.GrokAccess.Refused()
-}
-
-// agentPaths are the configured CLIs, with grok models looked up in Cursor Agent's list while
-// Grok Build refuses the account.
-func (m *Manager) agentPaths(cfg config.Config) agents.Paths {
-	p := cfg.AgentPaths()
-	p.Cursor = m.grokRefusedNow()
-	return p
-}
-
 // grokProgram is the CLI a grok session launches on. A session keeps the one it started on, so
 // its conversation can be opened again; one that starts a new conversation while Grok Build
 // refuses the account goes to Cursor Agent. It records the choice on sess, and drops a model
 // Cursor Agent does not have so it runs on its own default.
 func (m *Manager) grokProgram(cfg config.Config, sess *store.Session, resume bool) (agents.Info, error) {
-	cursor := sess.AgentCLI == agents.CursorBin || (!resume && m.grokRefusedNow())
+	cursor := sess.AgentCLI == agents.CursorBin || (!resume && m.GrokAccess.Refused())
 	info, err := agents.GrokCLIFor(cfg.GrokPath, cursor)
 	if err != nil {
 		return agents.Info{}, fmt.Errorf("finding the grok CLI: %w", err)
