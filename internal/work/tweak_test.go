@@ -306,6 +306,13 @@ func TestAFailedTweakPushIsRetried(t *testing.T) {
 	if stalls != 1 {
 		t.Fatalf("the owner is told once: %d", stalls)
 	}
+	_, err := f.svc.Call("w1", RoleManager, "complete_work", map[string]any{"type": "feature", "report": "A different report."}, "")
+	if err == nil || !strings.Contains(err.Error(), "being pushed to pull request #1") {
+		t.Fatalf("the report of a round being pushed cannot change: %v", err)
+	}
+	if f.svc.CompletionReport("w1") != "Round report." {
+		t.Fatalf("the pushed report stays: %q", f.svc.CompletionReport("w1"))
+	}
 	f.agents.gmu.Lock()
 	f.agents.updateErr = nil
 	f.agents.gmu.Unlock()
@@ -434,9 +441,13 @@ func TestObservePRDuringATweakRound(t *testing.T) {
 	if obs := f.observe(t, s); !obs.Ended || f.phase(t) != PhaseMerged {
 		t.Fatalf("a merge ends the work: %+v %s", obs, f.phase(t))
 	}
+	removed := f.agents.removed
 	f.orch.Reconcile("w1")
 	if !f.wasClosed(builder) || !f.wasClosed("m1") {
 		t.Fatalf("the round's builder and the master are closed: %v", f.agents.closed)
+	}
+	if f.agents.removed != removed+1 {
+		t.Fatalf("the integration worktree the round attached is removed: %d removals, was %d", f.agents.removed, removed)
 	}
 }
 
@@ -467,5 +478,48 @@ func TestASyncFailureStallsTheTweakRound(t *testing.T) {
 	f.orch.Reconcile("w1")
 	if _, ok := f.agents.specFor("b"); !ok {
 		t.Fatal("once the branch is up to date, b starts")
+	}
+}
+
+// A revision during a round works as during implementing: a piece added mid-round gets built, the
+// running one keeps its builder, the merged one stays merged, and the round is pushed with all of them.
+func TestARevisionDuringATweakRoundAddsAPiece(t *testing.T) {
+	f := graphPR(t)
+	level := MinLevel
+	for ; level <= MaxLevel; level++ {
+		if p := Resolve(level); p.Disposition(ClassHandoff) != Ask && p.Disposition(ClassPlanRevision) != Ask {
+			break
+		}
+	}
+	if level > MaxLevel {
+		t.Fatal("no level makes revisions without asking")
+	}
+	f.setLevel(t, level)
+	f.planTweak(t, 1, []string{"a"}, "b")
+	f.manager(t, "submit_plan", nil)
+	f.orch.Reconcile("w1")
+	builderB := f.execPiece(t, "b").SessionID
+	f.planTweak(t, 1, []string{"a", "b"}, "c")
+	if w := f.work(t); w.Phase != PhaseTweaking || w.ApprovedVersion != 3 {
+		t.Fatalf("the revision runs at once in the round: %+v", w)
+	}
+	f.orch.Reconcile("w1")
+	if _, ok := f.agents.specFor("c"); !ok {
+		t.Fatalf("c gets a builder: %v", f.agents.startedPieces())
+	}
+	if b := f.execPiece(t, "b"); b.SessionID != builderB || b.Status != store.PieceStatusBuilding {
+		t.Fatalf("b keeps its builder: %+v", b)
+	}
+	if a := f.execPiece(t, "a"); a.Status != store.PieceStatusMerged {
+		t.Fatalf("a stays merged: %+v", a)
+	}
+	if got := f.agents.syncCount(); len(got) != 1 {
+		t.Fatalf("the round syncs once: %v", got)
+	}
+	f.finishPieceNow(t, "b")
+	f.runRound(t, "Round with c.", "c")
+	ups := f.agents.prUpdates()
+	if f.phase(t) != PhasePROpen || len(ups) != 1 || !strings.Contains(ups[0].Body, "c: Piece c") || !strings.Contains(ups[0].Body, "b: Piece b") {
+		t.Fatalf("the round is pushed with both pieces: phase %s, %+v", f.phase(t), ups)
 	}
 }

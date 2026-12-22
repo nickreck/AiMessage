@@ -364,6 +364,13 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 	if err != nil {
 		return nil, err
 	}
+	round, inRound, err := s.openRound(workID)
+	if err != nil {
+		return nil, err
+	}
+	if inRound && w.Phase == PhaseDone {
+		return nil, fmt.Errorf("tweak round %d is being pushed to pull request #%d, so its report cannot change now; you are told when it is on the pull request", round.Number, s.prNumber(workID))
+	}
 	waive, waived := str(args, "waive"), false
 	var unverified []string
 	unverifiedNote := str(args, "unverified_note")
@@ -408,7 +415,6 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 	}); err != nil {
 		return nil, err
 	}
-	round, inRound := s.openRound(workID)
 	if err := s.setPhase(&w, PhaseDone, "completed by the manager"); err != nil {
 		return nil, err
 	}
