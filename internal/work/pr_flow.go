@@ -182,7 +182,7 @@ func (s *Service) PROpened(workID string) error {
 // comments, moves the phase (in_review when not a draft; draft_ready when CI is green or there are no
 // checks NoChecksGrace after the last push; pr_open otherwise), decides about a waiting merge, and
 // closes the work item when the pull request was merged (merged) or closed (not_merged). During a
-// tweak round the phase stays and nothing is merged or mended (observeRoundPR). The same snapshot
+// tweak round the phase stays and nothing is merged or mended (only noteSnapshot). The same snapshot
 // twice changes nothing the second time.
 func (s *Service) ObservePR(workID string, snap PRSnapshot) (PRObservation, error) {
 	defer s.lock(workID)()
@@ -203,7 +203,7 @@ func (s *Service) ObservePR(workID string, snap PRSnapshot) (PRObservation, erro
 		err = s.endPR(&w, snap, PhaseNotMerged)
 		obs.Ended = err == nil
 	case w.Phase == PhaseTweaking:
-		err = s.observeRoundPR(w, snap)
+		err = s.noteSnapshot(w, snap)
 	default:
 		obs, err = s.observeOpenPR(&w, snap)
 	}
@@ -228,16 +228,10 @@ func (s *Service) lastEntryID(workID string) int64 {
 // observeOpenPR is ObservePR for an open pull request.
 func (s *Service) observeOpenPR(w *store.Work, snap PRSnapshot) (PRObservation, error) {
 	var obs PRObservation
-	if err := s.notePush(*w, snap); err != nil {
-		return obs, err
-	}
-	if err := s.noteCI(*w, snap); err != nil {
+	if err := s.noteSnapshot(*w, snap); err != nil {
 		return obs, err
 	}
 	obs.AutoMend = s.autoMendDue(w.ID, snap)
-	if err := s.noteComments(*w, snap); err != nil {
-		return obs, err
-	}
 	to := s.prPhaseFor(*w, snap)
 	if err := s.setPhase(w, to, prPhaseNote(to)); err != nil {
 		return obs, err
@@ -307,6 +301,18 @@ func (s *Service) lastPush(workID string) time.Time {
 		}
 	}
 	return at
+}
+
+// noteSnapshot records what is new in the snapshot (the head commit, CI's result, comments), each of
+// which reaches the master.
+func (s *Service) noteSnapshot(w store.Work, snap PRSnapshot) error {
+	if err := s.notePush(w, snap); err != nil {
+		return err
+	}
+	if err := s.noteCI(w, snap); err != nil {
+		return err
+	}
+	return s.noteComments(w, snap)
 }
 
 // notePush records a head commit not seen before.
