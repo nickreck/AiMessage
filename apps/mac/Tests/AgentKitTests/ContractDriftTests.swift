@@ -146,6 +146,8 @@ final class ContractDriftTests: XCTestCase {
     static let cloudCalls: [(String, String)] = [
         ("GET", "/v1/me"), ("GET", "/v1/machines"), ("GET", "/v1/repos/{o}/{r}/records"), ("GET", "/v1/repos/{o}/{r}/feed"),
         ("POST", "/v1/repos/{o}/{r}/commands"), ("GET", "/v1/repos/{o}/{r}/commands/{cid}"),
+        ("PUT", "/v1/repos/{o}/{r}/presence"), ("PUT", "/v1/repos/{o}/{r}/push/{device}"),
+        ("DELETE", "/v1/repos/{o}/{r}/push/{device}"),
     ]
 
     func testEveryCloudCallIsARouteOfTheCloudService() throws {
@@ -171,7 +173,85 @@ final class ContractDriftTests: XCTestCase {
         for (file, p) in found {
             XCTAssertTrue(known.contains { specMatches($0, p) }, "\(file) uses \(p), which is not in ContractDriftTests.cloudCalls")
         }
-        XCTAssertEqual(Set(found.map(\.path)).count, known.count, "every listed cloud call is made")
+        XCTAssertEqual(Set(found.map(\.path)).count, Set(known).count, "every listed cloud call is made")
+    }
+
+    // MARK: Cloud bodies and actions
+
+    /// The Go types the apps decode from the cloud or send to it, each with the Swift type's keys. Every key one side
+    /// has, the other has too, so a field the Mac starts publishing fails here until the apps read it.
+    static let cloudBodies: [(file: String, goType: String, swiftKeys: [String])] = [
+        ("internal/cloudsync/bodies.go", "WorkBody", keys(CloudWork.CodingKeys.self)),
+        ("internal/cloudsync/bodies.go", "PieceBody", keys(CloudPiece.CodingKeys.self)),
+        ("internal/cloudsync/bodies.go", "PullRequestBody", keys(CloudPullRequest.CodingKeys.self)),
+        ("internal/cloudsync/bodies.go", "OverlapBody", keys(CloudOverlap.CodingKeys.self)),
+        ("internal/cloudsync/bodies.go", "ConsultBody", keys(CloudConsult.CodingKeys.self)),
+        ("internal/cloudsync/bodies.go", "BudgetBody", keys(CloudBudgetWaiting.CodingKeys.self)),
+        ("internal/cloudsync/bodies.go", "ReportBody", keys(CloudFinalReport.CodingKeys.self)),
+        ("internal/cloudsync/bodies.go", "AgentBody", keys(CloudAgent.CodingKeys.self)),
+        ("internal/cloudsync/bodies.go", "PlanBody", keys(CloudPlan.CodingKeys.self)),
+        ("internal/cloudsync/bodies.go", "QuestionBody", keys(CloudQuestion.CodingKeys.self)),
+        ("internal/cloudsync/bodies.go", "EntryBody", keys(CloudWorkEntry.CodingKeys.self)),
+        ("internal/cloudsync/bodies.go", "SessionBody", keys(CloudSession.CodingKeys.self)),
+        ("internal/cloudsync/bodies.go", "PermissionBody", keys(CloudPermission.CodingKeys.self)),
+        ("internal/cloudsync/bodies.go", "TodoBody", keys(CloudTodo.CodingKeys.self)),
+        ("internal/cloud/wire/wire.go", "Presence", keys(CloudPresenceAnswer.CodingKeys.self)),
+        // The daemon's viewers (GET /v1/cloud/presence) add the repo, which the cloud's leave to the call.
+        ("internal/cloud/wire/wire.go", "Viewer", keys(CloudViewer.CodingKeys.self).filter { $0 != "repo" }),
+        ("internal/cloud/wire/wire.go", "PresencePut", keys(PresencePut.CodingKeys.self)),
+        ("internal/cloud/wire/wire.go", "PresenceItem", keys(CloudPresenceItem.CodingKeys.self)),
+        ("internal/cloud/wire/wire.go", "PushDevice", keys(CloudPushDevice.CodingKeys.self)),
+    ]
+
+    private static func keys<K: CodingKey & CaseIterable>(_: K.Type) -> [String] { K.allCases.map(\.stringValue) }
+
+    /// The JSON keys of a Go struct: the names of its json tags.
+    private static func goKeys(_ type: String, in file: String) throws -> Set<String> {
+        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent(file), encoding: .utf8)
+        guard let start = text.range(of: "type \(type) struct {\n"), let end = text.range(of: "\n}", range: start.upperBound..<text.endIndex) else {
+            XCTFail("no struct \(type) in \(file)")
+            return []
+        }
+        let body = String(text[start.upperBound..<end.lowerBound])
+        let regex = try NSRegularExpression(pattern: #"json:"([^,"]+)"#)
+        return Set(regex.matches(in: body, range: NSRange(body.startIndex..., in: body)).map { String(body[Range($0.range(at: 1), in: body)!]) })
+    }
+
+    func testCloudBodiesHaveTheGoKeysExactly() throws {
+        for (file, type, swift) in Self.cloudBodies {
+            let go = try Self.goKeys(type, in: file)
+            XCTAssertFalse(go.isEmpty, type)
+            XCTAssertEqual(Set(swift).subtracting(go).sorted(), [], "\(type): the apps read keys Go does not send")
+            XCTAssertEqual(go.subtracting(swift).sorted(), [], "\(type): Go sends keys the apps do not read")
+        }
+    }
+
+    /// The commission page's Details read work.Health as the Mac reads a detail's health.
+    func testTheHealthTheAppsReadIsWorkHealth() throws {
+        let go = try Self.goKeys("Health", in: "internal/work/loop.go")
+        for key in ["rounds", "restarts", "send_failures", "panics", "last_reconcile_at"] {
+            XCTAssertTrue(go.contains(key), "work.Health has no \(key)")
+        }
+    }
+
+    /// Every action of internal/cloud/wire/kinds.go is a CloudAction with the same name and target kind, and no other.
+    func testEveryCloudActionIsTheServicesWithItsTargetKind() throws {
+        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("internal/cloud/wire/kinds.go"), encoding: .utf8)
+        func pairs(_ pattern: String) throws -> [String: String] {
+            let regex = try NSRegularExpression(pattern: pattern)
+            return Dictionary(regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map {
+                (String(text[Range($0.range(at: 1), in: text)!]), String(text[Range($0.range(at: 2), in: text)!]))
+            }, uniquingKeysWith: { a, _ in a })
+        }
+        let names = try pairs(#"\b(Action\w+)\s*=\s*"([^"]+)""#)
+        let kinds = try pairs(#"\b(Kind\w+)\s*=\s*"([^"]+)""#)
+        let specs = try pairs(#"\b(Action\w+):\s*\{(Kind\w+),"#)
+        var service: [String: String] = [:]
+        for (constant, kind) in specs { service[try XCTUnwrap(names[constant], constant)] = try XCTUnwrap(kinds[kind], kind) }
+        XCTAssertGreaterThan(service.count, 10, "the action table moved; update this test")
+
+        let app = Dictionary(CloudWireTests.actions.map { ($0.0.name, $0.0.targetKind) }, uniquingKeysWith: { a, _ in a })
+        XCTAssertEqual(app, service)
     }
 
     private func specMatches(_ template: String, _ concrete: String) -> Bool {
@@ -297,8 +377,8 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/cloud/signout", cloudStatusKeys),
         ("POST", "/v1/cloud/signin", ["user_code", "verification_uri", "expires_at", "interval"]),
         ("POST", "/v1/cloud/signin/poll", ["status", "login", "interval"]),
-        ("GET", "/v1/cloud/presence", ["viewers[].repo", "viewers[].login", "viewers[].machine_id", "viewers[].kind", "viewers[].id",
-                                       "viewers[].active", "viewers[].since"]),
+        ("GET", "/v1/cloud/presence", ["viewers[].repo", "viewers[].login", "viewers[].machine_id", "viewers[].device", "viewers[].kind",
+                                       "viewers[].id", "viewers[].active", "viewers[].since"]),
         ("GET", "/v1/cloud/approvals", cloudSharedKeys),
         ("POST", "/v1/cloud/approvals", cloudSharedKeys),
         ("GET", "/v1/cloud/records", ["records[].repo", "records[].mine", "records[].kind", "records[].id", "records[].machine_id",

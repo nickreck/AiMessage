@@ -31,12 +31,12 @@ private struct CloudMirroredRecords: Decodable {
     }
 }
 
-/// A teammate's commission or errand, as the list shows it.
+/// A commission or errand synced through the cloud, as the list shows it: a teammate's on the Mac, anyone's on the phone.
 public struct CloudTeammateItem: Identifiable, Equatable, Sendable {
     public enum Kind: Sendable { case commission, errand }
 
     public let repo: CloudRepo
-    /// The project the repo is on this Mac.
+    /// The project the repo is on this Mac; the repo's slug on the phone.
     public let project: String
     /// The work or session record's id: what a command names.
     public let recordID: String
@@ -44,13 +44,23 @@ public struct CloudTeammateItem: Identifiable, Equatable, Sendable {
     /// Whose it is (the GitHub login of the Mac that runs it).
     public let login: String
     public let title: String
-    /// Where it stands, in words.
-    public let status: String
     /// The work's phase, for its ring; empty for an errand.
     public let phase: String
     /// The session's status, for its dot; empty for a commission.
     public let sessionStatus: String
     public let updatedAt: Date?
+    /// How many things wait on its owner: open questions, a plan or budget to approve, tool calls to allow.
+    public let waiting: Int
+    /// How many of them are questions.
+    public let questions: Int
+    /// Its owner closed it: it stays in the list, under Earlier.
+    public let closed: Bool
+    /// The commission is paused.
+    public let paused: Bool
+    /// The commission's pieces done of all; nil before its plan has pieces.
+    public let pieces: PieceProgress?
+    /// The errand's pull request state, empty before it opens one.
+    public let prState: String
 
     /// The list id: never a local work ("w:") or session id.
     public var id: String { CloudTeammates.listID(repo: repo, kind: recordKind, id: recordID) }
@@ -58,6 +68,9 @@ public struct CloudTeammateItem: Identifiable, Equatable, Sendable {
     public var recordKind: String { kind == .commission ? CloudKind.work : CloudKind.session }
     /// The name to call its owner by.
     public var owner: String { login.isEmpty ? "A teammate" : login }
+    /// Where it stands, in words, as everyone but its owner reads it. For the words the signed-in viewer reads (their own
+    /// item says "Waiting for you"), use `CloudTeammates.entry(_:projectTitle:me:).status`.
+    public var status: String { CloudTeammates.status(self, mine: false) }
 }
 
 public enum CloudTeammates {
@@ -112,43 +125,100 @@ public enum CloudTeammates {
     /// no commission; a commission's sessions are its agents). A record of a repo no project here syncs is left out.
     public static func items(_ records: [CloudMirroredRecord], status: CloudSyncStatus) -> [CloudTeammateItem] {
         records.compactMap { m in
-            guard !m.mine, !m.record.deleted, let project = status.localName(of: m.repo) else { return nil }
-            let r = m.record
-            switch r.body {
-            case .work(let w):
-                let words = w.questions.isEmpty ? WorkPhase.label(w.phase) : "Waiting for an answer"
-                return CloudTeammateItem(repo: m.repo, project: project, recordID: r.id, kind: .commission, login: r.login,
-                                         title: w.title.isEmpty ? w.objective : w.title, status: words, phase: w.phase,
-                                         sessionStatus: "", updatedAt: w.updatedAt ?? r.updatedAt)
-            case .session(let s) where s.workID.isEmpty:
-                let words = s.pendingPermissions.isEmpty ? StatusGlyph.words(s.status) : "Waiting for permission"
-                return CloudTeammateItem(repo: m.repo, project: project, recordID: r.id, kind: .errand, login: r.login,
-                                         title: s.name, status: words, phase: "", sessionStatus: s.status,
-                                         updatedAt: s.updatedAt ?? r.updatedAt)
-            default:
-                return nil
-            }
+            guard !m.mine, let project = status.localName(of: m.repo) else { return nil }
+            return item(m.record, repo: m.repo, project: project)
         }
     }
 
-    /// An item as a row of the list: in its project's group, never under Needs me (it is its owner's to act on), with the
-    /// owner's login in front of the project so it shows however the list is grouped.
-    public static func entry(_ item: CloudTeammateItem, projectTitle: String) -> NavEntry {
-        let subtitle = [item.owner, projectTitle].filter { !$0.isEmpty }.joined(separator: " · ")
+    /// The list item of a synced commission or errand of repo, in project; nil for a deleted record, a commission's
+    /// session (it is one of its agents) or any other kind.
+    public static func item(_ record: CloudRecord, repo: CloudRepo, project: String) -> CloudTeammateItem? {
+        guard !record.deleted else { return nil }
+        switch record.body {
+        case .work(let w):
+            let pieces = w.piecesTotal > 0 ? PieceProgress(done: min(max(w.piecesDone, 0), w.piecesTotal), total: w.piecesTotal) : nil
+            return CloudTeammateItem(repo: repo, project: project, recordID: record.id, kind: .commission, login: record.login,
+                                     title: w.title.isEmpty ? w.objective : w.title, phase: w.phase, sessionStatus: "",
+                                     updatedAt: w.updatedAt ?? record.updatedAt, waiting: w.waiting,
+                                     questions: w.questionEntries, closed: w.isClosed,
+                                     paused: w.isPaused, pieces: pieces, prState: "")
+        case .session(let s) where s.workID.isEmpty:
+            return CloudTeammateItem(repo: repo, project: project, recordID: record.id, kind: .errand, login: record.login,
+                                     title: s.name, phase: "", sessionStatus: s.status, updatedAt: s.updatedAt ?? record.updatedAt,
+                                     waiting: s.pendingPermissions.count, questions: 0, closed: s.closed, paused: false, pieces: nil,
+                                     prState: s.prState)
+        default:
+            return nil
+        }
+    }
+
+    /// An item as a row of the list, in its project's group. Only an item of `me` (the signed-in login; "" for none) goes
+    /// under Needs me: anyone else's is its owner's to act on, so it shows their login in front of the project however
+    /// the list is grouped. A closed item is finished, under Earlier.
+    public static func entry(_ item: CloudTeammateItem, projectTitle: String, me: String = "") -> NavEntry {
+        let mine = isMine(item, me: me)
+        let subtitle = (mine ? [projectTitle] : [item.owner, projectTitle]).filter { !$0.isEmpty }.joined(separator: " · ")
         switch item.kind {
         case .commission:
-            let request = RequestItem(id: item.id, title: item.title, project: item.project, status: item.status,
-                                      progress: RequestList.fraction(phase: item.phase, pieces: nil), needsYou: 0, isFast: false,
-                                      isFinished: false, updatedAt: item.updatedAt,
-                                      mark: RequestList.mark(phase: item.phase, closed: false))
-            return NavEntry(id: item.id, title: item.title, subtitle: subtitle, status: item.status, needsYou: 0, isFinished: false,
-                            request: request, state: .working, repo: item.project, kind: .job, updated: item.updatedAt,
-                            owner: item.login)
+            let request = self.request(item, mine: mine)
+            return NavEntry(id: item.id, title: item.title, subtitle: subtitle, status: words(item, request, mine: mine),
+                            needsYou: request.needsYou, isFinished: request.isFinished, request: request, repo: item.project,
+                            kind: .job, updated: item.updatedAt, owner: item.login)
         case .errand:
-            return NavEntry(id: item.id, title: item.title, subtitle: subtitle, status: item.status, needsYou: 0, isFinished: false,
-                            sessionStatus: item.sessionStatus, state: .working, repo: item.project, kind: .task, updated: item.updatedAt,
-                            owner: item.login)
+            let state = errandState(item, mine: mine)
+            return NavEntry(id: item.id, title: item.title, subtitle: subtitle, status: errandWords(item, mine: mine),
+                            needsYou: state == .needsYou ? 1 : 0, isFinished: item.closed, sessionStatus: item.sessionStatus,
+                            state: state, repo: item.project, kind: .task, updated: item.updatedAt, owner: item.login)
         }
+    }
+
+    /// Where an item stands, in words. Its owner reads the Mac's words for their own commissions and errands; anyone else
+    /// reads what waits on the owner, else the phase or session status; a finished item reads as finished to everyone.
+    static func status(_ item: CloudTeammateItem, mine: Bool) -> String {
+        switch item.kind {
+        case .commission: return words(item, request(item, mine: mine), mine: mine)
+        case .errand: return errandWords(item, mine: mine)
+        }
+    }
+
+    private static func words(_ item: CloudTeammateItem, _ request: RequestItem, mine: Bool) -> String {
+        if mine || request.isFinished { return request.status }
+        return item.questions > 0 ? "Waiting for an answer" : WorkPhase.label(item.phase)
+    }
+
+    private static func errandWords(_ item: CloudTeammateItem, mine: Bool) -> String {
+        let standing = TaskStanding.of(status: item.sessionStatus, exited: false, closed: item.closed, prState: item.prState)
+        if item.closed { return standing.label }
+        if item.waiting > 0 { return mine ? "Waiting for you" : "Waiting for permission" }
+        return mine ? standing.label : StatusGlyph.words(item.sessionStatus)
+    }
+
+    private static func isMine(_ item: CloudTeammateItem, me: String) -> Bool { !me.isEmpty && NavOwnerFilter.sameLogin(item.login, me) }
+
+    /// A commission's ring, status and place in the list, as the Mac's own commissions get theirs; what waits counts only
+    /// for its owner.
+    private static func request(_ item: CloudTeammateItem, mine: Bool) -> RequestItem {
+        var json: JSON = ["id": item.id, "title": item.title, "repo": item.project, "phase": item.phase, "paused": item.paused,
+                          "closed": item.closed, "needs_you": mine ? item.waiting : 0]
+        if let pieces = item.pieces { json.merge(["pieces_total": pieces.total, "pieces_done": pieces.done]) { $1 } }
+        guard let work = WorkItem(json) else {
+            // WorkItem refuses only an empty id, and a list id never is one.
+            return RequestItem(id: item.id, title: item.title, project: item.project, status: WorkPhase.label(item.phase),
+                               progress: nil, needsYou: 0, isFast: false, isFinished: item.closed, updatedAt: item.updatedAt)
+        }
+        let local = RequestList.item(work: work)
+        return RequestItem(id: item.id, title: item.title, project: item.project, status: local.status, progress: local.progress,
+                           needsYou: local.needsYou, isFast: false, isFinished: local.isFinished, updatedAt: item.updatedAt,
+                           isDelivered: local.isDelivered, mark: local.mark)
+    }
+
+    /// An errand's standing: as the Mac's own errands for its owner (a tool call to allow needs them too); never Needs me
+    /// for anyone else.
+    private static func errandState(_ item: CloudTeammateItem, mine: Bool) -> NavState {
+        let standing = TaskStanding.of(status: item.sessionStatus, exited: false, closed: item.closed, prState: item.prState).state
+        if standing == .finished { return .finished }
+        if mine && (standing == .needsYou || item.waiting > 0) { return .needsYou }
+        return .working
     }
 
     /// Whether an item matches the search words (title, owner and project, any case).
@@ -186,7 +256,7 @@ public struct CloudSentCommand: Identifiable, Equatable, Sendable {
 extension CloudAction {
     /// What a command answers: two commands with the same key are the same answer, so the second is not sent while the
     /// first is on its way. A plan is approved or rejected once per version; each question and permission request is
-    /// answered once; a message is one send of its text.
+    /// answered once; a message is one send of its text, a new todo one add of its title; every other action is one of its kind.
     var answerKey: String {
         switch self {
         case let .workAnswer(entry, _, _, _): return "answer:\(entry)"
@@ -196,6 +266,9 @@ extension CloudAction {
         case let .chatPermission(id, _): return "permission:" + id
         case .todoUpdate: return "todo"
         case .workCreate: return "create"
+        case let .todoCreate(title, _): return "todo.create:" + title
+        case .workPause, .workResume, .workCancel, .workClose, .workCap, .workAutonomy, .chatInterrupt, .sessionClose, .todoRun:
+            return name
         }
     }
 }

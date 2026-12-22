@@ -36,7 +36,8 @@ final class OwnerFilterTests: XCTestCase {
 
     func testTeammateEntryCarriesTheLogin() {
         let item = CloudTeammateItem(repo: CloudRepo("o/r")!, project: "r", recordID: "w1", kind: .commission, login: "bob",
-                                     title: "T", status: "", phase: "build", sessionStatus: "", updatedAt: nil)
+                                     title: "T", phase: "build", sessionStatus: "", updatedAt: nil, waiting: 0, questions: 0,
+                                     closed: false, paused: false, pieces: nil, prState: "")
         XCTAssertEqual(CloudTeammates.entry(item, projectTitle: "R").owner, "bob")
     }
 

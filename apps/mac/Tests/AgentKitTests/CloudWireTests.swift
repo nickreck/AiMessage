@@ -117,6 +117,113 @@ final class CloudWireTests: XCTestCase {
         XCTAssertEqual(work.spendUSD, 0)
     }
 
+    func testWorkCarriesTheCommissionPage() throws {
+        let work = try decode(CloudWork.self, """
+            {"id":"w1","phase":"implementing","status":"paused","paused":true,
+             "pieces":[{"id":"p1","title":"Store","state":"merged","model":"opus","cost_usd":1.5},{"id":"p2"}],
+             "pieces_done":1,"pieces_total":2,"cap_usd":5,
+             "pull_request":{"url":"https://github.com/acme/app/pull/9","number":9,"state":"open","checks":"failing"},
+             "overlaps":[{"name":"Fix login","kind":"errand","files":["a.go","b.go"]}],
+             "consults":[{"entry":31,"kind":"plan_gap","question":"Which store?"}],
+             "health":{"rounds":2,"restarts":1,"send_failures":0,"panics":3,"anomalies":4,"last_reconcile_at":"2026-12-21T10:00:00Z"},
+             "plan_waiting":3,"budget_waiting":{"version":4,"kind":"cap","cap_usd":5},
+             "final_report":{"title":"Cloud","body":"Shipped."},
+             "agents":[{"session_id":"s1","role":"manager","name":"Master","model":"opus"}],
+             "entries":[{"id":5,"kind":"approval","data":{"approved":true,"version":3,"kind":"handoff"}}]}
+            """)
+        XCTAssertTrue(work.paused)
+        XCTAssertEqual(work.pieces.map(\.id), ["p1", "p2"])
+        XCTAssertEqual(work.pieces[0].title, "Store")
+        XCTAssertEqual(work.pieces[0].state, "merged")
+        XCTAssertEqual(work.pieces[0].model, "opus")
+        XCTAssertEqual(work.pieces[0].costUSD, 1.5)
+        XCTAssertEqual(work.pieces[1].state, "", "missing keys decode to defaults")
+        XCTAssertEqual(work.piecesDone, 1)
+        XCTAssertEqual(work.piecesTotal, 2)
+        XCTAssertEqual(work.capUSD, 5)
+        XCTAssertEqual(work.pullRequest?.url, "https://github.com/acme/app/pull/9")
+        XCTAssertEqual(work.pullRequest?.number, 9)
+        XCTAssertEqual(work.pullRequest?.state, "open")
+        XCTAssertEqual(work.pullRequest?.checks, "failing")
+        XCTAssertEqual(work.overlaps.first?.name, "Fix login")
+        XCTAssertEqual(work.overlaps.first?.kind, "errand")
+        XCTAssertEqual(work.overlaps.first?.files, ["a.go", "b.go"])
+        XCTAssertEqual(work.consults.map(\.entry), [31])
+        XCTAssertEqual(work.consults.first?.kind, "plan_gap")
+        XCTAssertEqual(work.consults.first?.question, "Which store?")
+        let health = try XCTUnwrap(work.health, "read as the Mac reads a detail's health")
+        XCTAssertEqual([health.rounds, health.restarts, health.sendFailures, health.panics], [2, 1, 0, 3])
+        XCTAssertEqual(health.lines(now: time("2026-12-21T10:00:00Z")).map(\.label),
+                       ["Rounds without a change", "Agent restarts", "Send failures", "Panics", "Last checked"])
+        XCTAssertEqual(work.planWaitingVersion, 3)
+        XCTAssertEqual(work.budgetWaiting?.version, 4)
+        XCTAssertEqual(work.budgetWaiting?.kind, .cap)
+        XCTAssertEqual(work.budgetWaiting?.capUSD, 5)
+        XCTAssertEqual(work.finalReport?.title, "Cloud")
+        XCTAssertEqual(work.finalReport?.body, "Shipped.")
+        XCTAssertEqual(work.agents.map(\.sessionID), ["s1"])
+        XCTAssertEqual(work.agents.first?.role, "manager")
+        XCTAssertEqual(work.agents.first?.name, "Master")
+        XCTAssertEqual(work.agents.first?.model, "opus")
+        XCTAssertEqual(work.entries.first?.data, ["approved": .bool(true), "version": .number(3), "kind": .string("handoff")])
+    }
+
+    func testWorkFromAMacThatSendsNoCommissionPage() throws {
+        let work = try decode(CloudWork.self, #"{"id":"w1","pull_request":null,"budget_waiting":null,"final_report":null,"health":null}"#)
+        XCTAssertFalse(work.paused)
+        XCTAssertEqual(work.pieces, [])
+        XCTAssertEqual([work.piecesDone, work.piecesTotal, work.planWaitingVersion], [0, 0, 0])
+        XCTAssertEqual(work.capUSD, 0, "no cap")
+        XCTAssertNil(work.pullRequest)
+        XCTAssertEqual(work.overlaps, [])
+        XCTAssertEqual(work.consults, [])
+        XCTAssertNil(work.health)
+        XCTAssertNil(work.budgetWaiting)
+        XCTAssertNil(work.finalReport)
+        XCTAssertEqual(work.agents, [])
+        XCTAssertNil(try decode(CloudWork.self, #"{"id":"w1","health":{}}"#).health, "an empty health says nothing")
+    }
+
+    func testABudgetWaitingToStartHasNoCap() throws {
+        let start = try decode(CloudWork.self, #"{"id":"w1","budget_waiting":{"version":2,"kind":"start","cap_usd":0}}"#).budgetWaiting
+        XCTAssertEqual(start?.kind, .start)
+        XCTAssertEqual(start?.capUSD, 0)
+        XCTAssertEqual(try decode(CloudWork.self, #"{"id":"w1","budget_waiting":{"version":2,"kind":"later"}}"#).budgetWaiting?.kind,
+                       .start, "a kind this app does not know reads as going over the budget")
+    }
+
+    func testTheCommissionPageIsStrictAboutTypes() {
+        for bad in [#"{"id":"w1","paused":"yes"}"#, #"{"id":"w1","pieces":[{"title":"No id"}]}"#,
+                    #"{"id":"w1","budget_waiting":{"kind":"cap"}}"#, #"{"id":"w1","agents":[{"role":"manager"}]}"#,
+                    #"{"id":"w1","consults":[{"question":"No entry"}]}"#, #"{"id":"w1","cap_usd":"5"}"#,
+                    #"{"id":"w1","entries":[{"id":1,"data":[true]}]}"#] {
+            XCTAssertThrowsError(try decode(CloudWork.self, bad), bad)
+        }
+    }
+
+    func testASessionCarriesItsStatusStrip() throws {
+        let session = try decodeSession("""
+            {"id":"s1","cost_usd":0.42,"context_left_pct":63,"branch":"agent/fix","pr_url":"https://github.com/acme/app/pull/3",
+             "pr_state":"OPEN","closed":true,"permission_mode":"acceptEdits"}
+            """)
+        XCTAssertEqual(session.costUSD, 0.42)
+        XCTAssertEqual(session.contextLeftPct, 63)
+        XCTAssertEqual(session.branch, "agent/fix")
+        XCTAssertEqual(session.prURL, "https://github.com/acme/app/pull/3")
+        XCTAssertEqual(session.prState, "OPEN")
+        XCTAssertTrue(session.closed)
+        XCTAssertEqual(session.permissionMode, "acceptEdits")
+
+        let sparse = try decodeSession(#"{"id":"s1","context_left_pct":null}"#)
+        XCTAssertNil(sparse.contextLeftPct, "the agent has not said")
+        XCTAssertEqual(sparse.costUSD, 0)
+        XCTAssertFalse(sparse.closed)
+        XCTAssertEqual([sparse.branch, sparse.prURL, sparse.prState, sparse.permissionMode], ["", "", "", ""])
+        guard case .undecodable = try record("session", "s1", body: #"{"id":"s1","context_left_pct":"63"}"#).body else {
+            return XCTFail("a percent that is not a number decoded")
+        }
+    }
+
     func testSession() throws {
         let rec = try record("session", "s1", body: """
             {"id":"s1","name":"Fix login","status":"running","agent":"claude","model":"opus","work_id":"w1",
@@ -307,14 +414,14 @@ final class CloudWireTests: XCTestCase {
     }
 
     func testACommandWithAnUnknownActionKeepsItsName() throws {
-        let command = try decode(CloudCommand.self, #"{"id":"c3","kind":"work","action":"work.pause","args":{},"status":"pending"}"#)
-        XCTAssertEqual(command.action, "work.pause")
+        let command = try decode(CloudCommand.self, #"{"id":"c3","kind":"work","action":"work.compare","args":{},"status":"pending"}"#)
+        XCTAssertEqual(command.action, "work.compare")
         XCTAssertNil(command.request)
         XCTAssertThrowsError(try decode(CloudCommand.self, #"{"id":"c4","kind":"work","action":"work.answer","status":"maybe"}"#))
     }
 
     /// Every action, its wire name and kind, and its arguments as internal/cloud/wire checks them.
-    private static let actions: [(CloudAction, String, String, String)] = [
+    static let actions: [(CloudAction, String, String, String)] = [
         (.workAnswer(entry: 3, answers: ["Which?": "A"]), "work.answer", "work", #"{"answers":{"Which?":"A"},"entry":3}"#),
         (.workAnswer(entry: 3, text: "yes"), "work.answer", "work", #"{"entry":3,"text":"yes"}"#),
         (.workAnswer(entry: 3, youDecide: true), "work.answer", "work", #"{"entry":3,"you_decide":true}"#),
@@ -329,6 +436,19 @@ final class CloudWireTests: XCTestCase {
         (.workCreate(kind: .commission, objective: "ship", title: "Ship"), "work.create", "machine",
          #"{"kind":"commission","objective":"ship","title":"Ship"}"#),
         (.workCreate(kind: .errand, objective: "fix"), "work.create", "machine", #"{"kind":"errand","objective":"fix"}"#),
+        (.workPause, "work.pause", "work", "{}"),
+        (.workResume, "work.resume", "work", "{}"),
+        (.workCancel, "work.cancel", "work", "{}"),
+        (.workClose, "work.close", "work", "{}"),
+        (.workCap(usd: 7.5), "work.cap", "work", #"{"usd":7.5}"#),
+        (.workCap(usd: 5), "work.cap", "work", #"{"usd":5}"#),
+        (.workAutonomy(level: 9), "work.autonomy", "work", #"{"level":9}"#),
+        (.chatInterrupt, "chat.interrupt", "session", "{}"),
+        (.sessionClose, "session.close", "session", "{}"),
+        (.todoCreate(title: "Buy milk"), "todo.create", "machine", #"{"title":"Buy milk"}"#),
+        (.todoCreate(title: "Buy milk", notes: "Oat"), "todo.create", "machine", #"{"notes":"Oat","title":"Buy milk"}"#),
+        (.todoRun(as: .errand), "todo.run", "todo", #"{"as":"errand"}"#),
+        (.todoRun(as: .commission), "todo.run", "todo", #"{"as":"commission"}"#),
     ]
 
     func testEveryActionEncodesAsTheServiceChecksItAndRoundTrips() throws {

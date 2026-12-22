@@ -152,16 +152,53 @@ type QuestionBody struct {
 	Class   string   `json:"class"`
 }
 
-// EntryBody is one ledger entry, without its structured data (which can hold local paths).
+// EntryBody is one ledger entry. Data is the part of its structured data the apps word the entry
+// by (see entryData), left out when there is none: the rest can hold local paths or free text.
 type EntryBody struct {
-	ID       int64     `json:"id"`
-	At       time.Time `json:"at"`
-	Kind     string    `json:"kind"`
-	FromRole string    `json:"from_role"`
-	ToRole   string    `json:"to_role"`
-	Title    string    `json:"title"`
-	Class    string    `json:"class"`
-	Body     string    `json:"body"`
+	ID       int64          `json:"id"`
+	At       time.Time      `json:"at"`
+	Kind     string         `json:"kind"`
+	FromRole string         `json:"from_role"`
+	ToRole   string         `json:"to_role"`
+	Title    string         `json:"title"`
+	Class    string         `json:"class"`
+	Body     string         `json:"body"`
+	Data     map[string]any `json:"data,omitempty"`
+}
+
+// entryFlags are the keys of an entry's data a body copies when they hold a bool or a number.
+var entryFlags = []string{"approved", "auto", "paused", "closed", "completion", "you_decide", "cost_cap", "mirrored",
+	"refreshed", "done", "pr_ended", "version"}
+
+// entryWords are the keys of an entry's data a body copies when they hold one of the listed words.
+var entryWords = map[string][]string{
+	"kind": append([]string{"handoff", "plan_revision", "budget", "loop_guard", "session_closed", "piece_blocked",
+		"piece_failed", "merge_conflict", "pr_failed", "pr"}, work.ConsultKinds...),
+	"checkpoint_kind": {"finding", "hypothesis", "risk", "alternative", "decision", "direction", "shape", "cost_cap", "completion"},
+	"disposition":     {string(work.Decide), string(work.Inform), string(work.Ask)},
+	"state":           {store.PlanCurrent, store.PlanProposed, store.PlanSuperseded, store.PlanRejected},
+}
+
+// entryData is the allow-listed copy of an entry's data: the flags that hold a bool or a number and
+// the words that are one of their listed values. No text is copied, so no path or secret can leave;
+// nil when nothing is left.
+func entryData(data map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, k := range entryFlags {
+		switch v := data[k].(type) {
+		case bool, int, int64, float64:
+			out[k] = v
+		}
+	}
+	for k, allowed := range entryWords {
+		if v, ok := data[k].(string); ok && slices.Contains(allowed, v) {
+			out[k] = v
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // SessionBody is the body of a session record: an errand, or a session of a commission.
@@ -286,7 +323,7 @@ func NewWorkBody(slug string, in WorkWith) WorkBody {
 	}
 	for _, e := range in.Recent {
 		b.Entries = append(b.Entries, EntryBody{ID: e.ID, At: e.At, Kind: e.Kind, FromRole: e.FromRole, ToRole: e.ToRole,
-			Title: e.Title, Class: e.Class, Body: e.Body})
+			Title: e.Title, Class: e.Class, Body: e.Body, Data: entryData(e.Data)})
 	}
 	for _, p := range firstListed(in.Pieces) {
 		b.Pieces = append(b.Pieces, PieceBody{ID: p.ID, Title: p.Title, State: p.Status, Model: p.Model, CostUSD: p.CostUSD})

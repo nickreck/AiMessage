@@ -30,14 +30,16 @@ type Model struct {
 	Name    string `json:"name"`
 	Tool    string `json:"tool"`
 	Default bool   `json:"default,omitempty"`
-	// Source is the CLI that lists the model. It is always "grok" (Grok Build) and
-	// only Grok models carry it.
+	// Source is the CLI that lists the model: "grok" (Grok Build) or "cursor-agent"
+	// (the fallback). Only Grok-tool models carry it.
 	Source string `json:"source,omitempty"`
 }
 
 // Launch is the input to a command line shared by one-shot runs and the daemon.
 type Launch struct {
-	Bin       string
+	Bin string
+	// CLI is the program behind the grok tool: "" for Grok Build, CursorBin for the fallback.
+	CLI       string
 	Model     string
 	WorkDir   string
 	Prompt    string
@@ -156,14 +158,17 @@ func FilterClaudeArgs(args []string) []string {
 type Info struct {
 	Tool string
 	Path string
+	// CLI is the program behind the grok tool: "" for Grok Build, CursorBin for the fallback.
+	CLI string
 }
 
 // Candidates, in order, after an explicit path and the environment override.
 var claudeCandidates = []string{"claude", "claude-code"}
 var grokCandidates = []string{"grok", "grok-build"}
 
-// CursorBin is the retired Cursor Agent CLI. Guild never runs it; it only
-// offers to upgrade it to Grok Build (see MigrateCursor).
+// CursorBin is the standalone Cursor Agent CLI. Guild runs it only as the fallback
+// when Grok Build refuses the account (see GrokCLIFor); otherwise it only offers to
+// upgrade it to Grok Build (see MigrateCursor).
 const CursorBin = "cursor-agent"
 
 // InstallCommand is the shell command that installs a tool's CLI, or "" when
@@ -277,7 +282,7 @@ func Command(tool string, l Launch) ([]string, error) {
 	case Claude:
 		return claudeArgs(l), nil
 	case Grok:
-		return grokArgs(l), nil
+		return grokCLI(l.CLI).command(l), nil
 	default:
 		return nil, fmt.Errorf("unknown tool %q", tool)
 	}
@@ -306,17 +311,7 @@ func ChatCommand(tool string, l Launch) ([]string, error) {
 		return nil, fmt.Errorf("there is no chat view for %s", tool)
 	}
 	if tool == Grok {
-		// `agent stdio` is Grok Build's ACP server. The folder, the first prompt
-		// and the conversation to resume go over the protocol, not on the command line, and the
-		// TUI-only flags in the configured extra arguments would be refused, so they are left out.
-		args := []string{l.Bin, "agent"}
-		if l.Model != "" {
-			args = append(args, "--model", l.Model)
-		}
-		if l.Effort != "" {
-			args = append(args, "--reasoning-effort", l.Effort)
-		}
-		return append(args, "stdio"), nil
+		return grokCLI(l.CLI).chatCommand(l), nil
 	}
 	mode := l.PermissionMode
 	if mode == "" {
@@ -412,7 +407,90 @@ func claudeArgs(l Launch) []string {
 	return args
 }
 
-func grokArgs(l Launch) []string {
+// PrintCommand builds the argv of a one-shot run that prints a single text answer.
+// An empty model uses the tool's default.
+func PrintCommand(info Info, model, prompt string) ([]string, error) {
+	switch info.Tool {
+	case Claude:
+		args := []string{info.Path, "-p", prompt, "--output-format", "text"}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		return args, nil
+	case Grok:
+		return grokCLI(info.CLI).printCommand(info.Path, model, prompt), nil
+	default:
+		return nil, fmt.Errorf("unknown tool %q", info.Tool)
+	}
+}
+
+// grokProgram is a CLI that can run the grok tool.
+type grokProgram interface {
+	command(l Launch) []string
+	chatCommand(l Launch) []string
+	printCommand(bin, model, prompt string) []string
+}
+
+// grokCLI is the one lookup from a CLI name to its implementation.
+func grokCLI(name string) grokProgram {
+	if name == CursorBin {
+		return cursorAgent{}
+	}
+	return grokBuild{}
+}
+
+type cursorAgent struct{}
+
+func (cursorAgent) command(l Launch) []string {
+	args := []string{l.Bin}
+	if l.Model != "" {
+		args = append(args, "--model", l.Model)
+	}
+	if l.Resume && l.SessionID != "" {
+		args = append(args, "--resume", l.SessionID)
+	}
+	if l.Prompt != "" {
+		args = append(args, l.Prompt)
+	}
+	return args
+}
+
+// chatCommand starts Cursor's ACP server; the model goes over the protocol.
+func (cursorAgent) chatCommand(l Launch) []string { return []string{l.Bin, "acp"} }
+
+func (cursorAgent) printCommand(bin, model, prompt string) []string {
+	args := []string{bin, "-p", prompt, "--trust"}
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	return args
+}
+
+type grokBuild struct{}
+
+// chatCommand runs `agent stdio`, Grok Build's ACP server. The folder, the first prompt
+// and the conversation to resume go over the protocol, not on the command line, and the
+// TUI-only flags in the configured extra arguments would be refused, so they are left out.
+func (grokBuild) chatCommand(l Launch) []string {
+	args := []string{l.Bin, "agent"}
+	if l.Model != "" {
+		args = append(args, "--model", l.Model)
+	}
+	if l.Effort != "" {
+		args = append(args, "--reasoning-effort", l.Effort)
+	}
+	return append(args, "stdio")
+}
+
+func (grokBuild) printCommand(bin, model, prompt string) []string {
+	args := []string{bin, "-p", prompt}
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	return args
+}
+
+func (grokBuild) command(l Launch) []string {
 	args := []string{l.Bin}
 	if l.Model != "" {
 		args = append(args, "--model", l.Model)
@@ -671,7 +749,11 @@ func AuthenticatedWithin(tool, bin string, limit time.Duration) (bool, error) {
 }
 
 // Paths are the configured CLI locations, used to look up which agent lists a model.
-type Paths struct{ Claude, Grok string }
+type Paths struct {
+	Claude, Grok string
+	// Cursor means Grok Build refused the account: Grok-tool models come from Cursor Agent.
+	Cursor bool
+}
 
 // OwnerOf is the agent whose live model list contains model: Claude's list first,
 // then the Grok Build list. When no installed CLI lists it (offline, a
@@ -684,7 +766,11 @@ func OwnerOf(p Paths, model string) string {
 	if info, err := FindCached(Claude, p.Claude); err == nil && hasModel(claudeModelsCached(info.Path), model) {
 		return Claude
 	}
-	if hasModel(GrokModelList(p.Grok), model) {
+	grokModels := GrokModelList
+	if p.Cursor {
+		grokModels = CursorModelList
+	}
+	if hasModel(grokModels(p.Grok), model) {
 		return Grok
 	}
 	return ModelTool(model)
@@ -813,6 +899,9 @@ func probe(ctx context.Context, bin string, args ...string) ([]byte, error) {
 // Backend names for Model.Source.
 const SourceGrok = "grok"
 
+// SourceCursor is the Source of models that Cursor Agent lists.
+const SourceCursor = CursorBin
+
 type modelsCached struct {
 	models []Model
 	at     time.Time
@@ -862,6 +951,48 @@ func ClaudeModelsCached(bin string) ([]Model, error) {
 	return list, nil
 }
 
+// CursorModels parses `cursor-agent models`: a header, a blank line, then `id - Name`
+// lines with the default marked `(default)`.
+func CursorModels(bin string) ([]Model, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	out, err := probe(ctx, bin, "models")
+	if err != nil && len(out) == 0 {
+		return nil, err
+	}
+	var models []Model
+	for _, line := range strings.Split(string(out), "\n") {
+		id, name, ok := strings.Cut(strings.TrimSpace(line), " - ")
+		id, name = strings.TrimSpace(id), strings.TrimSpace(name)
+		if !ok || id == "" || strings.ContainsAny(id, " \t") {
+			continue
+		}
+		isDefault := strings.HasSuffix(name, "(default)")
+		name = strings.TrimSpace(strings.TrimSuffix(name, "(default)"))
+		models = append(models, Model{ID: id, Name: name, Tool: Grok, Default: isDefault, Source: SourceCursor})
+	}
+	return models, nil
+}
+
+// cursorModelsCached is CursorModels kept for five minutes per binary.
+func cursorModelsCached(bin string) []Model {
+	key := "cursor:" + bin
+	modelsMu.Lock()
+	c, ok := modelsCache[key]
+	modelsMu.Unlock()
+	if ok && time.Since(c.at) < 5*time.Minute {
+		return c.models
+	}
+	list, err := CursorModels(bin)
+	if err != nil {
+		list = nil
+	}
+	modelsMu.Lock()
+	modelsCache[key] = modelsCached{models: list, at: time.Now()}
+	modelsMu.Unlock()
+	return list
+}
+
 // ForgetModels drops the cached model lists so the next ask re-probes the CLIs.
 func ForgetModels() {
 	modelsMu.Lock()
@@ -908,6 +1039,54 @@ func GrokModelList(grokPath string) []Model {
 		out = append(out, m)
 	}
 	return out
+}
+
+// CursorFallback is the Cursor Agent binary Guild can fall back to when Grok Build
+// refuses the account: one that is installed and is not the same program as Grok
+// Build. It is "" otherwise, including when Grok Build is missing (the migration
+// covers that).
+func CursorFallback(grokPath string) string {
+	cursor := CursorAgent()
+	if cursor == "" {
+		return ""
+	}
+	grok, err := GrokBin(grokPath)
+	if err != nil {
+		return ""
+	}
+	a, errA := os.Stat(cursor)
+	b, errB := os.Stat(grok.Path)
+	if errA != nil || errB != nil || os.SameFile(a, b) {
+		return ""
+	}
+	return cursor
+}
+
+// GrokCLIFor is the CLI that runs the grok tool: Cursor Agent when cursor is set and
+// CursorFallback finds one, otherwise Grok Build.
+func GrokCLIFor(grokPath string, cursor bool) (Info, error) {
+	if cursor {
+		if bin := CursorFallback(grokPath); bin != "" {
+			return Info{Tool: Grok, Path: bin, CLI: CursorBin}, nil
+		}
+	}
+	return GrokBin(grokPath)
+}
+
+// CursorModelList is the models Cursor Agent lists when CursorFallback finds one, else nil.
+func CursorModelList(grokPath string) []Model {
+	bin := CursorFallback(grokPath)
+	if bin == "" {
+		return nil
+	}
+	return cursorModelsCached(bin)
+}
+
+// GrokRefused reports whether text is Grok Build refusing the account.
+func GrokRefused(text string) bool {
+	lower := strings.ToLower(strings.ReplaceAll(text, "’", "'"))
+	return strings.Contains(lower, "isn't available for this account") ||
+		strings.Contains(lower, "permission denied: grok build")
 }
 
 // CursorAgent is the installed Cursor Agent CLI, or "" when there is none.

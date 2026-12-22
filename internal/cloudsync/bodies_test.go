@@ -2,6 +2,7 @@ package cloudsync
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -302,4 +303,36 @@ func TestSessionBodyPermissionSummaryIsCleanedBeforeItIsCut(t *testing.T) {
 			t.Errorf("summary %q, want %q in it and nothing of the key or the folder", got, c.want)
 		}
 	}
+}
+
+func TestWorkBodyEntryDataIsAllowListed(t *testing.T) {
+	in := sampleWork()
+	in.Recent = []store.WorkEntry{
+		{ID: 1, At: at, Kind: work.KindApproval, Data: map[string]any{"approved": true, "auto": false, "kind": "handoff", "version": 3.0,
+			"reason": "see /Users/a/.guild/state", "cap_micros": "sk-ant-api03-abcdefghijklmnop"}},
+		{ID: 2, At: at, Kind: "consult", Data: map[string]any{"kind": "plan_gap", "question": "Which file?", "unknown": true}},
+		{ID: 3, At: at, Kind: "checkpoint", Data: map[string]any{"checkpoint_kind": "/Users/a/secret", "completion": "yes"}},
+		{ID: 4, At: at, Kind: "plan_revised", Data: map[string]any{"state": "proposed", "disposition": "ask", "version": 2}},
+		{ID: 5, At: at, Kind: "progress", Data: map[string]any{"milestone": "Wired the store", "done": true, "pr_ended": false}},
+	}
+	b := NewWorkBody("acme/app", in)
+	want := []map[string]any{
+		{"approved": true, "auto": false, "kind": "handoff", "version": 3.0},
+		{"kind": "plan_gap"},
+		nil,
+		{"state": "proposed", "disposition": "ask", "version": 2},
+		{"done": true, "pr_ended": false},
+	}
+	for i, e := range b.Entries {
+		if !reflect.DeepEqual(e.Data, want[i]) {
+			t.Errorf("entry %d data %v, want %v", e.ID, e.Data, want[i])
+		}
+	}
+	raw, _ := json.Marshal(b)
+	for _, bad := range []string{"/Users/a", "sk-ant", "Which file?", "Wired the store", `"unknown"`, `"reason"`, `"milestone"`, `"data":null`} {
+		if strings.Contains(string(raw), bad) {
+			t.Errorf("the work body carries %s: %s", bad, raw)
+		}
+	}
+	wantKeys(t, "entry with data", keysOf(t, b.Entries[0]), "id", "at", "kind", "from_role", "to_role", "title", "class", "body", "data")
 }

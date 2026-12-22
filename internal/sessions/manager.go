@@ -21,6 +21,7 @@ import (
 	"github.com/nickreck/guild/internal/engine"
 	"github.com/nickreck/guild/internal/events"
 	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/grokaccess"
 	"github.com/nickreck/guild/internal/hooks"
 	"github.com/nickreck/guild/internal/id"
 	"github.com/nickreck/guild/internal/paths"
@@ -114,12 +115,17 @@ type Manager struct {
 	live    map[string]*live
 	retired map[*chat.Chat]bool // chats a relaunch ended on purpose
 	chatSeq atomic.Uint64       // numbers the chats launched, for live.chatID
-	// relaunching holds the sessions a relaunch is replacing right now. Between the old process
-	// ending and the new one registering a session has no live entry, and without this the work
-	// orchestrator reads it as dead and starts a second, fresh copy on top.
-	relaunching map[string]bool
-	terms       map[string]*term
-	viewing     map[string]time.Time
+	// relaunching holds the sessions a launch (Create or a relaunch) is starting right now, each
+	// with the token of the launch that owns the mark. Between the old process ending and the new
+	// one registering a session has no live entry, and without this the work orchestrator reads it
+	// as dead and starts a second, fresh copy on top.
+	relaunching map[string]uint64
+	launchSeq   uint64 // the last launch token handed out
+	// earlyRefusals holds a message refused while its session's launch was still in progress, for
+	// the launch to act on once the session is registered. endLaunch always clears it.
+	earlyRefusals map[string]promptError
+	terms         map[string]*term
+	viewing       map[string]time.Time
 	// viewingWork holds the work items whose request page a client shows, with when it last said so.
 	viewingWork map[string]time.Time
 	typed       map[string]time.Time
@@ -141,6 +147,10 @@ type Manager struct {
 	// SharedSkills are the skills a synced repo's teammates shared that this Mac may use in the repo
 	// (by name), which a session there may be given as well as the owner's own. Nil adds none.
 	SharedSkills func(repo string) []config.Skill
+	// GrokAccess remembers when Grok Build last refused the account. While it says so, new grok
+	// sessions run on Cursor Agent, and a Grok Build session that is refused moves there. Nil
+	// keeps every grok session on Grok Build. Set it before sessions start.
+	GrokAccess *grokaccess.Tracker
 }
 
 // Session roles. A session without a role is an ordinary one.
@@ -240,6 +250,7 @@ func New(st *store.Store, bus *events.Bus, exe string) *Manager {
 		store: st, bus: bus, exe: exe,
 		live: map[string]*live{}, terms: map[string]*term{},
 		viewing: map[string]time.Time{}, viewingWork: map[string]time.Time{}, typed: map[string]time.Time{},
+		relaunching: map[string]uint64{}, earlyRefusals: map[string]promptError{},
 		now: time.Now,
 	}
 }
@@ -312,7 +323,7 @@ func (m *Manager) resolveTool(cfg config.Config, req CreateRequest) (string, str
 	if model == "" {
 		model = cfg.Model
 	}
-	paths := cfg.AgentPaths()
+	paths := grokaccess.Paths(m.GrokAccess, cfg)
 	tool := req.Tool
 	if tool == "" || tool == "auto" {
 		tool = agents.Pick(paths, model, cfg.DefaultTool())
@@ -511,7 +522,13 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	if sess.Policy == PolicyReadOnly {
 		m.recordBaseline(sess.ID, dir)
 	}
-	proc, err := m.launchWith(cfg, sess, dir, req.Rules, req.Resume, req.Files)
+	token, err := m.beginLaunch(sess.ID)
+	if err != nil {
+		cleanup()
+		return Row{}, err
+	}
+	defer m.endLaunch(sess.ID, token)
+	proc, err := m.launchWith(cfg, &sess, dir, req.Rules, modeFor(req.Resume), req.Files)
 	if err != nil {
 		cleanup()
 		return Row{}, err
@@ -525,6 +542,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	m.live[sess.ID] = m.liveFor(sess, proc, sm)
 	m.mu.Unlock()
 	m.noteAgentSession(sess.ID)
+	m.actOnEarlyRefusal(sess.ID, token)
 	m.event(sess.ID, "created", "", sess.Status, sess.Tool+" "+sess.Model)
 	go m.watchExit(sess.ID, proc)
 	row := Row{Session: sess, Actions: actionsFor(sess)}
@@ -569,33 +587,54 @@ func (m *Manager) liveFor(rec store.Session, proc runner, sm status.Session) *li
 	return lv
 }
 
-func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules string, resume bool) (runner, error) {
-	return m.launchWith(cfg, sess, dir, rules, resume, nil)
+// launchMode is what a launch picks up from before.
+type launchMode int
+
+const (
+	// startFresh is a new conversation and a new thread, opened with the session's prompt.
+	startFresh launchMode = iota
+	// resumeConversation picks the agent's own conversation and the thread up again.
+	resumeConversation
+	// keepThread gives the agent a new conversation but keeps the thread the user sees, for an
+	// agent that takes over a conversation another one started.
+	keepThread
+)
+
+func modeFor(resume bool) launchMode {
+	if resume {
+		return resumeConversation
+	}
+	return startFresh
 }
 
-// launchWith is launch with files to send along with the first prompt (chat sessions only).
-func (m *Manager) launchWith(cfg config.Config, sess store.Session, dir, rules string, resume bool, atts []chat.Attachment) (runner, error) {
+func (m *Manager) launch(cfg config.Config, sess *store.Session, dir, rules string, mode launchMode) (runner, error) {
+	return m.launchWith(cfg, sess, dir, rules, mode, nil)
+}
+
+// launchWith is launch with files to send along with the first prompt (chat sessions only). It
+// records on sess the program a grok session runs on, and a model that program does not have.
+func (m *Manager) launchWith(cfg config.Config, sess *store.Session, dir, rules string, mode launchMode, atts []chat.Attachment) (runner, error) {
 	configured := cfg.ClaudePath
 	extra := cfg.ClaudeArgs
 	if sess.Tool == agents.Grok {
 		configured = cfg.GrokPath
 		extra = cfg.GrokArgs
 	}
+	resume := mode == resumeConversation && agents.CanResume(sess.Tool, sess.ProviderSession)
 	info, err := agents.FindCached(sess.Tool, configured)
 	if sess.Tool == agents.Grok {
-		info, err = agents.GrokBin(cfg.GrokPath)
+		info, err = m.grokProgram(cfg, sess, resume)
 	}
 	if err != nil {
 		return nil, err
 	}
-	resume = resume && agents.CanResume(sess.Tool, sess.ProviderSession)
 	prompt := sess.Prompt
 	if resume {
 		prompt = ""
 	}
 	var prof agents.Profile
 	if m.Profile != nil && sess.Tool == agents.Claude {
-		prof = m.Profile(sess)
+		prof = m.Profile(*sess)
 		if prof.Err != nil {
 			return nil, prof.Err // e.g. no sandbox could be set up: a restricted session must not start without it
 		}
@@ -612,14 +651,14 @@ func (m *Manager) launchWith(cfg config.Config, sess store.Session, dir, rules s
 			return nil, err
 		}
 	}
-	if Restricted(sess) && sess.Tool == agents.Claude {
+	if Restricted(*sess) && sess.Tool == agents.Claude {
 		// Nothing the user configured may widen what a restricted session can do.
 		extra = agents.FilterClaudeArgs(extra)
 	}
 	launch := agents.Launch{
 		Bin: info.Path, Model: sess.Model, Effort: sess.Effort, Chrome: sess.Chrome && sess.Tool == agents.Claude, WorkDir: dir, Prompt: prompt,
 		SessionID: sess.ProviderSession, Resume: resume, Extra: extra,
-		HooksFile: hooksPath, RulesFile: rulesPath,
+		HooksFile: hooksPath, RulesFile: rulesPath, CLI: info.CLI,
 		NoMemory: sess.Tool == agents.Grok && cfg.GrokNoBuiltinMemory,
 	}
 	launch = prof.Apply(launch)
@@ -631,7 +670,7 @@ func (m *Manager) launchWith(cfg config.Config, sess store.Session, dir, rules s
 	)
 	env = append(env, launch.Env...)
 	if sess.Mode == ModeChat {
-		return m.launchChat(sess, launch, dir, env, resume, atts)
+		return m.launchChat(*sess, launch, dir, env, mode, resume, atts)
 	}
 	argv, err := agents.Command(sess.Tool, launch)
 	if err != nil {
@@ -642,19 +681,24 @@ func (m *Manager) launchWith(cfg config.Config, sess store.Session, dir, rules s
 
 // launchChat starts the agent as a conversation. Its first prompt goes in as a
 // message, not a command-line argument, and the thread is kept on disk so it
-// is still there after a restart.
-func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, env []string, resume bool, atts []chat.Attachment) (runner, error) {
+// is still there after a restart. resume says whether the agent's conversation is picked up again;
+// the thread is kept then, and in keepThread mode.
+func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, env []string, mode launchMode, resume bool, atts []chat.Attachment) (runner, error) {
+	keep := resume || mode == keepThread
 	prompt := l.Prompt
 	argv, err := agents.ChatCommand(sess.Tool, l)
 	if err != nil {
 		return nil, err
 	}
 	history := chatHistoryPath(sess.ID)
-	if !resume {
+	if !keep {
 		_ = os.Remove(history) // a fresh start is a fresh thread
 	} else if _, err := os.Stat(history); err != nil {
 		seedHistory(sess, history) // a conversation that began in the terminal is already a thread
 	}
+	// launched is the chat its refusal callback belongs to, known once Start returns: a refusal
+	// always answers a message sent after that.
+	var launched atomic.Pointer[chat.Chat]
 	opts := chat.Options{HistoryPath: history, Protocol: agents.ChatProtocol(sess.Tool)}
 	opts.OnRateLimit = m.OnRateLimit
 	if sess.Role == RoleQuick && sess.Tool == agents.Claude {
@@ -667,15 +711,20 @@ func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, en
 			opts.Session = sess.ProviderSession
 		}
 		opts.OnSession = func(pid string) { m.setProviderSession(sess.ID, pid) }
+		opts.OnPromptError = func(errText, prompt string) { m.onPromptError(sess.ID, launched.Load(), errText, prompt) }
+		if l.CLI == agents.CursorBin {
+			opts.Model = l.Model // Cursor Agent takes its model over the protocol, not on the command line
+		}
 	}
 	ch, err := chat.Start(argv, dir, env, opts)
 	if err != nil {
 		return nil, err
 	}
+	launched.Store(ch)
 	// Follow the conversation before the first prompt goes in, so its message and the
 	// agent's first reply reach the bus instead of falling into an unread snapshot.
 	_, stream, unsub := ch.Attach()
-	if (prompt != "" || len(atts) > 0) && !resume {
+	if (prompt != "" || len(atts) > 0) && !keep {
 		if err := ch.SendAttached(prompt, atts); err != nil {
 			unsub()
 			_ = ch.Kill()
@@ -813,7 +862,7 @@ func (m *Manager) watchExit(id string, proc runner) {
 	if code != 0 {
 		failed := lv.rec
 		m.mu.Unlock()
-		if m.tryFallback(failed, code, tail) {
+		if m.tryGrokFallback(failed, code, tail) || m.tryFallback(failed, code, tail) {
 			return
 		}
 		m.mu.Lock()
@@ -1343,7 +1392,7 @@ func (m *Manager) Restore() error {
 		if err := m.ensureScratch(rec); err != nil {
 			slog.Warn("restoring read-only session", "session", rec.ID, "err", err)
 		}
-		proc, err := m.launch(configOrEmpty(m.store), rec, dir, "", true)
+		proc, err := m.launch(configOrEmpty(m.store), &rec, dir, "", resumeConversation)
 		if err != nil {
 			rec, _ = applyStored(rec, m.timeNow(), status.Event{Kind: status.LaunchFailed, Source: "restore"})
 			_ = m.store.SaveSession(rec)

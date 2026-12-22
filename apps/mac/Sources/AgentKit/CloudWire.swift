@@ -65,6 +65,18 @@ public enum JSONValue: Codable, Equatable, Sendable {
         else { self = .object(try c.decode([String: JSONValue].self)) }
     }
 
+    /// The value as JSONSerialization reads one, for the Mac's JSON readers: null is NSNull.
+    public var any: Any {
+        switch self {
+        case .null: return NSNull()
+        case .bool(let b): return b
+        case .number(let n): return n
+        case .string(let s): return s
+        case .array(let a): return a.map(\.any)
+        case .object(let o): return o.mapValues(\.any)
+        }
+    }
+
     public func encode(to encoder: Encoder) throws {
         var c = encoder.singleValueContainer()
         switch self {
@@ -213,15 +225,16 @@ public struct CloudRecordPage: Decodable, Equatable, Sendable {
     }
 }
 
-/// A commission or errand, as the Mac running it last saw it.
+/// A commission, as the Mac running it last saw it, with what the Mac's commission page shows.
 public struct CloudWork: Decodable, Equatable, Sendable {
     public let id: String
     public let title: String
     public let objective: String
     public let repoSlug: String
-    /// "commission" or "errand".
+    /// "commission"; errands are session records of no work item.
     public let kind: String
     public let phase: String
+    /// open, paused or closed.
     public let status: String
     public let spendUSD: Double
     public let autonomy: Int
@@ -232,12 +245,45 @@ public struct CloudWork: Decodable, Equatable, Sendable {
     /// The last 50 entries, oldest first.
     public let entries: [CloudWorkEntry]
     public let updatedAt: Date?
+    /// Set while the commission is paused, closed or not.
+    public let paused: Bool
+    /// The pieces of the newest plan, in its order, at most 50.
+    public let pieces: [CloudPiece]
+    /// The pieces merged or skipped, and all the pieces being built.
+    public let piecesDone: Int
+    public let piecesTotal: Int
+    /// The cost cap in force; 0 is no cap.
+    public let capUSD: Double
+    /// The commission's pull request; nil until one is opened.
+    public let pullRequest: CloudPullRequest?
+    /// Other open work of the repo that changes the same files.
+    public let overlaps: [CloudOverlap]
+    /// The builders' questions the master has not answered.
+    public let consults: [CloudConsult]
+    /// How the Mac's orchestrator has been treating it, for Details; nil from a Mac that does not say.
+    public let health: WorkSupervision.Health?
+    /// The plan version waiting for approval (what work.approve names), 0 for none.
+    public let planWaitingVersion: Int
+    /// The budget approval waiting, nil for none.
+    public let budgetWaiting: CloudBudgetWaiting?
+    /// The master's closing report, nil until the commission is delivered.
+    public let finalReport: CloudFinalReport?
+    /// The commission's sessions: the master, its builders and reviewers.
+    public let agents: [CloudAgent]
 
-    enum CodingKeys: String, CodingKey {
-        case id, title, objective, kind, phase, status, autonomy, plan, questions, entries
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case id, title, objective, kind, phase, status, autonomy, plan, questions, entries, paused, pieces, overlaps, consults,
+             health, agents
         case repoSlug = "repo_slug"
         case spendUSD = "spend_usd"
         case updatedAt = "updated_at"
+        case piecesDone = "pieces_done"
+        case piecesTotal = "pieces_total"
+        case capUSD = "cap_usd"
+        case pullRequest = "pull_request"
+        case planWaitingVersion = "plan_waiting"
+        case budgetWaiting = "budget_waiting"
+        case finalReport = "final_report"
     }
 
     public init(from decoder: Decoder) throws {
@@ -255,6 +301,165 @@ public struct CloudWork: Decodable, Equatable, Sendable {
         questions = try c.lenient(.questions, [])
         entries = try c.lenient(.entries, [])
         updatedAt = try c.time(.updatedAt)
+        paused = try c.lenient(.paused, false)
+        pieces = try c.lenient(.pieces, [])
+        piecesDone = try c.lenient(.piecesDone, 0)
+        piecesTotal = try c.lenient(.piecesTotal, 0)
+        capUSD = try c.lenient(.capUSD, 0)
+        pullRequest = try c.decodeIfPresent(CloudPullRequest.self, forKey: .pullRequest)
+        overlaps = try c.lenient(.overlaps, [])
+        consults = try c.lenient(.consults, [])
+        health = WorkSupervision.Health(try c.lenient(.health, [String: JSONValue]()).mapValues(\.any))
+        planWaitingVersion = try c.lenient(.planWaitingVersion, 0)
+        budgetWaiting = try c.decodeIfPresent(CloudBudgetWaiting.self, forKey: .budgetWaiting)
+        finalReport = try c.decodeIfPresent(CloudFinalReport.self, forKey: .finalReport)
+        agents = try c.lenient(.agents, [])
+    }
+}
+
+/// One piece of a commission's plan: where it stands (planned, building, merged...), the model its
+/// builder runs on and what it has cost.
+public struct CloudPiece: Decodable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let state: String
+    public let model: String
+    public let costUSD: Double
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case id, title, state, model
+        case costUSD = "cost_usd"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.lenient(.title, "")
+        state = try c.lenient(.state, "")
+        model = try c.lenient(.model, "")
+        costUSD = try c.lenient(.costUSD, 0)
+    }
+}
+
+/// A commission's pull request. Checks is its CI as the Mac last read it (passing, failing,
+/// pending or none), empty before the first read.
+public struct CloudPullRequest: Decodable, Equatable, Sendable {
+    public let url: String
+    public let number: Int
+    public let state: String
+    public let checks: String
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case url, number, state, checks }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        url = try c.lenient(.url, "")
+        number = try c.lenient(.number, 0)
+        state = try c.lenient(.state, "")
+        checks = try c.lenient(.checks, "")
+    }
+}
+
+/// Other work of the repo that changes the same files as a commission.
+public struct CloudOverlap: Decodable, Equatable, Sendable {
+    /// Its title.
+    public let name: String
+    /// commission or errand.
+    public let kind: String
+    public let files: [String]
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case name, kind, files }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.lenient(.name, "")
+        kind = try c.lenient(.kind, "")
+        files = try c.lenient(.files, [])
+    }
+}
+
+/// A builder's question the master has not answered; kind is what it is about (ambiguity,
+/// blocker...).
+public struct CloudConsult: Decodable, Equatable, Sendable, Identifiable {
+    public let entry: Int64
+    public let kind: String
+    public let question: String
+
+    public var id: Int64 { entry }
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case entry, kind, question }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        entry = try c.decode(Int64.self, forKey: .entry)
+        kind = try c.lenient(.kind, "")
+        question = try c.lenient(.question, "")
+    }
+}
+
+/// A budget approval waiting for the owner, which work.approve and work.reject answer by its
+/// version as they answer a plan.
+public struct CloudBudgetWaiting: Decodable, Equatable, Sendable {
+    public enum Kind: String, Decodable, Sendable {
+        /// Starting the builder would go over the budget warning.
+        case start
+        /// The cost cap was reached.
+        case cap
+    }
+
+    public let version: Int
+    public let kind: Kind
+    /// The cap reached; 0 for a start.
+    public let capUSD: Double
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case version, kind
+        case capUSD = "cap_usd"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(Int.self, forKey: .version)
+        kind = Kind(rawValue: try c.lenient(.kind, "")) ?? .start
+        capUSD = try c.lenient(.capUSD, 0)
+    }
+}
+
+/// The master's closing report of a delivered commission.
+public struct CloudFinalReport: Decodable, Equatable, Sendable {
+    public let title: String
+    public let body: String
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case title, body }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.lenient(.title, "")
+        body = try c.lenient(.body, "")
+    }
+}
+
+/// One session of a commission: its master, a builder or a reviewer. A teammate's private
+/// session is never synced, so its chat may not be there.
+public struct CloudAgent: Decodable, Equatable, Sendable, Identifiable {
+    public let sessionID: String
+    public let role: String
+    public let name: String
+    public let model: String
+
+    public var id: String { sessionID }
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case role, name, model
+        case sessionID = "session_id"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sessionID = try c.decode(String.self, forKey: .sessionID)
+        role = try c.lenient(.role, "")
+        name = try c.lenient(.name, "")
+        model = try c.lenient(.model, "")
     }
 }
 
@@ -263,7 +468,7 @@ public struct CloudPlan: Decodable, Equatable, Sendable {
     public let version: Int
     public let body: String
 
-    enum CodingKeys: String, CodingKey { case version, body }
+    enum CodingKeys: String, CodingKey, CaseIterable { case version, body }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -280,7 +485,7 @@ public struct CloudQuestion: Decodable, Equatable, Sendable {
     public let options: [String]
     public let questionClass: String
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case entry, text, context, options
         case questionClass = "class"
     }
@@ -305,9 +510,12 @@ public struct CloudWorkEntry: Decodable, Equatable, Sendable {
     public let title: String
     public let entryClass: String
     public let body: String
+    /// The part of the entry's structured data the Mac words it by (approved, paused, its
+    /// checkpoint kind...); never text.
+    public let data: [String: JSONValue]
 
-    enum CodingKeys: String, CodingKey {
-        case id, at, kind, title, body
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case id, at, kind, title, body, data
         case fromRole = "from_role"
         case toRole = "to_role"
         case entryClass = "class"
@@ -323,6 +531,7 @@ public struct CloudWorkEntry: Decodable, Equatable, Sendable {
         title = try c.lenient(.title, "")
         entryClass = try c.lenient(.entryClass, "")
         body = try c.lenient(.body, "")
+        data = try c.lenient(.data, [:])
     }
 }
 
@@ -340,12 +549,30 @@ public struct CloudSession: Decodable, Equatable, Sendable {
     /// command). A question to the person (Claude's AskUserQuestion) is never listed: it is
     /// answered on the Mac running the session.
     public let pendingPermissions: [CloudPermission]
+    /// What the session has cost at list prices.
+    public let costUSD: Double
+    /// How much of the context window is left, 0 to 100; nil when the agent has not said.
+    public let contextLeftPct: Int?
+    /// The branch it works on, empty for none.
+    public let branch: String
+    /// Its pull request, empty before it opens one.
+    public let prURL: String
+    public let prState: String
+    /// Closed: it stays synced, read-only.
+    public let closed: Bool
+    /// How the running agent decides whether to ask before a tool runs; empty when not running.
+    public let permissionMode: String
 
-    enum CodingKeys: String, CodingKey {
-        case id, name, status, agent, model
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case id, name, status, agent, model, branch, closed
         case workID = "work_id"
         case updatedAt = "updated_at"
         case pendingPermissions = "pending_permissions"
+        case costUSD = "cost_usd"
+        case contextLeftPct = "context_left_pct"
+        case prURL = "pr_url"
+        case prState = "pr_state"
+        case permissionMode = "permission_mode"
     }
 
     public init(from decoder: Decoder) throws {
@@ -358,6 +585,13 @@ public struct CloudSession: Decodable, Equatable, Sendable {
         workID = try c.lenient(.workID, "")
         updatedAt = try c.time(.updatedAt)
         pendingPermissions = try c.lenient(.pendingPermissions, [])
+        costUSD = try c.lenient(.costUSD, 0)
+        contextLeftPct = try c.decodeIfPresent(Int.self, forKey: .contextLeftPct)
+        branch = try c.lenient(.branch, "")
+        prURL = try c.lenient(.prURL, "")
+        prState = try c.lenient(.prState, "")
+        closed = try c.lenient(.closed, false)
+        permissionMode = try c.lenient(.permissionMode, "")
     }
 }
 
@@ -369,7 +603,7 @@ public struct CloudPermission: Decodable, Equatable, Sendable, Identifiable {
     public let tool: String
     public let summary: String
 
-    enum CodingKeys: String, CodingKey { case id, tool, summary }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, tool, summary }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -434,7 +668,7 @@ public struct CloudTodo: Decodable, Equatable, Sendable {
     public let issueURL: String
     public let updatedAt: Date?
 
-    enum CodingKeys: String, CodingKey {
+    enum CodingKeys: String, CodingKey, CaseIterable {
         case id, title, notes, done
         case workID = "work_id"
         case sessionID = "session_id"
@@ -598,6 +832,21 @@ public enum CloudAction: Equatable, Sendable {
     case todoUpdate(title: String? = nil, done: Bool? = nil, notes: String? = nil)
     /// Starts a commission or an errand on the target Mac.
     case workCreate(kind: CloudWorkKind, objective: String, title: String = "")
+    case workPause
+    case workResume
+    case workCancel
+    case workClose
+    /// Sets the work item's budget, in US dollars above 0.
+    case workCap(usd: Double)
+    /// Resets the work item's involvement to a preset level, 1 to 9.
+    case workAutonomy(level: Int)
+    /// Stops the session's turn.
+    case chatInterrupt
+    case sessionClose
+    /// Adds a todo to the target Mac's list for the repo.
+    case todoCreate(title: String, notes: String = "")
+    /// Starts work on a todo, as an errand or as a commission.
+    case todoRun(as: CloudWorkKind)
 
     /// The action's name on the wire.
     public var name: String {
@@ -610,21 +859,33 @@ public enum CloudAction: Equatable, Sendable {
         case .chatPermission: return "chat.permission"
         case .todoUpdate: return "todo.update"
         case .workCreate: return "work.create"
+        case .workPause: return "work.pause"
+        case .workResume: return "work.resume"
+        case .workCancel: return "work.cancel"
+        case .workClose: return "work.close"
+        case .workCap: return "work.cap"
+        case .workAutonomy: return "work.autonomy"
+        case .chatInterrupt: return "chat.interrupt"
+        case .sessionClose: return "session.close"
+        case .todoCreate: return "todo.create"
+        case .todoRun: return "todo.run"
         }
     }
 
     /// The kind of target the action acts on.
     public var targetKind: String {
         switch self {
-        case .workAnswer, .workApprove, .workReject, .workMessage: return CloudKind.work
-        case .chatSend, .chatPermission: return CloudKind.session
-        case .todoUpdate: return CloudKind.todo
-        case .workCreate: return CloudKind.machine
+        case .workAnswer, .workApprove, .workReject, .workMessage, .workPause, .workResume, .workCancel, .workClose, .workCap,
+             .workAutonomy: return CloudKind.work
+        case .chatSend, .chatPermission, .chatInterrupt, .sessionClose: return CloudKind.session
+        case .todoUpdate, .todoRun: return CloudKind.todo
+        case .workCreate, .todoCreate: return CloudKind.machine
         }
     }
 
-    /// The arguments as the service checks them: no unknown keys, and empty ones left out.
-    func encodedArgs() throws -> Data {
+    /// The arguments as the service checks them and every command carries them: no unknown keys, and empty ones left
+    /// out.
+    public func encodedArgs() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         switch self {
@@ -641,6 +902,16 @@ public enum CloudAction: Equatable, Sendable {
             return try encoder.encode(TodoArgs(title: title, done: done, notes: notes))
         case let .workCreate(kind, objective, title):
             return try encoder.encode(CreateArgs(kind: kind, objective: objective, title: title.isEmpty ? nil : title))
+        case .workPause, .workResume, .workCancel, .workClose, .chatInterrupt, .sessionClose:
+            return try encoder.encode([String: String]())
+        case let .workCap(usd):
+            return try encoder.encode(CapArgs(usd: usd))
+        case let .workAutonomy(level):
+            return try encoder.encode(AutonomyArgs(level: level))
+        case let .todoCreate(title, notes):
+            return try encoder.encode(TodoCreateArgs(title: title, notes: notes.isEmpty ? nil : notes))
+        case let .todoRun(kind):
+            return try encoder.encode(TodoRunArgs(as: kind))
         }
     }
 
@@ -668,6 +939,18 @@ public enum CloudAction: Equatable, Sendable {
         case "work.create":
             let a = try CreateArgs(from: decoder)
             self = .workCreate(kind: a.kind, objective: a.objective, title: a.title ?? "")
+        case "work.pause": self = .workPause
+        case "work.resume": self = .workResume
+        case "work.cancel": self = .workCancel
+        case "work.close": self = .workClose
+        case "work.cap": self = .workCap(usd: try CapArgs(from: decoder).usd)
+        case "work.autonomy": self = .workAutonomy(level: try AutonomyArgs(from: decoder).level)
+        case "chat.interrupt": self = .chatInterrupt
+        case "session.close": self = .sessionClose
+        case "todo.create":
+            let a = try TodoCreateArgs(from: decoder)
+            self = .todoCreate(title: a.title, notes: a.notes ?? "")
+        case "todo.run": self = .todoRun(as: try TodoRunArgs(from: decoder).as)
         default:
             return nil
         }
@@ -704,9 +987,20 @@ public enum CloudAction: Equatable, Sendable {
         var objective: String
         var title: String?
     }
+
+    private struct CapArgs: Codable { var usd: Double }
+
+    private struct AutonomyArgs: Codable { var level: Int }
+
+    private struct TodoCreateArgs: Codable {
+        var title: String
+        var notes: String?
+    }
+
+    private struct TodoRunArgs: Codable { var `as`: CloudWorkKind }
 }
 
-/// What work.create starts.
+/// What work.create and todo.run start.
 public enum CloudWorkKind: String, Codable, Sendable {
     case commission, errand
 }

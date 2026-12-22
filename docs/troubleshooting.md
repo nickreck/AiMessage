@@ -90,7 +90,7 @@ To start completely fresh, `guild quit`, then move `~/.guild` aside. Worktrees l
 
 ## Known limits
 
-- **History import is Claude Code and Grok only.** Guild runs only those two agents, so history comes from Claude Code transcripts, Grok prompt logs and git, and only for repos you added with `repo add` or `repo clone`. Cursor history is not imported.
+- **History import is Claude Code and Grok only.** History comes from Claude Code transcripts, Grok prompt logs and git, and only for repos you added with `repo add` or `repo clone`. A grok session on the Cursor Agent fallback is still a Guild session, but Cursor's own history is not imported.
 - **Issue images need a release upload.** They go to the `feedback-attachments` prerelease with `gh release upload`. If that fails the issue is still filed, but lists the images' local paths, which other people cannot open.
 - **Search starts out simpler.** Memory uses the 8-bit quantized nomic-embed-text v1.5 at 512 dimensions. Until the runtime and the roughly 137 MB model are present, search uses hash embeddings plus full-text.
 - **The automatic fallback model needs the agent to exit.** A session that prints a usage-limit message and stays open is not switched. Use Retry, or `guild switch`.
