@@ -96,6 +96,22 @@ func TestCheckCommand(t *testing.T) {
 		{KindTodo, ActionTodoUpdate, `{"title":"New"}`},
 		{KindMachine, ActionWorkCreate, `{"kind":"commission","objective":"ship","title":"Ship"}`},
 		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix"}`},
+		{KindWork, ActionWorkPause, `{}`},
+		{KindWork, ActionWorkPause, ``},
+		{KindWork, ActionWorkResume, `{}`},
+		{KindWork, ActionWorkCancel, `{}`},
+		{KindWork, ActionWorkClose, ` {} `},
+		{KindSession, ActionChatInterrupt, `{}`},
+		{KindSession, ActionSessionClose, `{}`},
+		{KindSession, ActionSessionClose, `null`},
+		{KindWork, ActionWorkCap, `{"usd":5}`},
+		{KindWork, ActionWorkCap, `{"usd":0.01}`},
+		{KindWork, ActionWorkAutonomy, `{"level":1}`},
+		{KindWork, ActionWorkAutonomy, `{"level":9}`},
+		{KindMachine, ActionTodoCreate, `{"title":"Buy milk"}`},
+		{KindMachine, ActionTodoCreate, `{"title":"Buy milk","notes":"two"}`},
+		{KindTodo, ActionTodoRun, `{"as":"errand"}`},
+		{KindTodo, ActionTodoRun, `{"as":"commission"}`},
 	}
 	for _, tc := range ok {
 		if err := CheckCommand(tc.kind, tc.action, json.RawMessage(tc.args)); err != nil {
@@ -123,6 +139,34 @@ func TestCheckCommand(t *testing.T) {
 		{KindTodo, ActionTodoUpdate, `{"title":""}`},
 		{KindMachine, ActionWorkCreate, `{"kind":"job","objective":"x"}`},
 		{KindMachine, ActionWorkCreate, `{"kind":"errand"}`},
+		{KindSession, ActionWorkPause, `{}`},
+		{KindWork, ActionWorkPause, `{"why":"x"}`},
+		{KindWork, ActionWorkResume, `[]`},
+		{KindWork, ActionWorkCancel, `{"confirm":true}`},
+		{KindWork, ActionWorkClose, `{} {}`},
+		{KindWork, ActionChatInterrupt, `{}`},
+		{KindSession, ActionChatInterrupt, `{"now":true}`},
+		{KindWork, ActionSessionClose, `{}`},
+		{KindWork, ActionWorkCap, `{}`},
+		{KindWork, ActionWorkCap, `{"usd":0}`},
+		{KindWork, ActionWorkCap, `{"usd":-1}`},
+		{KindWork, ActionWorkCap, `{"usd":"5"}`},
+		{KindWork, ActionWorkCap, `{"usd":5,"dials":{}}`},
+		{KindSession, ActionWorkCap, `{"usd":5}`},
+		{KindWork, ActionWorkAutonomy, `{}`},
+		{KindWork, ActionWorkAutonomy, `{"level":0}`},
+		{KindWork, ActionWorkAutonomy, `{"level":10}`},
+		{KindWork, ActionWorkAutonomy, `{"level":1.5}`},
+		{KindWork, ActionWorkAutonomy, `{"level":5,"dials":{}}`},
+		{KindMachine, ActionTodoCreate, `{}`},
+		{KindMachine, ActionTodoCreate, `{"title":"  "}`},
+		{KindMachine, ActionTodoCreate, `{"title":"x","done":true}`},
+		{KindTodo, ActionTodoCreate, `{"title":"x"}`},
+		{KindTodo, ActionTodoRun, `{}`},
+		{KindTodo, ActionTodoRun, `{"as":"job"}`},
+		{KindTodo, ActionTodoRun, `{"as":"Errand"}`},
+		{KindTodo, ActionTodoRun, `{"as":"errand","model":"x"}`},
+		{KindWork, ActionTodoRun, `{"as":"errand"}`},
 	}
 	for _, tc := range bad {
 		if err := CheckCommand(tc.kind, tc.action, json.RawMessage(tc.args)); err == nil {
@@ -146,6 +190,8 @@ func TestCheckPresence(t *testing.T) {
 		"same id":      {MachineID: "m1", Items: []PresenceItem{{Kind: KindWork, ID: "x"}, {Kind: KindSession, ID: "x"}}},
 		"the most":     {MachineID: "m1", Items: items(MaxPresenceItems)},
 		"chat-like id": {MachineID: "m1", Items: []PresenceItem{{Kind: KindSession, ID: "s1/12"}}},
+		"a mac":        {MachineID: "m1", Device: DeviceMac, Items: items(1)},
+		"a phone":      {MachineID: "8F2C-41", Device: DevicePhone, Items: items(1)},
 	} {
 		if err := CheckPresence(p); err != nil {
 			t.Errorf("%s: %v", name, err)
@@ -161,8 +207,50 @@ func TestCheckPresence(t *testing.T) {
 		"spaced id":        {MachineID: "m1", Items: []PresenceItem{{Kind: KindWork, ID: " w1"}}},
 		"duplicate":        {MachineID: "m1", Items: []PresenceItem{{Kind: KindWork, ID: "w1"}, {Kind: KindWork, ID: "w1"}}},
 		"duplicate active": {MachineID: "m1", Items: []PresenceItem{{Kind: KindWork, ID: "w1"}, {Kind: KindWork, ID: "w1", Active: true}}},
+		"unknown device":   {MachineID: "m1", Device: "ipad"},
+		"device case":      {MachineID: "m1", Device: "Phone"},
+		"phone bad id":     {MachineID: "a b", Device: DevicePhone},
 	} {
 		if err := CheckPresence(p); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+func TestCheckPushDevice(t *testing.T) {
+	good := PushDevice{DeviceID: "phone-1", Token: strings.Repeat("ab", 32), Environment: PushSandbox}
+	with := func(change func(*PushDevice)) PushDevice {
+		d := good
+		change(&d)
+		return d
+	}
+	for name, d := range map[string]PushDevice{
+		"sandbox":       good,
+		"production":    with(func(d *PushDevice) { d.Environment = PushProduction }),
+		"teammates":     with(func(d *PushDevice) { d.Teammates = true }),
+		"longest token": with(func(d *PushDevice) { d.Token = strings.Repeat("0f", 100) }),
+		"upper hex":     with(func(d *PushDevice) { d.Token = strings.Repeat("AB", 32) }),
+	} {
+		if err := CheckPushDevice(d); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, d := range map[string]PushDevice{
+		"no device id":     with(func(d *PushDevice) { d.DeviceID = "" }),
+		"bad device id":    with(func(d *PushDevice) { d.DeviceID = "a/b" }),
+		"long device id":   with(func(d *PushDevice) { d.DeviceID = strings.Repeat("x", MaxIDLen+1) }),
+		"no token":         with(func(d *PushDevice) { d.Token = "" }),
+		"short token":      with(func(d *PushDevice) { d.Token = strings.Repeat("ab", 31) }),
+		"long token":       with(func(d *PushDevice) { d.Token = strings.Repeat("ab", 100) + "a" }),
+		"longer token":     with(func(d *PushDevice) { d.Token = strings.Repeat("ab", 101) }),
+		"odd token":        with(func(d *PushDevice) { d.Token = strings.Repeat("a", 65) }),
+		"not hex":          with(func(d *PushDevice) { d.Token = strings.Repeat("zz", 32) }),
+		"spaced token":     with(func(d *PushDevice) { d.Token = strings.Repeat("ab", 31) + " a" }),
+		"no environment":   with(func(d *PushDevice) { d.Environment = "" }),
+		"bad environment":  with(func(d *PushDevice) { d.Environment = "development" }),
+		"environment case": with(func(d *PushDevice) { d.Environment = "Sandbox" }),
+	} {
+		if err := CheckPushDevice(d); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}

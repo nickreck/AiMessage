@@ -50,6 +50,16 @@ func TestEveryActionOnItsKind(t *testing.T) {
 		{Kind: wire.KindSession, ID: "s1", Action: wire.ActionChatPermission, Args: json.RawMessage(`{"id":"p1","allow":true}`)},
 		{Kind: wire.KindTodo, ID: "t1", Action: wire.ActionTodoUpdate, Args: json.RawMessage(`{"done":true}`)},
 		{Kind: wire.KindMachine, ID: "m1", Action: wire.ActionWorkCreate, Args: json.RawMessage(`{"kind":"errand","objective":"fix it"}`)},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkPause},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkResume, Args: json.RawMessage(`{}`)},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkCancel},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkClose},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkCap, Args: json.RawMessage(`{"usd":5}`)},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkAutonomy, Args: json.RawMessage(`{"level":3}`)},
+		{Kind: wire.KindSession, ID: "s1", Action: wire.ActionChatInterrupt},
+		{Kind: wire.KindSession, ID: "s1", Action: wire.ActionSessionClose},
+		{Kind: wire.KindMachine, ID: "m1", Action: wire.ActionTodoCreate, Args: json.RawMessage(`{"title":"Buy milk"}`)},
+		{Kind: wire.KindTodo, ID: "t1", Action: wire.ActionTodoRun, Args: json.RawMessage(`{"as":"commission"}`)},
 	} {
 		c.IdemKey = c.Action
 		if cmd := e.mustSend(alice, c); cmd.TargetID != c.ID {
@@ -67,6 +77,12 @@ func TestBadCommandsAre400(t *testing.T) {
 		"missing args":     {Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkMessage},
 		"unknown arg":      {Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkMessage, Args: json.RawMessage(`{"text":"hi","to":"x"}`)},
 		"no idem key":      {Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkMessage, Args: json.RawMessage(`{"text":"hi"}`)},
+		"args on pause":    {Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkPause, Args: json.RawMessage(`{"now":true}`)},
+		"no cap":           {Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkCap, Args: json.RawMessage(`{"usd":0}`)},
+		"level too high":   {Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkAutonomy, Args: json.RawMessage(`{"level":10}`)},
+		"stop on work":     {Kind: wire.KindWork, ID: "w1", Action: wire.ActionChatInterrupt},
+		"todo no title":    {Kind: wire.KindMachine, ID: "m1", Action: wire.ActionTodoCreate, Args: json.RawMessage(`{"notes":"x"}`)},
+		"run as what":      {Kind: wire.KindTodo, ID: "t1", Action: wire.ActionTodoRun, Args: json.RawMessage(`{"as":"job"}`)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if name != "no idem key" {
