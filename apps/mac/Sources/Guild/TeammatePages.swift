@@ -9,12 +9,14 @@ extension AppModel {
     /// A teammate's item by its list id.
     func teammate(_ id: String) -> CloudTeammateItem? { teammates.first { $0.id == id } }
 
-    /// The mirror changed (a record or a command's answer arrived; nil when the daemon reconnected): an open teammate page
-    /// and the pane take it, and the list reads the mirror again once a burst of changes has settled.
+    /// A `cloud` event, or a reconnect (nil). Who is looking is read again for a presence change; the mirror (a record or a
+    /// command's answer) is read again for everything else, and an open teammate page and the pane take it.
     func cloudChanged(_ event: CloudEvent?) {
+        let reload = CloudReload(event)
+        if reload.viewers { reloadViewers() }
+        guard reload.mirror else { return }
         lastCloudEvent = event
         cloudRevision += 1
-        if event == nil || event?.presence == true { reloadViewers() }
         teammatesReload?.cancel()
         teammatesReload = Task {
             try? await Task.sleep(for: .milliseconds(300))

@@ -5,23 +5,16 @@ import SwiftUI
 // or row. A person who is typing in it has a solid ring; one who is only looking has a thin one.
 
 extension AppModel {
-    /// Reads who is looking from the daemon, once a burst of presence changes has come in.
+    /// Reads who is looking from the daemon once a burst of presence changes has settled.
     func reloadViewers() {
         viewersReload?.cancel()
         viewersReload = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            if Task.isCancelled { return }
             let fresh = await CloudPresence.load(client)
             if Task.isCancelled { return }
             if fresh != viewers { viewers = fresh }
         }
-    }
-
-    /// Who is looking at a home card's or row's item: a teammate's by its list id, this Mac's commission or errand by its kind.
-    func viewers(of entry: NavEntry) -> [CloudViewer] {
-        if CloudTeammates.isTeammate(entry.id) {
-            return teammate(entry.id).map { viewers.viewers(of: $0) } ?? []
-        }
-        if let workID = SidebarID.workID(entry.id) { return viewers.viewers(workID: workID) }
-        return viewers.viewers(sessionID: entry.id)
     }
 }
 
@@ -42,8 +35,8 @@ struct PresenceFaces: View {
                 if faces.more > 0 {
                     Text("+\(faces.more)")
                         .font(AppFont.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                        .help("\(faces.more) more people are looking")
-                        .accessibilityLabel("\(faces.more) more people are looking")
+                        .help(CloudPresence.moreWords(faces.more))
+                        .accessibilityLabel(CloudPresence.moreWords(faces.more))
                 }
             }
         }

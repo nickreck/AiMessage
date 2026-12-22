@@ -91,6 +91,15 @@ public enum CloudPresence {
         return (Array(ordered.prefix(facesShown)), max(0, ordered.count - facesShown))
     }
 
+    /// The "+N" words after the faces: "1 more person is looking", "3 more people are looking", or nothing for none.
+    public static func moreWords(_ count: Int) -> String {
+        switch count {
+        case ...0: return ""
+        case 1: return "1 more person is looking"
+        default: return "\(count) more people are looking"
+        }
+    }
+
     /// A colour index for a login that is the same in every run (String.hashValue is seeded per process).
     public static func tint(login: String) -> Int {
         login.lowercased().unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7fff_ffff }
@@ -106,6 +115,40 @@ extension Collection where Element == CloudViewer {
 
     /// The viewers of a teammate's item.
     public func viewers(of item: CloudTeammateItem) -> [CloudViewer] { CloudPresence.viewers(Array(self), of: item) }
+
+    /// The viewers of a list row: a teammate's by its list id (`teammate` finds the item), a commission's by its work id
+    /// (`SidebarID`), and an errand's by its session id.
+    public func viewers(of entry: NavEntry, teammate: (String) -> CloudTeammateItem?) -> [CloudViewer] {
+        if CloudTeammates.isTeammate(entry.id) { return teammate(entry.id).map { viewers(of: $0) } ?? [] }
+        if let workID = SidebarID.workID(entry.id) { return viewers(workID: workID) }
+        return viewers(sessionID: entry.id)
+    }
+}
+
+/// Which parts of the app a `cloud` event (or a reconnect, nil) makes read again: the viewers of the items, and the mirror
+/// of the records and the open pages.
+public struct CloudReload: Equatable, Sendable {
+    public let viewers: Bool
+    public let mirror: Bool
+
+    /// A reconnect (nil) and a change of sync's state (no repo) read both. Who is looking changes alone with a presence
+    /// event, and everything else (a record, a command's answer) reads the mirror alone.
+    public init(_ event: CloudEvent?) {
+        guard let event else {
+            self = CloudReload(viewers: true, mirror: true)
+            return
+        }
+        if event.presence {
+            self = CloudReload(viewers: true, mirror: false)
+        } else {
+            self = CloudReload(viewers: event.repo.isEmpty, mirror: true)
+        }
+    }
+
+    init(viewers: Bool, mirror: Bool) {
+        self.viewers = viewers
+        self.mirror = mirror
+    }
 }
 
 /// The body of POST /v1/viewing: what is on screen, the sessions and commissions of this Mac and the teammate items.

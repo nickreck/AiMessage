@@ -152,4 +152,72 @@ final class CloudPresenceTests: XCTestCase {
         XCTAssertEqual(body["work_ids"] as? [String], ["w1"])
         XCTAssertEqual((body["cloud"] as? [JSON])?.first?.str("kind"), "session")
     }
+
+    // MARK: What an event reloads
+
+    func testAReconnectReadsEverything() {
+        XCTAssertEqual(CloudReload(nil), CloudReload(viewers: true, mirror: true))
+    }
+
+    func testAPresenceChangeReadsOnlyWhoIsLooking() {
+        XCTAssertEqual(CloudReload(CloudEvent(["repo": "octo/app", "presence": "changed"])), CloudReload(viewers: true, mirror: false))
+    }
+
+    func testARecordReadsOnlyTheMirror() {
+        XCTAssertEqual(CloudReload(CloudEvent(["repo": "octo/app", "kind": "work", "id": "w1"])), CloudReload(viewers: false, mirror: true))
+    }
+
+    func testACommandResultReadsOnlyTheMirror() {
+        XCTAssertEqual(CloudReload(CloudEvent(["repo": "octo/app", "command": "c1", "status": "done"])),
+                       CloudReload(viewers: false, mirror: true))
+    }
+
+    func testAStatusChangeReadsBoth() {
+        XCTAssertEqual(CloudReload(CloudEvent(["status": "signed-out"])), CloudReload(viewers: true, mirror: true))
+    }
+
+    // MARK: Rows
+
+    private static func row(_ id: String) -> NavEntry {
+        NavEntry(id: id, title: "", subtitle: "", status: "", needsYou: 0, isFinished: false)
+    }
+
+    func testATeammateRowShowsItsOwnViewersOnly() {
+        let item = Self.item(kind: .commission, id: "w9")
+        let all = [
+            Self.viewer("alice", kind: "work", id: "w9"),
+            Self.viewer("bob", kind: "work", id: "w9", repo: "octo/site"),
+            Self.viewer("carol", kind: "session", id: "w9"),
+            Self.viewer("dana", kind: "work", id: "w1"),
+        ]
+        let shown = all.viewers(of: Self.row(item.id), teammate: { $0 == item.id ? item : nil })
+        XCTAssertEqual(shown.map(\.login), ["alice"])
+    }
+
+    func testAWorkRowShowsItsCommissionsViewersOnly() {
+        let all = [
+            Self.viewer("alice", kind: "work", id: "w1"),
+            Self.viewer("bob", kind: "session", id: "w1"),
+            Self.viewer("carol", kind: "work", id: "w2"),
+        ]
+        XCTAssertEqual(all.viewers(of: Self.row("w:w1"), teammate: { _ in nil }).map(\.login), ["alice"])
+    }
+
+    func testASessionRowShowsItsSessionsViewersOnly() {
+        let all = [
+            Self.viewer("alice", kind: "session", id: "s1"),
+            Self.viewer("bob", kind: "work", id: "s1"),
+            Self.viewer("carol", kind: "session", id: "s2"),
+        ]
+        XCTAssertEqual(all.viewers(of: Self.row("s1"), teammate: { _ in nil }).map(\.login), ["alice"])
+    }
+
+    // MARK: The "+N" words
+
+    func testMoreWordsAgreeWithTheCount() {
+        XCTAssertEqual(CloudPresence.moreWords(0), "")
+        XCTAssertEqual(CloudPresence.moreWords(1), "1 more person is looking")
+        XCTAssertEqual(CloudPresence.moreWords(2), "2 more people are looking")
+        XCTAssertEqual(CloudPresence.moreWords(5), "5 more people are looking")
+    }
 }
