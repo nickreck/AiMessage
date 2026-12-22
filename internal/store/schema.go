@@ -527,4 +527,7 @@ var migrations = []string{
 	 ALTER TABLE bugs ADD COLUMN deployed_at INTEGER;
 	 ALTER TABLE bugs ADD COLUMN deploy_run_url TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE bugs ADD COLUMN deploy_failures INTEGER NOT NULL DEFAULT 0`,
+	// The program running a grok session: '' for Grok Build, 'cursor-agent' for the fallback used
+	// while Grok Build refuses the account.
+	`ALTER TABLE sessions ADD COLUMN agent_cli TEXT NOT NULL DEFAULT ''`,
 }
