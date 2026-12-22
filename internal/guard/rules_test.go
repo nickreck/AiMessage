@@ -154,6 +154,60 @@ func TestReadOnlyRules(t *testing.T) {
 				"cargo build -I/etc", "npm test -- --dirs=apps,/etc", "go test ./... -coverprofile=/etc/c.out", "bash x.sh /etc/passwd",
 				"go run golang.org/x/tools/cmd/stringer@latest", "go run x@v1 .", "go run -mod=mod x@latest", "time go run $TMPDIR/x.go", "timeout 5 go test " + testTemp + "x"},
 		},
+		"xargs replace flags": {
+			allowed: []string{"xargs -I{} cat {}", "xargs -I {} grep -n x {}", "xargs -n1 git log -1 --", "xargs -n 1 git log -1 --",
+				"xargs -0tn1 git log -1 --", "xargs -- cat", "xargs -J % cat %"},
+			refused: []string{"git ls-files | xargs -I{} git grep -e x {} --", "xargs -J % git log % --", "xargs -i git log {} --",
+				"xargs --replace=@ git show @ --", "xargs -I {} git log {} --", "xargs -tI{} git log {} --", "xargs -0I{} git log {} --",
+				"xargs -ix git log x --", "xargs --rep git log {} --", "xargs -R 1 -I x git log x --", "xargs -"},
+		},
+		"make overrides and options": {
+			allowed: []string{"make test CI=1", "make test LANG=C GOOS=linux", "make -j4 test", "make -j 4 test", "make -k -C apps test",
+				"make -sj4 lint", "make -l 2 test"},
+			refused: []string{`make test GO="sh -c 'git push' x"`, "make test CC=/tmp/x", "make test GO:=sh", "make test CI=$X",
+				"make test DEVELOPER_DIR=../x", "make test TMPDIR=/x", "make test SHELL=/bin/sh", "make test MAKEFLAGS=-f",
+				"make -j deploy test", "make -l deploy test", "make --eval='x:' test", "make --ev=x test", "make -E 'x:' test",
+				"make --file=x.mk test", "make --makef=x test", "make -sf x.mk test", "make -fx.mk test"},
+		},
+		"git transport programs, pagers and diff drivers": {
+			allowed: []string{"git ls-remote --heads origin", "git ls-remote --tags -q origin", "git log --output-indicator-new=+",
+				"git grep -n x", "git help log", "git log -w", "git log -u", "git diff --exit-code", "git diff --no-ext-diff"},
+			refused: []string{"git ls-remote --upload-pack='sh -c x' .", "git ls-remote --upl=x .", "git ls-remote -u x .",
+				"git ls-remote -qux .", "git ls-remote --upload-pack x .", "git log --receive-pack=x", "git ls-remote --exec=x .",
+				"git grep --open x", "git grep --open-files=less x", "git grep -nO x", "git diff --out=x", "git diff --ext",
+				"git help -w log", "git help --web log", "git help --we log", "git archive -vo x HEAD"},
+		},
+		"readers that run a program": {
+			allowed: []string{"arch", "rg --pretty x", "rg -p x", "sort -r f", "diff3 a b c", "file x", "file -b x",
+				"awk -F, '{print $1}' f", "awk -F , '{print $1}' f", "awk -v n=1 '{print n}' f", "awk 'a || b' f", "awk --version"},
+			refused: []string{"arch -x86_64 sh -c 'git push'", "arch git push", "xargs arch", "rg --hostname-bin=sh --hyperlink-format='{host}' x .",
+				"rg --hostname-bin sh x", "rg --pre=sh x", "rg --pr sh x", "sort --compress=sh -S1 f", "sort --compress-program=sh f",
+				"sort --out=f x", "diff3 --diff-program=sh a b c", "diff3 --diff=sh a b c", "xargs diff3", "file -C -m x", "file --compile x",
+				"file -bC x", "awk -l x 'BEGIN{}'", "awk --load=x 'BEGIN{}'", "awk --include=x.awk 'BEGIN{}'", "awk -i x 'BEGIN{}'",
+				"awk -E x.awk", "awk -f x.awk", `awk '@include "x.awk"'`, `awk 'BEGIN{f="sys" "tem"; @f("ls")}'`, "awk -e 'BEGIN{}'"},
+		},
+		"programs chosen by runner options": {
+			allowed: []string{"go build -ldflags='-s -w' ./...", `go build -ldflags "-X main.version=1" .`, "cargo test --release",
+				"swift build --disable-sandbox", "swift test --disable-sandbox --filter X", "mvn test -Dtest=FooTest", "./mvnw test",
+				"dotnet test --no-build", "npm test --silent", "pnpm test -- --node-options=x", "jest --config '{\"rootDir\":\"src\"}'",
+				`jest --config '{"rootDir":"` + testRoot + `/x"}'`},
+			refused: []string{"go build -ldflags='-linkmode=external -extld=sh' .", "go test -ldflags=-extldflags=-x ./...",
+				"go run -ldflags '-extar=sh' .", "go build -compiler=gccgo -gccgoflags='-wrapper sh,-c,x' .", "go test --gccgoflags=x ./...",
+				"go build -compiler gccgo .", "mvn test exec:exec -Dexec.executable=git", "mvn verify antrun:run", "./mvnw test exec:exec",
+				"./mvnw deploy", `dotnet build -p:PreBuildEvent="git push"`, "dotnet build /p:X=1", "dotnet build -P:X=1",
+				"dotnet build --property:X=1", "dotnet build -property:X=1", "dotnet test -p X=1", "dotnet test -e X=1",
+				"dotnet test --environment X=1", "cargo test --config build.rustc-wrapper=sh", "cargo build --config=x",
+				"cargo clippy --config x", `npm test --node-options="--import=data:text/javascript,x"`, "npm test --node-opt=x",
+				"pnpm run test --script-shell=sh", "yarn test --script=sh", "swift build -Xswiftc -driver-use-frontend-path -Xswiftc sh",
+				"swift build -Xcc --ld-path=sh", "swift test -Xcxx x", "swift build -Xlinker x", "swift build -Xbuild-tools-swiftc x",
+				`jest --config '{"globalSetup":"` + testTemp + `x.js"}'`, `jest --config '{"globalSetup":"/etc/x.js"}'`},
+		},
+		"temp is not git's": {
+			allowed: []string{"echo x > $TMPDIR/configs.txt", "echo x > $TMPDIR/git/x", "echo x > $TMPDIR/a.git.txt"},
+			refused: []string{"echo x >> $TMPDIR/r/.git/config", "echo x > $TMPDIR/r/.GIT/HEAD", "echo 'gitdir: /x' > $TMPDIR/r/.git",
+				"echo x > $TMPDIR/b.git/config", "echo x > " + testTemp + "r/.git/config", "go build -o $TMPDIR/r/.git/config .",
+				"echo x > $TMPDIR/CONFIG"},
+		},
 		"printf": {
 			allowed: []string{"printf '%s\\n' $(git ls-files)", "printf '%d\\n' 5", "printf 'hi\\n'", "printf -- '%s' $HOME"},
 			refused: []string{"printf -v x 1", "printf '%d' $x", "printf '%05.1f' \"$(cat f)\"", "printf \"$f\" $x", "printf -- '%d' `cat f`"},
@@ -203,6 +257,14 @@ func TestNewRulesExplainTheirRefusal(t *testing.T) {
 		"go run x@latest":                     "fetches and runs code",
 		"ls x | xargs go run":                 "run tests, builds and scripts directly",
 		"DEVELOPER_DIR=../x swift build":      "path with .. or in the temp directory",
+		"make test GO=\"sh -c 'git push' x\"": "setting GO is not allowed",
+		"make -j deploy test":                 "make deploy is not an allowed",
+		"xargs -I{} git log {} --":            "without -I or -J",
+		"git ls-remote --upload-pack=x .":     "runs a program",
+		"arch git push":                       "arch with arguments runs a program",
+		"go build -ldflags=-extld=sh .":       "with extld can run another program",
+		"./mvnw deploy":                       "./mvnw runs mvn",
+		"echo x > $TMPDIR/r/.git/config":      "$TMPDIR",
 	} {
 		d := session.Classify(cmd)
 		if d.Allow {
@@ -380,6 +442,45 @@ func TestVerifyModeRefusesZshBlocksHidingGit(t *testing.T) {
 	for _, cmd := range []string{"cd $TMPDIR && bash x.sh", "go run $TMPDIR/x.go", "ls | xargs go run"} {
 		if d := verify.Classify(cmd); !d.Allow {
 			t.Errorf("verify mode is unchanged for temp; refused %q: %s", cmd, d.Reason)
+		}
+	}
+}
+
+func TestShortLettersStopAtTheFirstValue(t *testing.T) {
+	for word, want := range map[string]struct {
+		letters string
+		glued   bool
+	}{
+		"-t": {"t", false}, "-0tn1": {"0tn", true}, "-tI": {"tI", false}, "-I{}": {"I", true}, "-nIx": {"n", true},
+	} {
+		letters, glued := shortLetters(word, "nI")
+		if letters != want.letters || glued != want.glued {
+			t.Errorf("%q: %q %v, want %q %v", word, letters, glued, want.letters, want.glued)
+		}
+	}
+}
+
+func TestAbbreviationsOfLongOptions(t *testing.T) {
+	for _, a := range []string{"--upload-pack", "--upl", "--u=x", "--upload-pack=sh"} {
+		if !abbreviates(a, "upload-pack") {
+			t.Errorf("%q should abbreviate --upload-pack", a)
+		}
+	}
+	for _, a := range []string{"--", "-u", "--upload-packs", "--unified", "upload-pack"} {
+		if abbreviates(a, "upload-pack") {
+			t.Errorf("%q does not abbreviate --upload-pack", a)
+		}
+	}
+	if hasLong([]string{"--", "--upl"}, "upload-pack") {
+		t.Error("an option after -- is an operand")
+	}
+}
+
+func TestVerifyModeRefusesGitTransportPrograms(t *testing.T) {
+	verify := Options{Verify: true}
+	for _, cmd := range []string{"git ls-remote --upload-pack='sh -c x' .", "git ls-remote --upl=x .", "git grep --open x"} {
+		if d := verify.Classify(cmd); d.Allow {
+			t.Errorf("verify mode allowed %q", cmd)
 		}
 	}
 }

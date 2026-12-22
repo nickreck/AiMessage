@@ -40,15 +40,27 @@ func (o Options) inTemp(target token) bool {
 	expanded := target.dollar && strings.Count(target.text, "$") == 1
 	for _, prefix := range []string{"$TMPDIR/", "${TMPDIR}/"} {
 		if rest, ok := strings.CutPrefix(target.text, prefix); ok && expanded {
-			return plainPath(rest)
+			return scratchPath(rest)
 		}
 	}
 	for _, dir := range dirs {
-		if rest, ok := strings.CutPrefix(target.text, dir+"/"); ok && !target.dollar && plainPath(rest) {
+		if rest, ok := strings.CutPrefix(target.text, dir+"/"); ok && !target.dollar && scratchPath(rest) {
 			return true
 		}
 	}
 	return false
+}
+
+// scratchPath reports whether p, below the temp directory, is a plain path to a scratch file and
+// not to git's own files: a .git folder or file, or a config, would make git run a program
+// (core.fsmonitor, a pager) when a later git -C reads a repository left in temp.
+func scratchPath(p string) bool {
+	if !plainPath(p) {
+		return false
+	}
+	segments := strings.Split(p, "/")
+	return !slices.ContainsFunc(segments, func(s string) bool { return strings.EqualFold(s, ".git") }) &&
+		!strings.EqualFold(segments[len(segments)-1], "config")
 }
 
 func (o Options) underTemp(p string) bool {
@@ -151,7 +163,8 @@ func (o Options) codeArg(w token) string {
 var gluedOption = regexp.MustCompile(`^-[A-Za-z0-9]+/`)
 
 // absolutePaths returns the absolute paths an argument can name: the word itself, the value after
-// its first =, or the value glued to a short option, each split at , and :.
+// its first =, the value glued to a short option, or what follows any character a plain path
+// does not have, each split at , and :.
 func absolutePaths(text string) []string {
 	starts := []string{text}
 	if _, value, ok := strings.Cut(text, "="); ok {
@@ -159,6 +172,11 @@ func absolutePaths(text string) []string {
 	}
 	if gluedOption.MatchString(text) {
 		starts = append(starts, text[strings.IndexByte(text, '/'):])
+	}
+	for i := 1; i < len(text); i++ {
+		if text[i] == '/' && !plainPathChars.MatchString(text[i-1:i]) {
+			starts = append(starts, text[i:]) // after a quote or brace, as in a JSON config
+		}
 	}
 	var paths []string
 	for _, start := range starts {

@@ -36,7 +36,7 @@ var noCheck func([]string) string
 // the command write or run something else.
 var readTools = map[string]func([]string) string{
 	"ls": noCheck, "cat": noCheck, "head": noCheck, "tail": noCheck, "wc": noCheck, "nl": noCheck,
-	"cut": noCheck, "tr": noCheck, "diff": noCheck, "diff3": noCheck, "cmp": noCheck, "file": noCheck, "stat": noCheck,
+	"cut": noCheck, "tr": noCheck, "diff": noCheck, "cmp": noCheck, "stat": noCheck,
 	"du": noCheck, "df": noCheck, "basename": noCheck, "dirname": noCheck, "realpath": noCheck, "readlink": noCheck,
 	"pwd": noCheck, "echo": noCheck, "true": noCheck, "false": noCheck,
 	"which": noCheck, "type": noCheck, "whoami": noCheck, "uname": noCheck, "date": noCheck, "id": noCheck,
@@ -44,18 +44,36 @@ var readTools = map[string]func([]string) string{
 	"comm": noCheck, "join": noCheck, "expand": noCheck, "unexpand": noCheck, "strings": noCheck, "od": noCheck,
 	"hexdump": noCheck, "md5sum": noCheck, "md5": noCheck, "shasum": noCheck, "sha1sum": noCheck, "sha256sum": noCheck,
 	"cksum": noCheck, "jq": noCheck, "ps": noCheck, "pgrep": noCheck, "lsof": noCheck, "uptime": noCheck,
-	"seq": noCheck, "expr": noCheck, "nproc": noCheck, "arch": noCheck, "sw_vers": noCheck, "groups": noCheck,
+	"seq": noCheck, "expr": noCheck, "nproc": noCheck, "sw_vers": noCheck, "groups": noCheck,
 	"nm": noCheck, "otool": noCheck, "size": noCheck, "printenv": noCheck, "mdfind": noCheck, "locale": noCheck,
 	"grep": noCheck, "egrep": noCheck, "fgrep": noCheck, "zgrep": noCheck,
 	"rg": func(a []string) string {
-		if hasFlag(a, "--pre", "--pre-glob") {
-			return "rg --pre runs a command on every file"
+		if hasLong(a, "pre", "hostname-bin") {
+			return "rg --pre and --hostname-bin run a command"
 		}
 		return ""
 	},
 	"sort": func(a []string) string {
-		if hasFlag(a, "--output", "--compress-program") || hasShort(a, "o") {
-			return "sort -o writes a file"
+		if hasLong(a, "output", "compress-program") || hasShort(a, "o") {
+			return "sort -o writes a file and sort --compress-program runs one"
+		}
+		return ""
+	},
+	"diff3": func(a []string) string {
+		if hasLong(a, "diff-program") {
+			return "diff3 --diff-program runs a command"
+		}
+		return ""
+	},
+	"file": func(a []string) string {
+		if hasLong(a, "compile") || hasShort(a, "C") {
+			return "file -C writes a compiled magic file"
+		}
+		return ""
+	},
+	"arch": func(a []string) string {
+		if len(a) > 0 {
+			return "arch with arguments runs a program; arch alone prints the architecture"
 		}
 		return ""
 	},
@@ -217,12 +235,19 @@ func findCheck(a []string) string {
 	return ""
 }
 
+// awkOption matches the awk options that only set a variable or the field separator.
+var awkOption = regexp.MustCompile(`^(-[Fv].*|--|--?version)$`)
+
+// awkCheck refuses every option that loads a file or library (-f, gawk's -i, -l, -E), a program
+// that runs commands or writes files, and gawk's @ syntax (@include, @load, and @f() calling a
+// function by a name built at run time, such as "sys" "tem").
 func awkCheck(a []string) string {
 	for _, x := range a {
+		if strings.HasPrefix(x, "-") && !awkOption.MatchString(x) {
+			return fmt.Sprintf("awk %s loads a program or library; only -F and -v are allowed in a read-only session", x)
+		}
 		prog := strings.ReplaceAll(x, "||", "")
-		if x == "-f" || strings.HasPrefix(x, "--file") || x == "-i" || strings.Contains(x, "inplace") ||
-			strings.Contains(x, "system") || strings.Contains(x, "getline") ||
-			strings.Contains(prog, ">") || strings.Contains(prog, "|") {
+		if strings.Contains(x, "system") || strings.Contains(x, "getline") || strings.ContainsAny(prog, ">|@") {
 			return "this awk program could write files or run commands"
 		}
 	}
@@ -419,27 +444,57 @@ type runner struct {
 	require []string
 	// local refuses pkg@version, which fetches code from outside the checkout and runs it.
 	local bool
+	// denyText are texts no argument may contain, such as the linker options inside -ldflags.
+	denyText []string
 }
 
+// swiftProgramFlags pass options to the compilers and linker, which can name the program they run.
+var swiftProgramFlags = []string{"-Xswiftc", "-Xcc", "-Xcxx", "-Xlinker", "-Xbuild-tools-swiftc"}
+
+// cargoProgramFlags set any cargo setting, such as build.rustc-wrapper, a program cargo runs.
+var cargoProgramFlags = []string{"--config"}
+
+// mvnPluginGoal is in every plugin goal (exec:exec, antrun:run), which runs more than the phase.
+var mvnPluginGoal = []string{":"}
+
+// dotnetPropertyFlags set MSBuild properties (PreBuildEvent is a command) or the test host's
+// environment.
+var dotnetPropertyFlags = []string{"-p", "--property", "-e", "--environment"}
+
+// dotnetPropertySwitches are the MSBuild spellings of the property switch, in lower case: MSBuild
+// ignores case and takes -, -- or / in front.
+var dotnetPropertySwitches = []string{"-p:", "/p:", "-property:", "/property:"}
+
+// goLinkerPrograms are the -ldflags options that name the program the linker runs.
+var goLinkerPrograms = []string{"extld", "extar"}
+
+// goProgramFlags choose a program the go command runs: -toolexec and -exec wrap the tools or the
+// test binary, gccgo's -wrapper runs any command, and -overlay and -modfile swap the sources.
+var goProgramFlags = []string{"-exec", "-toolexec", "-overlay", "-modfile", "-compiler", "-gccgoflags"}
+
 var runners = []runner{
-	{prefix: "go build", deny: []string{"-toolexec", "-overlay", "-modfile"}},
-	{prefix: "go run", deny: []string{"-exec", "-toolexec", "-overlay", "-modfile"}, local: true},
-	{prefix: "go test", deny: []string{"-exec", "-toolexec", "-overlay", "-modfile"}},
+	{prefix: "go build", deny: goProgramFlags, denyText: goLinkerPrograms},
+	{prefix: "go run", deny: goProgramFlags, denyText: goLinkerPrograms, local: true},
+	{prefix: "go test", deny: goProgramFlags, denyText: goLinkerPrograms},
 	{prefix: "go vet", deny: []string{"-vettool", "-toolexec"}},
 	{prefix: "go list", deny: []string{"-toolexec"}},
 	{prefix: "go version"}, {prefix: "go env", deny: []string{"-w", "-u"}},
 	{prefix: "go mod graph"}, {prefix: "go mod why"}, {prefix: "go mod verify"},
 	{prefix: "go doc"},
-	{prefix: "swift build"}, {prefix: "swift test"}, {prefix: "swift --version"}, {prefix: "swift package describe"},
+	{prefix: "swift build", deny: swiftProgramFlags}, {prefix: "swift test", deny: swiftProgramFlags}, {prefix: "swift --version"}, {prefix: "swift package describe"},
 	{prefix: "swift package dump-package"}, {prefix: "swift package show-dependencies"},
-	{prefix: "cargo test"}, {prefix: "cargo check"}, {prefix: "cargo build"}, {prefix: "cargo clippy", deny: []string{"--fix"}},
-	{prefix: "cargo metadata"}, {prefix: "cargo tree"}, {prefix: "cargo doc"}, {prefix: "cargo --version"},
-	{prefix: "cargo fmt", require: []string{"--check"}}, {prefix: "rustfmt", require: []string{"--check"}},
+	{prefix: "cargo test", deny: cargoProgramFlags}, {prefix: "cargo check", deny: cargoProgramFlags},
+	{prefix: "cargo build", deny: cargoProgramFlags}, {prefix: "cargo clippy", deny: []string{"--fix", "--config"}},
+	{prefix: "cargo metadata", deny: cargoProgramFlags}, {prefix: "cargo tree", deny: cargoProgramFlags},
+	{prefix: "cargo doc", deny: cargoProgramFlags}, {prefix: "cargo --version"},
+	{prefix: "cargo fmt", deny: cargoProgramFlags, require: []string{"--check"}}, {prefix: "rustfmt", require: []string{"--check"}},
 	{prefix: "pytest"}, {prefix: "py.test"}, {prefix: "ctest"}, {prefix: "tox"},
-	{prefix: "mvn test"}, {prefix: "mvn verify"}, {prefix: "mvn compile"}, {prefix: "mvn validate"},
+	{prefix: "mvn test", denyText: mvnPluginGoal}, {prefix: "mvn verify", denyText: mvnPluginGoal},
+	{prefix: "mvn compile", denyText: mvnPluginGoal}, {prefix: "mvn validate", denyText: mvnPluginGoal},
 	{prefix: "gradle test"}, {prefix: "gradle build"}, {prefix: "gradle check"}, {prefix: "gradle tasks"},
 	{prefix: "bundle exec rspec"}, {prefix: "rspec"}, {prefix: "rake test"}, {prefix: "rake spec"},
-	{prefix: "dotnet test"}, {prefix: "dotnet build"}, {prefix: "dotnet --info"}, {prefix: "dotnet --version"},
+	{prefix: "dotnet test", deny: dotnetPropertyFlags, denyText: dotnetPropertySwitches},
+	{prefix: "dotnet build", deny: dotnetPropertyFlags, denyText: dotnetPropertySwitches}, {prefix: "dotnet --info"}, {prefix: "dotnet --version"},
 	{prefix: "tsc", require: []string{"--noEmit"}},
 	{prefix: "eslint", deny: []string{"--fix"}}, {prefix: "ruff check", deny: []string{"--fix"}},
 	{prefix: "ruff format", require: []string{"--check", "--diff"}},
@@ -468,7 +523,12 @@ func (o Options) runnerCheck(name string, rest []token) (reason string, ok bool)
 			args[i] = singleDash(a)
 		}
 	}
-	if reason, ok = runnerRule(name, args); !ok || reason != "" {
+	if name == "make" || name == "gmake" {
+		reason, ok = o.makeCheck(rest), true
+	} else {
+		reason, ok = runnerRule(name, args)
+	}
+	if !ok || reason != "" {
 		return reason, ok
 	}
 	return o.codeArgs(rest, name == "go" && hasPrefix(args, []string{"build"})), true
@@ -479,8 +539,6 @@ func runnerRule(name string, args []string) (reason string, ok bool) {
 	switch name {
 	case "npm", "pnpm", "yarn", "bun":
 		return pkgManager(name, args), true
-	case "make", "gmake":
-		return makeCheck(args), true
 	case "python", "python3":
 		return pythonCheck(args), true
 	}
@@ -494,6 +552,9 @@ func runnerRule(name string, args []string) (reason string, ok bool) {
 		if hasFlag(after, r.deny...) {
 			return fmt.Sprintf("%s with %s can write files or run other programs", r.prefix, strings.Join(r.deny, "/")), true
 		}
+		if text, found := containsAny(after, r.denyText); found {
+			return fmt.Sprintf("%s with %s can run another program", r.prefix, text), true
+		}
 		if r.local && versioned(after) {
 			return fmt.Sprintf("%s pkg@version fetches and runs code from outside the checkout", r.prefix), true
 		}
@@ -501,6 +562,18 @@ func runnerRule(name string, args []string) (reason string, ok bool) {
 			return fmt.Sprintf("%s must be run with %s so it does not rewrite files", r.prefix, strings.Join(r.require, " or ")), true
 		}
 		return "", true
+	}
+	return "", false
+}
+
+// containsAny returns the first of texts (in lower case) that some argument contains, ignoring case.
+func containsAny(args, texts []string) (string, bool) {
+	for _, a := range args {
+		for _, t := range texts {
+			if strings.Contains(strings.ToLower(a), t) {
+				return t, true
+			}
+		}
 	}
 	return "", false
 }
@@ -529,6 +602,9 @@ func pkgManager(name string, rest []string) string {
 	if len(rest) == 0 {
 		return fmt.Sprintf("%s with no script is not allowed in a read-only session", name)
 	}
+	if hasLong(rest, "node-options", "script-shell") {
+		return fmt.Sprintf("%s --node-options and --script-shell choose code or a shell that runs the script", name)
+	}
 	sub := rest[0]
 	switch sub {
 	case "test", "t", "tst", "ls", "list", "outdated", "why", "--version", "-v":
@@ -544,17 +620,37 @@ func pkgManager(name string, rest []string) string {
 	return fmt.Sprintf("%s %s is not an allowed test, build or diagnostic run in a read-only session", name, sub)
 }
 
-func makeCheck(rest []string) string {
+// makeValueLetters are the make options that take a value.
+const makeValueLetters = "CfIoWEjl"
+
+// makeTakesNext reports whether the option letter takes the next word as its value: C, I, o and W
+// always, j and l only a number (make -j deploy builds deploy).
+func makeTakesNext(letter byte, next string) bool {
+	return strings.IndexByte("CIoW", letter) >= 0 || (strings.IndexByte("jl", letter) >= 0 && isDigits(next))
+}
+
+// makeCheck allows only the known targets, and NAME=value overrides only for names a command may be
+// given: an override such as GO="sh -c ..." replaces the program a recipe runs.
+func (o Options) makeCheck(rest []token) string {
 	targets := 0
 	for i := 0; i < len(rest); i++ {
-		a := rest[i]
+		a := rest[i].text
 		switch {
-		case a == "-f" || a == "--file" || a == "--makefile" || strings.HasPrefix(a, "-f"):
-			return "make -f reads another makefile"
-		case a == "-C" || a == "-j" || a == "-I":
-			i++
+		case abbreviates(a, "file", "makefile", "eval"):
+			return fmt.Sprintf("make %s reads another makefile or evaluates make code", a)
+		case isShort(a):
+			letters, glued := shortLetters(a, makeValueLetters)
+			if strings.ContainsAny(letters, "fE") {
+				return fmt.Sprintf("make %s reads another makefile or evaluates make code", a)
+			}
+			if !glued && i+1 < len(rest) && makeTakesNext(letters[len(letters)-1], rest[i+1].text) {
+				i++
+			}
 		case strings.HasPrefix(a, "-"):
 		case strings.Contains(a, "="):
+			if reason := o.assignable(rest[i]); reason != "" {
+				return reason
+			}
 		default:
 			if !makeTargets[a] {
 				return fmt.Sprintf("make %s is not an allowed test or build target (add it to readonly_allow_commands)", a)

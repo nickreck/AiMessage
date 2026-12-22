@@ -326,6 +326,9 @@ func (o Options) strictCommand(name string, rest []token, depth int) string {
 		if !repoPath(token{text: name}) {
 			return "a script may only be run from inside the repository, by a relative path without .."
 		}
+		if tool, ok := toolWrappers[path.Base(name)]; ok {
+			return o.wrappedTool(name, tool, rest)
+		}
 		return o.codeArgs(rest, false)
 	}
 	if reason, ok := deniedWriters[name]; ok {
@@ -341,6 +344,17 @@ func (o Options) strictCommand(name string, rest []token, depth int) string {
 		return reason
 	}
 	return fmt.Sprintf("%q is not a recognised read-only, test, build or diagnostic command (the owner can allow it with the readonly_allow_commands setting)", name)
+}
+
+// toolWrappers are the repository scripts that run a build tool (./mvnw runs mvn), judged as that
+// tool.
+var toolWrappers = map[string]string{"mvnw": "mvn"}
+
+func (o Options) wrappedTool(name, tool string, rest []token) string {
+	if reason, ok := o.runnerCheck(tool, rest); ok {
+		return reason
+	}
+	return fmt.Sprintf("%s runs %s, and this is not an allowed %s test, build or diagnostic run", name, tool, tool)
 }
 
 func (o Options) extraRunner(args []string) bool {
@@ -427,35 +441,56 @@ func (o Options) export(rest []token) string {
 	return ""
 }
 
-// xargsValueFlags are the xargs options that take a value in the next word.
-var xargsValueFlags = []string{"-n", "-P", "-I", "-L", "-d", "-E", "-s", "-J"}
+// xargsValueLetters are the xargs options that take a value, glued to them or in the next word.
+const xargsValueLetters = "nPILdEsJRS"
+
+// xargsReplaceLetters put each input line in place of a word of the command instead of after its
+// last word; -i is GNU's, with an optional glued value.
+const xargsReplaceLetters = "IJRi"
 
 func (o Options) xargs(rest []token, depth int) string {
-	for len(rest) > 0 && strings.HasPrefix(rest[0].text, "-") {
-		if contains(xargsValueFlags, rest[0].text) && len(rest) >= 2 {
-			rest = rest[2:]
-			continue
-		}
-		rest = rest[1:]
-	}
-	if len(rest) == 0 {
+	cmd, replace := xargsCommand(rest)
+	if len(cmd) == 0 {
 		return "xargs without a command runs echo; name the command"
 	}
-	if !o.Verify && !xargsMayRun(rest) {
-		return "xargs may only run plain readers (cat, grep, wc, or git log ... --) in a read-only session; run tests, builds and scripts directly"
+	if !o.Verify && !xargsMayRun(cmd, replace) {
+		return "xargs may only run plain readers (cat, grep, wc) or, without -I or -J, git log ... -- in a read-only session; run tests, builds and scripts directly"
 	}
-	return o.command(rest, depth+1)
+	return o.command(cmd, depth+1)
+}
+
+// xargsCommand returns the command xargs runs, after its options, and whether an option puts the
+// input lines in place of a word of it.
+func xargsCommand(rest []token) (cmd []token, replace bool) {
+	for len(rest) > 0 && (isShort(rest[0].text) || strings.HasPrefix(rest[0].text, "--")) {
+		a := rest[0].text
+		rest = rest[1:]
+		switch {
+		case a == "--":
+			return rest, replace
+		case strings.HasPrefix(a, "--"):
+			replace = replace || abbreviates(a, "replace")
+		default:
+			letters, glued := shortLetters(a, xargsValueLetters+"i")
+			replace = replace || strings.ContainsAny(letters, xargsReplaceLetters)
+			if last := letters[len(letters)-1:]; !glued && strings.Contains(xargsValueLetters, last) && len(rest) > 0 {
+				rest = rest[1:]
+			}
+		}
+	}
+	return rest, replace
 }
 
 // xargsMayRun reports whether xargs may hand its input to the command in rest: only a tool that
-// reads with any arguments, or a read-only git subcommand ending in -- so the input stays paths.
-func xargsMayRun(rest []token) bool {
+// reads with any arguments, or a read-only git subcommand ending in -- with the input appended
+// after it, so the input stays paths.
+func xargsMayRun(rest []token, replace bool) bool {
 	name := programName(rest[0].text)
 	if check, ok := readTools[name]; ok {
 		return check == nil
 	}
 	args := texts(rest[1:])
-	return name == "git" && len(args) >= 2 && gitReadOnly[args[0]] && args[len(args)-1] == "--"
+	return !replace && name == "git" && len(args) >= 2 && gitReadOnly[args[0]] && args[len(args)-1] == "--"
 }
 
 // shellLongFlags are the long shell options a script may be run with.
@@ -552,11 +587,54 @@ func hasShort(args []string, letters string) bool {
 		if a == "--" {
 			return false
 		}
-		if len(a) > 1 && a[0] == '-' && a[1] != '-' && strings.ContainsAny(a[1:], letters) {
+		if isShort(a) && strings.ContainsAny(a[1:], letters) {
 			return true
 		}
 	}
 	return false
+}
+
+// hasLong reports whether any argument before a "--" is one of the long options names, in any
+// abbreviation, as getopt_long and git accept them.
+func hasLong(args []string, names ...string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		if abbreviates(a, names...) {
+			return true
+		}
+	}
+	return false
+}
+
+// abbreviates reports whether a is --NAME or --NAME=value for one of options or any prefix of it:
+// git and getopt_long expand even --o to --output.
+func abbreviates(a string, options ...string) bool {
+	name, _, _ := strings.Cut(strings.TrimPrefix(a, "--"), "=")
+	if !strings.HasPrefix(a, "--") || name == "" {
+		return false
+	}
+	for _, opt := range options {
+		if strings.HasPrefix(opt, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func isShort(a string) bool { return len(a) > 1 && a[0] == '-' && a[1] != '-' }
+
+// shortLetters returns the option letters of a short-option cluster such as -tn1: each letter up to
+// and including the first one in valued, whose value is the rest of the word. glued reports whether
+// that value is there; when it is not, the value is the next word.
+func shortLetters(a, valued string) (letters string, glued bool) {
+	for i := 1; i < len(a); i++ {
+		if strings.IndexByte(valued, a[i]) >= 0 {
+			return a[1 : i+1], i+1 < len(a)
+		}
+	}
+	return a[1:], false
 }
 
 // positionals counts the arguments that are not options.
