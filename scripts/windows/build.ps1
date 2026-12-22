@@ -16,7 +16,9 @@
 #>
 param([switch]$SkipTests, [switch]$SkipApp)
 
-$ErrorActionPreference = 'Stop'
+# Not 'Stop': Windows PowerShell 5.1 would stop at the first line go or npm writes to stderr ("go: downloading
+# ...", npm warnings) even when they succeed. Each step checks its exit code instead.
+$ErrorActionPreference = 'Continue'
 $repo = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 Set-Location $repo
 
@@ -47,6 +49,10 @@ $env:Path = "$env:Path;$dest"
 if (-not $SkipApp) {
     if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
         throw 'Node.js is not on PATH. Run scripts\windows\install-deps.ps1, open a new PowerShell window, or use -SkipApp.'
+    }
+    $nv = ((node --version) -replace '^v', '').Split('.') | ForEach-Object { [int]$_ }
+    if (-not (($nv[0] -ge 24) -or ($nv[0] -eq 22 -and $nv[1] -ge 22))) {
+        throw "The desktop app needs Node.js 22.22 or later; this is $(node --version). Run scripts\windows\install-deps.ps1, or use -SkipApp."
     }
     Write-Host 'Building the desktop app UI ...' -ForegroundColor Cyan
     Push-Location apps\windows\frontend

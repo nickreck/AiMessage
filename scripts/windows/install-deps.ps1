@@ -14,7 +14,9 @@
 #>
 param([switch]$WithPython)
 
-$ErrorActionPreference = 'Stop'
+# Not 'Stop': Windows PowerShell 5.1 turns anything a program writes to stderr into a terminating error
+# under 'Stop', even when the program succeeded. Every step below checks its own result instead.
+$ErrorActionPreference = 'Continue'
 
 function Refresh-Path {
     $machine = [Environment]::GetEnvironmentVariable('Path', 'Machine')
@@ -66,7 +68,25 @@ if (-not (Have 'claude')) {
     Refresh-Path
 }
 
-if (-not (Have 'node')) { Winget-Install 'OpenJS.NodeJS.LTS' 'Node.js LTS' }
+# The desktop app's UI tools need Node.js 22.22 or later (24 or 26 are fine).
+function Node-OK {
+    if (-not (Have 'node')) { return $false }
+    $v = (node --version) -replace '^v', ''
+    $p = $v.Split('.') | ForEach-Object { [int]$_ }
+    return ($p[0] -ge 24) -or ($p[0] -eq 22 -and $p[1] -ge 22)
+}
+if (-not (Node-OK)) {
+    if (Have 'node') {
+        Write-Host "Node.js $(node --version) is too old for the desktop app; installing the current LTS." -ForegroundColor Yellow
+        winget upgrade --id OpenJS.NodeJS.LTS --exact --source winget --accept-package-agreements --accept-source-agreements --silent
+        Refresh-Path
+    }
+    if (-not (Node-OK)) { Winget-Install 'OpenJS.NodeJS.LTS' 'Node.js LTS' }
+    if (-not (Node-OK)) {
+        $now = if (Have 'node') { node --version } else { 'none' }
+        throw "Node.js is still $now. Install the LTS version from https://nodejs.org (it replaces the old one), open a new PowerShell window and run this again."
+    }
+}
 
 # The desktop app draws its window with WebView2, which Windows 11 has built in. Some Windows 10 PCs do not.
 $wv = @('HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}',
@@ -83,7 +103,7 @@ Write-Host ''
 Write-Host 'Installed:' -ForegroundColor Green
 foreach ($c in @(@('git', '--version'), @('go', 'version'), @('gh', '--version'), @('claude', '--version'), @('node', '--version'))) {
     if (Have $c[0]) {
-        $line = (& $c[0] $c[1] 2>&1 | Select-Object -First 1)
+        $line = (& $c[0] $c[1] 2>&1 | Select-Object -First 1 | ForEach-Object { "$_" })
         Write-Host ("  {0,-7} {1}" -f $c[0], $line)
     } else {
         Write-Host ("  {0,-7} NOT FOUND - open a new PowerShell window and run this again" -f $c[0]) -ForegroundColor Red
@@ -91,7 +111,7 @@ foreach ($c in @(@('git', '--version'), @('go', 'version'), @('gh', '--version')
 }
 
 if (Have 'gh') {
-    gh auth status *> $null
+    gh auth status 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) {
         Write-Host ''
         Write-Host 'GitHub CLI is not signed in. Run:  gh auth login' -ForegroundColor Yellow
