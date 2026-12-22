@@ -115,6 +115,7 @@ public struct HomeFilters: Equatable, Sendable {
 /// What Home lists: the items the search and filters let through, in the Mac's groups (Needs me,
 /// then one per repo, then Earlier) cut to a page each, and how many each filter choice would list.
 public struct HomeList {
+    /// The groups to show, top to bottom, each cut to the pages asked for.
     public let layout: NavLayout
     /// How many each Show choice lists, with the other filters as they are.
     public let stateCounts: [NavStateFilter: Int]

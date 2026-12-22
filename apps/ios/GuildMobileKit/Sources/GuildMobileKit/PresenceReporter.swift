@@ -66,10 +66,16 @@ final class PresenceReporter {
     /// The person typed or sent something on the page on screen.
     func noteActivity() { lastActivity = now() }
 
-    /// Lets go for good, putting nothing more.
+    /// Lets go for good: the item on screen is put away once, and nothing more is put.
     func stop() {
+        guard !stopped else { return }
         stopped = true
-        run?.cancel()
+        let previous = run
+        previous?.cancel()
+        run = Task { [self] in
+            await previous?.value
+            await clear(unless: nil)
+        }
     }
 
     private func restart() {
@@ -84,26 +90,32 @@ final class PresenceReporter {
     }
 
     private func report(_ next: Target?) async {
-        if let left = reported, left != next?.repo {
-            reported = nil
-            // Lost, the old item still goes: the cloud lets presence expire unless it is put again.
-            _ = try? await put(left, [])
-        }
+        await clear(unless: next?.repo)
         guard let next, !refused.contains(next.repo) else { return }
         while !Task.isCancelled, !stopped {
             let item = CloudPresenceItem(kind: next.kind, id: next.id, active: isActive)
+            // Set before the put: one whose answer was lost may still have reached the cloud.
+            reported = next.repo
             do {
                 let viewers = try await put(next.repo, [item])
-                reported = next.repo
                 onHeard(next.repo, viewers)
             } catch CloudError.tooManyDevices {
                 refused.insert(next.repo)
+                reported = nil
                 return
             } catch {
                 // A lost put is made good by the next one.
             }
             do { try await wait(Self.interval) } catch { return }
         }
+    }
+
+    /// Puts nothing in the repo last reported, unless it is kept, the repo the next put names.
+    private func clear(unless kept: CloudRepo?) async {
+        guard let left = reported, left != kept else { return }
+        reported = nil
+        // Lost, the old item still goes: the cloud lets presence expire unless it is put again.
+        _ = try? await put(left, [])
     }
 
     private var isActive: Bool {

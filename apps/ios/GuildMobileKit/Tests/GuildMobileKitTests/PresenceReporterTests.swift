@@ -156,15 +156,42 @@ final class PresenceReporterTests: XCTestCase {
         XCTAssertEqual(lastItems?.map(\.id), ["w1"])
     }
 
-    func testAStoppedReporterPutsNothingMore() async {
+    func testAPutWhoseAnswerWasLostIsStillClearedOnLeaving() async {
+        let reporter = reporter()
+        puts.failing = true
+        reporter.show(shopWork)
+        await eventually("waiting after the failure") { ticker.held == 1 }
+        puts.failing = false
+        reporter.show(nil)
+        await eventually("cleared") { puts.made.count == 1 }
+        XCTAssertEqual(puts.made.first?.repo, Samples.shop, "the lost put may have reached the cloud")
+        XCTAssertEqual(lastItems, [])
+    }
+
+    func testAStoppedReporterPutsTheItemAwayThenNothingMore() async {
         let reporter = reporter()
         reporter.show(shopWork)
         await eventually("the first put") { ticker.held == 1 }
         reporter.stop()
-        await eventually("the wait ends") { ticker.held == 0 }
+        await eventually("put away") { puts.made.count == 2 }
+        XCTAssertEqual(puts.made.last?.repo, Samples.shop)
+        XCTAssertEqual(lastItems, [], "signing out with a page open clears the face")
+        XCTAssertEqual(ticker.held, 0)
         reporter.show(docsErrand)
         reporter.setForeground(false)
+        reporter.stop()
         ticker.tick()
-        XCTAssertEqual(puts.made.count, 1)
+        XCTAssertEqual(puts.made.count, 2)
+    }
+
+    func testStoppingWithNothingOnScreenPutsNothing() async {
+        let reporter = reporter()
+        reporter.show(shopWork)
+        await eventually("the first put") { ticker.held == 1 }
+        reporter.show(nil)
+        await eventually("cleared") { puts.made.count == 2 }
+        reporter.stop()
+        ticker.tick()
+        XCTAssertEqual(puts.made.count, 2)
     }
 }

@@ -314,7 +314,8 @@ private struct HomeFilterBar: View {
     }
 }
 
-/// A toolbar page later screens fill in; Settings already holds the repos and signing out.
+/// A toolbar page: To-dos and Search are placeholders later screens replace; Settings holds the
+/// repos and signing out.
 private struct ToolPageView: View {
     let page: ToolPage
     let app: GuildApp
