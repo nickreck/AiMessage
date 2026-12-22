@@ -115,12 +115,12 @@ type Manager struct {
 	live    map[string]*live
 	retired map[*chat.Chat]bool // chats a relaunch ended on purpose
 	chatSeq atomic.Uint64       // numbers the chats launched, for live.chatID
-	// relaunching holds the sessions a relaunch is replacing right now. Between the old process
-	// ending and the new one registering a session has no live entry, and without this the work
-	// orchestrator reads it as dead and starts a second, fresh copy on top.
+	// relaunching holds the sessions a launch (Create or a relaunch) is starting right now. Between
+	// the old process ending and the new one registering a session has no live entry, and without
+	// this the work orchestrator reads it as dead and starts a second, fresh copy on top.
 	relaunching map[string]bool
-	// earlyRefusals holds a refused message whose session was not registered yet (the first one of
-	// a new chat), for Create to act on once it is.
+	// earlyRefusals holds a message refused while its session's launch was still in progress, for
+	// the launch to act on once the session is registered. endLaunch always clears it.
 	earlyRefusals map[string]promptError
 	terms         map[string]*term
 	viewing       map[string]time.Time
@@ -248,8 +248,8 @@ func New(st *store.Store, bus *events.Bus, exe string) *Manager {
 		store: st, bus: bus, exe: exe,
 		live: map[string]*live{}, terms: map[string]*term{},
 		viewing: map[string]time.Time{}, viewingWork: map[string]time.Time{}, typed: map[string]time.Time{},
-		earlyRefusals: map[string]promptError{},
-		now:           time.Now,
+		relaunching: map[string]bool{}, earlyRefusals: map[string]promptError{},
+		now: time.Now,
 	}
 }
 
@@ -520,6 +520,11 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	if sess.Policy == PolicyReadOnly {
 		m.recordBaseline(sess.ID, dir)
 	}
+	if err := m.beginLaunch(sess.ID); err != nil {
+		cleanup()
+		return Row{}, err
+	}
+	defer m.endLaunch(sess.ID)
 	proc, err := m.launchWith(cfg, &sess, dir, req.Rules, modeFor(req.Resume), req.Files)
 	if err != nil {
 		cleanup()
@@ -527,7 +532,6 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	}
 	if err := m.store.SaveSession(sess); err != nil {
 		_ = proc.Kill()
-		m.takeEarlyRefusal(sess.ID)
 		cleanup()
 		return Row{}, err
 	}
@@ -535,9 +539,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	m.live[sess.ID] = m.liveFor(sess, proc, sm)
 	m.mu.Unlock()
 	m.noteAgentSession(sess.ID)
-	if early, ok := m.takeEarlyRefusal(sess.ID); ok {
-		go m.onPromptError(sess.ID, early.errText, early.prompt)
-	}
+	m.actOnEarlyRefusal(sess.ID)
 	m.event(sess.ID, "created", "", sess.Status, sess.Tool+" "+sess.Model)
 	go m.watchExit(sess.ID, proc)
 	row := Row{Session: sess, Actions: actionsFor(sess)}
@@ -624,7 +626,7 @@ func (m *Manager) launchWith(cfg config.Config, sess *store.Session, dir, rules 
 		return nil, err
 	}
 	prompt := sess.Prompt
-	if resume || mode == keepThread {
+	if resume {
 		prompt = ""
 	}
 	var prof agents.Profile
@@ -665,7 +667,7 @@ func (m *Manager) launchWith(cfg config.Config, sess *store.Session, dir, rules 
 	)
 	env = append(env, launch.Env...)
 	if sess.Mode == ModeChat {
-		return m.launchChat(*sess, launch, dir, env, resume, resume || mode == keepThread, atts)
+		return m.launchChat(*sess, launch, dir, env, mode, resume, atts)
 	}
 	argv, err := agents.Command(sess.Tool, launch)
 	if err != nil {
@@ -676,9 +678,10 @@ func (m *Manager) launchWith(cfg config.Config, sess *store.Session, dir, rules 
 
 // launchChat starts the agent as a conversation. Its first prompt goes in as a
 // message, not a command-line argument, and the thread is kept on disk so it
-// is still there after a restart. A kept thread (keep) stays on screen even when the agent
-// starts a new conversation.
-func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, env []string, resume, keep bool, atts []chat.Attachment) (runner, error) {
+// is still there after a restart. resume says whether the agent's conversation is picked up again;
+// the thread is kept then, and in keepThread mode.
+func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, env []string, mode launchMode, resume bool, atts []chat.Attachment) (runner, error) {
+	keep := resume || mode == keepThread
 	prompt := l.Prompt
 	argv, err := agents.ChatCommand(sess.Tool, l)
 	if err != nil {

@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/status"
 	"github.com/nickreck/guild/internal/store"
 )
 
@@ -64,11 +66,13 @@ func (m *Manager) onPromptError(id, errText, prompt string) {
 		return
 	}
 	m.mu.Lock()
-	lv := m.live[id]
-	if lv == nil && !m.relaunching[id] {
+	if m.relaunching[id] {
 		m.earlyRefusals[id] = promptError{errText: errText, prompt: prompt}
+		m.mu.Unlock()
+		return
 	}
-	if lv == nil || lv.chat == nil || lv.rec.Tool != agents.Grok || lv.rec.AgentCLI == agents.CursorBin || m.relaunching[id] {
+	lv := m.live[id]
+	if lv == nil || lv.chat == nil || lv.rec.Tool != agents.Grok || lv.rec.AgentCLI == agents.CursorBin {
 		m.mu.Unlock()
 		return
 	}
@@ -82,8 +86,12 @@ func (m *Manager) onPromptError(id, errText, prompt string) {
 	rec.ProviderSession = ""
 	rec.Activity = m.grokFallbackNote()
 	row, err := m.relaunchAs(rec, "", keepThread)
+	if errors.Is(err, errLaunchInProgress) {
+		slog.Warn("the session is being relaunched already, so it stays where that puts it", "session", id)
+		return
+	}
 	if err != nil {
-		slog.Warn("could not move the session to Cursor Agent", "session", id, "err", err)
+		m.handoverFailed(rec, err)
 		return
 	}
 	m.announceGrokFallback(row.Session, errText)
@@ -100,13 +108,52 @@ func (m *Manager) onPromptError(id, errText, prompt string) {
 // promptError is a message the agent refused, and the reason it gave.
 type promptError struct{ errText, prompt string }
 
-// takeEarlyRefusal removes and returns the refusal that came before session id was registered.
-func (m *Manager) takeEarlyRefusal(id string) (promptError, bool) {
+// errLaunchInProgress is returned for a session that a launch is starting already.
+var errLaunchInProgress = errors.New("already being relaunched")
+
+// beginLaunch marks session id as being launched, so a refusal on it meanwhile is held.
+func (m *Manager) beginLaunch(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.relaunching[id] {
+		return fmt.Errorf("session %s: %w", id, errLaunchInProgress)
+	}
+	m.relaunching[id] = true
+	return nil
+}
+
+// endLaunch clears session id's launch mark, and returns the refusal held while it was set.
+// Calling it again finds nothing.
+func (m *Manager) endLaunch(id string) (promptError, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.relaunching, id)
 	early, ok := m.earlyRefusals[id]
 	delete(m.earlyRefusals, id)
 	return early, ok
+}
+
+// actOnEarlyRefusal ends session id's launch once it is registered, and handles a message the
+// new agent refused before then.
+func (m *Manager) actOnEarlyRefusal(id string) {
+	if early, ok := m.endLaunch(id); ok {
+		go m.onPromptError(id, early.errText, early.prompt)
+	}
+}
+
+// handoverFailed records a session whose agent was ended for Cursor Agent to take over, but
+// Cursor Agent could not start: it says so instead of going quiet.
+func (m *Manager) handoverFailed(rec store.Session, err error) {
+	slog.Warn("could not move the session to Cursor Agent", "session", rec.ID, "err", err)
+	rec, _ = applyStored(rec, m.timeNow(), status.Event{Kind: status.LaunchFailed, Source: "grok_fallback"})
+	rec.Activity = "Grok Build isn't available for this account yet, and Cursor Agent could not be started: " + err.Error()
+	if serr := m.store.SaveSession(rec); serr != nil {
+		slog.Warn("could not save the session Cursor Agent failed to take over", "session", rec.ID, "err", serr)
+	}
+	m.publish(rec, false)
+	m.bus.Publish(events.Event{Type: "toast", Data: map[string]string{
+		"id": rec.ID, "name": rec.Name, "message": rec.Name + ": " + rec.Activity,
+	}})
 }
 
 // tryGrokFallback starts a Grok Build terminal session that just exited on the account's refusal
@@ -142,8 +189,12 @@ func (m *Manager) recordGrokRefusal() bool {
 
 // grokFallbackNote says what happened and when Grok Build is tried again, in local time.
 func (m *Manager) grokFallbackNote() string {
-	return "Grok Build isn't available for this account yet; continuing on Cursor Agent. Guild tries Grok Build again after " +
-		m.GrokAccess.RetryAt().Local().Format("Mon Jan 2 15:04") + "."
+	const note = "Grok Build isn't available for this account yet; continuing on Cursor Agent. "
+	at := m.GrokAccess.RetryAt()
+	if at.IsZero() {
+		return note + "Guild tries Grok Build again on the next launch."
+	}
+	return note + "Guild tries Grok Build again after " + at.Local().Format("Mon Jan 2 15:04") + "."
 }
 
 func (m *Manager) announceGrokFallback(rec store.Session, detail string) {

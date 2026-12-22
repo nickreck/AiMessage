@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -69,8 +70,17 @@ acp) ` + acpLoop + `;;
 esac
 `
 
-// grokEnv is a manager whose grok tool is a stub Grok Build and whose Cursor Agent is a stub too
-// (or, with sameCursor, the same program as Grok Build), with a fake clock for the refusal window.
+// cursorKind is the Cursor Agent a grokEnv installs.
+type cursorKind int
+
+const (
+	distinctCursor cursorKind = iota // a stub of its own
+	sameCursor                       // a symlink to the Grok Build stub, as on the owner's main Mac
+	brokenCursor                     // a file that cannot be run
+)
+
+// grokEnv is a manager whose grok tool is a stub Grok Build, with the Cursor Agent kind asks for
+// and a fake clock for the refusal window.
 type grokEnv struct {
 	m      *Manager
 	clk    *fakeClock
@@ -79,7 +89,7 @@ type grokEnv struct {
 	toasts <-chan events.Event
 }
 
-func newGrokEnv(t *testing.T, sameCursor bool) *grokEnv {
+func newGrokEnv(t *testing.T, kind cursorKind) *grokEnv {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("GUILD_HOME", home)
@@ -93,11 +103,16 @@ func newGrokEnv(t *testing.T, sameCursor bool) *grokEnv {
 		t.Fatal(err)
 	}
 	cursor := filepath.Join(bin, "cursor-agent")
-	if sameCursor {
-		if err := os.Symlink(grok, cursor); err != nil {
-			t.Fatal(err)
-		}
-	} else if err := os.WriteFile(cursor, []byte(cursorStub), 0o755); err != nil {
+	var err error
+	switch kind {
+	case sameCursor:
+		err = os.Symlink(grok, cursor)
+	case brokenCursor:
+		err = os.WriteFile(cursor, []byte(cursorStub), 0o644)
+	default:
+		err = os.WriteFile(cursor, []byte(cursorStub), 0o755)
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GUILD_GROK_BIN", grok)
@@ -238,7 +253,7 @@ func launches(log, prefix string) int {
 }
 
 func TestFreshChatWhileRefusedStartsOnCursorAgent(t *testing.T) {
-	e := newGrokEnv(t, false)
+	e := newGrokEnv(t, distinctCursor)
 	if err := e.access.RecordRefusal(); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +276,7 @@ func TestFreshChatWhileRefusedStartsOnCursorAgent(t *testing.T) {
 }
 
 func TestRefusedGrokBuildChatMovesToCursorAgent(t *testing.T) {
-	e := newGrokEnv(t, false)
+	e := newGrokEnv(t, distinctCursor)
 	e.refuse(t, "grok")
 	row := e.chat(t, "", "hello")
 	waitUntil(t, "Cursor Agent's answer", func() bool { return threadHas(e.m.Thread(row.ID), chat.RoleAssistant, "pong") })
@@ -303,7 +318,7 @@ func TestRefusedGrokBuildChatMovesToCursorAgent(t *testing.T) {
 }
 
 func TestHandoverGivesCursorAgentTheEarlierConversation(t *testing.T) {
-	e := newGrokEnv(t, false)
+	e := newGrokEnv(t, distinctCursor)
 	row := e.chat(t, "", "first question")
 	waitUntil(t, "Grok Build's answer", func() bool { return threadHas(e.m.Thread(row.ID), chat.RoleAssistant, "pong") })
 	e.refuse(t, "grok")
@@ -341,7 +356,7 @@ func countAssistant(thread []chat.Message, text string) int {
 }
 
 func TestCursorSessionResumesOnCursorAgentWhenNotRefused(t *testing.T) {
-	e := newGrokEnv(t, false)
+	e := newGrokEnv(t, distinctCursor)
 	rec := store.Session{ID: "s-cur", Name: "c", Tool: agents.Grok, Mode: ModeChat, AgentCLI: agents.CursorBin,
 		ProviderSession: "cursor-old", Status: StatusWaiting, StartedAt: time.Now(), StateAt: time.Now()}
 	if err := e.m.store.SaveSession(rec); err != nil {
@@ -365,7 +380,7 @@ func TestCursorSessionResumesOnCursorAgentWhenNotRefused(t *testing.T) {
 }
 
 func TestFreshChatADayAfterTheRefusalStartsOnGrokBuild(t *testing.T) {
-	e := newGrokEnv(t, false)
+	e := newGrokEnv(t, distinctCursor)
 	if err := e.access.RecordRefusal(); err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +399,7 @@ func TestFreshChatADayAfterTheRefusalStartsOnGrokBuild(t *testing.T) {
 }
 
 func TestCursorAgentRunsItsDefaultForAModelItDoesNotList(t *testing.T) {
-	e := newGrokEnv(t, false)
+	e := newGrokEnv(t, distinctCursor)
 	if err := e.access.RecordRefusal(); err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +417,7 @@ func TestCursorAgentRunsItsDefaultForAModelItDoesNotList(t *testing.T) {
 }
 
 func TestRefusalWithoutADistinctCursorAgentStaysOnGrokBuild(t *testing.T) {
-	e := newGrokEnv(t, true)
+	e := newGrokEnv(t, sameCursor)
 	e.refuse(t, "grok")
 	row := e.chat(t, "", "hello")
 	waitUntil(t, "the refusal recorded", e.access.Refused)
@@ -418,7 +433,7 @@ func TestRefusalWithoutADistinctCursorAgentStaysOnGrokBuild(t *testing.T) {
 }
 
 func TestRefusedTerminalSessionRestartsOnCursorAgent(t *testing.T) {
-	e := newGrokEnv(t, false)
+	e := newGrokEnv(t, distinctCursor)
 	e.refuse(t, "grok")
 	row, err := e.m.Create(CreateRequest{NoRepo: true, Tool: agents.Grok, Mode: ModeTerminal, Name: "term", Prompt: "do it"})
 	if err != nil {
@@ -437,7 +452,7 @@ func TestRefusedTerminalSessionRestartsOnCursorAgent(t *testing.T) {
 }
 
 func TestCursorAgentRefusingTooDoesNotLoop(t *testing.T) {
-	e := newGrokEnv(t, false)
+	e := newGrokEnv(t, distinctCursor)
 	e.refuse(t, "grok")
 	e.refuse(t, "cursor")
 	row := e.chat(t, "", "hello")
@@ -452,7 +467,7 @@ func TestCursorAgentRefusingTooDoesNotLoop(t *testing.T) {
 }
 
 func TestWithoutGrokAccessARefusalChangesNothing(t *testing.T) {
-	e := newGrokEnv(t, false)
+	e := newGrokEnv(t, distinctCursor)
 	e.m.GrokAccess = nil
 	e.refuse(t, "grok")
 	row := e.chat(t, "", "hello")
@@ -466,7 +481,7 @@ func TestWithoutGrokAccessARefusalChangesNothing(t *testing.T) {
 }
 
 func TestHandoffSummaryRunsOnCursorAgentWhileRefused(t *testing.T) {
-	e := newGrokEnv(t, false)
+	e := newGrokEnv(t, distinctCursor)
 	if err := e.access.RecordRefusal(); err != nil {
 		t.Fatal(err)
 	}
@@ -495,28 +510,104 @@ func TestHandoverPrompt(t *testing.T) {
 	}
 }
 
-// A refusal that arrives before Create has registered its session is held, and Create acts on it.
-func TestCreateHandsOverARefusalThatCameBeforeItRegistered(t *testing.T) {
-	e := newGrokEnv(t, false)
-	e.m.onPromptError("s-early", "Invalid params: Permission Denied: Grok Build isn't available for this account yet.", "hello")
-	e.m.onPromptError("s-other", "Rate limited", "hello")
-	if _, ok := e.m.takeEarlyRefusal("s-other"); ok {
-		t.Fatal("a message refused for another reason was held")
+// A refusal is held only while its session's launch is in progress, and ending the launch hands
+// it back once: a refusal from a chat that is gone is dropped.
+func TestRefusalIsHeldOnlyWhileALaunchIsInProgress(t *testing.T) {
+	e := newGrokEnv(t, distinctCursor)
+	const refused = "Invalid params: Permission Denied: Grok Build isn't available for this account yet."
+	e.m.onPromptError("s-gone", refused, "hello")
+	if len(e.m.earlyRefusals) != 0 {
+		t.Fatalf("a refusal for a session with no launch was held: %v", e.m.earlyRefusals)
 	}
-	row, err := e.m.Create(CreateRequest{ID: "s-early", NoRepo: true, Tool: agents.Grok, Mode: ModeChat, Name: "early", Prompt: "hello"})
-	if err != nil {
+	if err := e.m.beginLaunch("s-new"); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the held refusal handed over", func() bool { return strings.Contains(e.log("cursor.in"), `"text":"hello"`) })
-	waitUntil(t, "the record on Cursor Agent", func() bool { return e.stored(t, row.ID).AgentCLI == agents.CursorBin })
-	if _, ok := e.m.takeEarlyRefusal("s-early"); ok {
-		t.Fatal("the held refusal was not taken")
+	if err := e.m.beginLaunch("s-new"); !errors.Is(err, errLaunchInProgress) {
+		t.Fatalf("a second launch of the same session: %v", err)
+	}
+	e.m.onPromptError("s-new", "Rate limited", "hello")
+	e.m.onPromptError("s-new", refused, "hello")
+	early, ok := e.m.endLaunch("s-new")
+	if !ok || early.prompt != "hello" || early.errText != refused {
+		t.Fatalf("held %+v %v", early, ok)
+	}
+	if _, ok := e.m.endLaunch("s-new"); ok || len(e.m.earlyRefusals) != 0 || e.m.relaunching["s-new"] {
+		t.Fatal("ending the launch left state behind")
+	}
+}
+
+// A Claude chat switched to a grok model starts on Grok Build; when that refuses its first message,
+// the relaunched session goes on to Cursor Agent with it.
+func TestChangeModelToGrokThatIsRefusedMovesToCursorAgent(t *testing.T) {
+	e := newGrokEnv(t, distinctCursor)
+	e.refuse(t, "grok")
+	rec := store.Session{ID: "s-claude", Name: "switch", Tool: agents.Claude, Mode: ModeChat, ProviderSession: "p1",
+		Status: StatusWaiting, StartedAt: time.Now(), StateAt: time.Now()}
+	if err := e.m.store.SaveSession(rec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.m.ChangeModel(rec.ID, "grok-4.7", agents.Grok, true, "the work so far"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "Cursor Agent's answer", func() bool { return threadHas(e.m.Thread(rec.ID), chat.RoleAssistant, "pong") })
+	if launches(e.log("grok.argv"), "agent --model grok-4.7 stdio") != 1 {
+		t.Fatalf("Grok Build was not tried first: %q", e.log("grok.argv"))
+	}
+	if !strings.Contains(e.log("cursor.in"), "the work so far") {
+		t.Fatalf("Cursor Agent did not get the takeover message:\n%s", e.log("cursor.in"))
+	}
+	if got := e.stored(t, rec.ID); got.Tool != agents.Grok || got.AgentCLI != agents.CursorBin {
+		t.Fatalf("stored %q on %q", got.Tool, got.AgentCLI)
+	}
+	if got := userTexts(e.m.Thread(rec.ID)); len(got) != 1 {
+		t.Fatalf("the thread's user messages: %q", got)
+	}
+}
+
+// When Cursor Agent cannot start after Grok Build's chat was ended, the session says so.
+func TestHandoverToACursorAgentThatCannotStartSaysSo(t *testing.T) {
+	e := newGrokEnv(t, brokenCursor)
+	e.refuse(t, "grok")
+	row := e.chat(t, "", "hello")
+	const want = "Grok Build isn't available for this account yet, and Cursor Agent could not be started: "
+	waitUntil(t, "the failure recorded", func() bool { return strings.HasPrefix(e.stored(t, row.ID).Activity, want) })
+	if got := e.stored(t, row.ID).Status; got != StatusStopped {
+		t.Fatalf("status %q", got)
+	}
+	deadline := time.After(20 * time.Second)
+	for {
+		select {
+		case ev := <-e.toasts:
+			if strings.HasPrefix(ev.Data.(map[string]string)["message"], "probe: "+want) {
+				return
+			}
+		case <-deadline:
+			t.Fatal("no toast about the failure")
+		}
+	}
+}
+
+// failingKV is a store whose writes fail, so a refusal cannot be saved.
+type failingKV struct{}
+
+func (failingKV) KVGet(string) (string, bool, error) { return "", false, nil }
+func (failingKV) KVSet(string, string) error         { return errors.New("disk full") }
+
+func TestFallbackNoteWhenTheRefusalCouldNotBeSaved(t *testing.T) {
+	e := newGrokEnv(t, distinctCursor)
+	e.m.GrokAccess = grokaccess.New(failingKV{}, e.clk.Now)
+	e.refuse(t, "grok")
+	row := e.chat(t, "", "hello")
+	waitUntil(t, "Cursor Agent's answer", func() bool { return threadHas(e.m.Thread(row.ID), chat.RoleAssistant, "pong") })
+	want := "Grok Build isn't available for this account yet; continuing on Cursor Agent. Guild tries Grok Build again on the next launch."
+	if got := e.stored(t, row.ID).Activity; got != want {
+		t.Fatalf("activity %q", got)
 	}
 }
 
 // While Grok Build refuses the account, a model only Cursor Agent lists is routed to the grok tool.
 func TestCursorModelsRouteToGrokWhileRefused(t *testing.T) {
-	e := newGrokEnv(t, false)
+	e := newGrokEnv(t, distinctCursor)
 	cfg := configOrEmpty(e.m.store)
 	if e.m.agentPaths(cfg).Cursor || agents.OwnerOf(e.m.agentPaths(cfg), "composer-2.5") != "" {
 		t.Fatal("Cursor's models are routed before any refusal")
