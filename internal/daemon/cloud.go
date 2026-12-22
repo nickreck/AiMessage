@@ -13,7 +13,6 @@ import (
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/cloud/wire"
 	"github.com/nickreck/guild/internal/cloudsync"
-	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/sessions"
 )
 
@@ -190,10 +189,10 @@ func (r *recorder) Write(p []byte) (int, error) {
 }
 
 // newCloudAgent makes the cloud sync agent of a daemon: tokens in the Keychain, records and
-// commands from this server.
+// commands from this server. The caller sets o.DefaultURL: the daemon ships config.DefaultCloudURL,
+// and a test leaves it empty so it never connects to the real service.
 func (s *Server) newCloudAgent(o cloudsync.Options) *cloudsync.Agent {
 	o.Store, o.Bus, o.Local = s.store, s.bus, cloudLocal{s: s}
-	o.DefaultURL = config.DefaultCloudURL
 	if s.mem != nil {
 		o.Memory = s.mem
 	}

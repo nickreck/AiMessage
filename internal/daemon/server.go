@@ -22,6 +22,7 @@ import (
 
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/cloudsync"
+	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/events"
 	"github.com/nickreck/guild/internal/frames"
 	"github.com/nickreck/guild/internal/ipc"
@@ -165,7 +166,7 @@ func Run() error {
 	go srv.overlapLoop(overlapTick, overlapSettle)
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
 	srv.startWork(nil) // after Restore: it relaunches or re-kicks what Restore could not
-	srv.cloud = srv.newCloudAgent(cloudsync.Options{})
+	srv.cloud = srv.newCloudAgent(cloudsync.Options{DefaultURL: config.DefaultCloudURL})
 	srv.cloud.Start()
 	mux := http.NewServeMux()
 	srv.routes(mux)
