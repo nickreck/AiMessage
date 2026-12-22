@@ -9,6 +9,7 @@ const REFRESH_MS = 30_000;
 const DEFAULT_POLL_S = 5;
 const SLOW_DOWN_S = 5;
 const MAX_VERSION_BARS = 10;
+const MAX_LABEL_CHARS = 16;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 const $ = (id) => document.getElementById(id);
@@ -68,7 +69,12 @@ const SIGN_IN_ENDED = {
 
 let signIn = null;
 
+// viewGeneration changes whenever the page leaves the dashboard for sign-in, so a refresh that
+// was still loading knows not to show it again.
+let viewGeneration = 0;
+
 function showSignIn(message = "") {
+  viewGeneration++;
   stopSignIn();
   stopRefresh();
   showView("signin");
@@ -173,17 +179,20 @@ async function refresh() {
   stopRefresh();
   const token = sessionStorage.getItem(TOKEN_KEY);
   if (!token) return showSignIn();
+  const generation = viewGeneration;
   $("dashboard").classList.add("loading");
   try {
     const [summary, users] = await Promise.all([
       api("GET", "/v1/admin/summary", { token }),
       api("GET", "/v1/admin/users", { token }),
     ]);
+    if (generation !== viewGeneration) return;
     showNotice("");
     showView("dashboard");
     renderDashboard(summary, users);
     scheduleRefresh();
   } catch (err) {
+    if (generation !== viewGeneration) return;
     if (err.status === 401) {
       sessionStorage.removeItem(TOKEN_KEY);
       return showSignIn("Your GitHub sign-in has ended. Sign in again to go on.");
@@ -324,6 +333,10 @@ function columnPath(x, y, w, h) {
 }
 
 // versionsWithOther keeps at most max versions, folding the smallest into one "Other".
+function shortLabel(text) {
+  return text.length > MAX_LABEL_CHARS ? text.slice(0, MAX_LABEL_CHARS - 1) + "…" : text;
+}
+
 function versionsWithOther(versions, max) {
   if (versions.length <= max) return versions;
   const rest = versions.slice(max - 1).reduce((n, v) => n + v.machines, 0);
@@ -347,7 +360,7 @@ function versionsChart(versions) {
     const row = titled(svg("g", { class: "mark" }), `${name}: ${plural(v.machines, "machine", "machines")}`);
     row.append(
       svg("rect", { class: "hit", x: 0, y, width: CHART_W, height: rowH }),
-      svg("text", { class: "label", x: labelW - 8, y: y + rowH / 2, "text-anchor": "end" }, name),
+      svg("text", { class: "label", x: labelW - 8, y: y + rowH / 2, "text-anchor": "end" }, shortLabel(name)),
     );
     const barY = y + (rowH - barH) / 2;
     if (w > 0) row.append(svg("path", { class: "bar", d: barPath(labelW, barY, w, barH) }));

@@ -5,8 +5,8 @@ package admin
 
 import (
 	_ "embed"
-	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 )
 
@@ -41,14 +41,14 @@ func Assets() []Asset {
 }
 
 // Write answers a request for the asset, with the policy that keeps the page to its own files
-// and sends no referrer to the GitHub page it links to.
-func (a Asset) Write(w http.ResponseWriter) error {
+// and sends no referrer to the GitHub page it links to. A failed write means the client left,
+// so it is only logged.
+func (a Asset) Write(w http.ResponseWriter) {
 	h := w.Header()
 	h.Set("Content-Type", a.ContentType)
 	h.Set("Content-Security-Policy", ContentSecurityPolicy)
 	h.Set("Referrer-Policy", "no-referrer")
 	if _, err := io.WriteString(w, a.Body); err != nil {
-		return fmt.Errorf("writing %s: %w", a.Path, err)
+		slog.Debug("cloud admin page not written", "path", a.Path, "err", err)
 	}
-	return nil
 }

@@ -130,7 +130,10 @@ func New(o Options) (*Server, error) {
 	s.route("POST /v1/admin/signin/poll", accessPublic, s.adminSignInPoll)
 	// The dashboard page is public; it shows nothing until its sign-in passes the admin check.
 	for _, a := range admin.Assets() {
-		s.route("GET "+a.Path, accessPublic, func(w http.ResponseWriter, _ *http.Request) error { return a.Write(w) })
+		s.route("GET "+a.Path, accessPublic, func(w http.ResponseWriter, _ *http.Request) error {
+			a.Write(w)
+			return nil
+		})
 	}
 	return s, nil
 }
