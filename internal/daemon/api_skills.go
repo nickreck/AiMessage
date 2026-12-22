@@ -278,9 +278,8 @@ func keychainName(sk config.Skill, name string) error {
 }
 
 func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
-	sk, ok := configOf(s.store).Skill(r.PathValue("id"))
+	sk, secrets, ok := s.secretSkill(w, r)
 	if !ok {
-		writeErr(w, http.StatusNotFound, "no such skill")
 		return
 	}
 	name := r.PathValue("name")
@@ -293,7 +292,7 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad request body")
 		return
 	}
-	if err := s.secretStore().Set(sk.ID, name, req.Value); err != nil {
+	if err := secrets.Set(sk.ID, name, req.Value); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -301,9 +300,8 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
-	sk, ok := configOf(s.store).Skill(r.PathValue("id"))
+	sk, secrets, ok := s.secretSkill(w, r)
 	if !ok {
-		writeErr(w, http.StatusNotFound, "no such skill")
 		return
 	}
 	name := r.PathValue("name")
@@ -311,7 +309,7 @@ func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	if err := s.secretStore().Delete(sk.ID, name); err != nil {
+	if err := secrets.Delete(sk.ID, name); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}

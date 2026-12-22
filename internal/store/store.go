@@ -48,6 +48,8 @@ type Session struct {
 	StatusSource    string    `json:"status_source,omitempty"`
 	// Pinned sessions list above all others.
 	Pinned bool `json:"pinned,omitempty"`
+	// Private sessions are never sent to the cloud, even in a repo that syncs.
+	Private bool `json:"private,omitempty"`
 	// Mode is how the session is shown: empty for the agent's own terminal, "chat" for a conversation.
 	Mode string `json:"mode,omitempty"`
 	// Chrome runs Claude with its Chrome extension, so it can use the browser.
@@ -223,11 +225,15 @@ func (s *Store) SaveSession(sess Session) error {
 	if sess.Chrome {
 		chrome = 1
 	}
+	private := 0
+	if sess.Private {
+		private = 1
+	}
 	_, err := s.DB.Exec(`INSERT INTO sessions(
 		id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy, skills)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy, skills, private)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 name=excluded.name, repo=excluded.repo, repo_path=excluded.repo_path, branch=excluded.branch,
 		 base_branch=excluded.base_branch, tool=excluded.tool, model=excluded.model,
@@ -237,18 +243,19 @@ func (s *Store) SaveSession(sess Session) error {
 		 pr_state=excluded.pr_state, pr_base=excluded.pr_base, pr_head=excluded.pr_head,
 		 fallback_model=excluded.fallback_model, hook_state=excluded.hook_state, status_source=excluded.status_source, effort=excluded.effort,
 		 pinned=excluded.pinned, last_prompt_at=excluded.last_prompt_at, mode=excluded.mode, chrome=excluded.chrome,
-		 role=excluded.role, work_id=excluded.work_id, policy=excluded.policy, skills=excluded.skills`,
+		 role=excluded.role, work_id=excluded.work_id, policy=excluded.policy, skills=excluded.skills,
+		 private=excluded.private`,
 		sess.ID, sess.Name, sess.Repo, sess.RepoPath, sess.Branch, sess.BaseBranch, sess.Tool, sess.Model,
 		sess.ProviderSession, sess.Worktree, sess.Prompt, sess.Status, sess.Activity,
 		sess.StartedAt.Unix(), sess.StateAt.Unix(), exit, closed, sess.PRNumber, sess.PRURL, sess.PRState,
 		sess.PRBase, sess.PRHead, sess.FallbackModel, sess.HookState, sess.StatusSource, sess.Effort,
-		pinned, sess.LastPromptAt.Unix(), sess.Mode, chrome, sess.Role, sess.WorkID, sess.Policy, skillsJSON(sess.Skills))
+		pinned, sess.LastPromptAt.Unix(), sess.Mode, chrome, sess.Role, sess.WorkID, sess.Policy, skillsJSON(sess.Skills), private)
 	return err
 }
 
 const sessionCols = `id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy, skills`
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy, skills, private`
 
 // GetSession loads one session.
 func (s *Store) GetSession(id string) (Session, error) {
@@ -326,13 +333,13 @@ func scanSession(sc rowScanner) (Session, error) {
 	var sess Session
 	var started, state int64
 	var exit sql.NullInt64
-	var closed, pinned, chrome int
+	var closed, pinned, chrome, private int
 	var prompted int64
 	var skills string
 	err := sc.Scan(&sess.ID, &sess.Name, &sess.Repo, &sess.RepoPath, &sess.Branch, &sess.BaseBranch, &sess.Tool, &sess.Model,
 		&sess.ProviderSession, &sess.Worktree, &sess.Prompt, &sess.Status, &sess.Activity, &started, &state, &exit, &closed,
 		&sess.PRNumber, &sess.PRURL, &sess.PRState, &sess.PRBase, &sess.PRHead, &sess.FallbackModel, &sess.HookState, &sess.StatusSource, &sess.Effort,
-		&pinned, &prompted, &sess.Mode, &chrome, &sess.Role, &sess.WorkID, &sess.Policy, &skills)
+		&pinned, &prompted, &sess.Mode, &chrome, &sess.Role, &sess.WorkID, &sess.Policy, &skills, &private)
 	if err != nil {
 		return Session{}, err
 	}
@@ -342,6 +349,7 @@ func scanSession(sc rowScanner) (Session, error) {
 	sess.Chrome = chrome != 0
 	sess.StartedAt = time.Unix(started, 0)
 	sess.Pinned = pinned != 0
+	sess.Private = private != 0
 	if prompted > 0 {
 		sess.LastPromptAt = time.Unix(prompted, 0)
 	} else {

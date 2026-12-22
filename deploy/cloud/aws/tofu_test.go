@@ -1,0 +1,894 @@
+// Package aws holds the Guild cloud's AWS deployment: the OpenTofu configuration (*.tf), the
+// scripts that set up the hosts and deploy a release, and the systemd unit. These tests parse the
+// configuration and check the properties the deployment promises, since nothing here can be run
+// without an AWS account.
+package aws
+
+import (
+	"fmt"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/zclconf/go-cty/cty"
+)
+
+// The workflow that deploys this folder, relative to it.
+const workflowPath = "../../../.github/workflows/cloud-deploy.yml"
+
+// AWS managed CloudFront policies; their ids are the same in every account.
+const (
+	cachingDisabled           = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
+	allViewerExceptHostHeader = "b689b0a8-53d0-40ab-baf2-68738e2966ac"
+)
+
+// config is every block of every .tf file in the folder.
+type config struct {
+	src       map[string][]byte // file name -> source
+	resources map[string]*block // "aws_instance.service"
+	data      map[string]*block // "aws_security_group.cloudfront_origin"
+	variables map[string]*block
+	outputs   map[string]*block
+}
+
+// block is a parsed block and the source it came from, so expressions can be compared as written.
+type block struct {
+	*hclsyntax.Block
+	src []byte
+}
+
+func readFile(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func loadConfig(t *testing.T) config {
+	t.Helper()
+	files, err := filepath.Glob("*.tf")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no .tf files: %v", err)
+	}
+	c := config{src: map[string][]byte{}, resources: map[string]*block{}, data: map[string]*block{},
+		variables: map[string]*block{}, outputs: map[string]*block{}}
+	for _, f := range files {
+		src := readFile(t, f)
+		c.src[f] = src
+		file, diags := hclsyntax.ParseConfig(src, f, hcl.InitialPos)
+		if diags.HasErrors() {
+			t.Fatalf("%s: %v", f, diags)
+		}
+		for _, b := range file.Body.(*hclsyntax.Body).Blocks {
+			bl := &block{b, src}
+			switch b.Type {
+			case "resource":
+				c.resources[b.Labels[0]+"."+b.Labels[1]] = bl
+			case "data":
+				c.data[b.Labels[0]+"."+b.Labels[1]] = bl
+			case "variable":
+				c.variables[b.Labels[0]] = bl
+			case "output":
+				c.outputs[b.Labels[0]] = bl
+			}
+		}
+	}
+	return c
+}
+
+// resource returns the named resource ("aws_instance.service"), failing if it is missing.
+func (c config) resource(t *testing.T, name string) *block {
+	t.Helper()
+	b, ok := c.resources[name]
+	if !ok {
+		t.Fatalf("no resource %s", name)
+	}
+	return b
+}
+
+// ofType returns the names of the resources of one type, sorted.
+func (c config) ofType(typ string) []string {
+	var names []string
+	for name := range c.resources {
+		if strings.HasPrefix(name, typ+".") {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+// only returns the one resource of a type, failing if there are none or several.
+func (c config) only(t *testing.T, typ string) *block {
+	t.Helper()
+	names := c.ofType(typ)
+	if len(names) != 1 {
+		t.Fatalf("want exactly one %s, have %v", typ, names)
+	}
+	return c.resources[names[0]]
+}
+
+// attr returns an attribute's expression as written, or "" when it is not set.
+func (b *block) attr(name string) string {
+	a, ok := b.Body.Attributes[name]
+	if !ok {
+		return ""
+	}
+	r := a.Expr.Range()
+	return strings.TrimSpace(string(b.src[r.Start.Byte:r.End.Byte]))
+}
+
+// value evaluates an attribute that holds only literals (no references).
+func (b *block) value(t *testing.T, name string) cty.Value {
+	t.Helper()
+	a, ok := b.Body.Attributes[name]
+	if !ok {
+		t.Fatalf("%s has no %s", b.Type, name)
+	}
+	v, diags := a.Expr.Value(nil)
+	if diags.HasErrors() {
+		t.Fatalf("%s.%s is not a literal: %v", b.Type, name, diags)
+	}
+	return v
+}
+
+// strings returns a literal list attribute as strings.
+func (b *block) strings(t *testing.T, name string) []string {
+	t.Helper()
+	var out []string
+	for _, v := range b.value(t, name).AsValueSlice() {
+		out = append(out, v.AsString())
+	}
+	return out
+}
+
+// subs returns the nested blocks of one type.
+func (b *block) subs(typ string) []*block {
+	var out []*block
+	for _, s := range b.Body.Blocks {
+		if s.Type == typ {
+			out = append(out, &block{s, b.src})
+		}
+	}
+	return out
+}
+
+// sub returns the one nested block of a type, failing if there are none or several.
+func (b *block) sub(t *testing.T, typ string) *block {
+	t.Helper()
+	s := b.subs(typ)
+	if len(s) != 1 {
+		t.Fatalf("%s %v: want one %s block, have %d", b.Type, b.Labels, typ, len(s))
+	}
+	return s[0]
+}
+
+func TestServiceAcceptsOnlyCloudFrontOnPort8080(t *testing.T) {
+	c := loadConfig(t)
+	instance := c.resource(t, "aws_instance.service")
+	if got := instance.attr("vpc_security_group_ids"); got != "[aws_security_group.service.id]" {
+		t.Fatalf("service security groups = %s, want only aws_security_group.service", got)
+	}
+	group := c.resource(t, "aws_security_group.service")
+	if len(group.subs("ingress")) > 0 {
+		t.Fatal("the service security group has inline ingress rules; the only rule must be the CloudFront one")
+	}
+
+	var rules []string
+	for _, name := range c.ofType("aws_vpc_security_group_ingress_rule") {
+		if c.resources[name].attr("security_group_id") == "aws_security_group.service.id" {
+			rules = append(rules, name)
+		}
+	}
+	for _, name := range c.ofType("aws_security_group_rule") {
+		if c.resources[name].attr("type") == `"ingress"` {
+			t.Errorf("%s: use aws_vpc_security_group_ingress_rule so the rules stay countable", name)
+		}
+	}
+	if len(rules) != 1 {
+		t.Fatalf("ingress rules on the service group = %v, want exactly one", rules)
+	}
+	rule := c.resources[rules[0]]
+	want := map[string]string{
+		"ip_protocol":                  `"tcp"`,
+		"from_port":                    "8080",
+		"to_port":                      "8080",
+		"referenced_security_group_id": "data.aws_security_group.cloudfront_origin.id",
+	}
+	for k, v := range want {
+		if got := rule.attr(k); got != v {
+			t.Errorf("%s.%s = %s, want %s", rules[0], k, got, v)
+		}
+	}
+	for _, k := range []string{"cidr_ipv4", "cidr_ipv6", "prefix_list_id"} {
+		if rule.attr(k) != "" {
+			t.Errorf("%s sets %s; it must admit only CloudFront's group", rules[0], k)
+		}
+	}
+
+	// The group is looked up only once CloudFront has created it with the VPC origin.
+	lookup, ok := c.data["aws_security_group.cloudfront_origin"]
+	if !ok {
+		t.Fatal("no data source for CloudFront's origin security group")
+	}
+	if lookup.attr("depends_on") != "[aws_cloudfront_vpc_origin.service]" {
+		t.Errorf("origin group lookup depends_on = %s, want the VPC origin", lookup.attr("depends_on"))
+	}
+	if f := lookup.sub(t, "filter"); f.attr("values") != `["CloudFront-VPCOrigins-Service-SG*"]` || lookup.attr("vpc_id") != "aws_vpc.main.id" {
+		t.Errorf("origin group lookup = %v, want CloudFront's group in the VPC", lookup.Body.Attributes)
+	}
+
+	origin := c.resource(t, "aws_cloudfront_vpc_origin.service").sub(t, "vpc_origin_endpoint_config")
+	if origin.attr("http_port") != "8080" || origin.attr("origin_protocol_policy") != `"http-only"` {
+		t.Errorf("VPC origin = %s %s, want HTTP on 8080", origin.attr("http_port"), origin.attr("origin_protocol_policy"))
+	}
+	if origin.attr("arn") != "aws_instance.service.arn" {
+		t.Errorf("VPC origin arn = %s, want the service instance", origin.attr("arn"))
+	}
+}
+
+func TestNoIngressFromTheWholeInternet(t *testing.T) {
+	c := loadConfig(t)
+	rules := 0
+	check := func(where string, b *block) {
+		rules++
+		for _, k := range []string{"cidr_blocks", "ipv6_cidr_blocks", "cidr_ipv4", "cidr_ipv6"} {
+			if v := b.attr(k); strings.Contains(v, "0.0.0.0/0") || strings.Contains(v, "::/0") {
+				t.Errorf("%s admits the whole internet: %s = %s", where, k, v)
+			}
+		}
+		for _, k := range []string{"prefix_list_ids", "prefix_list_id"} {
+			if b.attr(k) != "" {
+				t.Errorf("%s admits a prefix list", where)
+			}
+		}
+	}
+	for _, name := range c.ofType("aws_security_group") {
+		for _, in := range c.resources[name].subs("ingress") {
+			check(name+" ingress", in)
+		}
+	}
+	for _, name := range c.ofType("aws_vpc_security_group_ingress_rule") {
+		check(name, c.resources[name])
+	}
+	if rules == 0 {
+		t.Fatal("found no ingress rules at all")
+	}
+	// The NAT takes traffic only from the private subnet.
+	nat := c.resource(t, "aws_security_group.nat").subs("ingress")
+	if len(nat) != 1 || nat[0].attr("cidr_blocks") != "[aws_subnet.private.cidr_block]" {
+		t.Errorf("NAT ingress = %v, want only the private subnet", nat)
+	}
+}
+
+func TestServiceInstanceIsPrivate(t *testing.T) {
+	c := loadConfig(t)
+	instance := c.resource(t, "aws_instance.service")
+	if instance.attr("instance_type") != `"t4g.micro"` {
+		t.Errorf("service instance type = %s, want t4g.micro", instance.attr("instance_type"))
+	}
+	if instance.attr("associate_public_ip_address") != "false" {
+		t.Errorf("service associate_public_ip_address = %s, want false", instance.attr("associate_public_ip_address"))
+	}
+	if instance.attr("subnet_id") != "aws_subnet.private.id" {
+		t.Errorf("service subnet = %s, want the private subnet", instance.attr("subnet_id"))
+	}
+	for _, name := range c.ofType("aws_subnet") {
+		if c.resources[name].attr("map_public_ip_on_launch") != "false" {
+			t.Errorf("%s hands out public addresses", name)
+		}
+	}
+	if eips := c.ofType("aws_eip"); len(eips) > 0 {
+		t.Errorf("config has elastic IPs %v; nothing should have a fixed public address", eips)
+	}
+
+	// The subnet's routes reach the internet only through the NAT instance, never the gateway.
+	var tables []string
+	for _, name := range c.ofType("aws_route_table_association") {
+		a := c.resources[name]
+		if a.attr("subnet_id") == "aws_subnet.private.id" {
+			tables = append(tables, a.attr("route_table_id"))
+		}
+	}
+	if !slices.Equal(tables, []string{"aws_route_table.private.id"}) {
+		t.Fatalf("private subnet route tables = %v, want only aws_route_table.private", tables)
+	}
+	routes := 0
+	for _, name := range c.ofType("aws_route") {
+		r := c.resources[name]
+		if r.attr("route_table_id") != tables[0] {
+			continue
+		}
+		routes++
+		if r.attr("gateway_id") != "" || r.attr("nat_gateway_id") != "" {
+			t.Errorf("%s sends the private subnet to a gateway", name)
+		}
+		if r.attr("network_interface_id") != "aws_instance.nat.primary_network_interface_id" {
+			t.Errorf("%s = %s, want the NAT instance", name, r.attr("network_interface_id"))
+		}
+	}
+	if routes != 1 {
+		t.Errorf("private routes = %d, want one default route through the NAT", routes)
+	}
+}
+
+func TestNatInstance(t *testing.T) {
+	c := loadConfig(t)
+	nat := c.resource(t, "aws_instance.nat")
+	if nat.attr("instance_type") != `"t4g.nano"` || nat.attr("source_dest_check") != "false" {
+		t.Errorf("NAT = %s %s, want a t4g.nano with the source/destination check off", nat.attr("instance_type"), nat.attr("source_dest_check"))
+	}
+	if got := nat.attr("user_data"); got != `file("${path.module}/nat-setup.sh")` {
+		t.Errorf("NAT user_data = %s, want nat-setup.sh", got)
+	}
+	readFile(t, "nat-setup.sh")
+}
+
+func TestInstancesUseIMDSv2AndEncryptedDisks(t *testing.T) {
+	c := loadConfig(t)
+	names := c.ofType("aws_instance")
+	if len(names) != 2 {
+		t.Fatalf("instances = %v, want the service and the NAT", names)
+	}
+	for _, name := range names {
+		b := c.resources[name]
+		if md := b.sub(t, "metadata_options"); md.attr("http_tokens") != `"required"` {
+			t.Errorf("%s http_tokens = %s, want required", name, md.attr("http_tokens"))
+		}
+		if root := b.sub(t, "root_block_device"); root.attr("encrypted") != "true" {
+			t.Errorf("%s root disk is not encrypted", name)
+		}
+		if len(b.subs("ebs_block_device")) > 0 {
+			t.Errorf("%s has extra disks; the data lives on the data volume", name)
+		}
+		// A new image must never replace an instance that holds state.
+		if ig := b.sub(t, "lifecycle").attr("ignore_changes"); !strings.Contains(ig, "ami") {
+			t.Errorf("%s lifecycle ignore_changes = %s, want ami", name, ig)
+		}
+	}
+}
+
+func TestDataVolume(t *testing.T) {
+	c := loadConfig(t)
+	v := c.resource(t, "aws_ebs_volume.data")
+	if v.attr("encrypted") != "true" || v.attr("type") != `"gp3"` || v.attr("size") != "8" {
+		t.Errorf("data volume = %s %s %s, want an encrypted 8 GB gp3", v.attr("encrypted"), v.attr("type"), v.attr("size"))
+	}
+	if v.attr("final_snapshot") != "true" {
+		t.Error("data volume final_snapshot is not true; deleting it would lose the data")
+	}
+	if v.sub(t, "lifecycle").attr("prevent_destroy") != "true" {
+		t.Error("data volume can be destroyed; prevent_destroy must be true")
+	}
+	a := c.resource(t, "aws_volume_attachment.data")
+	if a.attr("instance_id") != "aws_instance.service.id" || a.attr("volume_id") != "aws_ebs_volume.data.id" {
+		t.Errorf("attachment = %s on %s, want the data volume on the service", a.attr("volume_id"), a.attr("instance_id"))
+	}
+}
+
+func TestSnapshotsKeepSevenDays(t *testing.T) {
+	c := loadConfig(t)
+	policy := c.only(t, "aws_dlm_lifecycle_policy")
+	if policy.attr("state") != `"ENABLED"` {
+		t.Errorf("snapshot policy state = %s", policy.attr("state"))
+	}
+	d := policy.sub(t, "policy_details")
+	if got := d.strings(t, "resource_types"); !slices.Equal(got, []string{"VOLUME"}) {
+		t.Errorf("snapshot policy resource types = %v, want VOLUME", got)
+	}
+	s := d.sub(t, "schedule")
+	create := s.sub(t, "create_rule")
+	if create.attr("interval") != "24" || create.attr("interval_unit") != `"HOURS"` {
+		t.Errorf("create rule = %s %s, want every 24 hours", create.attr("interval"), create.attr("interval_unit"))
+	}
+	if got := s.sub(t, "retain_rule").attr("count"); got != "7" {
+		t.Errorf("retain count = %s, want 7", got)
+	}
+	// The policy finds the data volume by its tags.
+	policyTags := d.value(t, "target_tags").AsValueMap()
+	if len(policyTags) == 0 {
+		t.Fatal("snapshot policy targets no tags, so it would snapshot nothing")
+	}
+	vt := c.resource(t, "aws_ebs_volume.data").value(t, "tags").AsValueMap()
+	for k, v := range policyTags {
+		if got, ok := vt[k]; !ok || !got.RawEquals(v) {
+			t.Errorf("snapshot policy targets tag %s=%v, which the data volume lacks", k, v.AsString())
+		}
+	}
+}
+
+func TestDeployBucketIsPrivateAndEncrypted(t *testing.T) {
+	c := loadConfig(t)
+	c.only(t, "aws_s3_bucket")
+	enc := c.only(t, "aws_s3_bucket_server_side_encryption_configuration")
+	if enc.sub(t, "rule").sub(t, "apply_server_side_encryption_by_default").attr("sse_algorithm") == "" {
+		t.Error("bucket encryption has no algorithm")
+	}
+	block := c.only(t, "aws_s3_bucket_public_access_block")
+	for _, k := range []string{"block_public_acls", "block_public_policy", "ignore_public_acls", "restrict_public_buckets"} {
+		if block.attr(k) != "true" {
+			t.Errorf("public access block %s = %s, want true", k, block.attr(k))
+		}
+	}
+	policy := c.only(t, "aws_s3_bucket_policy").attr("policy")
+	if !strings.Contains(policy, `Effect    = "Deny"`) || strings.Contains(policy, `"Allow"`) {
+		t.Errorf("bucket policy must only deny (here, non-TLS requests): %s", policy)
+	}
+	if c.only(t, "aws_s3_bucket_ownership_controls").sub(t, "rule").attr("object_ownership") != `"BucketOwnerEnforced"` {
+		t.Error("bucket ownership is not BucketOwnerEnforced")
+	}
+}
+
+func TestCloudFront(t *testing.T) {
+	c := loadConfig(t)
+	dist := c.only(t, "aws_cloudfront_distribution")
+	behavior := dist.sub(t, "default_cache_behavior")
+	if v := behavior.attr("viewer_protocol_policy"); v != `"https-only"` && v != `"redirect-to-https"` {
+		t.Errorf("viewer protocol policy = %s, want HTTPS", v)
+	}
+	if got := behavior.attr("cache_policy_id"); !strings.Contains(got, cachingDisabled) {
+		t.Errorf("cache policy = %s, want CachingDisabled", got)
+	}
+	if got := behavior.attr("origin_request_policy_id"); !strings.Contains(got, allViewerExceptHostHeader) {
+		t.Errorf("origin request policy = %s, want AllViewerExceptHostHeader (forwards Authorization)", got)
+	}
+	methods := behavior.strings(t, "allowed_methods")
+	slices.Sort(methods)
+	if all := []string{"DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"}; !slices.Equal(methods, all) {
+		t.Errorf("allowed methods = %v, want %v", methods, all)
+	}
+	if len(behavior.subs("forwarded_values")) > 0 {
+		t.Error("the behavior uses legacy forwarded_values alongside the policies")
+	}
+	if len(behavior.subs("function_association")) > 0 || len(behavior.subs("lambda_function_association")) > 0 || len(c.ofType("aws_cloudfront_function")) > 0 {
+		t.Error("nothing should rewrite requests on their way to the service")
+	}
+
+	origin := dist.sub(t, "origin")
+	if origin.attr("origin_id") != behavior.attr("target_origin_id") {
+		t.Errorf("the behavior targets %s, not the origin %s", behavior.attr("target_origin_id"), origin.attr("origin_id"))
+	}
+	vpc := origin.sub(t, "vpc_origin_config")
+	if vpc.attr("vpc_origin_id") != "aws_cloudfront_vpc_origin.service.id" {
+		t.Errorf("origin = %s, want the VPC origin", vpc.attr("vpc_origin_id"))
+	}
+	// The feed pings every 15 seconds, inside the 30-second read timeout; a completion timeout
+	// would cut every feed off.
+	if vpc.attr("origin_read_timeout") != "30" {
+		t.Errorf("origin read timeout = %s, want 30", vpc.attr("origin_read_timeout"))
+	}
+	if origin.attr("response_completion_timeout") != "" {
+		t.Error("the origin sets a response completion timeout, which would end the feeds")
+	}
+}
+
+func TestBudgetIs25DollarsAMonth(t *testing.T) {
+	c := loadConfig(t)
+	b := c.only(t, "aws_budgets_budget")
+	if b.attr("budget_type") != `"COST"` || b.attr("time_unit") != `"MONTHLY"` || b.attr("limit_amount") != `"25"` || b.attr("limit_unit") != `"USD"` {
+		t.Errorf("budget = %s %s %s %s, want a monthly cost budget of 25 USD", b.attr("budget_type"), b.attr("time_unit"), b.attr("limit_amount"), b.attr("limit_unit"))
+	}
+	type alarm struct{ kind, threshold string }
+	var alarms []alarm
+	for _, n := range b.subs("notification") {
+		if n.attr("threshold_type") != `"PERCENTAGE"` || n.attr("comparison_operator") != `"GREATER_THAN"` {
+			t.Errorf("notification = %s %s, want a percentage above the limit", n.attr("threshold_type"), n.attr("comparison_operator"))
+		}
+		if n.attr("subscriber_email_addresses") != "[var.alert_email]" {
+			t.Errorf("subscribers = %s, want the alert_email variable", n.attr("subscriber_email_addresses"))
+		}
+		alarms = append(alarms, alarm{n.attr("notification_type"), n.attr("threshold")})
+	}
+	if want := []alarm{{`"ACTUAL"`, "80"}, {`"FORECASTED"`, "100"}}; !slices.Equal(alarms, want) {
+		t.Errorf("alarms = %v, want %v", alarms, want)
+	}
+	email := c.variables["alert_email"]
+	if email == nil || email.attr("default") != "" || email.attr("sensitive") != "true" {
+		t.Error("alert_email must be a sensitive variable with no default")
+	}
+}
+
+// TestInstanceRolesAreLeastPrivilege checks the roles the instances run with: AWS's Systems
+// Manager core policy, plus only named actions on named resources.
+func TestInstanceRolesAreLeastPrivilege(t *testing.T) {
+	c := loadConfig(t)
+	for _, role := range []string{"nat", "service"} {
+		var managed []string
+		for _, name := range c.ofType("aws_iam_role_policy_attachment") {
+			a := c.resources[name]
+			if a.attr("role") == "aws_iam_role."+role+".name" {
+				managed = append(managed, a.attr("policy_arn"))
+			}
+		}
+		want := `"arn:${data.aws_partition.current.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"`
+		if !slices.Equal(managed, []string{want}) {
+			t.Errorf("%s role managed policies = %v, want only AmazonSSMManagedInstanceCore", role, managed)
+		}
+	}
+	for _, name := range c.ofType("aws_iam_user_policy") {
+		t.Errorf("unexpected %s", name)
+	}
+	// The NAT has no inline policy; the service host may read its releases and nothing else.
+	var inline []string
+	for _, name := range c.ofType("aws_iam_role_policy") {
+		inline = append(inline, name)
+		if c.resources[name].attr("role") == "aws_iam_role.nat.id" {
+			t.Errorf("%s gives the NAT role an inline policy", name)
+		}
+		for _, problem := range policyProblems(c.resources[name].attr("policy")) {
+			t.Errorf("%s: %s", name, problem)
+		}
+	}
+	if !slices.Equal(inline, []string{"aws_iam_role_policy.service_read_releases"}) {
+		t.Fatalf("inline role policies = %v, want only the service's", inline)
+	}
+	policy := c.resources[inline[0]].attr("policy")
+	for _, want := range []string{`Action   = "s3:GetObject"`, `Resource = "${aws_s3_bucket.deploy.arn}/releases/*"`} {
+		if !strings.Contains(policy, want) {
+			t.Errorf("service policy lacks %s: %s", want, policy)
+		}
+	}
+}
+
+var (
+	actionLine   = regexp.MustCompile(`(?m)^\s*(Not)?Action\s*=\s*(.*)$`)
+	resourceLine = regexp.MustCompile(`(?m)^\s*(Not)?Resource\s*=\s*(.*)$`)
+)
+
+// policyProblems lists what makes a jsonencode'd policy too broad: a wildcard or missing action,
+// a bare wildcard or missing resource, or NotAction/NotResource.
+func policyProblems(policy string) []string {
+	var problems []string
+	if strings.Contains(policy, "NotAction") || strings.Contains(policy, "NotResource") {
+		problems = append(problems, "uses NotAction or NotResource")
+	}
+	actions := actionLine.FindAllStringSubmatch(policy, -1)
+	if len(actions) == 0 {
+		problems = append(problems, "names no action")
+	}
+	for _, m := range actions {
+		for _, a := range regexp.MustCompile(`"([^"]*)"`).FindAllStringSubmatch(m[2], -1) {
+			if a[1] == "" || strings.Contains(a[1], "*") {
+				problems = append(problems, fmt.Sprintf("allows the action %q", a[1]))
+			}
+		}
+	}
+	resources := resourceLine.FindAllStringSubmatch(policy, -1)
+	if len(resources) == 0 {
+		problems = append(problems, "names no resource")
+	}
+	for _, m := range resources {
+		if regexp.MustCompile(`"\*"`).MatchString(m[2]) {
+			problems = append(problems, "allows an action on every resource")
+		}
+	}
+	return problems
+}
+
+func TestPolicyProblemsCatchesWildcards(t *testing.T) {
+	for _, s := range []string{
+		"{\n Action = \"s3:*\"\n Resource = \"arn:aws:s3:::b/*\"\n}",
+		"{\n Action = [\"s3:GetObject\", \"*\"]\n Resource = \"arn:aws:s3:::b/*\"\n}",
+		"{\n Action = \"s3:GetObject\"\n Resource = \"*\"\n}",
+		"{\n Action = \"s3:GetObject\"\n Resource = [\"arn:aws:s3:::b/*\", \"*\"]\n}",
+		"{\n NotAction = \"iam:*\"\n Resource = \"arn:aws:s3:::b/*\"\n}",
+		"{\n Action = \"s3:GetObject\"\n}",
+	} {
+		if len(policyProblems(s)) == 0 {
+			t.Errorf("policyProblems passed %q", s)
+		}
+	}
+	ok := "{\n Action = [\"s3:GetObject\"]\n Resource = \"arn:aws:s3:::b/releases/*\"\n}"
+	if problems := policyProblems(ok); len(problems) > 0 {
+		t.Errorf("policyProblems(%q) = %v, want none", ok, problems)
+	}
+}
+
+// Things that must never be in the repository: an AWS account id (12 digits), an access key id,
+// an email address.
+var leaks = map[string]*regexp.Regexp{
+	"account id":    regexp.MustCompile(`(^|[^0-9])[0-9]{12}([^0-9]|$)`),
+	"access key id": regexp.MustCompile(`(AKIA|ASIA)[0-9A-Z]{16}`),
+	"email address": regexp.MustCompile(`[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}`),
+}
+
+func TestNoAccountIdKeysOrEmail(t *testing.T) {
+	files, err := filepath.Glob("*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, workflowPath)
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue // this file holds the patterns and their examples
+		}
+		if st, err := os.Stat(f); err != nil || st.IsDir() {
+			continue
+		}
+		if f == ".terraform.lock.hcl" {
+			continue // provider checksums are hex strings that can look like anything
+		}
+		text := string(readFile(t, f))
+		for what, re := range leaks {
+			if m := re.FindString(text); m != "" {
+				t.Errorf("%s contains what looks like an %s: %q", f, what, m)
+			}
+		}
+	}
+}
+
+func TestLeakPatterns(t *testing.T) {
+	for what, cases := range map[string]struct{ caught, missed []string }{
+		"account id": {
+			caught: []string{"arn:aws:iam::123456789012:role/x", "123456789012"},
+			missed: []string{"Count: 7", "1234567890123", "ami-0123456789abcdef0"},
+		},
+		"access key id": {
+			caught: []string{"AKIAIOSFODNN7EXAMPLE"},
+			missed: []string{"secrets.AWS_ACCESS_KEY"},
+		},
+		"email address": {
+			caught: []string{"owner@example.com", "a.b+c@mail.example.org"},
+			missed: []string{"actions/checkout@v7", "configure-aws-credentials@v6", `^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$`},
+		},
+	} {
+		for _, s := range cases.caught {
+			if !leaks[what].MatchString(s) {
+				t.Errorf("the %s pattern misses %q", what, s)
+			}
+		}
+		for _, s := range cases.missed {
+			if leaks[what].MatchString(s) {
+				t.Errorf("the %s pattern catches %q", what, s)
+			}
+		}
+	}
+}
+
+// TestDeployScriptMatchesConfig checks that deploy.sh reads only outputs the configuration
+// declares and sets only variables it declares.
+func TestDeployScriptMatchesConfig(t *testing.T) {
+	c := loadConfig(t)
+	script := string(readFile(t, "deploy.sh"))
+	used := func(re string) []string {
+		var names []string
+		for _, m := range regexp.MustCompile(re).FindAllStringSubmatch(script, -1) {
+			names = append(names, m[1])
+		}
+		if len(names) == 0 {
+			t.Fatalf("deploy.sh has no match for %s", re)
+		}
+		return names
+	}
+	for _, name := range used(`\$\(output ([a-z_]+)\)`) {
+		if _, ok := c.outputs[name]; !ok {
+			t.Errorf("deploy.sh reads the output %s, which the configuration lacks", name)
+		}
+	}
+	for _, name := range used(`TF_VAR_([a-z_]+)=`) {
+		if _, ok := c.variables[name]; !ok {
+			t.Errorf("deploy.sh sets the variable %s, which the configuration lacks", name)
+		}
+	}
+	if strings.Contains(script, "cloudformation") {
+		t.Error("deploy.sh still calls CloudFormation")
+	}
+}
+
+// jobs splits the workflow's jobs section into one text per job.
+func jobs(t *testing.T, wf string) map[string]string {
+	t.Helper()
+	_, section, ok := strings.Cut(wf, "\njobs:\n")
+	if !ok {
+		t.Fatal("cloud-deploy.yml has no jobs")
+	}
+	out := map[string]string{}
+	var name string
+	for _, line := range strings.SplitAfter(section, "\n") {
+		if m := regexp.MustCompile(`^  ([a-z-]+):\n$`).FindStringSubmatch(line); m != nil {
+			name = m[1]
+			continue
+		}
+		if name != "" {
+			out[name] += line
+		}
+	}
+	return out
+}
+
+func TestWorkflow(t *testing.T) {
+	wf := string(readFile(t, workflowPath))
+	for _, want := range []string{
+		"  workflow_dispatch:\n",
+		"permissions:\n  contents: read\n\n",
+		"  AWS_REGION: us-east-2\n",
+		"run: go test ./internal/cloud/... ./cmd/guild-cloud/... ./deploy/...\n",
+		"aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY }}\n",
+		"aws-secret-access-key: ${{ secrets.AWS_ACCESS_KEY_SECRET }}\n",
+		"role-to-assume: ${{ vars.AWS_ROLE_ARN }}\n",
+		"GUILD_CLOUD_ALERT_EMAIL: ${{ vars.GUILD_CLOUD_ALERT_EMAIL }}\n",
+		`run: deploy/cloud/aws/deploy.sh "$SHA" dist/guild-cloud`,
+		"tofu fmt -check -recursive deploy/cloud/aws\n",
+		"tofu -chdir=deploy/cloud/aws init -backend=false -input=false",
+		"tofu -chdir=deploy/cloud/aws validate",
+	} {
+		if !strings.Contains(wf, want) {
+			t.Errorf("cloud-deploy.yml lacks %q", want)
+		}
+	}
+	if strings.Contains(wf, "cloudformation") || strings.Contains(wf, "template.json") {
+		t.Error("cloud-deploy.yml still mentions CloudFormation")
+	}
+
+	// Pull requests and pushes to master watch the same files.
+	paths := "    paths:\n      - internal/cloud/**\n      - internal/id/**\n      - cmd/guild-cloud/**\n      - deploy/cloud/**\n      - go.mod\n      - go.sum\n      - .github/workflows/cloud-deploy.yml\n"
+	for _, trigger := range []string{"  pull_request:\n", "  push:\n    branches: [master]\n"} {
+		if !strings.Contains(wf, trigger+strings.TrimPrefix(paths, "")) {
+			t.Errorf("cloud-deploy.yml lacks %q followed by the service paths", trigger)
+		}
+	}
+	// A plan has its own concurrency group; a deploy is never cancelled.
+	for _, want := range []string{"format('guild-cloud-plan-{0}', github.event.pull_request.number) || 'guild-cloud-deploy'", "cancel-in-progress: ${{ github.event_name == 'pull_request' }}"} {
+		if !strings.Contains(wf, want) {
+			t.Errorf("cloud-deploy.yml lacks %q", want)
+		}
+	}
+
+	byName := jobs(t, wf)
+	for _, name := range []string{"build", "plan-with-keys", "plan-with-role", "deploy-with-keys", "deploy-with-role"} {
+		if byName[name] == "" {
+			t.Fatalf("no job %s in %v", name, slices.Sorted(maps.Keys(byName)))
+		}
+	}
+	if len(byName) != 5 {
+		t.Errorf("jobs = %v, want build, two plan jobs and two deploy jobs", slices.Sorted(maps.Keys(byName)))
+	}
+	for name, job := range byName {
+		plan, deploy := strings.HasPrefix(name, "plan-"), strings.HasPrefix(name, "deploy-")
+		role := strings.HasSuffix(name, "-role")
+		// Only the role jobs may ask for an OIDC token.
+		if has := strings.Contains(job, "id-token: write"); has != role {
+			t.Errorf("%s: id-token: write = %v, want %v", name, has, role)
+		}
+		if plan || deploy {
+			if !strings.Contains(job, "    needs: build\n") {
+				t.Errorf("%s does not need the build job (the tests)", name)
+			}
+		}
+		if role != strings.Contains(job, "role-to-assume:") {
+			t.Errorf("%s: role-to-assume does not match its name", name)
+		}
+		if got, want := strings.Contains(job, "if: vars.AWS_ROLE_ARN") || strings.Contains(job, "vars.AWS_ROLE_ARN "), plan || deploy; got != want {
+			t.Errorf("%s: chooses by AWS_ROLE_ARN = %v, want %v", name, got, want)
+		}
+		switch {
+		case deploy:
+			// Never on a pull request: a deploy applies.
+			if !strings.Contains(job, "    if: github.event_name != 'pull_request' && ") {
+				t.Errorf("%s can run on a pull request, which would apply it", name)
+			}
+			if strings.Contains(job, "plan.sh") || strings.Contains(job, "pull-requests: write") {
+				t.Errorf("%s plans or comments; that is the plan jobs' work", name)
+			}
+		case plan:
+			if !strings.Contains(job, "    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ") {
+				t.Errorf("%s must run only on pull requests from this repository (forks get no secrets)", name)
+			}
+			if strings.Contains(job, "deploy.sh") || strings.Contains(job, "tofu apply") {
+				t.Errorf("%s applies", name)
+			}
+			for _, want := range []string{
+				"      pull-requests: write\n",
+				`run: deploy/cloud/aws/plan.sh "$SHA" "$RUN_URL"`,
+				`run: deploy/cloud/aws/post-plan-comment.sh "$PR" "$PLAN_OUT/plan-comment.md"`,
+				"        if: always()\n", // the comment also says when the plan failed
+				"SHA: ${{ github.event.pull_request.head.sha }}\n",
+			} {
+				if !strings.Contains(job, want) {
+					t.Errorf("%s lacks %q", name, want)
+				}
+			}
+		}
+		// Every job that runs tofu installs it, without the wrapper that changes its output.
+		if !strings.Contains(job, "uses: opentofu/setup-opentofu@") || !strings.Contains(job, "tofu_wrapper: false") {
+			t.Errorf("%s does not install OpenTofu without the wrapper", name)
+		}
+	}
+}
+
+// bashFunc runs a shell snippet after sourcing plan.sh, which then defines only its functions.
+func bashFunc(t *testing.T, env []string, snippet string) string {
+	t.Helper()
+	cmd := exec.Command("bash", "-c", `source ./plan.sh && `+snippet)
+	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}, env...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", snippet, err, out)
+	}
+	return string(out)
+}
+
+func TestPlanHidesAccountIdAndEmail(t *testing.T) {
+	plan := "arn:aws:iam::123456789012:role/x\nbucket guild-cloud-tfstate-123456789012-us-east-2\nowner@example.test gets mail\nsize = 8\n"
+	got := bashFunc(t, []string{"TF_VAR_alert_email=owner@example.test"}, "mask_secrets <<'EOF'\n"+plan+"EOF")
+	for _, leak := range []string{"123456789012", "owner@example.test"} {
+		if strings.Contains(got, leak) {
+			t.Errorf("masked plan still holds %q:\n%s", leak, got)
+		}
+	}
+	for _, keep := range []string{"arn:aws:iam::<account>:role/x", "tfstate-<account>-us-east-2", "<email> gets mail", "size = 8"} {
+		if !strings.Contains(got, keep) {
+			t.Errorf("masked plan lacks %q:\n%s", keep, got)
+		}
+	}
+	// Two ids side by side are both caught.
+	if got := bashFunc(t, nil, "mask_secrets <<'EOF'\n111111111111 222222222222\nEOF"); strings.Contains(got, "1111") || strings.Contains(got, "2222") {
+		t.Errorf("adjacent ids not masked: %q", got)
+	}
+}
+
+func TestPlanCommentIsCutToTheLimit(t *testing.T) {
+	long := strings.Repeat("a line of the plan\n", 200)
+	got := bashFunc(t, []string{"PLAN_LIMIT=500"}, "cut_to_limit <<'EOF'\n"+long+"EOF")
+	if len(got) > 500+200 || !strings.Contains(got, "cut here") {
+		t.Errorf("a long plan came back %d bytes without the note:\n%s", len(got), got)
+	}
+	if strings.Contains(got, "a line of the pl\n") {
+		t.Error("the cut landed inside a line")
+	}
+	short := bashFunc(t, []string{"PLAN_LIMIT=500"}, "cut_to_limit <<'EOF'\nPlan: 1 to add.\nEOF")
+	if strings.TrimSpace(short) != "Plan: 1 to add." {
+		t.Errorf("a short plan changed: %q", short)
+	}
+}
+
+func TestPlanScriptsUseOnlyDeclaredVariablesAndNeverApply(t *testing.T) {
+	c := loadConfig(t)
+	for _, f := range []string{"plan.sh", "tofu-init.sh", "post-plan-comment.sh"} {
+		script := string(readFile(t, f))
+		for _, m := range regexp.MustCompile(`TF_VAR_([a-z_]+)=`).FindAllStringSubmatch(script, -1) {
+			if _, ok := c.variables[m[1]]; !ok {
+				t.Errorf("%s sets the variable %s, which the configuration lacks", f, m[1])
+			}
+		}
+		if strings.Contains(script, "tofu apply") || strings.Contains(script, "-auto-approve") || strings.Contains(script, "destroy") {
+			t.Errorf("%s changes infrastructure", f)
+		}
+	}
+	plan := string(readFile(t, "plan.sh"))
+	if !strings.Contains(plan, "-lock=false") || !strings.Contains(plan, "tofu-init.sh\" no-create") {
+		t.Error("plan.sh must plan without the lock and without creating the state bucket")
+	}
+	if !strings.Contains(string(readFile(t, "deploy.sh")), `tofu-init.sh" create`) {
+		t.Error("deploy.sh must create the state bucket through tofu-init.sh")
+	}
+	comment := string(readFile(t, "post-plan-comment.sh"))
+	if !strings.Contains(comment, "<!-- guild-cloud-plan -->") || !strings.Contains(plan, "<!-- guild-cloud-plan -->") {
+		t.Error("the plan comment and its poster must share one marker")
+	}
+}
+
+// deploy.sh tells the owner to set the address Guild ships when it differs from the deploy's. It
+// finds it with a pattern; this keeps the pattern and the declaration in step.
+func TestDeployScriptFindsTheShippedAddress(t *testing.T) {
+	script := string(readFile(t, "deploy.sh"))
+	if !strings.Contains(script, `s/^const DefaultCloudURL = "([^"]*)"$/\1/p' "$here/../../../internal/config/config.go"`) {
+		t.Fatal("deploy.sh does not read DefaultCloudURL from internal/config/config.go")
+	}
+	config := string(readFile(t, "../../../internal/config/config.go"))
+	if !regexp.MustCompile(`(?m)^const DefaultCloudURL = "[^"]*"$`).MatchString(config) {
+		t.Error("DefaultCloudURL is not declared as `const DefaultCloudURL = \"...\"` on one line, which deploy.sh reads")
+	}
+	if !strings.Contains(script, "GuildCloudURL") {
+		t.Error("deploy.sh does not tell the owner to set the iPhone app's address too")
+	}
+}

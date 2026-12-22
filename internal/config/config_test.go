@@ -2,6 +2,8 @@ package config
 
 import (
 	"encoding/json"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -145,60 +147,198 @@ func TestRepoTitleRoundTrip(t *testing.T) {
 	}
 }
 
-func TestRemoteDefaults(t *testing.T) {
+// A config saved while remote access existed still loads, validates and saves: its remote_ keys
+// are dropped, and SetKey no longer knows them.
+func TestStoredRemoteAccessKeysAreIgnored(t *testing.T) {
+	stored := `{"model":"opus","remote_enabled":true,"remote_port":7787,"remote_github_logins":["octocat"]}`
 	c := Default()
-	if c.RemoteEnabled || c.RemotePort != DefaultRemotePort || len(c.RemoteGitHubLogins) != 0 {
-		t.Fatalf("remote defaults: enabled %v port %d logins %v", c.RemoteEnabled, c.RemotePort, c.RemoteGitHubLogins)
-	}
-	// A settings document saved before remote access existed keeps the default port.
-	old := Default()
-	if err := json.Unmarshal([]byte(`{"version":3,"model":"opus"}`), &old); err != nil {
+	if err := json.Unmarshal([]byte(stored), &c); err != nil {
 		t.Fatal(err)
 	}
-	if old.RemotePort != DefaultRemotePort {
-		t.Fatalf("old config port %d", old.RemotePort)
+	if c.Model != "opus" {
+		t.Fatalf("model %q, want opus", c.Model)
+	}
+	if err := Validate(&c); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "remote_") {
+		t.Fatalf("saved config still has remote keys: %s", raw)
+	}
+	if err := SetKey(&c, "remote_enabled", "true"); err == nil {
+		t.Fatal("remote_enabled is still a setting")
 	}
 }
 
-func TestSetKeyRefusesRemoteKeys(t *testing.T) {
-	for _, key := range []string{"remote_enabled", "remote_port", "remote_github_logins", "remote_github_logins.x"} {
-		c := Default()
-		err := SetKey(&c, key, "true")
-		if err == nil || !strings.Contains(err.Error(), "Settings > Remote access") {
-			t.Fatalf("%s: err %v, want the refusal", key, err)
-		}
-		if c.RemoteEnabled {
-			t.Fatalf("%s: remote access was turned on", key)
-		}
+func TestCloudDefaults(t *testing.T) {
+	c := Default()
+	if c.CloudURL != "" {
+		t.Errorf("cloud_url defaults to %q, want empty (sync off)", c.CloudURL)
+	}
+	if c.CloudGitHubClientID != "Iv23liRJvDpNLEYhmX3p" || c.CloudClientID() != "Iv23liRJvDpNLEYhmX3p" {
+		t.Errorf("client id %q / %q", c.CloudGitHubClientID, c.CloudClientID())
+	}
+	if c.CloudRepos == nil || len(c.CloudRepos) != 0 {
+		t.Errorf("cloud_repos %v, want an empty list", c.CloudRepos)
+	}
+	// A config that clears the id (or predates it) still signs in with the Guild App.
+	if (Config{}).CloudClientID() != DefaultCloudGitHubClientID {
+		t.Error("an empty client id has no default")
 	}
 }
 
-func TestValidateRemote(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		port   int
-		logins []string
-		ok     bool
-	}{
-		{"default", DefaultRemotePort, nil, true},
-		{"ephemeral port", 0, nil, true},
-		{"highest port", 65535, nil, true},
-		{"negative port", -1, nil, false},
-		{"port too high", 65536, nil, false},
-		{"logins", 7787, []string{"octocat", "Mona-Lisa", "a1"}, true},
-		{"empty login", 7787, []string{""}, false},
-		{"login with space", 7787, []string{"octo cat"}, false},
-		{"leading dash", 7787, []string{"-octo"}, false},
-		{"trailing dash", 7787, []string{"octo-"}, false},
-		{"double dash", 7787, []string{"oc--to"}, false},
-		{"too long", 7787, []string{strings.Repeat("a", 40)}, false},
-		{"longest", 7787, []string{strings.Repeat("a", 39)}, true},
-		{"not ascii", 7787, []string{"octö"}, false},
+func TestCloudSyncsNeedsAURLAndTheRepo(t *testing.T) {
+	c := Default()
+	c.CloudRepos = []string{"app"}
+	if c.CloudSyncs("app") {
+		t.Error("a repo syncs with no cloud_url")
+	}
+	c.CloudURL = "https://d1.cloudfront.net"
+	if !c.CloudSyncs("app") || c.CloudSyncs("other") {
+		t.Errorf("syncs app %v, other %v", c.CloudSyncs("app"), c.CloudSyncs("other"))
+	}
+}
+
+func TestCleanCloudURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                                 "",
+		"  ":                               "",
+		"https://d1.cloudfront.net":        "https://d1.cloudfront.net",
+		"https://d1.cloudfront.net/":       "https://d1.cloudfront.net",
+		" https://D1.cloudfront.net:8443 ": "https://D1.cloudfront.net:8443",
+		"http://127.0.0.1:8080":            "http://127.0.0.1:8080",
+		"http://localhost:8080/":           "http://localhost:8080",
+		"http://[::1]:8080":                "http://[::1]:8080",
 	} {
-		c := Default()
-		c.RemotePort, c.RemoteGitHubLogins = tc.port, tc.logins
-		if err := Validate(&c); (err == nil) != tc.ok {
-			t.Errorf("%s: err %v, want ok %v", tc.name, err, tc.ok)
+		got, err := CleanCloudURL(in)
+		if err != nil || got != want {
+			t.Errorf("CleanCloudURL(%q) = %q, %v; want %q", in, got, err, want)
 		}
+	}
+	for _, bad := range []string{
+		"d1.cloudfront.net",                 // no scheme
+		"http://d1.cloudfront.net",          // the token would travel in the clear
+		"ftp://d1.cloudfront.net",           // not HTTP
+		"https://",                          // no host
+		"https://user:pw@d1.cloudfront.net", // credentials
+		"https://d1.cloudfront.net/v1",      // a path
+		"https://d1.cloudfront.net/?x=1",    // a query
+		"https://d1.cloudfront.net/#top",    // a fragment
+		"https://d1.cloudfront.net?",        // an empty query
+		"http://localhost.example.com:8080", // not this computer
+		"http://10.0.0.1:8080",              // not this computer
+	} {
+		if got, err := CleanCloudURL(bad); err == nil {
+			t.Errorf("CleanCloudURL(%q) = %q, want an error", bad, got)
+		}
+	}
+}
+
+func TestCloudSettingsValidate(t *testing.T) {
+	c := Default()
+	if err := SetKey(&c, "cloud_url", "https://d1.cloudfront.net/"); err != nil {
+		t.Fatal(err)
+	}
+	if c.CloudURL != "https://d1.cloudfront.net" {
+		t.Errorf("cloud_url saved as %q, want it without the slash", c.CloudURL)
+	}
+	if err := SetKey(&c, "cloud_repos", "app, site"); err != nil || len(c.CloudRepos) != 2 || c.CloudRepos[1] != "site" {
+		t.Fatalf("cloud_repos %v %v", c.CloudRepos, err)
+	}
+	for key, bad := range map[string]string{
+		"cloud_url":              "http://d1.cloudfront.net",
+		"cloud_repos":            `["app","app"]`,
+		"cloud_github_client_id": "Iv23 li",
+	} {
+		before := c
+		if err := SetKey(&c, key, bad); err == nil {
+			t.Errorf("%s = %q was accepted", key, bad)
+		}
+		if c.CloudURL != before.CloudURL || len(c.CloudRepos) != len(before.CloudRepos) {
+			t.Errorf("a refused %s changed the config", key)
+		}
+	}
+	empty := Default()
+	empty.CloudRepos = []string{" "}
+	if err := Validate(&empty); err == nil {
+		t.Error("an empty repo name was accepted")
+	}
+	long := Default()
+	long.CloudGitHubClientID = strings.Repeat("a", 101)
+	if err := Validate(&long); err == nil {
+		t.Error("a 101 character client id was accepted")
+	}
+}
+
+func TestCloudSettingsRoundTrip(t *testing.T) {
+	c := Default()
+	c.CloudURL, c.CloudRepos = "https://d1.cloudfront.net", []string{"app"}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"cloud_url":"https://d1.cloudfront.net"`, `"cloud_github_client_id":"Iv23liRJvDpNLEYhmX3p"`, `"cloud_repos":["app"]`} {
+		if !strings.Contains(string(raw), key) {
+			t.Errorf("saved config lacks %s", key)
+		}
+	}
+	back := Default()
+	if err := json.Unmarshal(raw, &back); err != nil || back.CloudURL != c.CloudURL || len(back.CloudRepos) != 1 {
+		t.Fatalf("round trip %+v %v", back.CloudRepos, err)
+	}
+}
+
+func TestCloudAddressIsTheOverrideOrTheShippedOne(t *testing.T) {
+	const shipped = "https://d1.cloudfront.net"
+	for _, tc := range []struct{ cloudURL, def, want string }{
+		{"", "", ""},
+		{"", shipped, shipped},
+		{"http://localhost:8080", shipped, "http://localhost:8080"},
+		{"http://localhost:8080", "", "http://localhost:8080"},
+	} {
+		c := Config{CloudURL: tc.cloudURL}
+		if got := c.CloudAddressWith(tc.def); got != tc.want {
+			t.Errorf("cloud_url %q with %q shipped = %q, want %q", tc.cloudURL, tc.def, got, tc.want)
+		}
+	}
+	// A shipped address alone turns nothing on: a repo must be switched on too.
+	c := Config{}
+	if c.CloudSyncsWith(shipped, "app") {
+		t.Error("a repo syncs with no cloud_repos")
+	}
+	c.CloudRepos = []string{"app"}
+	if !c.CloudSyncsWith(shipped, "app") || c.CloudSyncsWith(shipped, "other") || c.CloudSyncsWith("", "app") {
+		t.Error("CloudSyncsWith ignores the shipped address or the repo list")
+	}
+}
+
+// The address shipped in the app must be one the daemon accepts: https and nothing but the host.
+// Empty is allowed until the first deploy has set it.
+func TestShippedCloudAddressIsValid(t *testing.T) {
+	got, err := CleanCloudURL(DefaultCloudURL)
+	if err != nil || got != DefaultCloudURL {
+		t.Errorf("DefaultCloudURL %q: cleaned to %q, %v", DefaultCloudURL, got, err)
+	}
+	if DefaultCloudURL != "" && !strings.HasPrefix(DefaultCloudURL, "https://") {
+		t.Errorf("DefaultCloudURL %q is not https", DefaultCloudURL)
+	}
+}
+
+// The iPhone app ships the same cloud address in its Info.plist; one test keeps the two equal, so a
+// deploy's address is set in both places or the build fails.
+func TestShippedCloudAddressMatchesTheIPhoneApp(t *testing.T) {
+	raw, err := os.ReadFile("../../apps/ios/GuildMobile/Info.plist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?s)<key>GuildCloudURL</key>\s*<string>([^<]*)</string>`).FindSubmatch(raw)
+	if m == nil {
+		t.Fatal("Info.plist has no GuildCloudURL")
+	}
+	if got := strings.TrimSpace(string(m[1])); got != DefaultCloudURL {
+		t.Errorf("Info.plist GuildCloudURL = %q, DefaultCloudURL = %q: set both to the deploy's address", got, DefaultCloudURL)
 	}
 }

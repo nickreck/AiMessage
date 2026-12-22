@@ -36,8 +36,6 @@ final class ContractDriftTests: XCTestCase {
     /// The scan test below fails if Sources/Guild mentions a /v1 path that is not covered here.
     static let calls: [(String, String)] = [
         ("GET", "/v1/health"), ("GET", "/v1/events"), ("POST", "/v1/quit"), ("POST", "/v1/viewing"),
-        ("GET", "/v1/remote"), ("POST", "/v1/remote"), ("POST", "/v1/remote/pairing"), ("POST", "/v1/remote/pair"),
-        ("GET", "/v1/remote/devices"), ("DELETE", "/v1/remote/devices/{id}"),
         ("GET", "/v1/sessions"), ("POST", "/v1/sessions"), ("POST", "/v1/sessions/preflight"),
         ("GET", "/v1/sessions/{id}/attach"), ("GET", "/v1/sessions/{id}/diff"),
         ("GET", "/v1/sessions/{id}/chat"), ("GET", "/v1/sessions/{id}/chat/messages"), ("POST", "/v1/sessions/{id}/chat/send"),
@@ -82,6 +80,11 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/work/{id}/bugs"), ("POST", "/v1/work/{id}/bugs"), ("PATCH", "/v1/bugs/{id}"),
         ("POST", "/v1/bugs/{id}/start"), ("POST", "/v1/bugs/{id}/reopen"), ("GET", "/v1/analytics/quality"),
         ("GET", "/v1/bugs"), ("POST", "/v1/bugs"),
+        // Cloud sync (CloudSync.swift, CloudTeammates.swift): the daemon talks to the cloud for the app.
+        ("GET", "/v1/cloud"), ("POST", "/v1/cloud/signin"), ("POST", "/v1/cloud/signin/poll"), ("POST", "/v1/cloud/signout"),
+        ("POST", "/v1/cloud/repos"), ("GET", "/v1/cloud/records"), ("POST", "/v1/cloud/commands"),
+        ("GET", "/v1/cloud/commands/{o}/{r}/{cid}"), ("GET", "/v1/cloud/approvals"), ("POST", "/v1/cloud/approvals"),
+        ("POST", "/v1/cloud/share"), ("POST", "/v1/sessions/{id}/private"),
     ]
 
     /// Calls whose daemon side is being built on another branch and is not in api/openapi.json yet. Move them into `calls`
@@ -94,28 +97,79 @@ final class ContractDriftTests: XCTestCase {
         }
     }
 
-    /// Greps the app sources for /v1 literals so a new call cannot dodge the table above.
+    /// Greps the app sources for /v1 literals so a new call cannot dodge the table above. The
+    /// cloud client's files talk to the Guild cloud, not the daemon, and are checked below.
     func testSourcesDoNotUseUnlistedPaths() throws {
+        let known = Set((Self.calls + Self.pendingSpec).map(\.1))
+        let found = try Self.pathLiterals(in: Self.sources().filter { !Self.cloudSources.contains($0.lastPathComponent) })
+        for (file, p) in found {
+            let covered = known.contains { specMatches($0, p) }
+            XCTAssertTrue(covered, "\(file) uses \(p), which is not in ContractDriftTests.calls")
+        }
+        XCTAssertGreaterThan(found.count, 20)
+    }
+
+    private static func sources() -> [URL] {
         let dir = DaemonFixture.repoRoot().appendingPathComponent("apps/mac/Sources")
-        let files = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)!
+        return FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)!
             .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+    }
+
+    /// The /v1 path literals in files, with "\(repo.slug)" written {o}/{r} and every other
+    /// "\(id)" hole {x}, and "/v1/todos/" + x style suffixes trimmed.
+    private static func pathLiterals(in files: [URL]) throws -> [(file: String, path: String)] {
         XCTAssertFalse(files.isEmpty)
         let regex = try NSRegularExpression(pattern: #""(/v1/[^"?]*)"#)
-        let known = Set((Self.calls + Self.pendingSpec).map(\.1))
-        var seen = 0
+        var found: [(String, String)] = []
         for file in files {
             let text = try String(contentsOf: file, encoding: .utf8)
             for m in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
                 var p = String(text[Range(m.range(at: 1), in: text)!])
-                // "\(id)" holes become {x}, and "/v1/todos/" + x style suffixes are trimmed.
+                p = p.replacingOccurrences(of: #"\(repo.slug)"#, with: "{o}/{r}")
                 p = p.replacingOccurrences(of: #"\\\([^)]*\)"#, with: "{x}", options: .regularExpression)
                 if p.hasSuffix("/") { p.removeLast() }
-                seen += 1
-                let covered = known.contains { specMatches($0, p) }
-                XCTAssertTrue(covered, "\(file.lastPathComponent) uses \(p), which is not in ContractDriftTests.calls")
+                found.append((file.lastPathComponent, p))
             }
         }
-        XCTAssertGreaterThan(seen, 20)
+        return found
+    }
+
+    // MARK: Calls to the Guild cloud
+
+    /// The files that talk to the Guild cloud instead of the daemon.
+    static let cloudSources: Set<String> = ["CloudClient.swift"]
+
+    /// (method, path) pairs CloudClient sends. The cloud service has no openapi.json, so they are
+    /// checked against its route table in internal/cloud/server.go.
+    static let cloudCalls: [(String, String)] = [
+        ("GET", "/v1/me"), ("GET", "/v1/machines"), ("GET", "/v1/repos/{o}/{r}/records"), ("GET", "/v1/repos/{o}/{r}/feed"),
+        ("POST", "/v1/repos/{o}/{r}/commands"), ("GET", "/v1/repos/{o}/{r}/commands/{cid}"),
+    ]
+
+    func testEveryCloudCallIsARouteOfTheCloudService() throws {
+        let url = DaemonFixture.repoRoot().appendingPathComponent("internal/cloud/server.go")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        let regex = try NSRegularExpression(pattern: #""(GET|POST|PUT|PATCH|DELETE) (/v1/[^"]*)""#)
+        let routes = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { m in
+            (String(text[Range(m.range(at: 1), in: text)!]),
+             String(text[Range(m.range(at: 2), in: text)!]).replacingOccurrences(of: "...}", with: "}"))
+        }
+        XCTAssertGreaterThan(routes.count, 5, "the route table moved; update this test")
+        for (method, path) in Self.cloudCalls {
+            XCTAssertTrue(routes.contains { $0.0 == method && specMatches($0.1, path) },
+                          "\(method) \(path) is not a route in internal/cloud/server.go")
+        }
+    }
+
+    func testCloudSourcesUseOnlyListedCloudPaths() throws {
+        let files = Self.sources().filter { Self.cloudSources.contains($0.lastPathComponent) }
+        XCTAssertEqual(files.count, Self.cloudSources.count)
+        let found = try Self.pathLiterals(in: files)
+        let known = Self.cloudCalls.map(\.1)
+        for (file, p) in found {
+            XCTAssertTrue(known.contains { specMatches($0, p) }, "\(file) uses \(p), which is not in ContractDriftTests.cloudCalls")
+        }
+        XCTAssertEqual(Set(found.map(\.path)).count, known.count, "every listed cloud call is made")
     }
 
     private func specMatches(_ template: String, _ concrete: String) -> Bool {
@@ -140,7 +194,8 @@ final class ContractDriftTests: XCTestCase {
                                  "sessions[].status", "sessions[].activity", "sessions[].worktree", "sessions[].prompt",
                                  "sessions[].pr_number", "sessions[].pr_url", "sessions[].pr_state",
                                  "sessions[].git.summary", "sessions[].git.tone", "sessions[].exited",
-                                 "sessions[].exit_code", "sessions[].actions", "sessions[].started_at", "sessions[].mode"]),
+                                 "sessions[].exit_code", "sessions[].actions", "sessions[].started_at", "sessions[].mode",
+                                 "sessions[].private"]),
         ("GET", "/v1/sessions/{id}/chat", ["seq", "epoch", "status", "cost_usd", "model", "exited", "code",
                                            "messages[].id", "messages[].role", "messages[].parts", "messages[].streaming",
                                            "messages[].delivered", "messages[].at", "usage", "context", "context_window", "permission_mode",
@@ -231,10 +286,36 @@ final class ContractDriftTests: XCTestCase {
                                                   "reviews[].findings[].line", "reviews[].findings[].what", "reviews[].findings[].fix", "reviews[].summary"]),
         ("GET", "/v1/work/w1/questions", questionKeys),
         ("GET", "/v1/work/questions", questionKeys),
+        ("GET", "/v1/cloud", cloudStatusKeys),
+        ("POST", "/v1/cloud/repos", cloudStatusKeys),
+        ("POST", "/v1/cloud/signout", cloudStatusKeys),
+        ("POST", "/v1/cloud/signin", ["user_code", "verification_uri", "expires_at", "interval"]),
+        ("POST", "/v1/cloud/signin/poll", ["status", "login", "interval"]),
+        ("GET", "/v1/cloud/approvals", cloudSharedKeys),
+        ("POST", "/v1/cloud/approvals", cloudSharedKeys),
+        ("GET", "/v1/cloud/records", ["records[].repo", "records[].mine", "records[].kind", "records[].id", "records[].machine_id",
+                                      "records[].login", "records[].version", "records[].deleted", "records[].seq",
+                                      "records[].updated_at", "records[].body"]),
+        ("POST", "/v1/cloud/commands", cloudCommandKeys),
+        ("GET", "/v1/cloud/commands/octo/app/c1", cloudCommandKeys),
         ("POST", "/v1/work/routing/simulate", ["grade.final", "grade.risk", "grade.categories[].id", "grade.categories[].score", "tier", "tier_steps", "status", "model", "effort", "reason", "est_low_usd", "est_high_usd",
                                                "candidates[].model", "candidates[].effort", "candidates[].eligible",
                                                "candidates[].rejected", "candidates[].chosen"]),
     ]
+
+    /// What Settings > Cloud sync reads from the state of sync.
+    static let cloudStatusKeys = ["url", "signed_in", "login", "machine_name", "error",
+                                  "sign_in.user_code", "sign_in.verification_uri", "sign_in.expires_at", "sign_in.interval",
+                                  "repos[].name", "repos[].slug", "repos[].syncable", "repos[].reason", "repos[].on",
+                                  "repos[].connected", "repos[].error"]
+
+    /// What a teammate page reads from a command it sent (CloudCommand).
+    static let cloudCommandKeys = ["id", "kind", "target_id", "action", "args", "login", "status", "message", "work_id",
+                                   "created_at", "updated_at"]
+
+    /// What the pane reads from each shared item.
+    static let cloudSharedKeys = ["repo", "slug", "kind", "use", "file", "id", "name", "content", "sha256", "needs_approval",
+                                  "approved", "state", "reason", "login"].map { "items[]." + $0 }
 
     /// What the pull request page reads from GET /v1/work/{id}/pr and from the actions that answer with it.
     static let pullRequestKeys = ["number", "url", "title", "body", "state", "draft", "ci", "review", "phase", "labels",
@@ -360,6 +441,12 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/bugs/{id}/start", ["as", "model", "confirm_budget"]),
         ("POST", "/v1/work/routing", ["table", "weights", "estimates", "sensitive_paths", "reset"]),
         ("POST", "/v1/work/routing/simulate", ["kind", "grade", "risk", "context", "facts", "budget_usd"]),
+        ("POST", "/v1/cloud/repos", ["repo", "on"]),
+        ("POST", "/v1/cloud/commands", ["repo", "kind", "id", "action", "args", "idem_key"]),
+        ("POST", "/v1/cloud/approvals", ["sha256", "approved"]),
+        ("POST", "/v1/cloud/share", ["repo", "kind", "use", "file", "id", "remove"]),
+        ("POST", "/v1/sessions/{id}/private", ["private"]),
+        ("PUT", "/v1/skills/{id}/secrets/{name}", ["value"]),
     ]
 
     func testResponseKeysTheAppReadsExist() {

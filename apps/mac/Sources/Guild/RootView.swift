@@ -164,6 +164,7 @@ struct RootView: View {
         case .update: UpdateSheet()
         case .onboarding: OnboardingSheet()
         case .setup: OnboardingSheet(rerun: true)
+        case .teammate(let id): TeammateSheet(id: id)
         }
     }
 }

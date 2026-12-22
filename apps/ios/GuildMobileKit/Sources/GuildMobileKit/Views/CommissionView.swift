@@ -4,175 +4,160 @@ import SwiftUI
 /// A commission: its status, what waits on the person, its plan and what happened so far.
 struct CommissionView: View {
     @State private var model: CommissionModel
+    @State private var note = ""
 
-    init(id: String, connection: MacConnection) {
-        _model = State(initialValue: CommissionModel(id: id, connection: connection))
+    init(repo: CloudRepo, id: String, home: HomeModel) {
+        _model = State(initialValue: CommissionModel(repo: repo, id: id, home: home))
     }
-
-    /// The most ledger rows shown; the Mac shows the rest.
-    private static let activityLimit = 100
 
     var body: some View {
         List {
-            if let detail = model.detail {
+            if let item = model.item {
+                let work = item.body
                 Section {
-                    LabeledContent("Status", value: detail.work.phaseWithPause)
-                    if !detail.work.repo.isEmpty { LabeledContent("Project", value: detail.work.repo) }
-                    LabeledContent("Spent", value: detail.costCapLine ?? detail.costLabel)
+                    LabeledContent("Status", value: WorkPhase.label(work.phase, closed: model.isReadOnly))
+                    LabeledContent("Repo", value: model.repo.slug)
+                    if !item.record.login.isEmpty { LabeledContent("Runs on", value: "\(item.record.login)'s Mac") }
+                    LabeledContent("Spent", value: work.spendUSD.formatted(.currency(code: "USD")))
                 }
-                if !model.waiting.isEmpty {
-                    Section("Needs you") {
-                        ForEach(model.waiting) { DecisionView(model: model, entry: $0) }
+                if let command = model.lastCommand {
+                    Section("You sent") { SentRow(command: command) }
+                }
+                if let plan = model.planWaiting {
+                    Section("Needs you") { PlanApproval(model: model, plan: plan) }
+                }
+                if !model.questions.isEmpty {
+                    Section(model.planWaiting == nil ? "Needs you" : "Questions") {
+                        ForEach(model.questions) { QuestionView(model: model, question: $0) }
                     }
                 }
-                if let plan = model.plan {
+                if let plan = work.plan {
                     Section("Plan") {
-                        DisclosureGroup(plan.isProposed ? "Version \(plan.version), waiting for approval" : "Version \(plan.version)") {
+                        DisclosureGroup("Version \(plan.version)") {
                             Text(PlainMarkdown.text(plan.body)).font(.callout).textSelection(.enabled)
                         }
                     }
                 }
-                Section("What happened") {
-                    ForEach(Array(model.activity.prefix(Self.activityLimit).enumerated()), id: \.offset) { _, row in
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.headline)
-                                if !row.detail.isEmpty {
-                                    Text(row.detail).font(.footnote).foregroundStyle(.secondary).lineLimit(4)
-                                }
-                            }
-                        } icon: {
-                            Image(systemName: row.symbol)
-                        }
-                        .opacity(row.quiet ? 0.6 : 1)
+                if !model.isReadOnly {
+                    Section("Message the master") {
+                        TextField("What should the master know?", text: $note, axis: .vertical).lineLimit(1...5)
+                        Button("Send") { Task { if await model.message(note) { note = "" } } }
+                            .disabled(model.acting || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
-            } else if model.error == nil {
-                ProgressView()
+                Section("What happened") {
+                    ForEach(model.activity, id: \.id) { entry in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.title.isEmpty ? Self.firstLine(entry.body) : entry.title)
+                            if !entry.title.isEmpty && !entry.body.isEmpty {
+                                Text(entry.body).font(.footnote).foregroundStyle(.secondary).lineLimit(4)
+                            }
+                        }
+                    }
+                }
+            } else {
+                ContentUnavailableView("Not shared", systemImage: "icloud.slash",
+                                       description: Text("This commission is no longer shared with the repo."))
             }
             if let error = model.error {
                 Section { Text(error).foregroundStyle(.red) }
             }
         }
-        .navigationTitle(model.detail?.work.title ?? "Commission")
+        .navigationTitle(model.work?.title ?? "Commission")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await model.load() }
-        .task { await model.load() }
+    }
+
+    private static func firstLine(_ text: String) -> String {
+        String(text.split(separator: "\n", maxSplits: 1).first ?? "")
     }
 }
 
-/// One thing waiting on the person: a plan to approve or send back, or a question to answer.
-private struct DecisionView: View {
+/// A plan waiting for approval: approve it or send it back with what should change.
+private struct PlanApproval: View {
     let model: CommissionModel
-    let entry: WorkEntry
-    @State private var choices = ChatAnswers()
-    @State private var typed = ""
+    let plan: CloudPlan
     @State private var rejecting = false
     @State private var reason = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            switch CommissionModel.decision(for: entry) {
-            case .approvePlan: approval
-            case .answer: question
-            case .onMac:
-                Text(entry.title.isEmpty ? "A budget change waits for you" : entry.title).font(.headline)
-                Text("Approve budget changes in Guild on your Mac.").foregroundStyle(.secondary)
+            Text(plan.version > 1 ? "Approve a change to the plan?" : "Approve the plan?").font(.headline)
+            Text(plan.version > 1 ? "The current plan stays in force until you approve this."
+                                  : "Approving starts the work. Until then nothing is built.")
+                .font(.callout).foregroundStyle(.secondary)
+            if rejecting {
+                TextField("What should change? The master reads this.", text: $reason, axis: .vertical).lineLimit(2...5)
+                HStack {
+                    Button("Cancel") { rejecting = false }
+                    Spacer()
+                    Button("Send it back", role: .destructive) { Task { await model.reject(plan, reason: reason) } }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .buttonStyle(.bordered)
+            } else {
+                HStack {
+                    Button("Send back") { rejecting = true }.buttonStyle(.bordered)
+                    Spacer()
+                    Button("Approve") { Task { await model.approve(plan) } }.buttonStyle(.borderedProminent)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .disabled(model.acting)
+    }
+}
+
+/// A question for the person: pick an option or write an answer for each of its parts, or leave
+/// it to the master.
+private struct QuestionView: View {
+    let model: CommissionModel
+    let question: OpenQuestion
+    /// The answer to each part, keyed by its text.
+    @State private var choices: [String: String] = [:]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !question.context.isEmpty {
+                Text(question.context).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(question.parts, id: \.text) { part in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(part.text).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                    ForEach(part.options, id: \.self) { option in
+                        Button { choices[part.text] = option } label: {
+                            Label(option, systemImage: choices[part.text] == option ? "largecircle.fill.circle" : "circle")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    TextField(part.options.isEmpty ? "Your answer" : "Something else",
+                              text: Binding(get: { part.options.contains(choices[part.text] ?? "") ? "" : choices[part.text] ?? "" },
+                                            set: { choices[part.text] = $0 }),
+                              axis: .vertical)
+                        .lineLimit(1...6)
+                }
+            }
+            HStack {
+                Button("You decide") { Task { await model.leaveToMaster(question) } }.buttonStyle(.bordered)
+                Spacer()
+                Button("Send") { Task { await send() } }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!complete)
             }
         }
         .padding(.vertical, 4)
         .disabled(model.acting)
     }
 
-    @ViewBuilder private var approval: some View {
-        Text(entry.approvalKind == "plan_revision" ? "Approve a change to the plan?" : "Approve the plan?").font(.headline)
-        Text(entry.approvalKind == "plan_revision" ? "The current plan stays in force until you approve this."
-                                                   : "Approving starts the work. Until then nothing is built.")
-            .font(.callout).foregroundStyle(.secondary)
-        if rejecting {
-            TextField("What should change? The master reads this.", text: $reason, axis: .vertical).lineLimit(2...5)
-            HStack {
-                Button("Cancel") { rejecting = false }
-                Spacer()
-                Button("Send it back", role: .destructive) { Task { await model.reject(entry, reason: reason) } }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .buttonStyle(.bordered)
+    private var complete: Bool {
+        question.parts.allSatisfy { !(choices[$0.text] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    private func send() async {
+        if question.isFreeText {
+            await model.answer(question, text: choices[question.parts[0].text] ?? "")
         } else {
-            HStack {
-                Button("Send back") { rejecting = true }.buttonStyle(.bordered)
-                Spacer()
-                Button("Approve") { Task { await model.approve(entry) } }.buttonStyle(.borderedProminent)
-            }
-        }
-    }
-
-    @ViewBuilder private var question: some View {
-        Text(PieceDecisions.headline(entry) ?? "A decision for you").font(.headline)
-        let context = entry.context.isEmpty ? entry.title : entry.context
-        if !context.isEmpty { Text(context).font(.callout).fixedSize(horizontal: false, vertical: true) }
-        if entry.questions.isEmpty {
-            TextField("Your answer", text: $typed, axis: .vertical).lineLimit(1...6)
-        } else {
-            QuestionForm(questions: entry.questions, answers: $choices)
-        }
-        HStack {
-            Button("You decide") { Task { await model.leaveToMaster(entry) } }.buttonStyle(.bordered)
-            Spacer()
-            if entry.questions.isEmpty {
-                Button("Send") { Task { await model.answer(entry, text: typed) } }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            } else {
-                Button("Send") { Task { await model.answer(entry, choices: choices) } }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!choices.complete(for: entry.questions))
-            }
-        }
-    }
-}
-
-/// Questions with options to pick and room for an answer of one's own, as the master or an agent
-/// asks them.
-struct QuestionForm: View {
-    let questions: [ChatQuestion]
-    @Binding var answers: ChatAnswers
-
-    var body: some View {
-        ForEach(questions, id: \.question) { question in
-            VStack(alignment: .leading, spacing: 6) {
-                if !question.header.isEmpty {
-                    Text(question.header).font(.caption).foregroundStyle(.secondary)
-                }
-                Text(question.question).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                ForEach(question.options, id: \.label) { option in
-                    Button { answers.pick(question, option.label) } label: {
-                        Label {
-                            VStack(alignment: .leading) {
-                                Text(option.label).fixedSize(horizontal: false, vertical: true)
-                                if !option.detail.isEmpty {
-                                    Text(option.detail).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        } icon: {
-                            Image(systemName: symbol(question, picked: answers.isPicked(question, option.label)))
-                        }
-                    }
-                    .buttonStyle(.borderless)
-                }
-                TextField("Something else", text: Binding(get: { answers.other[question.question] ?? "" },
-                                                          set: { answers.write(question, $0) }), axis: .vertical)
-            }
-        }
-    }
-
-    private func symbol(_ question: ChatQuestion, picked: Bool) -> String {
-        switch (question.multiSelect, picked) {
-        case (true, true): return "checkmark.square.fill"
-        case (true, false): return "square"
-        case (false, true): return "largecircle.fill.circle"
-        case (false, false): return "circle"
+            await model.answer(question, choices: choices)
         }
     }
 }

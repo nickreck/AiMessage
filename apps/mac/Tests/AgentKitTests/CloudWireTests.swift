@@ -1,0 +1,369 @@
+import Foundation
+import XCTest
+@testable import AgentKit
+
+/// Decodes samples of every record body and of a command, using the exact keys of the plan's
+/// wire contract; the Go side marshals the same samples.
+final class CloudWireTests: XCTestCase {
+    private func decode<T: Decodable>(_ type: T.Type, _ text: String) throws -> T {
+        try JSONDecoder().decode(type, from: Data(text.utf8))
+    }
+
+    private func record(_ kind: String, _ id: String, body: String) throws -> CloudRecord {
+        try decode(CloudRecord.self, """
+            {"kind":"\(kind)","id":"\(id)","machine_id":"mac-1","login":"octo","version":1766311200000000000,
+             "deleted":false,"seq":42,"updated_at":"2026-12-21T10:00:00.123456789Z","body":\(body)}
+            """)
+    }
+
+    private func time(_ text: String) -> Date { SessionOrder.date(text)! }
+
+    // MARK: Records
+
+    func testARecordCarriesItsWriterVersionAndSeq() throws {
+        let rec = try record("todo", "t1", body: #"{"id":"t1"}"#)
+        XCTAssertEqual(rec.kind, "todo")
+        XCTAssertEqual(rec.id, "t1")
+        XCTAssertEqual(rec.machineID, "mac-1")
+        XCTAssertEqual(rec.login, "octo")
+        XCTAssertEqual(rec.version, 1_766_311_200_000_000_000)
+        XCTAssertFalse(rec.deleted)
+        XCTAssertEqual(rec.seq, 42)
+        XCTAssertEqual(rec.updatedAt, time("2026-12-21T10:00:00.123456789Z"))
+    }
+
+    func testADeletedRecordHasNoBody() throws {
+        let rec = try decode(CloudRecord.self, #"{"kind":"session","id":"s1","version":2,"deleted":true,"seq":3,"body":null}"#)
+        XCTAssertTrue(rec.deleted)
+        XCTAssertNil(rec.body)
+        XCTAssertNil(try decode(CloudRecord.self, #"{"kind":"session","id":"s1","version":2,"deleted":true,"seq":3}"#).body)
+    }
+
+    func testTheEnvelopeIsStrict() {
+        for text in [#"{"kind":"todo","id":"t1","version":1,"body":{"id":"t1"}}"#,
+                     #"{"kind":"todo","id":"t1","seq":1,"body":{"id":"t1"}}"#,
+                     #"{"kind":"todo","id":"t1","version":"1","seq":1}"#,
+                     #"{"kind":"todo","id":"t1","version":1,"seq":1,"deleted":"no"}"#,
+                     #"{"id":"t1","version":1,"seq":1}"#] {
+            XCTAssertThrowsError(try decode(CloudRecord.self, text), text)
+        }
+    }
+
+    func testABodyThatDoesNotFitItsKindIsKeptAsUndecodable() throws {
+        let page = try decode(CloudRecordPage.self, """
+            {"records":[{"kind":"work","id":"w1","version":1,"seq":5,"body":{"id":"w1","title":7}},
+                        {"kind":"todo","id":"t1","version":1,"seq":6,"body":{"id":"t1","title":"Hi"}}],"next":6}
+            """)
+        XCTAssertEqual(page.records.map(\.seq), [5, 6], "one bad body does not fail the page")
+        XCTAssertEqual(page.records[0].body, .undecodable(reason: "records.0.body.title: Expected to decode String but found number instead."))
+        guard case .todo(let todo) = page.records[1].body else { return XCTFail("got \(String(describing: page.records[1].body))") }
+        XCTAssertEqual(todo.title, "Hi")
+
+        let missing = try record("chat", "s1/0", body: #"{"session_id":"s1"}"#)
+        XCTAssertEqual(missing.body, .undecodable(reason: "body: index is missing."))
+    }
+
+    func testARecordOfAnUnknownKindStillDecodes() throws {
+        XCTAssertEqual(try record("meeting", "m1", body: #"{"anything":[1,2]}"#).body, .other)
+    }
+
+    func testWork() throws {
+        let rec = try record("work", "w1", body: """
+            {"id":"w1","title":"Ship cloud","objective":"Sync by repo","repo_slug":"acme/app","kind":"commission",
+             "phase":"building","status":"running","spend_usd":3.25,"autonomy":2,
+             "plan":{"version":4,"body":"# Plan"},
+             "questions":[{"entry":17,"text":"Which region?","context":"AWS","options":["us-east-2","eu-west-1"],"class":"business"}],
+             "entries":[{"id":16,"at":"2026-12-21T09:59:00-05:00","kind":"message","from_role":"manager","to_role":"owner",
+                         "title":"Hi","class":"note","body":"Started"},{"id":18,"kind":"checkpoint"}],
+             "updated_at":"2026-12-21T10:00:00Z"}
+            """)
+        guard case .work(let work) = rec.body else { return XCTFail("got \(String(describing: rec.body))") }
+        XCTAssertEqual(work.id, "w1")
+        XCTAssertEqual(work.title, "Ship cloud")
+        XCTAssertEqual(work.objective, "Sync by repo")
+        XCTAssertEqual(work.repoSlug, "acme/app")
+        XCTAssertEqual(work.kind, "commission")
+        XCTAssertEqual(work.phase, "building")
+        XCTAssertEqual(work.status, "running")
+        XCTAssertEqual(work.spendUSD, 3.25)
+        XCTAssertEqual(work.autonomy, 2)
+        XCTAssertEqual(work.plan?.version, 4)
+        XCTAssertEqual(work.plan?.body, "# Plan")
+        XCTAssertEqual(work.questions.count, 1)
+        XCTAssertEqual(work.questions[0].entry, 17)
+        XCTAssertEqual(work.questions[0].text, "Which region?")
+        XCTAssertEqual(work.questions[0].context, "AWS")
+        XCTAssertEqual(work.questions[0].options, ["us-east-2", "eu-west-1"])
+        XCTAssertEqual(work.questions[0].questionClass, "business")
+        XCTAssertEqual(work.entries.map(\.id), [16, 18])
+        let entry = work.entries[0]
+        XCTAssertEqual(entry.at, time("2026-12-21T14:59:00Z"), "the offset is honoured")
+        XCTAssertEqual(entry.kind, "message")
+        XCTAssertEqual(entry.fromRole, "manager")
+        XCTAssertEqual(entry.toRole, "owner")
+        XCTAssertEqual(entry.title, "Hi")
+        XCTAssertEqual(entry.entryClass, "note")
+        XCTAssertEqual(entry.body, "Started")
+        XCTAssertNil(work.entries[1].at, "Go leaves empty fields out")
+        XCTAssertEqual(work.entries[1].fromRole, "")
+        XCTAssertEqual(work.updatedAt, time("2026-12-21T10:00:00Z"))
+    }
+
+    func testWorkWithoutAPlanOrQuestions() throws {
+        let work = try decode(CloudWork.self, #"{"id":"w2","plan":null,"questions":null,"entries":null}"#)
+        XCTAssertNil(work.plan)
+        XCTAssertEqual(work.questions, [])
+        XCTAssertEqual(work.entries, [])
+        XCTAssertEqual(work.spendUSD, 0)
+    }
+
+    func testSession() throws {
+        let rec = try record("session", "s1", body: """
+            {"id":"s1","name":"Fix login","status":"running","agent":"claude","model":"opus","work_id":"w1",
+             "updated_at":"2026-12-21T10:00:00Z"}
+            """)
+        guard case .session(let session) = rec.body else { return XCTFail("got \(String(describing: rec.body))") }
+        XCTAssertEqual(session.id, "s1")
+        XCTAssertEqual(session.name, "Fix login")
+        XCTAssertEqual(session.status, "running")
+        XCTAssertEqual(session.agent, "claude")
+        XCTAssertEqual(session.model, "opus")
+        XCTAssertEqual(session.workID, "w1")
+        XCTAssertEqual(session.updatedAt, time("2026-12-21T10:00:00Z"))
+        XCTAssertEqual(session.pendingPermissions, [], "a session that waits on nothing")
+    }
+
+    func testASessionCarriesThePermissionsItWaitsOn() throws {
+        let rec = try record("session", "s1", body: """
+            {"id":"s1","pending_permissions":[{"id":"p1","tool":"Bash","summary":"go test ./..."},{"id":"p2"}]}
+            """)
+        guard case .session(let session) = rec.body else { return XCTFail("got \(String(describing: rec.body))") }
+        XCTAssertEqual(session.pendingPermissions.map(\.id), ["p1", "p2"])
+        XCTAssertEqual(session.pendingPermissions[0].tool, "Bash")
+        XCTAssertEqual(session.pendingPermissions[0].summary, "go test ./...")
+        XCTAssertEqual(session.pendingPermissions[1].tool, "", "missing keys decode to defaults")
+        XCTAssertEqual(try decodeSession(#"{"id":"s1","pending_permissions":null}"#).pendingPermissions, [])
+    }
+
+    func testAPermissionWithoutAnIDOrOfTheWrongTypeMakesTheBodyUndecodable() throws {
+        for bad in [#"{"id":"s1","pending_permissions":[{"tool":"Bash"}]}"#, #"{"id":"s1","pending_permissions":{"id":"p1"}}"#] {
+            guard case .undecodable = try record("session", "s1", body: bad).body else { return XCTFail("\(bad) decoded") }
+        }
+    }
+
+    private func decodeSession(_ body: String) throws -> CloudSession {
+        guard case .session(let session) = try record("session", "s1", body: body).body else { throw CocoaError(.coderReadCorrupt) }
+        return session
+    }
+
+    func testChat() throws {
+        let rec = try record("chat", "s1/3", body: """
+            {"session_id":"s1","index":3,"role":"assistant","at":"2026-12-21T10:00:00Z",
+             "parts":[{"type":"text","text":"Done."},{"type":"attachment","name":"shot.png"},{"type":"video","url":"x"}]}
+            """)
+        XCTAssertEqual(rec.id, "s1/3")
+        guard case .chat(let message) = rec.body else { return XCTFail("got \(String(describing: rec.body))") }
+        XCTAssertEqual(message.sessionID, "s1")
+        XCTAssertEqual(message.index, 3)
+        XCTAssertEqual(message.role, "assistant")
+        XCTAssertEqual(message.at, time("2026-12-21T10:00:00Z"))
+        XCTAssertEqual(message.parts, [.text("Done."), .attachment(name: "shot.png"), .other(type: "video")])
+    }
+
+    func testTodo() throws {
+        let rec = try record("todo", "t1", body: """
+            {"id":"t1","title":"Write docs","notes":"cloud-sync.md","done":true,"work_id":"w1","session_id":"s1",
+             "issue_url":"https://github.com/acme/app/issues/9","updated_at":"2026-12-21T10:00:00Z"}
+            """)
+        guard case .todo(let todo) = rec.body else { return XCTFail("got \(String(describing: rec.body))") }
+        XCTAssertEqual(todo.id, "t1")
+        XCTAssertEqual(todo.title, "Write docs")
+        XCTAssertEqual(todo.notes, "cloud-sync.md")
+        XCTAssertTrue(todo.done)
+        XCTAssertEqual(todo.workID, "w1")
+        XCTAssertEqual(todo.sessionID, "s1")
+        XCTAssertEqual(todo.issueURL, "https://github.com/acme/app/issues/9")
+        XCTAssertEqual(todo.updatedAt, time("2026-12-21T10:00:00Z"))
+    }
+
+    func testMemory() throws {
+        let rec = try record("memory", String(repeating: "ab", count: 32), body: """
+            {"label":"Decision","key":"k1","name":"Use CloudFront","summary":"No domain","aliases":["cdn"],
+             "props":{"affects":["deploy"],"weight":2,"final":true,"note":null},"status":"active","confidence":0.9,
+             "created_at":"2026-12-20T10:00:00Z","updated_at":"2026-12-21T10:00:00Z","login":"octo"}
+            """)
+        guard case .memory(let memory) = rec.body else { return XCTFail("got \(String(describing: rec.body))") }
+        XCTAssertEqual(memory.label, "Decision")
+        XCTAssertEqual(memory.key, "k1")
+        XCTAssertEqual(memory.name, "Use CloudFront")
+        XCTAssertEqual(memory.summary, "No domain")
+        XCTAssertEqual(memory.aliases, ["cdn"])
+        XCTAssertEqual(memory.props, ["affects": .array([.string("deploy")]), "weight": .number(2), "final": .bool(true),
+                                      "note": .null])
+        XCTAssertEqual(memory.status, "active")
+        XCTAssertEqual(memory.confidence, 0.9)
+        XCTAssertEqual(memory.createdAt, time("2026-12-20T10:00:00Z"))
+        XCTAssertEqual(memory.updatedAt, time("2026-12-21T10:00:00Z"))
+        XCTAssertEqual(memory.login, "octo")
+    }
+
+    func testRepoSettings() throws {
+        let rec = try record("repo_settings", "settings", body: """
+            {"rubrics":[{"use":"grading","file":"risk.py","kind":"py","content":"print(1)","sha256":"aa"}],
+             "skills":[{"id":"sk1","sha256":"bb","name":"Linear","description":"Issues",
+                        "servers":[{"name":"linear","type":"stdio","command":"npx","env":{"TOKEN":"keychain:LINEAR"}}],
+                        "projects":["acme/app"]}],
+             "memory_rules":{"name":"App","aliases":["the app"],"exclude":["vendor/"]}}
+            """)
+        guard case .repoSettings(let settings) = rec.body else { return XCTFail("got \(String(describing: rec.body))") }
+        let rubric = try XCTUnwrap(settings.rubrics.first)
+        XCTAssertEqual(rubric.use, "grading")
+        XCTAssertEqual(rubric.file, "risk.py")
+        XCTAssertEqual(rubric.kind, "py")
+        XCTAssertEqual(rubric.content, "print(1)")
+        XCTAssertEqual(rubric.sha256, "aa")
+        let skill = try XCTUnwrap(settings.skills.first)
+        XCTAssertEqual(skill.id, "sk1")
+        XCTAssertEqual(skill.sha256, "bb")
+        XCTAssertEqual(skill.name, "Linear")
+        XCTAssertEqual(skill.description, "Issues")
+        XCTAssertEqual(skill.fields["projects"], .array([.string("acme/app")]), "the rest is kept as sent")
+        guard case .array(let servers) = skill.fields["servers"], case .object(let server) = servers.first else {
+            return XCTFail("servers: \(String(describing: skill.fields["servers"]))")
+        }
+        XCTAssertEqual(server["env"], .object(["TOKEN": .string("keychain:LINEAR")]))
+        XCTAssertEqual(settings.memoryRules.name, "App")
+        XCTAssertEqual(settings.memoryRules.aliases, ["the app"])
+        XCTAssertEqual(settings.memoryRules.exclude, ["vendor/"])
+    }
+
+    func testEmptyRepoSettings() throws {
+        let settings = try decode(CloudRepoSettings.self, "{}")
+        XCTAssertEqual(settings.rubrics, [])
+        XCTAssertEqual(settings.skills, [])
+        XCTAssertEqual(settings.memoryRules.exclude, [])
+    }
+
+    func testAWrongTypeOrABadTimeStillFails() {
+        XCTAssertThrowsError(try decode(CloudTodo.self, #"{"id":"t1","done":"yes"}"#))
+        XCTAssertThrowsError(try decode(CloudTodo.self, #"{"id":"t1","updated_at":"yesterday"}"#))
+        XCTAssertThrowsError(try decode(CloudWork.self, #"{"title":"no id"}"#))
+    }
+
+    func testAPageAndMachinesAndMe() throws {
+        let page = try decode(CloudRecordPage.self, #"{"records":[{"kind":"todo","id":"t1","version":1,"seq":5,"body":{"id":"t1"}}],"next":5}"#)
+        XCTAssertEqual(page.records.map(\.seq), [5])
+        XCTAssertEqual(page.next, 5)
+        XCTAssertEqual(try decode(CloudRecordPage.self, #"{"records":null,"next":9}"#).records, [])
+
+        let machines = try decode([CloudMachine].self, """
+            [{"machine_id":"mac-1","name":"Studio","repos":["acme/app"],"last_seen_at":"2026-12-21T10:00:00Z"},
+             {"machine_id":"mac-2","name":"Air","repos":null,"last_seen_at":"0001-01-01T00:00:00Z"}]
+            """)
+        XCTAssertEqual(machines.map(\.id), ["mac-1", "mac-2"])
+        XCTAssertEqual(machines[0].repos, [CloudRepo("acme/app")!])
+        XCTAssertEqual(machines[0].lastSeenAt, time("2026-12-21T10:00:00Z"))
+        XCTAssertEqual(machines[1].repos, [])
+        XCTAssertNil(machines[1].lastSeenAt, "Go's zero time means never")
+
+        let me = try decode(CloudMe.self, #"{"login":"octo","id":583231}"#)
+        XCTAssertEqual(me.login, "octo")
+        XCTAssertEqual(me.id, 583_231)
+    }
+
+    // MARK: Commands
+
+    func testACommandDecodesWithItsAction() throws {
+        let command = try decode(CloudCommand.self, """
+            {"id":"c1","kind":"work","target_id":"w1","action":"work.answer",
+             "args":{"entry":17,"answers":{"Which region?":"us-east-2"}},"login":"octo","status":"done",
+             "message":"answered","created_at":"2026-12-21T10:00:00Z","updated_at":"2026-12-21T10:00:01.5Z"}
+            """)
+        XCTAssertEqual(command.id, "c1")
+        XCTAssertEqual(command.kind, "work")
+        XCTAssertEqual(command.targetID, "w1")
+        XCTAssertEqual(command.action, "work.answer")
+        XCTAssertEqual(command.request, .workAnswer(entry: 17, answers: ["Which region?": "us-east-2"]))
+        XCTAssertEqual(command.login, "octo")
+        XCTAssertEqual(command.status, .done)
+        XCTAssertEqual(command.message, "answered")
+        XCTAssertEqual(command.workID, "")
+        XCTAssertEqual(command.createdAt, time("2026-12-21T10:00:00Z"))
+        XCTAssertEqual(command.updatedAt, time("2026-12-21T10:00:01.5Z"))
+    }
+
+    func testAWorkCreateCommandNamesTheWorkItMade() throws {
+        let command = try decode(CloudCommand.self, """
+            {"id":"c2","kind":"machine","target_id":"mac-1","action":"work.create","args":{"kind":"errand","objective":"Fix it"},
+             "login":"octo","status":"done","work_id":"w9"}
+            """)
+        XCTAssertEqual(command.request, .workCreate(kind: .errand, objective: "Fix it"))
+        XCTAssertEqual(command.workID, "w9")
+    }
+
+    func testAnEntryIDBeyondDoublePrecisionSurvives() throws {
+        let command = try decode(CloudCommand.self, #"{"id":"c1","kind":"work","action":"work.answer","args":{"entry":9007199254740993,"text":"y"},"status":"done"}"#)
+        XCTAssertEqual(command.request, .workAnswer(entry: 9_007_199_254_740_993, text: "y"))
+    }
+
+    func testACommandWithAnUnknownActionKeepsItsName() throws {
+        let command = try decode(CloudCommand.self, #"{"id":"c3","kind":"work","action":"work.pause","args":{},"status":"pending"}"#)
+        XCTAssertEqual(command.action, "work.pause")
+        XCTAssertNil(command.request)
+        XCTAssertThrowsError(try decode(CloudCommand.self, #"{"id":"c4","kind":"work","action":"work.answer","status":"maybe"}"#))
+    }
+
+    /// Every action, its wire name and kind, and its arguments as internal/cloud/wire checks them.
+    private static let actions: [(CloudAction, String, String, String)] = [
+        (.workAnswer(entry: 3, answers: ["Which?": "A"]), "work.answer", "work", #"{"answers":{"Which?":"A"},"entry":3}"#),
+        (.workAnswer(entry: 3, text: "yes"), "work.answer", "work", #"{"entry":3,"text":"yes"}"#),
+        (.workAnswer(entry: 3, youDecide: true), "work.answer", "work", #"{"entry":3,"you_decide":true}"#),
+        (.workApprove(version: 1), "work.approve", "work", #"{"version":1}"#),
+        (.workApprove(version: 1, reason: "fine"), "work.approve", "work", #"{"reason":"fine","version":1}"#),
+        (.workReject(version: 2, reason: "too big"), "work.reject", "work", #"{"reason":"too big","version":2}"#),
+        (.workMessage(text: "hi"), "work.message", "work", #"{"text":"hi"}"#),
+        (.chatSend(text: "hi"), "chat.send", "session", #"{"text":"hi"}"#),
+        (.chatPermission(id: "p1", allow: false), "chat.permission", "session", #"{"allow":false,"id":"p1"}"#),
+        (.todoUpdate(done: false), "todo.update", "todo", #"{"done":false}"#),
+        (.todoUpdate(title: "New", notes: ""), "todo.update", "todo", #"{"notes":"","title":"New"}"#),
+        (.workCreate(kind: .commission, objective: "ship", title: "Ship"), "work.create", "machine",
+         #"{"kind":"commission","objective":"ship","title":"Ship"}"#),
+        (.workCreate(kind: .errand, objective: "fix"), "work.create", "machine", #"{"kind":"errand","objective":"fix"}"#),
+    ]
+
+    func testEveryActionEncodesAsTheServiceChecksItAndRoundTrips() throws {
+        for (action, name, kind, args) in Self.actions {
+            XCTAssertEqual(action.name, name)
+            XCTAssertEqual(action.targetKind, kind, name)
+            let encoded = try action.encodedArgs()
+            XCTAssertEqual(String(decoding: encoded, as: UTF8.self), args)
+            let command = try decode(CloudCommand.self, """
+                {"id":"c1","kind":"\(kind)","action":"\(name)","args":\(args),"status":"pending"}
+                """)
+            XCTAssertEqual(command.request, action)
+        }
+    }
+
+    // MARK: Repos
+
+    func testARepoIsLowercasedOwnerSlashName() throws {
+        let repo = try XCTUnwrap(CloudRepo("Acme/App"))
+        XCTAssertEqual(repo.slug, "acme/app")
+        XCTAssertEqual(repo.owner, "acme")
+        XCTAssertEqual(repo.name, "app")
+        XCTAssertEqual(CloudRepo("a-b/x.y_z")?.slug, "a-b/x.y_z")
+        XCTAssertEqual(CloudRepo("acme/.github")?.slug, "acme/.github")
+        for bad in ["", "acme", "acme/", "/app", "acme/app/x", ".acme/app", "acme/.", "acme/..", "ac me/app", "acme/a$b",
+                    "acmé/app", "acme/app?x=1", String(repeating: "a", count: 40) + "/app",
+                    "acme/" + String(repeating: "a", count: 101)] {
+            XCTAssertNil(CloudRepo(bad), bad)
+        }
+    }
+
+    func testARepoCodesAsItsSlug() throws {
+        let encoded = try JSONEncoder().encode([CloudRepo("Acme/App")!])
+        XCTAssertEqual(String(decoding: encoded, as: UTF8.self), #"["acme\/app"]"#)
+        XCTAssertEqual(try JSONDecoder().decode([CloudRepo].self, from: encoded), [CloudRepo("acme/app")!])
+        XCTAssertThrowsError(try decode([CloudRepo].self, #"["not a repo"]"#))
+    }
+}

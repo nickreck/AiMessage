@@ -470,4 +470,43 @@ var migrations = []string{
 	   last_seen_at INTEGER,
 	   revoked_at INTEGER
 	 )`,
+	// Remote access to paired phones is gone (the cloud replaced it), so its device table goes.
+	// The entry above stays: migrations are numbered by position, so a database that ran it must
+	// still skip it.
+	`DROP TABLE IF EXISTS remote_devices`,
+	// Cloud sync. cloud_records mirrors the synced repos' records as the cloud holds them (every
+	// machine's, this one's too), keyed by repo slug; cloud_pushed is what this machine last pushed
+	// of each of its own records: the version and the hash of the body, so a record is pushed again
+	// only when it changed. The feed cursor and the machine id live in kv.
+	`CREATE TABLE cloud_records (
+	   repo TEXT NOT NULL,
+	   kind TEXT NOT NULL,
+	   id TEXT NOT NULL,
+	   machine_id TEXT NOT NULL,
+	   login TEXT NOT NULL,
+	   version INTEGER NOT NULL,
+	   deleted INTEGER NOT NULL DEFAULT 0,
+	   seq INTEGER NOT NULL,
+	   updated_at INTEGER NOT NULL,
+	   body TEXT NOT NULL DEFAULT 'null',
+	   PRIMARY KEY (repo, kind, id)
+	 );
+	 CREATE INDEX cloud_records_seq ON cloud_records(repo, seq);
+	 CREATE TABLE cloud_pushed (
+	   repo TEXT NOT NULL,
+	   kind TEXT NOT NULL,
+	   id TEXT NOT NULL,
+	   version INTEGER NOT NULL,
+	   hash TEXT NOT NULL,
+	   deleted INTEGER NOT NULL DEFAULT 0,
+	   PRIMARY KEY (repo, kind, id)
+	 )`,
+	// A private session is never sent to the cloud.
+	`ALTER TABLE sessions ADD COLUMN private INTEGER NOT NULL DEFAULT 0`,
+	// The owner's approvals of shared items that run code on this Mac (Python rubrics, skills that
+	// start a command), each for one exact content, by its sha256.
+	`CREATE TABLE cloud_approvals (
+	   sha256 TEXT PRIMARY KEY,
+	   approved_at INTEGER NOT NULL
+	 )`,
 }

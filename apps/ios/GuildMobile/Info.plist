@@ -20,34 +20,16 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>CFBundleURLTypes</key>
-	<array>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>dev.guild.mobile.pair</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>guild</string>
-			</array>
-		</dict>
-	</array>
-	<!-- The client id of a GitHub OAuth App with Device Flow turned on. Empty in the repo:
-	     until it is filled in, the app offers only "Use a token instead". -->
-	<key>GuildGitHubClientID</key>
+	<!-- The Guild cloud's address, such as https://d111111abcdef8.cloudfront.net. It is public. The deploy's job
+	     summary says what to put here and in DefaultCloudURL (internal/config/config.go); a test keeps the two
+	     equal. Empty until the first deploy: the sign-in screen then asks for it. -->
+	<key>GuildCloudURL</key>
 	<string></string>
+	<!-- The client id of the Guild GitHub App, for signing in with GitHub's device flow. It is public. -->
+	<key>GuildGitHubClientID</key>
+	<string>Iv23liRJvDpNLEYhmX3p</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<!-- The Mac is reached by its .local name or its LAN or Tailscale address, over TLS
-		     pinned to the certificate it showed at pairing. No arbitrary loads. -->
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-	</dict>
-	<key>NSCameraUsageDescription</key>
-	<string>Guild uses the camera to scan the pairing code your Mac shows.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Guild connects to your Mac on this network.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

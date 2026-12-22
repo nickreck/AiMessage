@@ -37,11 +37,12 @@ type RubricFileSave struct {
 	Content string `json:"content"`
 }
 
-// rubricsFor are the rubrics a new work item records: the settings' rubrics and every rubric file,
-// read now. Every file applies to every project. A use that cannot be read is left out.
-func rubricsFor(cfg config.Config) factory.Rubrics {
+// rubricsFor are the rubrics a new work item records: the settings' rubrics, every rubric file and
+// the shared files of its repo this Mac uses (Shared.Rubrics), read now. Every file of the owner's
+// applies to every project. A use that cannot be read is left out.
+func rubricsFor(cfg config.Config, shared []rubrics.Shared) factory.Rubrics {
 	r := cfg.Rubrics()
-	if err := rubrics.AddTo(&r); err != nil {
+	if err := rubrics.AddShared(&r, shared); err != nil {
 		slog.Warn("rubrics: reading the rubric files", "err", err)
 	}
 	return r

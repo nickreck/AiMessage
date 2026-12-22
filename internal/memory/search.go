@@ -340,6 +340,16 @@ func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
 }
 
+// recency is how fresh a record is for ranking. Only a live record (active or abandoned) gains from
+// a recent edit: superseding, flagging or merging one moves its updated_at too, which must never lift
+// it, so history ranks at the floor.
+func (m nmeta) recency(now time.Time) float64 {
+	if m.status != "active" && m.status != "abandoned" {
+		return recencyFloor
+	}
+	return recency(m.updated, now)
+}
+
 func recency(updated int64, now time.Time) float64 {
 	age := now.Sub(time.Unix(updated, 0)).Hours() / 24
 	if age < 0 {
@@ -513,7 +523,7 @@ func (s *Service) SearchWith(o SearchOptions) (SearchResult, error) {
 	for id, base := range fused {
 		m := ix.nodes[ix.byID[id]]
 		t, _ := sc.tier(m.scope, m.project)
-		cands = append(cands, cand{id: id, score: base * float64(m.conf) * recency(m.updated, now) * t})
+		cands = append(cands, cand{id: id, score: base * float64(m.conf) * m.recency(now) * t})
 	}
 	sort.Slice(cands, func(i, j int) bool {
 		if cands[i].score != cands[j].score {

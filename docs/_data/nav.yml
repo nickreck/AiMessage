@@ -55,8 +55,8 @@
       page: models-and-budget.md
     - title: Analytics
       page: analytics.md
-    - title: Remote access
-      page: remote-access.md
+    - title: Cloud sync
+      page: cloud-sync.md
 
 - title: Reference
   pages:

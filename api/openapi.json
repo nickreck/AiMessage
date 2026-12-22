@@ -1218,6 +1218,149 @@
         ],
         "type": "object"
       },
+      "CloudApprovalRequest": {
+        "properties": {
+          "approved": {
+            "type": "boolean"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "CloudApprovals": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SharedItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "CloudCommand": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "args": {
+            "format": "byte",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "target_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "args",
+          "created_at",
+          "id",
+          "kind",
+          "login",
+          "message",
+          "status",
+          "target_id",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "CloudCommandRequest": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "args": {
+            "format": "byte",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "idem_key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "args",
+          "id",
+          "idem_key",
+          "kind",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "CloudRecords": {
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/MirroredRecord"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "records"
+        ],
+        "type": "object"
+      },
+      "CloudRepoRequest": {
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "on",
+          "repo"
+        ],
+        "type": "object"
+      },
       "CodeFactBindings": {
         "properties": {
           "cross_cutting": {
@@ -1302,6 +1445,18 @@
           "claude_path": {
             "type": "string"
           },
+          "cloud_github_client_id": {
+            "type": "string"
+          },
+          "cloud_repos": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cloud_url": {
+            "type": "string"
+          },
           "embedder": {
             "type": "string"
           },
@@ -1370,18 +1525,6 @@
               "type": "string"
             },
             "type": "array"
-          },
-          "remote_enabled": {
-            "type": "boolean"
-          },
-          "remote_github_logins": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "remote_port": {
-            "type": "integer"
           },
           "repos": {
             "items": {
@@ -1550,6 +1693,9 @@
           "claude_args",
           "claude_fallback",
           "claude_path",
+          "cloud_github_client_id",
+          "cloud_repos",
+          "cloud_url",
           "embedder",
           "grok_args",
           "grok_fallback",
@@ -1566,9 +1712,6 @@
           "pr_summary",
           "readonly_allow_commands",
           "readonly_write_paths",
-          "remote_enabled",
-          "remote_github_logins",
-          "remote_port",
           "repos",
           "repos_dir",
           "rubric_library",
@@ -3616,6 +3759,31 @@
         ],
         "type": "object"
       },
+      "MemoryRules": {
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "aliases",
+          "exclude",
+          "name"
+        ],
+        "type": "object"
+      },
       "MemorySearchRequest": {
         "properties": {
           "query": {
@@ -3761,6 +3929,59 @@
         "required": [
           "previous",
           "value"
+        ],
+        "type": "object"
+      },
+      "MirroredRecord": {
+        "properties": {
+          "body": {
+            "format": "byte",
+            "type": "string"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "machine_id": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "body",
+          "deleted",
+          "id",
+          "kind",
+          "login",
+          "machine_id",
+          "mine",
+          "repo",
+          "seq",
+          "updated_at",
+          "version"
         ],
         "type": "object"
       },
@@ -4712,6 +4933,17 @@
         ],
         "type": "object"
       },
+      "PrivateRequest": {
+        "properties": {
+          "private": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "private"
+        ],
+        "type": "object"
+      },
       "QualityBreakdown": {
         "properties": {
           "groups": {
@@ -5351,179 +5583,6 @@
         ],
         "type": "object"
       },
-      "RemoteDevice": {
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "github_login": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "last_seen_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "revoked_at": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "created_at",
-          "github_login",
-          "id",
-          "name"
-        ],
-        "type": "object"
-      },
-      "RemoteDeviceList": {
-        "properties": {
-          "devices": {
-            "items": {
-              "$ref": "#/components/schemas/RemoteDevice"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "devices"
-        ],
-        "type": "object"
-      },
-      "RemotePairReply": {
-        "properties": {
-          "device_id": {
-            "type": "string"
-          },
-          "github_login": {
-            "type": "string"
-          },
-          "token": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "device_id",
-          "github_login",
-          "token"
-        ],
-        "type": "object"
-      },
-      "RemotePairRequest": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "device_name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "device_name"
-        ],
-        "type": "object"
-      },
-      "RemotePairing": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "expires_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "fingerprint": {
-            "type": "string"
-          },
-          "hosts": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "port": {
-            "type": "integer"
-          },
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "expires_at",
-          "fingerprint",
-          "hosts",
-          "port",
-          "url"
-        ],
-        "type": "object"
-      },
-      "RemoteSettingsRequest": {
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "github_logins": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "port": {
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
-      "RemoteStatus": {
-        "properties": {
-          "allowed_logins": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "fingerprint": {
-            "type": "string"
-          },
-          "hosts": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "listen_error": {
-            "type": "string"
-          },
-          "listening": {
-            "type": "boolean"
-          },
-          "port": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "allowed_logins",
-          "enabled",
-          "fingerprint",
-          "hosts",
-          "listen_error",
-          "listening",
-          "port"
-        ],
-        "type": "object"
-      },
       "Repo": {
         "properties": {
           "name": {
@@ -5651,6 +5710,38 @@
           "repo",
           "typed_sec",
           "viewed_sec"
+        ],
+        "type": "object"
+      },
+      "RepoStatus": {
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "syncable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connected",
+          "name",
+          "on",
+          "syncable"
         ],
         "type": "object"
       },
@@ -6839,6 +6930,9 @@
           "pr_url": {
             "type": "string"
           },
+          "private": {
+            "type": "boolean"
+          },
           "prompt": {
             "type": "string"
           },
@@ -6910,6 +7004,30 @@
         "required": [
           "key",
           "value"
+        ],
+        "type": "object"
+      },
+      "SettingsBody": {
+        "properties": {
+          "memory_rules": {
+            "$ref": "#/components/schemas/MemoryRules"
+          },
+          "rubrics": {
+            "items": {
+              "$ref": "#/components/schemas/SharedRubric"
+            },
+            "type": "array"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SharedSkill"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rubrics",
+          "skills"
         ],
         "type": "object"
       },
@@ -7044,6 +7162,190 @@
         ],
         "type": "object"
       },
+      "ShareRequest": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "remove": {
+            "type": "boolean"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "use": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "SharedItem": {
+        "properties": {
+          "approved": {
+            "type": "boolean"
+          },
+          "content": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "needs_approval": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "use": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved",
+          "content",
+          "kind",
+          "login",
+          "name",
+          "needs_approval",
+          "repo",
+          "sha256",
+          "slug",
+          "state"
+        ],
+        "type": "object"
+      },
+      "SharedRubric": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "use": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "file",
+          "kind",
+          "sha256",
+          "use"
+        ],
+        "type": "object"
+      },
+      "SharedSkill": {
+        "properties": {
+          "allow_commands": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mcp_servers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MCPServer"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plugin": {
+            "type": "boolean"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "risk": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "allow_commands",
+          "created_at",
+          "description",
+          "env",
+          "id",
+          "mcp_servers",
+          "name",
+          "plugin",
+          "projects",
+          "read_only",
+          "risk",
+          "sha256"
+        ],
+        "type": "object"
+      },
       "ShipRequest": {
         "properties": {
           "base": {
@@ -7098,6 +7400,47 @@
           "committed",
           "pr",
           "pushed"
+        ],
+        "type": "object"
+      },
+      "SignIn": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "interval": {
+            "type": "integer"
+          },
+          "user_code": {
+            "type": "string"
+          },
+          "verification_uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expires_at",
+          "interval",
+          "user_code",
+          "verification_uri"
+        ],
+        "type": "object"
+      },
+      "SignInPoll": {
+        "properties": {
+          "interval": {
+            "type": "integer"
+          },
+          "login": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
         ],
         "type": "object"
       },
@@ -7595,6 +7938,48 @@
           "key",
           "label",
           "spend_usd"
+        ],
+        "type": "object"
+      },
+      "Status": {
+        "properties": {
+          "custom": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "machine_id": {
+            "type": "string"
+          },
+          "machine_name": {
+            "type": "string"
+          },
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/RepoStatus"
+            },
+            "type": "array"
+          },
+          "sign_in": {
+            "$ref": "#/components/schemas/SignIn"
+          },
+          "signed_in": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "custom",
+          "machine_name",
+          "repos",
+          "signed_in",
+          "url"
         ],
         "type": "object"
       },
@@ -9384,7 +9769,7 @@
     }
   },
   "info": {
-    "description": "Local daemon API over ~/.guild/daemon/daemon.sock. With remote access on, paired phones reach an allowlisted subset over TLS with a device token and a GitHub token (docs/remote-access.md). Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/api.md.",
+    "description": "Local daemon API over ~/.guild/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/api.md.",
     "title": "guild",
     "version": "1"
   },
@@ -10050,6 +10435,385 @@
         "summary": "Start an open bug's fix as the owner chose (as errand or commission): an errand is a quick session in the bug's repository (with the commission's work_id for a bug of a commission), whose prompt is the fix; a commission is a new work item whose objective carries the bug, the feature's objective, its pull request and branch, linked to the original in both ledgers. A bug of an errand starts from the errand's base branch and its fix is told what the errand was asked and its pull request or branch; a bug linked to nothing starts from the default branch. An issue's fix is asked to write Fixes #N in its pull request. The bug becomes fixing, and fixed when the fix's pull request is merged; a fix that ends any other way returns it to open. 400 for another as; 409 unless the bug is open, or with budget_warning when over budget (resend with confirm_budget true)."
       }
     },
+    "/v1/cloud": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Cloud sync: the cloud address in use (cloud_url, else the one shipped with Guild; empty means there is none and nothing connects) and whether cloud_url overrides the shipped one, whether this Mac is signed in and as whom, its machine id and name, a sign-in in progress, and every repo with its GitHub slug, whether it can sync (a github.com origin), whether sync is on and its feed open, and its last error. Reads nothing remote."
+      }
+    },
+    "/v1/cloud/approvals": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudApprovals"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Every rubric, skill and memory rule the synced repos share, with what this Mac makes of it: state ready, needs_secret (used, but a session with it needs the secrets reason names, set with PUT /v1/skills/{id}/secrets/{name}?repo=), needs_approval (a Python rubric, or a skill with MCP servers, allow_commands or env: unused until this exact content, by sha256, is approved), local_wins (the owner's own of that name is used) or invalid (a shared skill may not read the environment with env: references). content is what to read before approving."
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudApprovals"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Approve shared content that needs approval (approved true), by its sha256, or withdraw an approval. Changed content has another sha256 and needs approving again. 404 when no synced repo shares content needing approval with that sha256. Returns the items."
+      }
+    },
+    "/v1/cloud/commands": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudCommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudCommand"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Send a command through the cloud to the machine that owns its target (kind machine: one of your own machines, id its machine id). The cloud's refusals keep their status and code (403 repo or machine, 404 no such record, 400 bad args); 409 when this Mac does not sync the repo or there is no cloud address, 401 when not signed in. Returns the command; poll it for its result."
+      }
+    },
+    "/v1/cloud/commands/{owner}/{name}/{cid}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudCommand"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "A command sent in the synced repo owner/name, with its status (pending, done, rejected or failed) and message once the owning machine has run it."
+      }
+    },
+    "/v1/cloud/records": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudRecords"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The mirrored records of the synced repos that are not deleted, every machine's: of repo (a slug, owner/repo) and kind (work, session, chat, todo, memory, repo_settings) when given, in each repo's seq order. mine marks this Mac's own."
+      }
+    },
+    "/v1/cloud/repos": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudRepoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Turn cloud sync on or off for a repo (by name). Only a repo with a github.com origin can sync (400 otherwise; 404 for an unknown repo). Turned off, its records are deleted from the cloud and its mirror forgotten. Returns the status."
+      }
+    },
+    "/v1/cloud/share": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsBody"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Put one of the owner's rubrics (use and file), skills (id; secret references only, without projects or plugin) or the repo's memory rule from projects.toml (never a path) in the synced repo's shared settings, replacing the one of that name, or take it out (remove). Returns the shared settings the cloud keeps. 404 when there is nothing of that name, 400 for a request naming none, 409 when the repo does not sync."
+      }
+    },
+    "/v1/cloud/signin": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignIn"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Start signing in with GitHub's device flow: enter user_code at verification_uri, then poll. 409 without a cloud address; 502 when GitHub cannot be reached."
+      }
+    },
+    "/v1/cloud/signin/poll": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInPoll"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Ask once whether the code was entered (no sooner than interval seconds; an early poll is answered pending without asking GitHub). status is pending, signed_in (the tokens are saved in the Keychain and syncing starts), expired or denied. 409 when no sign-in is in progress."
+      }
+    },
+    "/v1/cloud/signout": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Remove the cloud tokens from the Keychain, close the feeds and forget the mirror. The machine id is kept. Returns the status."
+      }
+    },
     "/v1/cost": {
       "get": {
         "responses": {
@@ -10490,189 +11254,6 @@
           }
         },
         "summary": "Stop the daemon. when is now (default), idle (wait until no session is working or waiting for approval; pending is true while waiting) or cancel (drop a scheduled idle quit)."
-      }
-    },
-    "/v1/remote": {
-      "get": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RemoteStatus"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "Remote access: whether it is on, the port phones connect to (the bound port while listening), whether it is listening and listen_error when it is on but cannot listen, the fingerprint of the certificate phones pin (lowercase hex SHA-256 of its DER bytes), the hosts a phone tries in order, and the GitHub accounts allowed to sign in (remote_github_logins, or the Mac's own gh account when that is empty)."
-      },
-      "post": {
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RemoteSettingsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RemoteStatus"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "Change remote access (fields left out are kept) and start or stop the TLS listener to match, without a restart. Changing github_logins forgets every cached GitHub check, so a removed account is locked out on its next request. 400 for an invalid port or account name, and when turning it on with no accounts while gh is not logged in (nothing is saved then). A port in use is saved and reported in listen_error."
-      }
-    },
-    "/v1/remote/devices": {
-      "get": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RemoteDeviceList"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "The paired phones that are not revoked, newest first, with the GitHub account each signed in with and when it was last seen. Tokens are never returned."
-      }
-    },
-    "/v1/remote/devices/{id}": {
-      "delete": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "Revoke a paired phone: its next request is refused and its open streams end at once. 404 for an unknown or revoked device."
-      }
-    },
-    "/v1/remote/pair": {
-      "post": {
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RemotePairRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RemotePairReply"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "Remote listener only (404 on the socket). A phone redeems the pairing code with its GitHub token in X-GitHub-Token; the account must be allowed. Returns the device token, once. 403 with part code for a wrong, expired or used code; 401 with part github when the GitHub sign-in does not pass; both count towards the five attempts that use up the code. 503 when GitHub cannot be reached."
-      }
-    },
-    "/v1/remote/pairing": {
-      "post": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RemotePairing"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "Make a one-time pairing code (160 random bits, base32, valid five minutes); it replaces any live code. Returns it with the certificate fingerprint, port, hosts and the guild://pair link for a QR code. 409 unless remote access is listening."
       }
     },
     "/v1/repos": {
@@ -11831,6 +12412,53 @@
         "summary": "POST /v1/sessions/{id}/pr"
       }
     },
+    "/v1/sessions/{id}/private": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsRow"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Mark a session private or shared. Cloud sync never sends a private session or its chat, and deletes one it sent before. 404 for an unknown session."
+      }
+    },
     "/v1/sessions/{id}/remove": {
       "post": {
         "parameters": [
@@ -12594,6 +13222,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12618,7 +13254,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Remove a keychain secret of the skill."
+        "summary": "Remove a keychain secret of the skill (the owner's, else a shared one, as for PUT)."
       },
       "put": {
         "parameters": [
@@ -12634,6 +13270,14 @@
             "in": "path",
             "name": "name",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -12671,7 +13315,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Set a keychain secret the skill refers to (keychain:NAME). Write-only: the value is stored in the macOS login Keychain and never returned. 404 when the skill has no such reference."
+        "summary": "Set a keychain secret the skill refers to (keychain:NAME). Write-only: the value is stored in the macOS login Keychain and never returned. The skill is the owner's of that id, else one a synced repo shares (repo, owner/repo, says which when several do; 409 without it), whose secrets are kept apart from the owner's own. 404 when the skill has no such reference."
       }
     },
     "/v1/terminals": {

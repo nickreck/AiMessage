@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/cloudsync"
 	"github.com/nickreck/guild/internal/events"
 	"github.com/nickreck/guild/internal/frames"
 	"github.com/nickreck/guild/internal/ipc"
@@ -101,8 +102,9 @@ type Server struct {
 	sizer func(ctx context.Context, title, objective string) (int, error)
 	// triages runs bug triage in the background; shutdown stops it.
 	triages bgTasks
-	// remote is remote access: the TLS listener for paired phones (remote.go).
-	remote remoteAccess
+	// cloud syncs the repos turned on for it with the Guild cloud (internal/daemon/cloud.go); nil
+	// until Run starts it, and in tests that do not.
+	cloud *cloudsync.Agent
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -134,7 +136,8 @@ func Run() error {
 	srv.sizer = srv.sizeWithClaude
 	srv.sess.OnRateLimit = srv.reportRateLimitEvent
 	srv.sess.Profile = srv.profileFor // before Restore, which relaunches through it
-	srv.watchTripwire()               // before the tick loop, which reads srv.tw
+	srv.sess.SharedSkills = srv.sharedSkills
+	srv.watchTripwire() // before the tick loop, which reads srv.tw
 	trackMemory(mem, st)
 	ln, err := ipc.Listen(paths.Socket())
 	if err != nil {
@@ -162,10 +165,11 @@ func Run() error {
 	go srv.overlapLoop(overlapTick, overlapSettle)
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
 	srv.startWork(nil) // after Restore: it relaunches or re-kicks what Restore could not
+	srv.cloud = srv.newCloudAgent(cloudsync.Options{})
+	srv.cloud.Start()
 	mux := http.NewServeMux()
 	srv.routes(mux)
 	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	srv.startRemote()
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
@@ -241,13 +245,15 @@ func (s *Server) shutdown() {
 		if o := s.orch.Load(); o != nil {
 			o.Wait() // quit is closed, so its goroutines are finishing
 		}
+		if s.cloud != nil {
+			s.cloud.Stop() // before the store closes: a pass or a command may be using it
+		}
 		// Bounded wait for connected app streams to flush the quit event.
 		for deadline := time.Now().Add(2 * time.Second); s.apps.Load() > 0 && time.Now().Before(deadline); {
 			time.Sleep(10 * time.Millisecond)
 		}
 		s.collectUsage(true)
 		s.sess.Shutdown()
-		s.shutdownRemote()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = s.http.Shutdown(ctx)
@@ -292,6 +298,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/sessions/{id}/state", s.sessionState},
 		{"POST /v1/sessions/{id}/rename", s.rename},
 		{"POST /v1/sessions/{id}/pin", s.pin},
+		{"POST /v1/sessions/{id}/private", s.setPrivate},
 		{"POST /v1/sessions/{id}/kill", s.kill},
 		{"POST /v1/sessions/{id}/close", s.close},
 		{"POST /v1/sessions/{id}/remove", s.remove},
@@ -351,7 +358,7 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/cost", s.cost},
 		{"POST /v1/usage/ingest", s.usageIngest},
 		{"GET /v1/settings", s.getSettings},
-		{"POST /v1/settings", s.setSetting},
+		{"POST /v1/settings", s.setSettingKickingCloud},
 		{"GET /v1/doctor", s.doctor},
 		{"GET /v1/analytics", s.analytics},
 		{"GET /v1/analytics/schema", s.analyticsSchema},
@@ -446,12 +453,17 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/restart", s.workRestart},
 		{"POST /v1/work/{id}/cap", s.workCap},
 		{"POST /v1/work/{id}/handoff-session", s.workHandoffSession},
-		{"GET /v1/remote", s.getRemote},
-		{"POST /v1/remote", s.setRemote},
-		{"POST /v1/remote/pairing", s.remotePairingCode},
-		{"POST /v1/remote/pair", s.remotePair},
-		{"GET /v1/remote/devices", s.remoteDevices},
-		{"DELETE /v1/remote/devices/{id}", s.revokeRemoteDevice},
+		{"GET /v1/cloud", s.cloudStatus},
+		{"POST /v1/cloud/signin", s.cloudSignIn},
+		{"POST /v1/cloud/signin/poll", s.cloudSignInPoll},
+		{"POST /v1/cloud/signout", s.cloudSignOut},
+		{"POST /v1/cloud/repos", s.cloudSetRepo},
+		{"GET /v1/cloud/records", s.cloudRecords},
+		{"POST /v1/cloud/commands", s.cloudSendCommand},
+		{"GET /v1/cloud/commands/{owner}/{name}/{cid}", s.cloudCommand},
+		{"GET /v1/cloud/approvals", s.cloudApprovals},
+		{"POST /v1/cloud/approvals", s.cloudApprove},
+		{"POST /v1/cloud/share", s.cloudShare},
 		{"GET /v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(OpenAPI())
@@ -469,9 +481,6 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, HealthReply{OK: true, Version: version.Version, APIVersion: 1, QuitPending: s.idleQuit.Load()})
 }
 
-// events streams the bus as server-sent events. A local stream is the Mac app, counted in apps
-// so the daemon leaves desktop notifications to it; a phone's stream over remote access is not
-// counted, and gets a ping comment every pingEvery so a dead connection is noticed.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -482,24 +491,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	ch, unsub := s.bus.Subscribe()
 	defer unsub()
-	var ping <-chan time.Time // nil, never ready, for the Mac app
-	if fromRemote(r.Context()) {
-		t := time.NewTicker(s.remoteState().pingEvery)
-		defer t.Stop()
-		ping = t.C
-	} else {
-		s.apps.Add(1)
-		defer s.apps.Add(-1)
-	}
+	s.apps.Add(1)
+	defer s.apps.Add(-1)
 	fmt.Fprintf(w, "data: {\"type\":\"hello\"}\n\n")
 	flusher.Flush()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-ping:
-			fmt.Fprint(w, ": ping\n\n")
-			flusher.Flush()
 		case <-s.quit:
 			// Flush anything already queued (notably the "quit" event).
 			for {
@@ -720,8 +719,11 @@ func querySize(r *http.Request) (cols, rows int, ok bool) {
 	return c, rw, true
 }
 
+// maxJSONBody is the largest request body readJSON reads.
+const maxJSONBody = 2 << 20
+
 func readJSON(r *http.Request, dest any) error {
-	return readJSONLimit(r, dest, 2<<20)
+	return readJSONLimit(r, dest, maxJSONBody)
 }
 
 // readJSONLimit decodes a JSON body of at most limit bytes. A longer body is an explicit

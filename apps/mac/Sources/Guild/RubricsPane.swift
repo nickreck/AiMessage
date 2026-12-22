@@ -101,6 +101,8 @@ struct RubricEditorItem: Identifiable {
 struct RubricsPane: View {
     @EnvironmentObject var model: AppModel
     @StateObject private var files = RubricFilesModel()
+    /// For Share with repo.
+    @ObservedObject private var cloud = AppModel.shared.cloudSync
     @State private var editing: RubricEditorItem?
     /// The use a drag is over, so its drop box lights up.
     @State private var dropTarget: String?
@@ -113,6 +115,7 @@ struct RubricsPane: View {
                     ErrorLine(text: files.error)
                 }
             }
+            Section { ShareErrorLine(cloud: cloud) }
             ForEach(files.library.uses) { use in section(use) }
             Section {
                 Text("Every file applies to every project. Changes apply to new commissions; commissions already running keep the files they started with. Scripts run on this Mac with your permissions, so keep them to reading and checking.")
@@ -122,6 +125,7 @@ struct RubricsPane: View {
         .formStyle(.grouped)
         .overlay { if !files.loaded { ProgressView() } }
         .task { await files.load(model) }
+        .task { await cloud.loadForSharing() }
         .sheet(item: $editing) { e in
             RubricEditorSheet(files: files, draft: e.draft) { editing = nil }
                 .environmentObject(model)
@@ -156,6 +160,7 @@ struct RubricsPane: View {
                 .accessibilityLabel(file.kind == .python ? "Script" : "Rubric")
             Text(file.name).font(AppFont.label).lineLimit(1)
             Spacer(minLength: AppSpacing.md)
+            ShareWithRepoMenu(item: .rubric(use: use.id, file: file.file), cloud: cloud)
             Button { editing = RubricEditorItem(draft: RubricFileDraft(use: use.id, file: file)) } label: { Image(systemName: "pencil") }
                 .buttonStyle(.borderless).help("Edit").accessibilityLabel("Edit \(file.name)")
             Button { remove(use, file) } label: { Image(systemName: "trash") }

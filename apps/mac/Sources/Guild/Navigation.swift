@@ -83,6 +83,12 @@ extension AppModel {
                 if q.isEmpty || s.searchText.contains(q) { searched.append(entry) }
             }
         }
+        for t in teammates {
+            let title = projectTitle(t.project)
+            let entry = CloudTeammates.entry(t, projectTitle: title)
+            all.append(entry)
+            if q.isEmpty || CloudTeammates.matches(t, query: query, projectTitle: title) { searched.append(entry) }
+        }
         let shown = searched.filter { inProject($0) && state.matches($0) && kind.matches($0) }
 
         // Needs me first and the newest first; finished work is "Earlier", and the paging below cuts it like any other group.
