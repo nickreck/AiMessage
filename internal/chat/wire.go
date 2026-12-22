@@ -224,10 +224,36 @@ type acpLine struct {
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
 	Result json.RawMessage `json:"result"`
-	Error  *struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
+	Error  *acpError       `json:"error"`
+}
+
+// acpError is a JSON-RPC error. Grok keeps the real reason in Data, either as text or as an object
+// with a message, and leaves Message at a bare "Invalid params" or "Rate limited".
+type acpError struct {
+	Code    int             `json:"code"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data"`
+}
+
+// text is the message followed by the reason from Data, when there is one that adds something.
+func (e *acpError) text() string {
+	var detail string
+	if json.Unmarshal(e.Data, &detail) != nil {
+		var obj struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(e.Data, &obj) == nil {
+			detail = obj.Message
+		}
+	}
+	detail = strings.TrimSpace(detail)
+	if detail == "" || detail == e.Message {
+		return e.Message
+	}
+	if e.Message == "" {
+		return detail
+	}
+	return e.Message + ": " + detail
 }
 
 // acpAuthRequired is the ACP error code for "sign in first" (auth_required).
@@ -265,7 +291,7 @@ func (w *acpWire) response(c *convo, l acpLine) ([]Event, []any) {
 	id, _ := strconv.Atoi(string(l.ID))
 	failed := ""
 	if l.Error != nil {
-		failed = l.Error.Message
+		failed = l.Error.text()
 	}
 	authNeeded := l.Error != nil && l.Error.Code == acpAuthRequired
 	switch {
