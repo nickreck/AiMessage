@@ -6989,6 +6989,9 @@
           "activity": {
             "type": "string"
           },
+          "agent_cli": {
+            "type": "string"
+          },
           "base_branch": {
             "type": "string"
           },
