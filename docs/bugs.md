@@ -19,6 +19,8 @@ There are three ways to attach a bug:
 | **Attach bug** in the start bar (or the palette) | Describe it and pick the project. The assistant looks through the project's recent commissions and errands and links the bug to the one it came from. When nothing clearly fits, the bug stays on its own and is just as usable. |
 | The daemon API | `POST /v1/work/{id}/bugs` for a commission, `POST /v1/bugs` for a project. See [Daemon API](api.md). |
 
+Bugs link to where they came from; work items link to each other: see [Linked work](links.md).
+
 Guild records what the feature was when the bug was found: when its pull request was merged, how many lines it changed and what the commission cost. The quality report uses them for the rates per merged commission and per changed line.
 
 ## Triage
