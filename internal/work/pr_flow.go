@@ -162,7 +162,11 @@ func (s *Service) PROpened(workID string) error {
 	}
 	title, body, idem, note := fmt.Sprintf("Draft pull request #%d is open", d.Number), fmt.Sprintf("The draft pull request #%d is open: %s. %s", d.Number, d.URL, afterDoneText),
 		"propened:"+workID, fmt.Sprintf("draft pull request #%d opened", d.Number)
-	if round := s.tweakRounds(workID); round > 0 {
+	round, err := s.tweakRounds(workID)
+	if err != nil {
+		return err
+	}
+	if round > 0 {
 		title, body = fmt.Sprintf("Tweak round %d is on pull request #%d", round, d.Number), fmt.Sprintf("The tweak was pushed to pull request #%d: %s. %s", d.Number, d.URL, afterDoneText)
 		idem, note = fmt.Sprintf("propened:%s:round:%d", workID, round), fmt.Sprintf("tweak round %d pushed to pull request #%d", round, d.Number)
 	}

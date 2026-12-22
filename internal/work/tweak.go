@@ -47,26 +47,39 @@ func tweakKey(kind, workID string, round int) string {
 }
 
 // tweakRounds is how many tweak rounds the work item has started.
-func (s *Service) tweakRounds(workID string) int {
-	es, _ := s.Store.EntriesOfKind(workID, KindTweakStarted)
-	return len(es)
+func (s *Service) tweakRounds(workID string) (int, error) {
+	es, err := s.Store.EntriesOfKind(workID, KindTweakStarted)
+	if err != nil {
+		return 0, fmt.Errorf("reading the tweak rounds: %w", err)
+	}
+	return len(es), nil
 }
 
 // openRound is the newest tweak round when it was not pushed to the pull request yet.
-func (s *Service) openRound(workID string) (tweakRound, bool) {
-	started, _ := s.Store.EntriesOfKind(workID, KindTweakStarted)
-	if len(started) == 0 {
-		return tweakRound{}, false
+func (s *Service) openRound(workID string) (tweakRound, bool, error) {
+	started, err := s.Store.EntriesOfKind(workID, KindTweakStarted)
+	if err != nil || len(started) == 0 {
+		return tweakRound{}, false, wrapRoundErr(err)
 	}
 	r := tweakRound{Number: len(started)}
 	if v, ok := started[len(started)-1].Data["version"].(float64); ok {
 		r.Version = int(v)
 	}
-	if _, done, _ := s.Store.EntryByIdem(tweakKey(KindTweakFinished, workID, r.Number)); done {
-		return tweakRound{}, false
+	_, done, err := s.Store.EntryByIdem(tweakKey(KindTweakFinished, workID, r.Number))
+	if err != nil || done {
+		return tweakRound{}, false, wrapRoundErr(err)
 	}
-	_, r.Synced, _ = s.Store.EntryByIdem(tweakKey(KindTweakSynced, workID, r.Number))
-	return r, true
+	if _, r.Synced, err = s.Store.EntryByIdem(tweakKey(KindTweakSynced, workID, r.Number)); err != nil {
+		return tweakRound{}, false, wrapRoundErr(err)
+	}
+	return r, true, nil
+}
+
+func wrapRoundErr(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("reading the tweak round: %w", err)
 }
 
 // tweakRefusal says why plan version cannot start a tweak round on the work item's open pull
@@ -133,11 +146,15 @@ func (s *Service) startTweak(w *store.Work, version int, note string) error {
 			return err
 		}
 	}
-	round, n := s.tweakRounds(w.ID)+1, s.prNumber(w.ID)
+	started, err := s.tweakRounds(w.ID)
+	if err != nil {
+		return err
+	}
+	round, n := started+1, s.prNumber(w.ID)
 	if err := s.setPhaseWith(w, PhaseTweaking, note, func(x *store.Work) { x.ApprovedVersion, x.IntegrationReviewer = version, "" }); err != nil {
 		return err
 	}
-	_, _, err := s.appendEntry(*w, store.WorkEntry{Kind: KindTweakStarted, FromRole: RoleSystem, ToRole: RoleManager, Title: fmt.Sprintf("Tweak round %d started", round),
+	_, _, err = s.appendEntry(*w, store.WorkEntry{Kind: KindTweakStarted, FromRole: RoleSystem, ToRole: RoleManager, Title: fmt.Sprintf("Tweak round %d started", round),
 		Body: fmt.Sprintf("Tweak round %d builds plan version %d on pull request #%d. Builders start on the new pieces once the branch is up to date with GitHub; supervise them as before, then complete_work pushes the branch to the same pull request.", round, version, n),
 		Data: map[string]any{"round": round, "version": version, "number": n}, IdemKey: tweakKey(KindTweakStarted, w.ID, round)})
 	return err
@@ -166,14 +183,18 @@ func (s *Service) tweakFinished(workID string, r tweakRound, n int, sha string) 
 // and retried with a growing delay: nothing is ever reset or forced.
 func (o *Orchestrator) syncRound(w *store.Work, st *runState) bool {
 	svc := o.o.Service
-	r, open := svc.openRound(w.ID)
+	r, open, err := svc.openRound(w.ID)
+	if err != nil {
+		slog.Warn("work: reading the tweak round before syncing", "work", w.ID, "err", err)
+		return false
+	}
 	if !open || r.Synced {
 		return true
 	}
 	if o.o.Now().Before(st.syncNext) || !o.runnableNow(w.ID) {
 		return false
 	}
-	sha, err := o.prepareAndSync(w)
+	sha, err := o.o.Agents.SyncIntegration(*w)
 	if err != nil {
 		slog.Warn("work: bringing the pull request's branch up to date", "work", w.ID, "err", err)
 		st.syncFails++
@@ -192,21 +213,6 @@ func (o *Orchestrator) syncRound(w *store.Work, st *runState) bool {
 	return true
 }
 
-// prepareAndSync attaches the integration worktree again (the last round removed it) and
-// fast-forwards the branch to origin.
-func (o *Orchestrator) prepareAndSync(w *store.Work) (string, error) {
-	wt, err := o.o.Agents.PrepareIntegration(*w, w.IntegrationBranch)
-	if err != nil {
-		return "", fmt.Errorf("preparing the integration worktree: %w", err)
-	}
-	nw, _, err := o.o.Store.SetIntegration(w.ID, "", wt)
-	if err != nil {
-		return "", fmt.Errorf("recording the integration worktree: %w", err)
-	}
-	*w = nw
-	return o.o.Agents.SyncIntegration(*w)
-}
-
 // shipRound pushes a finished tweak round to the work item's pull request and records it; it
 // reports whether there is nothing (left) to push. A failure is told to the owner once per round
 // and retried with a growing delay.
@@ -215,7 +221,11 @@ func (o *Orchestrator) shipRound(w store.Work, st *runState) bool {
 	if svc == nil {
 		return true
 	}
-	r, open := svc.openRound(w.ID)
+	r, open, err := svc.openRound(w.ID)
+	if err != nil {
+		slog.Warn("work: reading the tweak round before pushing", "work", w.ID, "err", err)
+		return false
+	}
 	if !open {
 		return true
 	}
@@ -258,13 +268,24 @@ func (o *Orchestrator) pushRound(w store.Work, n int) error {
 }
 
 // closeRoundSessions closes the builders and reviewers of a tweak round whose work closed before the
-// round was pushed (the pull request was merged or closed, or the owner cancelled).
+// round was pushed (the pull request was merged or closed, or the owner cancelled), and removes the
+// integration worktree the round attached again.
 func (o *Orchestrator) closeRoundSessions(w store.Work) {
 	if o.o.Service == nil {
 		return
 	}
-	if _, open := o.o.Service.openRound(w.ID); !open {
+	_, open, err := o.o.Service.openRound(w.ID)
+	if err != nil {
+		slog.Warn("work: reading the tweak round of a work item that closed", "work", w.ID, "err", err)
 		return
+	}
+	if !open {
+		return
+	}
+	if w.IntegrationWorktree != "" {
+		if err := o.o.Agents.RemoveIntegration(w); err != nil {
+			slog.Debug("work: removing the integration worktree of a tweak round whose work closed", "work", w.ID, "err", err)
+		}
 	}
 	for _, sid := range append(o.builderSessions(w), o.reviewerSessions(w)...) {
 		if info := o.o.Agents.Info(sid); !info.Exists || info.Closed {
