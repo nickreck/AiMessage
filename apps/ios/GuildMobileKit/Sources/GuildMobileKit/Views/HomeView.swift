@@ -1,39 +1,51 @@
 import AgentKit
 import SwiftUI
 
-/// A page Home opens.
-enum Destination: Hashable {
-    case commission(repo: CloudRepo, id: String)
-    case errand(repo: CloudRepo, id: String)
+/// A page Home's toolbar opens that later screens fill in.
+enum ToolPage: String, Hashable, Identifiable {
+    case todos, search, settings
 
-    init(_ row: HomeRow) {
-        switch row.kind {
-        case .commission: self = .commission(repo: row.repo, id: row.itemID)
-        case .errand: self = .errand(repo: row.repo, id: row.itemID)
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .todos: return "To-dos"
+        case .search: return "Search"
+        case .settings: return "Settings"
         }
     }
 }
 
-/// Home: what needs the person first, then the commissions and errands of every repo they follow,
-/// and what they sent from here.
+/// Home: the Mac's work page on the phone. Commissions and errands in one list, Needs me first,
+/// then one group per repo, then Earlier; a search field and the Mac's filters; and what was
+/// sent from this phone, quietly at the bottom.
 struct HomeView: View {
     let app: GuildApp
     let home: HomeModel
     @State private var path: [Destination] = []
     @State private var creating = false
-    @State private var managingRepos = false
+    @State private var tool: ToolPage?
 
     var body: some View {
         NavigationStack(path: $path) {
+            let list = home.list
             List {
-                if !home.sections.needsYou.isEmpty {
-                    Section("Needs you") { ForEach(home.sections.needsYou, content: link) }
-                }
-                if !home.sections.commissions.isEmpty {
-                    Section("Commissions") { ForEach(home.sections.commissions, content: link) }
-                }
-                if !home.sections.errands.isEmpty {
-                    Section("Errands") { ForEach(home.sections.errands, content: link) }
+                Section { HomeFilterBar(home: home, list: list) }
+                ForEach(list.layout.groups) { group in
+                    Section {
+                        ForEach(group.entries) { entry in
+                            if let destination = home.destination(of: entry) {
+                                NavigationLink(value: destination) {
+                                    HomeRowView(entry: entry, viewers: home.viewers(of: entry), me: home.me)
+                                }
+                            }
+                        }
+                        if group.hidden > 0 {
+                            Button("Show more") { home.showMore(group.id) }
+                        }
+                    } header: {
+                        GroupHeader(group: group)
+                    }
                 }
                 if !home.sent.isEmpty {
                     Section("Sent from this phone") { ForEach(home.sent, content: SentRow.init) }
@@ -48,48 +60,46 @@ struct HomeView: View {
                     }
                 }
             }
+            .searchable(text: Binding(get: { home.filters.query }, set: { home.filters.query = $0 }),
+                        prompt: "Search commissions and errands")
             .overlay {
                 if !home.loaded {
                     ProgressView()
                 } else if home.repos.isEmpty {
                     ContentUnavailableView("No repos yet", systemImage: "tray",
                                            description: Text("Turn on Cloud sync for a repo in Guild on your Mac, or add a repo you can see on GitHub."))
-                } else if home.sections.isEmpty && home.sent.isEmpty && home.error == nil {
+                } else if list.total == 0 && home.sent.isEmpty && home.error == nil {
                     ContentUnavailableView("Nothing running", systemImage: "tray",
                                            description: Text("Start a commission or an errand with New."))
+                } else if list.layout.isEmpty && list.total > 0 {
+                    ContentUnavailableView("Nothing matches", systemImage: "line.3.horizontal.decrease.circle",
+                                           description: Text("Try other words, or clear the filters."))
                 }
             }
             .safeAreaInset(edge: .top, spacing: 0) { ConnectionBanner(state: home.connection) }
             .refreshable { await home.reload() }
-            .navigationTitle("Guild")
+            .navigationTitle("Work")
             .navigationDestination(for: Destination.self, destination: page)
+            .onChange(of: path) { _, now in home.look(at: now.last) }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New", systemImage: "plus") { creating = true }
-                        .disabled(home.machines.isEmpty)
+                    Menu("New", systemImage: "plus") {
+                        Button("New commission", systemImage: "list.bullet.rectangle") { creating = true }
+                        Button("Quick errand", systemImage: "bolt") { creating = true }
+                    }
+                    .disabled(home.machines.isEmpty)
                 }
-                ToolbarItem(placement: .secondaryAction) {
-                    Button("Repos") { managingRepos = true }
-                }
-                ToolbarItem(placement: .secondaryAction) {
-                    Button("Sign out") { app.signOut() }
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    Button("To-dos", systemImage: "checklist") { tool = .todos }
+                    Button("Search", systemImage: "magnifyingglass") { tool = .search }
+                    Button("Settings", systemImage: "gearshape") { tool = .settings }
                 }
             }
             .sheet(isPresented: $creating) {
                 NewRequestView(home: home) { creating = false }
             }
-            .sheet(isPresented: $managingRepos) { ReposView(home: home) }
+            .sheet(item: $tool) { ToolPageView(page: $0, app: app, home: home) }
             .task { await home.reload() }
-        }
-    }
-
-    private func link(_ row: HomeRow) -> some View {
-        NavigationLink(value: Destination(row)) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.title).font(.body.weight(.medium))
-                Text(row.subtitle).font(.footnote).foregroundStyle(row.needsYou > 0 ? .orange : .secondary)
-            }
-            .badge(row.kind == .commission ? row.needsYou : 0)
         }
     }
 
@@ -97,6 +107,243 @@ struct HomeView: View {
         switch destination {
         case .commission(let repo, let id): CommissionView(repo: repo, id: id, home: home)
         case .errand(let repo, let id): ChatView(repo: repo, sessionID: id, home: home)
+        }
+    }
+}
+
+/// A group's heading: Needs me carries its count in an accent capsule, as on the Mac.
+private struct GroupHeader: View {
+    let group: NavGroup
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(group.title)
+            if group.kind == .needsMe {
+                Text("\(group.entries.count + group.hidden)")
+                    .font(.caption2.weight(.bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Capsule().fill(Color.accentColor))
+            }
+        }
+    }
+}
+
+/// One commission or errand: its ring or status dot, title, what it is and where it stands, when
+/// it last changed, the red dot when it needs the person, and who else is looking.
+struct HomeRowView: View {
+    let entry: NavEntry
+    let viewers: [CloudViewer]
+    let me: String
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Group {
+                if let request = entry.request {
+                    RingView(item: request)
+                } else {
+                    StatusDotView(status: entry.sessionStatus)
+                }
+            }
+            .frame(width: 30, height: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.title).font(.body.weight(.medium)).lineLimit(1)
+                Text(Self.line(entry)).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 4)
+            VStack(alignment: .trailing, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(RequestList.relativeTime(entry.updated)).font(.caption).foregroundStyle(.secondary)
+                    if entry.needsAttention {
+                        Circle().fill(Color.red).frame(width: 8, height: 8).accessibilityLabel("Needs you")
+                    }
+                }
+                PresenceFaces(viewers: viewers, me: me, size: 20)
+            }
+        }
+        .opacity(entry.isFinished ? 0.55 : 1)
+    }
+
+    /// What it is, its owner and repo, and where it stands: the Mac's row line.
+    static func line(_ entry: NavEntry) -> String {
+        [entry.kind == .job ? "Commission" : "Errand", entry.subtitle, entry.statusLine]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// A commission's circle, as the Mac's request ring: the step's icon and a ring for how far along.
+struct RingView: View {
+    let item: RequestItem
+    private static let line: CGFloat = 3
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.primary.opacity(0.14), lineWidth: Self.line)
+            ring
+            Image(systemName: item.mark.symbol).font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(item.mark.dimmed ? Color.secondary : Color.primary)
+        }
+        .padding(2)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var ring: some View {
+        switch item.mark.ring {
+        case .progress:
+            if let progress = item.progress {
+                Circle().trim(from: 0, to: max(0.02, progress))
+                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: Self.line, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+        case .full(let role):
+            Circle().stroke(Color(ring: role), lineWidth: Self.line)
+        case .dashed(let role):
+            Circle().stroke(Color(ring: role), style: StrokeStyle(lineWidth: Self.line, dash: [3, 3]))
+        case .empty:
+            EmptyView()
+        }
+    }
+}
+
+/// An errand's status glyph in its tone.
+struct StatusDotView: View {
+    let status: String
+
+    var body: some View {
+        Text(StatusGlyph.symbol(status))
+            .foregroundStyle(Color(tone: StatusGlyph.tone(status)))
+            .accessibilityLabel(StatusGlyph.words(status))
+    }
+}
+
+extension Color {
+    /// The Mac's tones in system colours: wait orange, good green, bad red.
+    init(tone: Tone) {
+        switch tone {
+        case .good: self = .green
+        case .wait: self = .orange
+        case .bad: self = .red
+        case .quiet: self = .secondary
+        }
+    }
+
+    init(ring: RingColor) {
+        switch ring {
+        case .accent: self = .accentColor
+        case .wait: self = .orange
+        case .good: self = .green
+        case .muted: self = .secondary
+        }
+    }
+}
+
+/// The filters over Home, each a menu with how many each choice would list: Show, Kind, Repo and
+/// Whose (mine, others, or one person).
+private struct HomeFilterBar: View {
+    let home: HomeModel
+    let list: HomeList
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip(home.filters.state == .all ? "Show" : home.filters.state.title, on: home.filters.state != .all) {
+                    ForEach(NavStateFilter.allCases, id: \.self) { choice in
+                        pick(choice.title, list.stateCounts[choice] ?? 0, home.filters.state == choice) { home.filters.state = choice }
+                    }
+                }
+                chip(home.filters.kind == .all ? "Kind" : home.filters.kind.title, on: home.filters.kind != .all) {
+                    ForEach(NavKindFilter.allCases, id: \.self) { choice in
+                        pick(choice.title, list.kindCounts[choice] ?? 0, home.filters.kind == choice) { home.filters.kind = choice }
+                    }
+                }
+                chip(home.filters.project.isEmpty ? "Repo" : home.filters.project, on: !home.filters.project.isEmpty) {
+                    pick("All", nil, home.filters.project.isEmpty) { home.filters.project = "" }
+                    ForEach(list.projectCounts, id: \.repo) { project in
+                        pick(project.repo, project.count, home.filters.project == project.repo) { home.filters.project = project.repo }
+                    }
+                }
+                chip(whoseTitle, on: home.filters.owner != .all || !home.filters.person.isEmpty) {
+                    ForEach(NavOwnerFilter.allCases, id: \.self) { choice in
+                        pick(choice.title, list.ownerCounts[choice] ?? 0, home.filters.owner == choice && home.filters.person.isEmpty) {
+                            home.filters.owner = choice
+                            home.filters.person = ""
+                        }
+                    }
+                    if !list.people.isEmpty {
+                        Section("People") {
+                            ForEach(list.people, id: \.login) { person in
+                                pick(person.login, person.count, NavOwnerFilter.sameLogin(home.filters.person, person.login)) {
+                                    home.filters.person = person.login
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        .listRowBackground(Color.clear)
+    }
+
+    private var whoseTitle: String {
+        if !home.filters.person.isEmpty { return home.filters.person }
+        return home.filters.owner == .all ? "Whose" : home.filters.owner.title
+    }
+
+    private func chip(_ title: String, on: Bool, @ViewBuilder _ choices: () -> some View) -> some View {
+        Menu {
+            choices()
+        } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                Image(systemName: "chevron.down").font(.caption2)
+            }
+            .font(.subheadline.weight(on ? .semibold : .regular))
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(Capsule().fill(on ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12)))
+        }
+    }
+
+    private func pick(_ title: String, _ count: Int?, _ chosen: Bool, _ choose: @escaping () -> Void) -> some View {
+        Button(action: choose) {
+            if chosen {
+                Label(count.map { "\(title) (\($0))" } ?? title, systemImage: "checkmark")
+            } else {
+                Text(count.map { "\(title) (\($0))" } ?? title)
+            }
+        }
+    }
+}
+
+/// A toolbar page: To-dos and Search are placeholders later screens replace; Settings holds the
+/// repos and signing out.
+private struct ToolPageView: View {
+    let page: ToolPage
+    let app: GuildApp
+    let home: HomeModel
+    @State private var managingRepos = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if page == .settings {
+                    Form {
+                        Section {
+                            Button("Repos") { managingRepos = true }
+                        }
+                        Section {
+                            Button("Sign out", role: .destructive) { app.signOut() }
+                        }
+                    }
+                } else {
+                    ContentUnavailableView(page.title, systemImage: page == .todos ? "checklist" : "magnifyingglass",
+                                           description: Text("Coming in the next update."))
+                }
+            }
+            .navigationTitle(page.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: $managingRepos) { ReposView(home: home) }
         }
     }
 }

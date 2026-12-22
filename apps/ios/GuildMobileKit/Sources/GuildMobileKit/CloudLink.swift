@@ -9,6 +9,10 @@ public protocol CloudAPI: Sendable {
     func send(_ action: CloudAction, to target: String, in repo: CloudRepo, idemKey: String) async throws -> CloudCommand
     func command(_ id: String, in repo: CloudRepo) async throws -> CloudCommand
     func feed(_ repo: CloudRepo, machineID: String, after lastEventID: String) -> AsyncStream<CloudFeedEvent>
+    func me() async throws -> CloudMe
+    func putPresence(_ repo: CloudRepo, deviceID: String, device: CloudDevice, items: [CloudPresenceItem]) async throws -> [CloudViewer]
+    func registerPush(_ repo: CloudRepo, _ device: CloudPushDevice) async throws
+    func unregisterPush(_ repo: CloudRepo, deviceID: String) async throws
 }
 
 extension CloudClient: CloudAPI {}
