@@ -21,6 +21,8 @@ func TestCloudPresenceAnnouncesOnlyPushedItemsOfTheRepo(t *testing.T) {
 		p    store.CloudPushed
 	}{
 		{"acme/app", store.CloudPushed{Kind: wire.KindSession, ID: "shared", Version: 1}},
+		{"acme/app", store.CloudPushed{Kind: wire.KindSession, ID: "made-private", Version: 1}},
+		{"acme/app", store.CloudPushed{Kind: wire.KindSession, ID: "vanished", Version: 1}},
 		{"acme/app", store.CloudPushed{Kind: wire.KindSession, ID: "gone", Version: 2, Deleted: true}},
 		{"acme/site", store.CloudPushed{Kind: wire.KindSession, ID: "other-repo", Version: 1}},
 		{"acme/app", store.CloudPushed{Kind: wire.KindWork, ID: "w1", Version: 1}},
@@ -29,13 +31,21 @@ func TestCloudPresenceAnnouncesOnlyPushedItemsOfTheRepo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := h.srv.store.SaveSession(store.Session{ID: "w1-builder", Name: "builder", Repo: "app", WorkID: "w1", StartedAt: clk.Now()}); err != nil {
-		t.Fatal(err)
+	for _, sess := range []store.Session{
+		{ID: "shared", Name: "shared", Repo: "app", StartedAt: clk.Now()},
+		{ID: "made-private", Name: "made private", Repo: "app", StartedAt: clk.Now()},
+		{ID: "w1-builder", Name: "builder", Repo: "app", WorkID: "w1", StartedAt: clk.Now()},
+	} {
+		if err := h.srv.store.SaveSession(sess); err != nil {
+			t.Fatal(err)
+		}
 	}
+	// Marked private after it was pushed: the cloud still has it until the next pass deletes it.
+	h.want(http.StatusOK, "POST", "/v1/sessions/made-private/private", PrivateRequest{Private: true}, nil)
 	show := func() {
 		t.Helper()
 		h.want(http.StatusOK, "POST", "/v1/viewing", ViewingRequest{
-			IDs:     []string{"shared", "private", "gone", "other-repo"},
+			IDs:     []string{"shared", "private", "gone", "other-repo", "made-private", "vanished"},
 			WorkIDs: []string{"w1", "never-pushed"},
 			Cloud: []CloudViewItem{{Repo: "Acme/App", Kind: wire.KindSession, ID: "teammate-s"},
 				{Repo: "acme/app", Kind: wire.KindSession, ID: "teammate-s"}, {Repo: "acme/site", Kind: wire.KindWork, ID: "site-w"}},

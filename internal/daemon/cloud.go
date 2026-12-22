@@ -14,6 +14,7 @@ import (
 	"github.com/nickreck/guild/internal/cloud/wire"
 	"github.com/nickreck/guild/internal/cloudsync"
 	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // cloudLocal is the daemon as the cloud sync agent sees it: the records of a synced repo and the
@@ -65,7 +66,7 @@ func (l cloudLocal) Snapshots(r cloudsync.Repo) ([]cloudsync.Snapshot, error) {
 		return nil, err
 	}
 	for _, sess := range open {
-		if sess.Repo == r.Name && !sess.Private {
+		if syncsSession(r, sess) {
 			out = append(out, l.sessionSnapshots(sess)...)
 		}
 	}
@@ -77,6 +78,11 @@ func (l cloudLocal) Snapshots(r cloudsync.Repo) ([]cloudsync.Snapshot, error) {
 		out = append(out, cloudsync.Snapshot{Kind: wire.KindTodo, ID: td.ID, Body: cloudsync.NewTodoBody(td)})
 	}
 	return out, nil
+}
+
+// syncsSession reports whether the session is one of the repo's that sync: a private one never is.
+func syncsSession(r cloudsync.Repo, sess store.Session) bool {
+	return sess.Repo == r.Name && !sess.Private
 }
 
 // Run carries out a command through the daemon's own route for it, so a teammate's answer, approval

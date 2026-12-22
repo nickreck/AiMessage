@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"cmp"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -87,16 +89,17 @@ func (v *cloudViews) onScreen(slug string, now time.Time) []wire.PresenceItem {
 }
 
 // Presence is what this Mac shows of the repo: its own sessions and commission pages on screen
-// that it pushed there (so never a private session, a helper or a deleted item), and other
-// machines' items of the repo on screen. A session is active when the owner typed in it within
-// presenceActiveFor, a commission when they typed in one of its sessions.
+// that it pushed there and that still sync (so never a private session, a helper or a deleted
+// item, even before the deletion reaches the cloud), and other machines' items of the repo on
+// screen. A session is active when the owner typed in it within presenceActiveFor, a commission
+// when they typed in one of its sessions.
 func (l cloudLocal) Presence(r cloudsync.Repo) []wire.PresenceItem {
 	sm := l.s.sess
 	typed := func(id string) bool { return sm.TypedWithin(id, presenceActiveFor) }
 	ids, workIDs := sm.OnScreen()
 	var out []wire.PresenceItem
 	for _, id := range ids {
-		if l.pushed(r, wire.KindSession, id) {
+		if l.pushed(r, wire.KindSession, id) && l.syncs(r, id) {
 			out = append(out, wire.PresenceItem{Kind: wire.KindSession, ID: id, Active: typed(id)})
 		}
 	}
@@ -115,6 +118,19 @@ func (l cloudLocal) Presence(r cloudsync.Repo) []wire.PresenceItem {
 // byItem orders presence items by kind, then id.
 func byItem(a, b wire.PresenceItem) int {
 	return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID))
+}
+
+// syncs reports whether the session is still here and syncs with the repo, so one made private
+// is left out before its deletion reaches the cloud.
+func (l cloudLocal) syncs(r cloudsync.Repo, id string) bool {
+	sess, err := l.s.store.GetSession(id)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			slog.Warn("cloud presence leaves out a session that cannot be read", "repo", r.Slug, "id", id, "err", err)
+		}
+		return false
+	}
+	return syncsSession(r, sess)
 }
 
 // pushed reports whether this Mac pushed the item to the repo and has not deleted it there.

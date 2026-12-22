@@ -69,7 +69,7 @@ When someone opens one of a synced project's commissions, errands or sessions, t
 
 - **What is shared:** your GitHub login, which synced item you have open (its kind and id), and whether you typed or sent something in it in the last minute. Nothing about what you type, and nothing about items in projects that do not sync.
 - **When:** while the Mac app's window shows the item. Your Mac tells the cloud within about 5 seconds of a change, and again every 15 seconds while something is open. Closing the item, hiding the window or quitting stops it within about 10 seconds; a Mac that vanishes drops out after 45 seconds.
-- **Always on** for the projects that sync. There is no switch: turning sync off for a project stops it there.
+- **Always on** for the projects that sync. There is no switch. After you turn sync off for a project or sign out, teammates stop seeing you within 45 seconds.
 - **Private sessions are never shared**, and neither are helper terminals: only items your Mac has synced are announced.
 - **In memory only on the service.** Presence is never written to its database and has no history; a restart of the service forgets it until the next report.
 - **The iPhone does not take part yet:** it neither shows who is looking nor says that you are.
