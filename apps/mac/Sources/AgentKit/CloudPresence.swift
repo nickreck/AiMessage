@@ -1,0 +1,123 @@
+import Foundation
+
+// Who else is looking at a synced item right now, as the daemon says (GET /v1/cloud/presence): another person's Mac
+// with a session, commission or teammate's item on screen, and whether that person is typing in it. This Mac's own
+// machine is left out by the daemon. Presence is only ever a picture of what is on screen; it is not a history.
+
+/// One person's Mac looking at one synced item.
+public struct CloudViewer: Decodable, Equatable, Sendable {
+    /// The synced repo's slug (owner/repo).
+    public let repo: String
+    /// The GitHub login of the person.
+    public let login: String
+    public let machineID: String
+    /// The record kind: work for a commission, session for an errand.
+    public let kind: String
+    /// The record's id.
+    public let id: String
+    /// Whether the person typed or sent in it within the last minute.
+    public let active: Bool
+    /// When that Mac started looking at it.
+    public let since: Date?
+
+    enum CodingKeys: String, CodingKey {
+        case repo, login, kind, id, active, since
+        case machineID = "machine_id"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        repo = try c.lenient(.repo, "")
+        login = try c.lenient(.login, "")
+        machineID = try c.lenient(.machineID, "")
+        kind = try c.lenient(.kind, "")
+        id = try c.lenient(.id, "")
+        active = try c.lenient(.active, false)
+        since = try c.time(.since)
+    }
+}
+
+/// The viewers of the synced items: the list from the daemon, and the lookups and words the app shows about them.
+public enum CloudPresence {
+    /// Up to this many faces are drawn before "+N".
+    public static let facesShown = 3
+
+    private struct Response: Decodable {
+        let viewers: [CloudViewer]
+
+        init(from decoder: Decoder) throws {
+            viewers = try decoder.container(keyedBy: CodingKeys.self).lenient(.viewers, [])
+        }
+
+        enum CodingKeys: String, CodingKey { case viewers }
+    }
+
+    /// Who is looking now. Empty when cloud sync is not running (503), or when the answer cannot be read.
+    public static func load(_ daemon: DaemonTransport) async -> [CloudViewer] {
+        do {
+            return try JSONDecoder().decode(Response.self, from: try await daemon.get(CloudSyncPaths.presence)).viewers
+        } catch {
+            return []
+        }
+    }
+
+    /// The viewers of one of this Mac's sessions.
+    public static func viewers(_ all: [CloudViewer], sessionID id: String) -> [CloudViewer] {
+        all.filter { $0.kind == CloudKind.session && $0.id == id }
+    }
+
+    /// The viewers of one of this Mac's commissions.
+    public static func viewers(_ all: [CloudViewer], workID id: String) -> [CloudViewer] {
+        all.filter { $0.kind == CloudKind.work && $0.id == id }
+    }
+
+    /// The viewers of a teammate's item: its repo, kind and record id.
+    public static func viewers(_ all: [CloudViewer], of item: CloudTeammateItem) -> [CloudViewer] {
+        all.filter { $0.repo == item.repo.slug && $0.kind == item.recordKind && $0.id == item.recordID }
+    }
+
+    /// The words for a viewer: "alice is watching", "bob is active now", or "You, on another Mac" for `me`'s own login.
+    public static func label(_ viewer: CloudViewer, me: String) -> String {
+        if !me.isEmpty, NavOwnerFilter.sameLogin(viewer.login, me) { return "You, on another Mac" }
+        let name = viewer.login.isEmpty ? "Someone" : viewer.login
+        return viewer.active ? "\(name) is active now" : "\(name) is watching"
+    }
+
+    /// The faces to draw: active people first, then by login, at most `facesShown`, and how many are left over.
+    public static func faces(_ viewers: [CloudViewer]) -> (shown: [CloudViewer], more: Int) {
+        let ordered = viewers.sorted { a, b in
+            (a.active ? 0 : 1, a.login.lowercased()) < (b.active ? 0 : 1, b.login.lowercased())
+        }
+        return (Array(ordered.prefix(facesShown)), max(0, ordered.count - facesShown))
+    }
+
+    /// A colour index for a login that is the same in every run (String.hashValue is seeded per process).
+    public static func tint(login: String) -> Int {
+        login.lowercased().unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7fff_ffff }
+    }
+}
+
+extension Collection where Element == CloudViewer {
+    /// The viewers of one of this Mac's sessions.
+    public func viewers(sessionID: String) -> [CloudViewer] { CloudPresence.viewers(Array(self), sessionID: sessionID) }
+
+    /// The viewers of one of this Mac's commissions.
+    public func viewers(workID: String) -> [CloudViewer] { CloudPresence.viewers(Array(self), workID: workID) }
+
+    /// The viewers of a teammate's item.
+    public func viewers(of item: CloudTeammateItem) -> [CloudViewer] { CloudPresence.viewers(Array(self), of: item) }
+}
+
+/// The body of POST /v1/viewing: what is on screen, the sessions and commissions of this Mac and the teammate items.
+public enum ViewingReport {
+    /// nil when nothing is on screen, so the caller sends nothing and the daemon's old report expires.
+    public static func body(ids: [String], workIDs: [String], cloud: [CloudTeammateItem]) -> JSON? {
+        guard !(ids.isEmpty && workIDs.isEmpty && cloud.isEmpty) else { return nil }
+        var body: JSON = ["ids": ids]
+        if !workIDs.isEmpty { body["work_ids"] = workIDs }
+        if !cloud.isEmpty {
+            body["cloud"] = cloud.map { ["repo": $0.repo.slug, "kind": $0.recordKind, "id": $0.recordID] as JSON }
+        }
+        return body
+    }
+}

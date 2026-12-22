@@ -130,6 +130,7 @@ struct WorkView: View {
                     .font(AppFont.body).foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)
             }
             Spacer(minLength: 0)
+            PresenceFaces(viewers: model.viewers.viewers(workID: w.id))
             chatButton(unread: controller.chat.unread)
             Menu {
                 WorkMenu(work: w)

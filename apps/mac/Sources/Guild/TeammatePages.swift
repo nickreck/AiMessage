@@ -14,6 +14,7 @@ extension AppModel {
     func cloudChanged(_ event: CloudEvent?) {
         lastCloudEvent = event
         cloudRevision += 1
+        if event == nil || event?.presence == true { reloadViewers() }
         teammatesReload?.cancel()
         teammatesReload = Task {
             try? await Task.sleep(for: .milliseconds(300))
@@ -58,8 +59,12 @@ private struct TeammatePage: View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: item.title,
                         subtitle: "\(item.owner)'s \(item.kind == .commission ? "commission" : "errand") · \(model.projectTitle(item.project)) · \(item.status)")
-            Label("This runs on \(item.owner)'s Mac. What you do here is sent there, and the first answer wins.", systemImage: "icloud")
-                .font(AppFont.meta).foregroundStyle(.secondary)
+            HStack(alignment: .center) {
+                Label("This runs on \(item.owner)'s Mac. What you do here is sent there, and the first answer wins.", systemImage: "icloud")
+                    .font(AppFont.meta).foregroundStyle(.secondary)
+                Spacer(minLength: AppSpacing.md)
+                PresenceFaces(viewers: model.viewers.viewers(of: item))
+            }
             ErrorLine(text: page.error)
             if page.gone {
                 WarningLine(text: "This is no longer shared: it finished, or \(item.owner) stopped syncing it.")
