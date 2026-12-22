@@ -301,7 +301,7 @@ func (a *Agent) run(machine string, r Repo, cmd wire.Command) wire.CommandResult
 	if err != nil {
 		return failed("%v", err)
 	}
-	if !cfg.CloudSyncs(r.Name) {
+	if !a.syncs(cfg, r.Name) {
 		return failed("cloud sync is off for %s on %s", r.Slug, a.o.MachineName)
 	}
 	if cmd.Kind == wire.KindMachine {

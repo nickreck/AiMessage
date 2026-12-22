@@ -84,6 +84,9 @@ type Options struct {
 	HTTP *http.Client
 	// GitHubURL is where the device flow goes; empty means GitHubURL.
 	GitHubURL string
+	// DefaultURL is the cloud address that ships with Guild, used when cloud_url is empty; the
+	// daemon passes config.DefaultCloudURL. Empty means none ships.
+	DefaultURL string
 	// MachineName is how this Mac is listed; empty means its host name.
 	MachineName string
 	// GuildHome and Home are folders no body may name; empty means paths.Home() and the user's
@@ -297,12 +300,12 @@ func (a *Agent) Sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, signedIn, err := a.o.Tokens.Load(); cfg.CloudURL == "" || !signedIn || err != nil {
+	if _, signedIn, err := a.o.Tokens.Load(); a.address(cfg) == "" || !signedIn || err != nil {
 		a.stopFeeds(func(string) bool { return true })
 		// The shared memory rules follow cloud_repos, as every shared setting does (SharedFor).
 		return errors.Join(err, a.applyMemoryRules(a.syncedRepos(cfg)))
 	}
-	c := a.client(cfg.CloudURL)
+	c := a.client(a.address(cfg))
 	machine, err := a.machineID()
 	if err != nil {
 		return err
@@ -313,7 +316,7 @@ func (a *Agent) Sync(ctx context.Context) error {
 		return err
 	}
 	a.setErr(nil)
-	a.runFeeds(cfg.CloudURL, c, machine, repos)
+	a.runFeeds(a.address(cfg), c, machine, repos)
 	errs := []error{a.applyMemoryRules(repos)}
 	for _, r := range repos {
 		err := errors.Join(a.importMemory(r), a.push(ctx, c, machine, r))
@@ -329,7 +332,7 @@ func (a *Agent) Sync(ctx context.Context) error {
 func (a *Agent) syncedRepos(cfg config.Config) []Repo {
 	var out []Repo
 	for _, r := range cfg.Repos {
-		if !cfg.CloudSyncs(r.Name) {
+		if !a.syncs(cfg, r.Name) {
 			continue
 		}
 		slug, err := RepoSlug(r.Path)
@@ -495,4 +498,12 @@ func (a *Agent) publish(data map[string]string) {
 	if a.o.Bus != nil {
 		a.o.Bus.Publish(events.Event{Type: EventType, Data: data})
 	}
+}
+
+// address is the cloud to use: cloud_url, else the address shipped with Guild. Empty means none.
+func (a *Agent) address(cfg config.Config) string { return cfg.CloudAddressWith(a.o.DefaultURL) }
+
+// syncs reports whether the repo named name is synced with the cloud.
+func (a *Agent) syncs(cfg config.Config, name string) bool {
+	return cfg.CloudSyncsWith(a.o.DefaultURL, name)
 }

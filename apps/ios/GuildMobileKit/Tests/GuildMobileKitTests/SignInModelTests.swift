@@ -59,6 +59,12 @@ final class SignInModelTests: XCTestCase {
         XCTAssertEqual(model(defaultAddress: "https://default.example").cloudAddress, Samples.cloudURL.absoluteString)
     }
 
+    func testTheScreenAsksForTheAddressOnlyWhenNoneShipsWithTheApp() {
+        XCTAssertFalse(model(defaultAddress: "https://default.example").asksForAddress, "an address ships: nobody types it")
+        XCTAssertTrue(model(defaultAddress: "").asksForAddress)
+        XCTAssertTrue(model(defaultAddress: "not an address").asksForAddress)
+    }
+
     func testAnExpiredCodeSaysToStartAgain() async {
         rig.auth.resolve(.failure(GitHubSignInError.expired))
         let model = model()

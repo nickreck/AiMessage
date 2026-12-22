@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Signing in: the Guild cloud's address, then GitHub.
+/// Signing in: the Guild cloud's address (only when none ships with the app), then GitHub.
 struct SignInView: View {
     @Bindable var model: SignInModel
     @Environment(\.openURL) private var openURL
@@ -16,21 +16,7 @@ struct SignInView: View {
                     Text("Guild on your phone shows the work of your repos and lets you answer it. The Mac that runs each item does the work.")
                 }
                 if model.canSignIn {
-                    Section {
-                        TextField("https://…", text: $model.cloudAddress)
-                            .textContentType(.URL)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .disabled(model.step != .choosing && !isFailed)
-                        if let error = model.addressError {
-                            Text(error).foregroundStyle(.red)
-                        }
-                    } header: {
-                        Text("Guild cloud address")
-                    } footer: {
-                        Text("Your Mac shows it in Settings, Cloud sync.")
-                    }
+                    if model.asksForAddress { addressSection }
                     Section("Sign in with GitHub") { deviceFlow }
                 } else {
                     Section {
@@ -39,6 +25,24 @@ struct SignInView: View {
                 }
             }
             .navigationTitle("Sign in")
+        }
+    }
+
+    private var addressSection: some View {
+        Section {
+            TextField("https://…", text: $model.cloudAddress)
+                .textContentType(.URL)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .disabled(model.step != .choosing && !isFailed)
+            if let error = model.addressError {
+                Text(error).foregroundStyle(.red)
+            }
+        } header: {
+            Text("Guild cloud address")
+        } footer: {
+            Text("Your Mac shows it in Settings, Cloud sync.")
         }
     }
 

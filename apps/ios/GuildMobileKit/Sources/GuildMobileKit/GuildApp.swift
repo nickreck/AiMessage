@@ -6,8 +6,8 @@ import Observation
 public struct AppConfiguration: Equatable, Sendable {
     /// The Guild GitHub App's client id, for the device flow. It is public.
     public let githubClientID: String
-    /// The cloud address the sign-in screen starts with; empty in the repo, which holds no
-    /// deploy's address.
+    /// The cloud address that ships with the app, so nobody types it; empty until the first deploy,
+    /// when the sign-in screen asks for it.
     public let cloudURL: String
 
     public init(info: [String: Any]) {

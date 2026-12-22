@@ -876,3 +876,19 @@ func TestPlanScriptsUseOnlyDeclaredVariablesAndNeverApply(t *testing.T) {
 		t.Error("the plan comment and its poster must share one marker")
 	}
 }
+
+// deploy.sh tells the owner to set the address Guild ships when it differs from the deploy's. It
+// finds it with a pattern; this keeps the pattern and the declaration in step.
+func TestDeployScriptFindsTheShippedAddress(t *testing.T) {
+	script := string(readFile(t, "deploy.sh"))
+	if !strings.Contains(script, `s/^const DefaultCloudURL = "([^"]*)"$/\1/p' "$here/../../../internal/config/config.go"`) {
+		t.Fatal("deploy.sh does not read DefaultCloudURL from internal/config/config.go")
+	}
+	config := string(readFile(t, "../../../internal/config/config.go"))
+	if !regexp.MustCompile(`(?m)^const DefaultCloudURL = "[^"]*"$`).MatchString(config) {
+		t.Error("DefaultCloudURL is not declared as `const DefaultCloudURL = \"...\"` on one line, which deploy.sh reads")
+	}
+	if !strings.Contains(script, "GuildCloudURL") {
+		t.Error("deploy.sh does not tell the owner to set the iPhone app's address too")
+	}
+}

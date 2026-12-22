@@ -2,6 +2,8 @@ package config
 
 import (
 	"encoding/json"
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -286,5 +288,57 @@ func TestCloudSettingsRoundTrip(t *testing.T) {
 	back := Default()
 	if err := json.Unmarshal(raw, &back); err != nil || back.CloudURL != c.CloudURL || len(back.CloudRepos) != 1 {
 		t.Fatalf("round trip %+v %v", back.CloudRepos, err)
+	}
+}
+
+func TestCloudAddressIsTheOverrideOrTheShippedOne(t *testing.T) {
+	const shipped = "https://d1.cloudfront.net"
+	for _, tc := range []struct{ cloudURL, def, want string }{
+		{"", "", ""},
+		{"", shipped, shipped},
+		{"http://localhost:8080", shipped, "http://localhost:8080"},
+		{"http://localhost:8080", "", "http://localhost:8080"},
+	} {
+		c := Config{CloudURL: tc.cloudURL}
+		if got := c.CloudAddressWith(tc.def); got != tc.want {
+			t.Errorf("cloud_url %q with %q shipped = %q, want %q", tc.cloudURL, tc.def, got, tc.want)
+		}
+	}
+	// A shipped address alone turns nothing on: a repo must be switched on too.
+	c := Config{}
+	if c.CloudSyncsWith(shipped, "app") {
+		t.Error("a repo syncs with no cloud_repos")
+	}
+	c.CloudRepos = []string{"app"}
+	if !c.CloudSyncsWith(shipped, "app") || c.CloudSyncsWith(shipped, "other") || c.CloudSyncsWith("", "app") {
+		t.Error("CloudSyncsWith ignores the shipped address or the repo list")
+	}
+}
+
+// The address shipped in the app must be one the daemon accepts: https and nothing but the host.
+// Empty is allowed until the first deploy has set it.
+func TestShippedCloudAddressIsValid(t *testing.T) {
+	got, err := CleanCloudURL(DefaultCloudURL)
+	if err != nil || got != DefaultCloudURL {
+		t.Errorf("DefaultCloudURL %q: cleaned to %q, %v", DefaultCloudURL, got, err)
+	}
+	if DefaultCloudURL != "" && !strings.HasPrefix(DefaultCloudURL, "https://") {
+		t.Errorf("DefaultCloudURL %q is not https", DefaultCloudURL)
+	}
+}
+
+// The iPhone app ships the same cloud address in its Info.plist; one test keeps the two equal, so a
+// deploy's address is set in both places or the build fails.
+func TestShippedCloudAddressMatchesTheIPhoneApp(t *testing.T) {
+	raw, err := os.ReadFile("../../apps/ios/GuildMobile/Info.plist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?s)<key>GuildCloudURL</key>\s*<string>([^<]*)</string>`).FindSubmatch(raw)
+	if m == nil {
+		t.Fatal("Info.plist has no GuildCloudURL")
+	}
+	if got := strings.TrimSpace(string(m[1])); got != DefaultCloudURL {
+		t.Errorf("Info.plist GuildCloudURL = %q, DefaultCloudURL = %q: set both to the deploy's address", got, DefaultCloudURL)
 	}
 }

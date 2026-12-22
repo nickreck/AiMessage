@@ -13,6 +13,7 @@ import (
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/cloud/wire"
 	"github.com/nickreck/guild/internal/cloudsync"
+	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/sessions"
 )
 
@@ -192,6 +193,7 @@ func (r *recorder) Write(p []byte) (int, error) {
 // commands from this server.
 func (s *Server) newCloudAgent(o cloudsync.Options) *cloudsync.Agent {
 	o.Store, o.Bus, o.Local = s.store, s.bus, cloudLocal{s: s}
+	o.DefaultURL = config.DefaultCloudURL
 	if s.mem != nil {
 		o.Memory = s.mem
 	}

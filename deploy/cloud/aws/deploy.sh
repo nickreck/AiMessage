@@ -105,6 +105,11 @@ wait_until "$url/healthz to answer" 900 healthy
 	echo "| URL | $url |"
 	echo "| Commit | \`$sha\` |"
 	echo
-	echo "Use $url as the cloud URL on each Mac (Settings, Cloud sync) and on the phone's sign-in screen."
+	shipped=$(sed -nE 's/^const DefaultCloudURL = "([^"]*)"$/\1/p' "$here/../../../internal/config/config.go")
+	if [ "$shipped" = "$url" ]; then
+		echo "Guild already ships this address, so nobody has to enter it."
+	else
+		echo "**Guild does not ship this address yet.** Set \`DefaultCloudURL\` in \`internal/config/config.go\` and \`GuildCloudURL\` in \`apps/ios/GuildMobile/Info.plist\` to \`$url\` (a test keeps the two equal), then release. Until then, enter it on each Mac (Settings, Cloud sync) and on the phone's sign-in screen."
+	fi
 } >>"$summary"
 echo "Guild cloud release $sha answers at $url"

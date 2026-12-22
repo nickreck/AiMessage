@@ -20,8 +20,9 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<!-- The Guild cloud's address, such as https://d111111abcdef8.cloudfront.net. Empty in the repo,
-	     which holds no deploy's address: the person enters it on the sign-in screen. -->
+	<!-- The Guild cloud's address, such as https://d111111abcdef8.cloudfront.net. It is public. The deploy's job
+	     summary says what to put here and in DefaultCloudURL (internal/config/config.go); a test keeps the two
+	     equal. Empty until the first deploy: the sign-in screen then asks for it. -->
 	<key>GuildCloudURL</key>
 	<string></string>
 	<!-- The client id of the Guild GitHub App, for signing in with GitHub's device flow. It is public. -->

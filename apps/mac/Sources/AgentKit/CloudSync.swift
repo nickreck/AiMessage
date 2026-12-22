@@ -55,8 +55,10 @@ public enum CloudSyncPaths {
 
 /// GET /v1/cloud: the state of sync, as the daemon sees it.
 public struct CloudSyncStatus: Decodable, Equatable, Sendable {
-    /// The cloud's address (cloud_url); empty means sync is off and nothing connects.
+    /// The cloud in use: cloud_url, else the one shipped with Guild. Empty means there is none and nothing connects.
     public let url: String
+    /// Whether cloud_url overrides the cloud shipped with Guild.
+    public let custom: Bool
     public let signedIn: Bool
     public let login: String
     /// How this Mac is listed to the account's other devices.
@@ -68,7 +70,7 @@ public struct CloudSyncStatus: Decodable, Equatable, Sendable {
     public let repos: [CloudRepoSync]
 
     enum CodingKeys: String, CodingKey {
-        case url, login, error, repos
+        case url, custom, login, error, repos
         case signedIn = "signed_in"
         case machineName = "machine_name"
         case signIn = "sign_in"
@@ -77,6 +79,7 @@ public struct CloudSyncStatus: Decodable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         url = try c.lenient(.url, "")
+        custom = try c.lenient(.custom, false)
         signedIn = try c.lenient(.signedIn, false)
         login = try c.lenient(.login, "")
         machineName = try c.lenient(.machineName, "")
@@ -377,7 +380,7 @@ public final class CloudSyncModel: ObservableObject {
         }
     }
 
-    /// Saves the cloud's address; empty turns sync off. The daemon checks it.
+    /// Saves another cloud's address; empty goes back to the cloud shipped with Guild. The daemon checks it.
     public func saveURL(_ text: String) async {
         await run {
             _ = try await self.daemon.post(CloudSyncPaths.settings,

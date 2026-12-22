@@ -2,8 +2,8 @@ import AgentKit
 import Foundation
 import Observation
 
-/// The sign-in screen: the Guild cloud's address, then GitHub's device flow for the Guild GitHub
-/// App. The tokens go to the Keychain, the address to UserDefaults.
+/// The sign-in screen: the Guild cloud's address (only when none ships with the app), then GitHub's device flow for
+/// the Guild GitHub App. The tokens go to the Keychain, the address to UserDefaults.
 @MainActor
 @Observable
 public final class SignInModel {
@@ -22,6 +22,8 @@ public final class SignInModel {
     public let notice: String?
     /// The cloud's address as typed, such as https://d111111abcdef8.cloudfront.net.
     public var cloudAddress: String
+    /// Whether the screen asks for the address: not when one ships with the app.
+    public let asksForAddress: Bool
     public private(set) var addressError: String?
 
     @ObservationIgnored private let auth: (any GitHubAuth)?
@@ -32,12 +34,14 @@ public final class SignInModel {
     @ObservationIgnored private(set) var running: Task<Void, Never>?
 
     /// auth is nil when the app has no GitHub App client id: nobody can sign in then.
-    /// defaultAddress fills the address field when none is stored.
+    /// defaultAddress is the cloud that ships with the app (Info.plist); it fills the address when none is stored,
+    /// and the screen does not ask for an address when it is set.
     init(auth: (any GitHubAuth)?, credentials: CredentialStore, defaultAddress: String, notice: String?) {
         self.auth = auth
         self.credentials = credentials
         self.notice = notice
         cloudAddress = credentials.cloudURL?.absoluteString ?? defaultAddress
+        asksForAddress = CloudClient.address(defaultAddress) == nil
     }
 
     /// Whether signing in is possible: this build has the GitHub App's client id.

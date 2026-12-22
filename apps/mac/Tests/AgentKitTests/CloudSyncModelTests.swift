@@ -77,6 +77,17 @@ final class CloudSyncModelTests: XCTestCase {
         XCTAssertEqual(model.status?.url, "https://d1.cloudfront.net")
     }
 
+    func testStatusSaysWhetherTheAddressIsYourOwn() async {
+        daemon.answer("GET", "/v1/cloud", Self.status)
+        await model.load()
+        XCTAssertFalse(model.status?.custom ?? true, "an older daemon, or the shipped cloud: not custom")
+        daemon.answer("GET", "/v1/cloud", Self.status.replacingOccurrences(of: #""url":"https://d1.cloudfront.net","#,
+                                                                           with: #""url":"http://localhost:8080","custom":true,"#))
+        await model.load()
+        XCTAssertEqual(model.status?.url, "http://localhost:8080")
+        XCTAssertTrue(model.status?.custom ?? false)
+    }
+
     // MARK: Sign-in
 
     func testSignInShowsTheCodeAndPollsUntilSignedIn() async throws {

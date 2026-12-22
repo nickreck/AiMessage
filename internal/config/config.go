@@ -173,8 +173,9 @@ type Config struct {
 	// into the rubric file routing/Routing guide.md once at start and clears the setting; it is not
 	// read otherwise. Empty means none.
 	WorkRoutingGuide string `json:"work_routing_guide"`
-	// CloudURL is the Guild cloud service this Mac syncs through, such as
-	// https://d111111abcdef8.cloudfront.net. Empty turns cloud sync off: nothing connects.
+	// CloudURL is a Guild cloud service to sync through instead of the one shipped with Guild
+	// (DefaultCloudURL), such as https://d111111abcdef8.cloudfront.net or a service run locally.
+	// Empty means the shipped one. Nothing connects until the person signs in and switches a repo on.
 	CloudURL string `json:"cloud_url"`
 	// CloudGitHubClientID is the client id of the GitHub App the daemon signs in to the cloud with;
 	// empty means DefaultCloudGitHubClientID.
@@ -187,6 +188,24 @@ type Config struct {
 // needs no client secret.
 const DefaultCloudGitHubClientID = "Iv23liRJvDpNLEYhmX3p"
 
+// DefaultCloudURL is the address of the Guild cloud service that ships with Guild, so nobody has to
+// enter it. It is public. The deploy fills it in after the first deploy (its job summary says what
+// to set here and in GuildMobileKit's GuildCloud.defaultAddress); until then it is empty and
+// nothing connects unless cloud_url is set.
+const DefaultCloudURL = ""
+
+// CloudAddress is the cloud service to use: cloud_url when it is set, else DefaultCloudURL. Empty
+// means there is none, so nothing connects.
+func (c Config) CloudAddress() string { return c.CloudAddressWith(DefaultCloudURL) }
+
+// CloudAddressWith is CloudAddress for a given shipped default, which tests use.
+func (c Config) CloudAddressWith(def string) string {
+	if c.CloudURL != "" {
+		return c.CloudURL
+	}
+	return def
+}
+
 // CloudClientID is cloud_github_client_id with its default applied.
 func (c Config) CloudClientID() string {
 	if c.CloudGitHubClientID == "" {
@@ -196,8 +215,11 @@ func (c Config) CloudClientID() string {
 }
 
 // CloudSyncs reports whether the repo named repo is synced with the cloud.
-func (c Config) CloudSyncs(repo string) bool {
-	return c.CloudURL != "" && slices.Contains(c.CloudRepos, repo)
+func (c Config) CloudSyncs(repo string) bool { return c.CloudSyncsWith(DefaultCloudURL, repo) }
+
+// CloudSyncsWith is CloudSyncs for a given shipped default address.
+func (c Config) CloudSyncsWith(def, repo string) bool {
+	return c.CloudAddressWith(def) != "" && slices.Contains(c.CloudRepos, repo)
 }
 
 // CleanCloudURL checks a cloud service address and returns it without a trailing slash. It must be

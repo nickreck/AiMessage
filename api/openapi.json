@@ -7943,6 +7943,9 @@
       },
       "Status": {
         "properties": {
+          "custom": {
+            "type": "boolean"
+          },
           "error": {
             "type": "string"
           },
@@ -7972,6 +7975,7 @@
           }
         },
         "required": [
+          "custom",
           "machine_name",
           "repos",
           "signed_in",
@@ -10455,7 +10459,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Cloud sync: cloud_url (empty means sync is off and nothing connects), whether this Mac is signed in and as whom, its machine id and name, a sign-in in progress, and every repo with its GitHub slug, whether it can sync (a github.com origin), whether sync is on and its feed open, and its last error. Reads nothing remote."
+        "summary": "Cloud sync: the cloud address in use (cloud_url, else the one shipped with Guild; empty means there is none and nothing connects) and whether cloud_url overrides the shipped one, whether this Mac is signed in and as whom, its machine id and name, a sign-in in progress, and every repo with its GitHub slug, whether it can sync (a github.com origin), whether sync is on and its feed open, and its last error. Reads nothing remote."
       }
     },
     "/v1/cloud/approvals": {
@@ -10554,7 +10558,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Send a command through the cloud to the machine that owns its target (kind machine: one of your own machines, id its machine id). The cloud's refusals keep their status and code (403 repo or machine, 404 no such record, 400 bad args); 409 when this Mac does not sync the repo or cloud_url is empty, 401 when not signed in. Returns the command; poll it for its result."
+        "summary": "Send a command through the cloud to the machine that owns its target (kind machine: one of your own machines, id its machine id). The cloud's refusals keep their status and code (403 repo or machine, 404 no such record, 400 bad args); 409 when this Mac does not sync the repo or there is no cloud address, 401 when not signed in. Returns the command; poll it for its result."
       }
     },
     "/v1/cloud/commands/{owner}/{name}/{cid}": {
@@ -10753,7 +10757,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Start signing in with GitHub's device flow: enter user_code at verification_uri, then poll. 409 without a cloud_url; 502 when GitHub cannot be reached."
+        "summary": "Start signing in with GitHub's device flow: enter user_code at verification_uri, then poll. 409 without a cloud address; 502 when GitHub cannot be reached."
       }
     },
     "/v1/cloud/signin/poll": {

@@ -2,7 +2,7 @@ import AgentKit
 import AppKit
 import SwiftUI
 
-/// Settings > Cloud sync: the cloud's address, the GitHub sign-in, which projects sync, which of your sessions stay
+/// Settings > Cloud sync: the GitHub sign-in (and the cloud's address, when none ships with Guild or you use your own), which projects sync, which of your sessions stay
 /// private, and what teammates share with you (approve code before it runs here, set a shared skill's secrets).
 struct CloudSyncPane: View {
     @EnvironmentObject var model: AppModel
@@ -12,6 +12,10 @@ struct CloudSyncPane: View {
 
     private var status: CloudSyncStatus? { cloud.status }
     private var signedIn: Bool { status?.signedIn == true }
+    /// The address you set yourself; empty when Guild's own cloud is in use.
+    private var customURL: String { status?.custom == true ? status?.url ?? "" : "" }
+    /// Whether the cloud that ships with Guild is in use, so there is no address to enter.
+    private var usesShippedCloud: Bool { status?.custom == false && status?.url.isEmpty == false }
 
     var body: some View {
         Form {
@@ -31,7 +35,7 @@ struct CloudSyncPane: View {
         .overlay { if status == nil && cloud.error.isEmpty { ProgressView() } }
         .task {
             await cloud.load()
-            url = status?.url ?? ""
+            url = customURL
             await cloud.pollSignIn() // a sign-in started before the pane was opened
         }
         .task(id: model.cloudRevision) { if status != nil { await cloud.load() } }
@@ -40,22 +44,36 @@ struct CloudSyncPane: View {
 
     // MARK: Address
 
-    private var addressSection: some View {
-        Section {
-            HStack {
-                TextField("Cloud address", text: $url, prompt: Text("https://d111111abcdef8.cloudfront.net"))
-                    .onSubmit(saveURL)
-                Button("Save", action: saveURL).disabled(url.trimmingCharacters(in: .whitespaces) == (status?.url ?? "") || cloud.busy)
+    @ViewBuilder private var addressSection: some View {
+        if usesShippedCloud {
+            Section {
+                DisclosureGroup("Use a different cloud") { addressField }
+            } header: { Text("Cloud") } footer: {
+                Text("Guild's own cloud is used. Nothing leaves this Mac until you sign in and switch on a project.")
             }
-        } header: { Text("Cloud") } footer: {
-            Text("The address of your team's Guild cloud, from its deploy summary. Leave it empty to turn syncing off: nothing leaves this Mac.")
+        } else {
+            Section {
+                addressField
+            } header: { Text("Cloud") } footer: {
+                Text(status?.custom == true
+                     ? "Your own cloud is used. Leave the address empty to go back to Guild's own cloud."
+                     : "The address of your team's Guild cloud, from its deploy summary. Nothing leaves this Mac until you sign in and switch on a project.")
+            }
+        }
+    }
+
+    private var addressField: some View {
+        HStack {
+            TextField("Cloud address", text: $url, prompt: Text("https://d111111abcdef8.cloudfront.net"))
+                .onSubmit(saveURL)
+            Button("Save", action: saveURL).disabled(url.trimmingCharacters(in: .whitespaces) == customURL || cloud.busy)
         }
     }
 
     private func saveURL() {
         Task {
             await cloud.saveURL(url)
-            if cloud.error.isEmpty { url = status?.url ?? url }
+            if cloud.error.isEmpty { url = customURL }
         }
     }
 

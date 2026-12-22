@@ -272,3 +272,35 @@ func TestTheLoginIsLearntWhenSignInCouldNotAsk(t *testing.T) {
 		t.Errorf("login %q after a pass, want alice", st.Login)
 	}
 }
+
+// The address shipped with Guild is used when cloud_url is empty, so nobody types it; a cloud_url
+// overrides it. Before the person signs in it connects to nothing.
+func TestShippedAddressIsUsedWhenCloudURLIsEmpty(t *testing.T) {
+	w := newWorld(t)
+	m := w.newMac("") // not signed in
+	m.config(func(c *config.Config) { c.CloudURL = "" })
+	ctx := context.Background()
+
+	if _, err := m.StartSignIn(ctx); !errors.Is(err, ErrNoURL) {
+		t.Fatalf("with no cloud_url and nothing shipped: %v", err)
+	}
+	m.o.DefaultURL = w.cloud.URL // what config.DefaultCloudURL is once the first deploy has set it
+	st, err := m.Status()
+	if err != nil || st.URL != w.cloud.URL || st.Custom {
+		t.Fatalf("status with a shipped address: %+v %v", st, err)
+	}
+	if _, err := m.StartSignIn(ctx); err != nil {
+		t.Errorf("sign-in with a shipped address: %v", err)
+	}
+	m.sync() // not signed in: no call to the cloud, shipped address or not
+	if n := w.cloud.GitHub.Requests(); n != 0 {
+		t.Errorf("the cloud was called %d times before sign-in", n)
+	}
+
+	// A cloud_url wins over the shipped address.
+	m.o.DefaultURL = "https://shipped.example.test"
+	m.config(func(c *config.Config) { c.CloudURL = w.cloud.URL })
+	if st, err := m.Status(); err != nil || st.URL != w.cloud.URL || !st.Custom {
+		t.Errorf("status with cloud_url set: %+v %v", st, err)
+	}
+}
