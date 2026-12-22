@@ -114,8 +114,8 @@ final class SignInModelTests: XCTestCase {
     func testWithoutAClientIDNobodyCanSignIn() {
         XCTAssertNil(AppConfiguration(info: [:]).auth)
         XCTAssertNil(AppConfiguration(info: ["GuildGitHubClientID": "  \n"]).auth)
-        let configured = AppConfiguration(info: ["GuildGitHubClientID": " Iv23liRJvDpNLEYhmX3p ", "GuildCloudURL": " https://c.example "])
-        XCTAssertEqual(configured.githubClientID, "Iv23liRJvDpNLEYhmX3p")
+        let configured = AppConfiguration(info: ["GuildGitHubClientID": " Ov23liOfjQH7D9QrL8J9 ", "GuildCloudURL": " https://c.example "])
+        XCTAssertEqual(configured.githubClientID, "Ov23liOfjQH7D9QrL8J9")
         XCTAssertEqual(configured.cloudURL, "https://c.example")
         XCTAssertNotNil(configured.auth)
 

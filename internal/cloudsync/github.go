@@ -42,8 +42,8 @@ type DeviceCode struct {
 	Interval time.Duration
 }
 
-// gitHub signs in with GitHub's OAuth device flow and refreshes the token it gives. A GitHub App's
-// device flow needs no client secret.
+// gitHub signs in with GitHub's OAuth device flow and refreshes the token it gives. The device flow
+// needs no client secret. An OAuth app's token does not expire and has no refresh token.
 type gitHub struct {
 	base     string
 	clientID string

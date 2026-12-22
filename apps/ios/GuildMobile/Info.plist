@@ -25,9 +25,9 @@
 	     equal. -->
 	<key>GuildCloudURL</key>
 	<string>https://dfqo02a99dqm8.cloudfront.net</string>
-	<!-- The client id of the Guild GitHub App, for signing in with GitHub's device flow. It is public. -->
+	<!-- The client id of Guild's GitHub OAuth app, for signing in with GitHub's device flow. It is public. -->
 	<key>GuildGitHubClientID</key>
-	<string>Iv23liRJvDpNLEYhmX3p</string>
+	<string>Ov23liOfjQH7D9QrL8J9</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

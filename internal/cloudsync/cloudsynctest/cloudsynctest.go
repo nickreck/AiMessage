@@ -19,7 +19,7 @@ import (
 )
 
 // ClientID is the client id the fake OAuth expects.
-const ClientID = "Iv23liRJvDpNLEYhmX3p"
+const ClientID = "Ov23liOfjQH7D9QrL8J9"
 
 // Cloud is a Guild cloud service on httptest, checking tokens with a fake GitHub API. Everything
 // it started stops when the test ends.

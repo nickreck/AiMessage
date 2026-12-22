@@ -20,7 +20,7 @@ struct SignInView: View {
                     Section("Sign in with GitHub") { deviceFlow }
                 } else {
                     Section {
-                        Text("This copy of Guild has no GitHub App set up, so it can't sign in.").foregroundStyle(.red)
+                        Text("This copy of Guild has no GitHub sign-in set up, so it can't sign in.").foregroundStyle(.red)
                     }
                 }
             }

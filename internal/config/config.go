@@ -177,16 +177,17 @@ type Config struct {
 	// (DefaultCloudURL), such as https://d111111abcdef8.cloudfront.net or a service run locally.
 	// Empty means the shipped one. Nothing connects until the person signs in and switches a repo on.
 	CloudURL string `json:"cloud_url"`
-	// CloudGitHubClientID is the client id of the GitHub App the daemon signs in to the cloud with;
+	// CloudGitHubClientID is the client id of the GitHub OAuth app the daemon signs in to the cloud with;
 	// empty means DefaultCloudGitHubClientID.
 	CloudGitHubClientID string `json:"cloud_github_client_id"`
 	// CloudRepos are the names of the repos synced with the cloud. Sync is off for every other repo.
 	CloudRepos []string `json:"cloud_repos"`
 }
 
-// DefaultCloudGitHubClientID is the client id of the Guild GitHub App. It is public: the device flow
-// needs no client secret.
-const DefaultCloudGitHubClientID = "Iv23liRJvDpNLEYhmX3p"
+// DefaultCloudGitHubClientID is the client id of Guild's GitHub OAuth app. It is public: the device flow
+// needs no client secret. It asks for no scopes, so only public repos can sync. It is not the release
+// automation app of the workflows.
+const DefaultCloudGitHubClientID = "Ov23liOfjQH7D9QrL8J9"
 
 // DefaultCloudURL is the address of the Guild cloud service that ships with Guild, so nobody has to
 // enter it. It is public. It is the address the first deploy printed in its job summary; set the same

@@ -178,7 +178,7 @@ func TestCloudDefaults(t *testing.T) {
 	if c.CloudURL != "" {
 		t.Errorf("cloud_url defaults to %q, want empty (sync off)", c.CloudURL)
 	}
-	if c.CloudGitHubClientID != "Iv23liRJvDpNLEYhmX3p" || c.CloudClientID() != "Iv23liRJvDpNLEYhmX3p" {
+	if c.CloudGitHubClientID != "Ov23liOfjQH7D9QrL8J9" || c.CloudClientID() != "Ov23liOfjQH7D9QrL8J9" {
 		t.Errorf("client id %q / %q", c.CloudGitHubClientID, c.CloudClientID())
 	}
 	if c.CloudRepos == nil || len(c.CloudRepos) != 0 {
@@ -281,7 +281,7 @@ func TestCloudSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{`"cloud_url":"https://d1.cloudfront.net"`, `"cloud_github_client_id":"Iv23liRJvDpNLEYhmX3p"`, `"cloud_repos":["app"]`} {
+	for _, key := range []string{`"cloud_url":"https://d1.cloudfront.net"`, `"cloud_github_client_id":"Ov23liOfjQH7D9QrL8J9"`, `"cloud_repos":["app"]`} {
 		if !strings.Contains(string(raw), key) {
 			t.Errorf("saved config lacks %s", key)
 		}
@@ -344,5 +344,23 @@ func TestShippedCloudAddressMatchesTheIPhoneApp(t *testing.T) {
 	}
 	if got := strings.TrimSpace(string(m[1])); got != DefaultCloudURL {
 		t.Errorf("Info.plist GuildCloudURL = %q, DefaultCloudURL = %q: set both to the deploy's address", got, DefaultCloudURL)
+	}
+}
+
+// Sign-in must not use the release automation app of the workflows: its tokens can push to master,
+// and every signed-in person's token would inherit that.
+func TestSignInAppIsNotTheReleaseApp(t *testing.T) {
+	raw, err := os.ReadFile("../../.github/workflows/release.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := regexp.MustCompile(`client-id:\s*(\S+)`).FindAllSubmatch(raw, -1)
+	if len(ids) == 0 {
+		t.Fatal("release.yml names no release app client-id")
+	}
+	for _, m := range ids {
+		if string(m[1]) == DefaultCloudGitHubClientID {
+			t.Errorf("DefaultCloudGitHubClientID %q is the release automation app", DefaultCloudGitHubClientID)
+		}
 	}
 }

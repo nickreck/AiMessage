@@ -7,7 +7,7 @@ import XCTest
 final class GuildAppTests: XCTestCase {
     private func makeApp(_ rig: Rig, auth: Bool = true) -> GuildApp {
         GuildApp(credentials: rig.credentials,
-                 configuration: AppConfiguration(info: ["GuildGitHubClientID": "Iv23liRJvDpNLEYhmX3p"]),
+                 configuration: AppConfiguration(info: ["GuildGitHubClientID": "Ov23liOfjQH7D9QrL8J9"]),
                  auth: auth ? rig.auth : nil, makeClient: rig.cloud.makeClient)
     }
 
@@ -91,14 +91,14 @@ final class GuildAppTests: XCTestCase {
         XCTAssertTrue(rig.cloud.calls.isEmpty)
     }
 
-    /// The app's own Info.plist: the Guild GitHub App's id, the shipped cloud address, and nothing left of
+    /// The app's own Info.plist: Guild's GitHub OAuth app id, the shipped cloud address, and nothing left of
     /// pairing (no URL scheme, camera or local network).
     func testTheInfoPlistIsSetUpForTheCloud() throws {
         let plist = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "GuildMobile/Info.plist")
         let info = try XCTUnwrap(NSDictionary(contentsOf: plist) as? [String: Any], "\(plist.path)")
-        XCTAssertEqual(info["GuildGitHubClientID"] as? String, "Iv23liRJvDpNLEYhmX3p")
+        XCTAssertEqual(info["GuildGitHubClientID"] as? String, "Ov23liOfjQH7D9QrL8J9")
         XCTAssertEqual(info["GuildCloudURL"] as? String, "https://dfqo02a99dqm8.cloudfront.net")
         for gone in ["CFBundleURLTypes", "NSCameraUsageDescription", "NSLocalNetworkUsageDescription", "NSAppTransportSecurity"] {
             XCTAssertNil(info[gone], gone)
