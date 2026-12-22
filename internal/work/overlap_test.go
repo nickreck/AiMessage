@@ -201,8 +201,8 @@ func TestRelatedWorkWorksWhileThePullRequestIsOpen(t *testing.T) {
 	if _, err := f.st.UpdateWork("w1", func(w *store.Work) error { w.Phase = PhasePROpen; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Call("w1", RoleManager, "update_plan", map[string]any{"body": "x", "change_note": "y"}, ""); err == nil {
-		t.Fatal("setup: a change is refused while the pull request is open")
+	if _, err := f.Call("w1", RoleManager, "instruct_worker", map[string]any{"message": "x"}, ""); err == nil {
+		t.Fatal("setup: building is refused while the pull request is open")
 	}
 	if _, err := f.Call("w1", RoleManager, "related_work", nil, ""); err != nil {
 		t.Fatalf("related_work is read-only and allowed in a PR phase: %v", err)

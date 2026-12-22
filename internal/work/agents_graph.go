@@ -64,6 +64,18 @@ type PRRequest struct {
 	Labels []string
 }
 
+// PRUpdate is a tweak round to push to the work item's open pull request: the branch to push, from
+// the worktree that holds it, and what the pull request says now.
+type PRUpdate struct {
+	// Dir is the worktree the branch is checked out in.
+	Dir    string
+	Branch string
+	Number int
+	Body   string
+	// Labels are added to the ones the pull request has; none when empty.
+	Labels []string
+}
+
 // PR is a pull request the daemon opened (or adopted: one an earlier attempt opened).
 type PR struct {
 	URL    string
@@ -107,6 +119,13 @@ type GraphAgents interface {
 	// OpenPR pushes req.Branch from req.Dir and opens one draft pull request for it, or adopts the
 	// open one an earlier attempt made, then adds req.Labels. It never rewrites or force-pushes.
 	OpenPR(w store.Work, req PRRequest) (PR, error)
+	// SyncIntegration fetches origin and fast-forwards the integration branch, in its worktree, to
+	// origin's copy when that is ahead (a Mend run or the owner pushed to the pull request). It returns
+	// the branch's commit. A branch that diverged from origin is an error: nothing is reset or forced.
+	SyncIntegration(w store.Work) (sha string, err error)
+	// UpdatePR pushes req.Branch from req.Dir to its open pull request without force, rewrites the
+	// pull request's body and adds req.Labels.
+	UpdatePR(w store.Work, req PRUpdate) error
 	// RemoveIntegration removes the integration worktree (never the branch).
 	RemoveIntegration(w store.Work) error
 	// PieceCosts is what each piece's builder sessions cost, in micro-dollars by piece id.

@@ -213,3 +213,88 @@ func TestHasCommits(t *testing.T) {
 		t.Fatal("p1 has a commit")
 	}
 }
+
+// syncSetup is a repository whose integration branch is checked out in a worktree and pushed to a
+// local bare origin, with a second clone that pushes to that origin as a Mend run or the owner would.
+func syncSetup(t *testing.T) (dir, clone string) {
+	t.Helper()
+	r := repo(t)
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	git(t, r, "init", "-q", "--bare", "-b", "main", origin)
+	git(t, r, "remote", "add", "origin", origin)
+	git(t, r, "push", "-q", "-u", "origin", "main")
+	dir = filepath.Join(t.TempDir(), "int")
+	if err := Prepare(r, "agent/int", "main", dir); err != nil {
+		t.Fatal(err)
+	}
+	write(t, dir, "piece.txt", "piece\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "piece")
+	git(t, dir, "push", "-q", "-u", "origin", "agent/int")
+	clone = filepath.Join(t.TempDir(), "clone")
+	git(t, r, "clone", "-q", "-b", "agent/int", origin, clone)
+	return dir, clone
+}
+
+func commitAndPush(t *testing.T, dir, file, text string) string {
+	t.Helper()
+	write(t, dir, file, text)
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "change "+file)
+	git(t, dir, "push", "-q", "origin", "HEAD")
+	return git(t, dir, "rev-parse", "HEAD")
+}
+
+func TestSyncFastForwardsToCommitsPushedToOrigin(t *testing.T) {
+	dir, clone := syncSetup(t)
+	pushed := commitAndPush(t, clone, "mend.txt", "fixed by Mend\n")
+	sha, err := Sync(dir, "agent/int")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head := git(t, dir, "rev-parse", "HEAD"); sha != pushed || head != pushed {
+		t.Fatalf("fast-forwarded to %s: got %s, HEAD %s", pushed, sha, head)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "mend.txt")); err != nil {
+		t.Fatal("the worktree holds origin's commit")
+	}
+}
+
+func TestSyncLeavesABranchAtOrAheadOfOrigin(t *testing.T) {
+	dir, _ := syncSetup(t)
+	write(t, dir, "local.txt", "not pushed yet\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "local")
+	local := git(t, dir, "rev-parse", "HEAD")
+	sha, err := Sync(dir, "agent/int")
+	if err != nil || sha != local {
+		t.Fatalf("a branch ahead of origin stays: %s %v", sha, err)
+	}
+}
+
+func TestSyncRefusesADivergedBranchAndChangesNothing(t *testing.T) {
+	dir, clone := syncSetup(t)
+	commitAndPush(t, clone, "remote.txt", "remote\n")
+	write(t, dir, "local.txt", "local\n")
+	git(t, dir, "add", "-A")
+	git(t, dir, "commit", "-q", "-m", "local")
+	local := git(t, dir, "rev-parse", "HEAD")
+	_, err := Sync(dir, "agent/int")
+	if err == nil || !strings.Contains(err.Error(), "diverged") {
+		t.Fatalf("diverged: %v", err)
+	}
+	if head := git(t, dir, "rev-parse", "HEAD"); head != local {
+		t.Fatalf("nothing is reset: HEAD %s, was %s", head, local)
+	}
+}
+
+func TestSyncWithoutOriginIsAnError(t *testing.T) {
+	r := repo(t)
+	dir := filepath.Join(t.TempDir(), "int")
+	if err := Prepare(r, "agent/int", "main", dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Sync(dir, "agent/int"); err == nil || !strings.Contains(err.Error(), "fetching origin") {
+		t.Fatalf("no origin: %v", err)
+	}
+}

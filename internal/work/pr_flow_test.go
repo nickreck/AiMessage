@@ -144,10 +144,10 @@ func TestCompletedPiecesOpenTheirPullRequestAndKeepTheMaster(t *testing.T) {
 	}
 }
 
-// After done the master talks; it cannot plan, build or complete again.
-func TestTheMastersToolsInAnOpenPullRequestOnlyTalk(t *testing.T) {
+// After done the master talks and may plan a tweak round; it cannot build or complete outside one.
+func TestTheMastersToolsInAnOpenPullRequestTalkAndPlan(t *testing.T) {
 	f := openPR(t)
-	for _, tool := range []string{"update_plan", "complete_work", "instruct_worker", "submit_plan", "accept_piece"} {
+	for _, tool := range []string{"complete_work", "instruct_worker", "accept_piece", "refresh_workspace"} {
 		if _, err := f.svc.CallSession("w1", RoleManager, "m1", tool, map[string]any{"body": "x", "message": "x", "type": "fix", "report": "r"}, ""); err == nil || !strings.Contains(err.Error(), "pull request is open") {
 			t.Errorf("%s: %v", tool, err)
 		}
