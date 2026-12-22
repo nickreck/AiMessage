@@ -416,9 +416,12 @@ final class CloudClientTests: XCTestCase {
     func testStoppingTheReaderCancelsTheFeed() async throws {
         let stub = HTTPStub.make(self, [Self.feedPath: [.hang]])
         let cloud = try client(stub)
-        let reader = Task { [cloud] in
+        let repo = Self.repo
+        // Captures plain values with an explicit signature: CI's compiler
+        // rejected the inferred form as a pattern its isolation checker cannot check.
+        let reader = Task { [cloud, repo] () async -> [CloudFeedEvent] in
             var events: [CloudFeedEvent] = []
-            for await event in cloud.feed(Self.repo) { events.append(event) }
+            for await event in cloud.feed(repo) { events.append(event) }
             return events
         }
         try await stub.waitForRequests(1)
