@@ -33,7 +33,7 @@ guild usage [--json]
 
 prints, for each tool and the total, spend, budget, tokens, token budget and a flag: `near limit` at 80 percent of either limit, `over` at 100 percent. The worst of the spend and token ratios decides. Tokens count input, output and cached tokens (cache reads and cache writes) together. A spend that leaves out unpriced models is shown with a `+`, and the models are listed under the table.
 
-When you start a session while any limit is at 80 percent or more, the start is refused with a warning until you confirm (`Start anyway?` on the command line, a "Start anyway" button in the app).
+When you start a session while any limit is at 80 percent or more, the start is refused with a warning until you confirm (`Start anyway?` on the command line, a **Start it** button in the Budget dialog in the app).
 
 ## Cost and token commands
 

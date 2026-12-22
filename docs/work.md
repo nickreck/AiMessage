@@ -1,10 +1,10 @@
 # Structured work
 
-A job is a small guild at work, and this is the page about how it runs. A planner (the master) investigates and writes the plan. Builders each make one scoped piece in their own worktree. Independent reviewers check every piece before it counts. You stay in charge: you set how involved to be, and you approve the plan and the finished work. The care is the point: plan first, keep each piece small, review everything, test what you build.
+A commission is a small guild at work, and this is the page about how it runs. A planner (the master) investigates and writes the plan. Builders each make one scoped piece in their own worktree. Independent reviewers check every piece before it counts. You stay in charge: you set how involved to be, and you approve the plan and the finished work. The care is the point: plan first, keep each piece small, review everything, test what you build.
 
-A **work item** (a job) is how you hand an agent a piece of engineering that needs thinking before doing. You give an objective and set an **autonomy** slider. A read-only **manager** agent investigates the repository, keeps a living, versioned **plan**, and asks you only what it has to. When the plan is ready it is handed off. Everything that happens is written to the work item's **ledger**, which is what the app shows live and what survives a restart.
+A **work item** (a commission in the Mac app) is how you hand an agent a piece of engineering that needs thinking before doing. You give an objective and set an **autonomy** slider. A read-only **manager** agent investigates the repository, keeps a living, versioned **plan**, and asks you only what it has to. When the plan is ready it is handed off. Everything that happens is written to the work item's **ledger**, which is what the app shows live and what survives a restart.
 
-This page describes what exists now: hardening (loop guard, cost cap), planning with the manager, the ledger, the plan, autonomy, the **worker** that implements the plan and the manager's supervision of it. For one-shot tasks use [quick mode](sessions.md#quick-mode) (the fast lane of New request) instead. The Mac app calls a work item a job or a request: see [In the Mac app](#in-the-mac-app). To follow one from start to finish, see [Getting started](getting-started.md).
+This page describes what exists now: hardening (loop guard, cost cap), planning with the manager, the ledger, the plan, autonomy, the **worker** that implements the plan and the manager's supervision of it. For a single quick change use a [quick errand](sessions.md#quick-mode) instead. The Mac app calls a work item a commission: see [In the Mac app](#in-the-mac-app). To follow one from start to finish, see [Getting started](getting-started.md).
 
 ## The model
 
@@ -109,7 +109,7 @@ The manager gets one MCP server, `guild-work`, launched as `guild work-mcp` (fro
 | `post_checkpoint(kind, class?, title, body, important?)` | `kind` is `finding`, `hypothesis`, `risk`, `alternative`, `shape` (title is the shape), `decision` or `direction`. A decision or direction returns `proceed` or `ask` by the policy for its `class` (default `approach`, `scope` for a direction); on `ask` it is also recorded as an open question. |
 | `ask_owner(questions, context, class?, consult_id?)` | **Asynchronous.** Records an open `owner_question` and returns at once with its id. The answer arrives later as a chat message to the manager, tagged with the ledger id. |
 | `update_plan(body, change_note, change_class?)` | Writes the next plan version (the whole plan). The same text as the newest version is not a new version. Before handoff it is current; after handoff it is `proposed` when the class's disposition is `ask`. A new version supersedes a waiting proposal. Editing the plan while it awaits approval withdraws that request and returns to `planning`. |
-| `reply_owner(text, reply_to?)` | Answers a message the owner sent in the chat, like a chat message. Writes a `planner_reply` entry (manager to owner, `reply_to` the ledger id of the owner's message) and returns `{status: "sent", entry}`. It reaches the owner only, never a session, and changes nothing else. See [Chatting with the planner](#chatting-with-the-planner). |
+| `reply_owner(text, reply_to?)` | Answers a message the owner sent in the chat, like a chat message. Writes a `planner_reply` entry (manager to owner, `reply_to` the ledger id of the owner's message) and returns `{status: "sent", entry}`. It reaches the owner only, never a session, and changes nothing else. See [Chatting with the planner](#chatting-with-the-master). |
 | `answer_worker(consult_id, answer)` | Answers a consult. The only way an answer reaches the worker. |
 | `instruct_worker(message)` | Sends the worker instructions (after it went idle, or after verifying). From `verifying` it moves the work back to `implementing`. |
 | `refresh_workspace(ref?)` | See [refresh_workspace](#refresh_workspace). |
@@ -120,7 +120,7 @@ The manager gets one MCP server, `guild-work`, launched as `guild work-mcp` (fro
 
 Every call is idempotent on the `idem_key` the MCP server sends (one key per call, reused when it retries), so a retry after a timeout cannot write twice. If the daemon cannot be reached the tool returns text starting `pending, retry` instead of an error. Tools are filtered by the calling session's role: the manager's list above, and the worker's, below. The worker has no tool that reaches the owner, and the daemon refuses every manager tool when a worker calls it.
 
-## Chatting with the planner
+## Chatting with the master
 
 The planner's own chat text reaches nobody; it talks to you through tools. You can write to it at any time with `POST /v1/work/{id}/message` (`guild work message WORK TEXT`): to change your mind about the design or add requirements. Your message is a `directive` entry delivered to the planner as `[from owner] ... (ledger #N)`. The planner is told to answer with `reply_owner(text, reply_to=N)` (short and plain) and still to act through the tools: a change to what is built goes through `update_plan` with the right `change_class`, so the autonomy policy decides whether you must approve it; a decision through `post_checkpoint`; a question through `ask_owner`. A plan change is never only in a reply.
 
@@ -303,7 +303,9 @@ Every change publishes `{"type": "work", "data": {"id": WORK_ID}}` on `GET /v1/e
 
 The app speaks business language: a work item is a **request**, the parts of its plan are **pieces**, the manager is the **master**, the worker is the **builder**, the reviewer is the **reviewer**, a repo is a **project**, the ledger is **Activity**, an open question or approval is a **decision**, the cost cap is the **budget**, a pull request is the **deliverable**, and the phases read Planning, Waiting for your approval, Ready, Building, Reviewing and Delivered, and Making changes while a tweak round builds on an open pull request. The daemon and the API keep their own names (this page above). In the window a request is called a **commission**, next to **errands** (sessions sent straight to one agent); both are listed and started from the same place.
 
-**Starting.** Press `shift+cmd+j` (or New, New commission… on the work page or the bar, File, New Commission…, or the command palette). The sheet asks what you want (with attachments), which project (add one from a folder or a web address), how involved you want to be (the autonomy slider with its three-group summary), who plans it (a Claude model, with a cost hint, and an effort; the default is the `work_manager_model` and `work_manager_effort` settings, or `work_planner_model` when it exists) and an optional budget (`cost_cap_usd`). It sends `POST /v1/work`. A budget warning from the daemon (409) is shown before it starts anyway. The **Fast lane** switch skips all of that except the project: it starts a [quick session](sessions.md#quick-mode) on the cheapest Claude model, which shows as a fast lane request. The last choices are remembered. From a [to-do](todos.md#planning-a-to-do-as-a-commission), `w` in the To-dos sheet opens the same sheet with the to-do's text and project filled in and links the two.
+**Starting.** Press `shift+cmd+j` (or New, New commission… on the work page or the bar, File, New Commission…, or the command palette). The start box asks what you want built (with attachments), which project (add one from a folder or a web address), how involved you want to be (the autonomy slider with its three-group summary), who plans it (the model chip: a Claude model, and under **How much care** an effort; the default is the `work_manager_model` and `work_manager_effort` settings, or `work_planner_model` when it exists) and an optional budget (`cost_cap_usd`). It sends `POST /v1/work`. A budget warning from the daemon (409) is shown before it starts anyway. Choosing **Errand** in the box instead of **Commission** (or **Quick errand** in the New menu) skips all of that except the project and starts a [quick session](sessions.md#quick-mode). The last choices are remembered. From a [to-do](todos.md#planning-a-to-do-as-a-commission), `w` in the To-dos sheet opens the same start box with the to-do's text and project filled in and links the two.
+
+![A commission from the request to the plan approval, then its progress, agents and spend](https://raw.githubusercontent.com/nickreck/Guild/master/assets/commission.gif)
 
 **Notices.** Each notice in the window and each macOS notification carries one of four icons:
 
@@ -330,11 +332,9 @@ A notice already on screen turns into a Closed one when its commission closes, a
 
 **Projects.** Settings > Projects lists the repositories. **Add a project** takes a folder or a web address and asks for a name; the pencil renames a project and the bin removes it from the list (its folder and requests stay).
 
-**Spend.** This month's spend against each tool's budget, then what each request cost, and **Open full analytics**.
-
 **Budget.** The Spend card and the request menu set this request's own budget (0 removes it, so the Settings default applies); Settings, General, Requests has the defaults (master, builder, involvement, rounds before the loop guard pauses `work_loop_rounds`, and the budget `work_cost_cap_usd`).
 
-**Cost.** The page, the sidebar row and [Analytics](analytics.md) all count the master and builder together. In Analytics, group `activity` or `sessions` by `work` for a request's spend and time, and by `role` to compare the masters, builders, reviewers and errands (the table reads Master, Builder, Reviewer and Errand; the stored role values stay `manager`, `worker`, `reviewer` and `quick`).
+**Cost.** The request page, its card on the work page and [Analytics](analytics.md) all count the master and builder together. In Analytics, group `activity` or `sessions` by `work` for a request's spend and time, and by `role` to compare the masters, builders, reviewers and errands (the table reads Master, Builder, Reviewer and Errand; the stored role values stay `manager`, `worker`, `reviewer` and `quick`).
 
 ## Command line
 

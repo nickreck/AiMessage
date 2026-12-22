@@ -1,12 +1,14 @@
 # Tour of the Mac app
 
-Everything the app does, in the order you will meet it. The recordings below were made before the rename, so they may show the app's earlier name where the app now says Guild. One window holds all your work. A **commission** is something you ask for: a master makes a plan, you approve it, builders do the work, and you review one deliverable. An **errand** goes straight to one agent, in a chat or its terminal, with the developer tools (Ship, Change Model, Compare, the side-by-side lanes) to hand. You start them from the same three buttons.
+Everything the app does, in the order you will meet it. One window holds all your work. A **commission** is something you ask for: a master makes a plan, you approve it, builders do the work, and you review one deliverable. An **errand** goes straight to one agent, in a chat or its terminal, with the developer tools (Ship, Change Model, Compare, the side-by-side lanes) to hand. You start them from the same three buttons.
 
 ## The work page
 
 The work page lists every commission and errand, grouped by project, with **Needs me** first: a decision to make, or an errand that finished and is ready for you to review. Each card has a progress ring (a commission) or a status dot (an errand), the title, the project and a one-line status ("Building · 2 of 4 pieces", "Waiting for you", "Ready for review", "Merged"). Filters narrow it by project, by state (Needs me, Working, Done), by kind (commissions or errands) and, with teammates' items listed, by whose they are (Mine or Others, and a chip for each person). The Dock icon counts what Needs me lists. An errand is **Done** once its pull request is merged (or it is closed); done commissions and errands stay listed, greyed, under **Earlier** (**Show more** loads older ones), and **Past errands…** opens the history. While a commission or errand is open, the bar under the toolbar shows one pill per item and a menu with the same three ways to start.
 
 Three buttons start work. **New commission** starts a commission. **Quick errand** opens a small panel: describe the problem, pick the project and the model, and one agent works on it in the background. **Mend a PR** opens a list of the project's open pull requests with their state ("CI failing · Changes requested", "Checks running", "All green", "Draft"). Pick one, choose what to fix (CI and comments, Failing CI or Review comments), add a note if it helps, pick a model and start. An agent works on the pull request's own branch in the background: it fixes what you chose, runs the tests, pushes, replies on each review thread it fixed and resolves it, and reports what it did and didn't fix. It never force-pushes, merges or opens a new pull request. New errand…, New errand in background… and Compare Claude and Grok… are in File, New and the palette. With nothing open, the start box on the right starts a commission or an errand.
+
+![The work page: Needs me first, filters, the list view, and a plan approved from its notification](https://raw.githubusercontent.com/nickreck/Guild/master/assets/work.gif)
 
 Guide: [Structured work](work.md), [Quick mode](sessions.md#quick-mode)
 
@@ -27,25 +29,25 @@ Click a request in the list on the left. Top to bottom:
 
 The request menu (More) pauses and resumes, changes the budget, restarts an agent, opens the agents' chats (**Open session**) and cancels or closes the request.
 
+![A commission from the request to the plan approval, then its progress, agents and spend](https://raw.githubusercontent.com/nickreck/Guild/master/assets/commission.gif)
+
 Guide: [Structured work](work.md#in-the-mac-app)
 
 ## Projects
 
 Projects are managed in **Settings > Projects**: **Add a project** takes a folder or a web address (and asks what to call it), the pencil renames it and the bin removes it from the list. The folder and its requests stay where they are.
 
-## Spend
-
-This month against your budget, per tool, then what each request cost. **Open full analytics** opens [Analytics](analytics.md) for the hours, tokens, models and everything else.
-
 ## Talk to an agent
 
 An errand opens as a conversation drawn like a text thread: your messages on the right, the agent's replies on the left, tool calls as small rows you can expand. When a tool call needs approval you get an Allow or Deny card. The strip at the top shows the model, permission mode, cost, tokens, context left, branch and pull request.
+
+![A Quick errand started from the work page, then its chat while the agent works](https://raw.githubusercontent.com/nickreck/Guild/master/assets/errand.gif)
 
 Guide: [Chat view](sessions.md#chat-view)
 
 ## Start an errand by hand
 
-Press `n` (or New, New errand…). Five quick questions: repo, branch, model and effort, how it runs, a name. Every session gets its own branch and git worktree, so agents never step on each other.
+Press `o` (or `cmd+n`, or File, New Errand…). Five quick questions: repo, branch, model and effort, how it runs, a name. Every session gets its own branch and git worktree, so agents never step on each other.
 
 Guide: [The new-session wizard](sessions.md#the-new-session-wizard-mac-app)
 
@@ -57,7 +59,7 @@ Guide: [Sessions](sessions.md)
 
 ## Chat or terminal, your call
 
-`shift+cmd+e` flips a session between the chat and the agent's own terminal. It resumes the same conversation, so nothing is lost.
+Errands open as a chat. The `session_view` setting opens new ones in the agent's own terminal instead, and `guild attach` joins any session from a terminal; it is the same conversation either way.
 
 Guide: [Chat view](sessions.md#chat-view)
 
@@ -69,21 +71,31 @@ Guide: [Shipping](shipping.md)
 
 ## Keep a to-do list that starts agents
 
-`d` opens your to-dos. Filter by project or tag and add one with a three-step wizard. Every open to-do offers **Run as errand** (`Enter`: an agent works on it in the background) and **Plan as commission…** (`w`: a master plans it first).
+`gd` opens your to-dos. Filter by project or tag and add one with a three-step wizard. Every open to-do offers **Run as errand** (`Enter`: an agent works on it in the background) and **Plan as commission…** (`w`: a master plans it first).
 
 Guide: [To-dos](todos.md)
 
 ## Know where the time and money went
 
-`t` opens Analytics: active hours, spend, tokens, tool calls, models, workflow, git, memory, time, repos, branches and pull requests. Switch between day, week and month, or copy the hours as CSV for a timesheet. Spend and time are also listed per request, and Explore can group by request or by role (planner, builder, quick).
+`ga` opens Analytics, in tabs: Overview, Delivery, Quality (bugs found after delivery), Costs, Agents, Code, Memory, Questions and Explore. Switch between day, week, month, quarter and year, or copy the hours as CSV for a timesheet. Spend and time are also listed per request, and Explore can group by request or by role (master, builder, reviewer, errand).
+
+![Every Analytics tab, from Overview to Explore](https://raw.githubusercontent.com/nickreck/Guild/master/assets/analytics.gif)
 
 Guide: [Analytics](analytics.md) and [Models and budget](models-and-budget.md)
 
+## Engineer or domain expert
+
+Settings, General asks who you are. An **Engineer** sees key hints everywhere (the hint bar, tooltips, menus, the palette and the Keys tab), and the master raises technical decisions with you. A **Domain expert** sees no key hints, though every key still works, and the master asks only business questions and tells you about technical consequences in plain words.
+
+![Settings, General: switching from Engineer to Domain expert hides the key hints](https://raw.githubusercontent.com/nickreck/Guild/master/assets/audience.gif)
+
+Guide: [Settings](settings.md)
+
 ## And the rest
 
-- **History** (`h`): closed sessions, with Reopen and Forget.
+- **History** (`gh`): closed sessions, with Reopen and Forget.
 - **Palette** (`cmd+k`): go to a page or request, or run any action by typing.
-- **Memory** (`m`): search what your agents learned in past sessions.
+- **Memory** (`gm`): search what your agents learned in past sessions.
 - **Doctor** (`shift+cmd+o`): checks that git, gh, your agents and memory are ready.
 - **Themes**: pick or generate a color scheme in Settings, Appearance.
 
