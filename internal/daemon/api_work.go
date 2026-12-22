@@ -13,6 +13,7 @@ import (
 	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/gitx"
 	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/naming"
 	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/usage"
@@ -625,6 +626,7 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 	if s.sizer != nil {
 		s.triages.run(func(ctx context.Context) { s.estimatePlanning(ctx, workID, title, objective) })
 	}
+	s.suggestLinksSoon(LinkItem{Kind: naming.LinkCommission, ID: workID, Title: title, Repo: wk.Repo}, title+"\n\n"+objective)
 	return out, err
 }
 

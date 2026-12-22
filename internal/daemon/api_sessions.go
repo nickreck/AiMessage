@@ -20,6 +20,7 @@ import (
 	"github.com/nickreck/guild/internal/github"
 	"github.com/nickreck/guild/internal/gitx"
 	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/naming"
 	"github.com/nickreck/guild/internal/paths"
 	"github.com/nickreck/guild/internal/readonly"
 	"github.com/nickreck/guild/internal/recap"
@@ -93,6 +94,9 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if unnamed {
 		go s.nameSession(row.ID, row.Name, req.Prompt)
+	}
+	if linkableErrand(row.Session) && strings.TrimSpace(req.Prompt) != "" {
+		s.suggestLinksSoon(LinkItem{Kind: naming.LinkErrand, ID: row.ID, Title: row.Name, Repo: row.Repo}, row.Name+"\n\n"+req.Prompt)
 	}
 	writeJSON(w, http.StatusOK, row)
 }

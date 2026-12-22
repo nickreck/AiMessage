@@ -64,7 +64,7 @@ func ManagerToolsWith(r factory.Rubrics, skills []SkillInfo) []ToolSpec {
 		},
 		{
 			Name:        "related_work",
-			Description: "Lists the other open commissions and running errands in the same repo: what each is for, its phase, an excerpt of its plan, its declared scopes and the files it changed (committed or not), and where they overlap this work item. Call it while planning, again before submit_plan_graph, and before accept_piece and complete_work. Read-only.",
+			Description: "Lists the other open commissions and running errands in the same repo: what each is for, its phase, an excerpt of its plan, its declared scopes and the files it changed (committed or not), and where they overlap this work item. It also lists linked work (builds on, built on by, related to), including finished items, with their objective, status, pull request and plan excerpt. Call it while planning, again before submit_plan_graph, and before accept_piece and complete_work. Read-only.",
 			InputSchema: object(props{}),
 		},
 		{
