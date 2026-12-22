@@ -363,6 +363,8 @@ public struct WorkDetail: Sendable {
     public let pieces: PieceProgress?
     /// The plan graph as a board of pieces; nil without a graph.
     public let board: PieceBoard?
+    /// What planning was expected to cost and take; nil from a commission without an estimate.
+    public let planningEstimate: PlanningEstimate?
     /// The pull requests the daemon lists as delivered (`deliverables`).
     public let deliverables: [DeliverableInfo]
     /// Other work in the same repo that touches the same files; empty from an older daemon.
@@ -401,6 +403,7 @@ public struct WorkDetail: Sendable {
         health = WorkSupervision.Health(j.obj("health"))
         pieces = PieceProgress(j) ?? item.pieces
         board = PieceBoard(detail: j)
+        planningEstimate = PlanningEstimate(j.obj("planning_estimate"))
         deliverables = DeliverableInfo.list(j)
         overlaps = WorkOverlap.list(j)
     }

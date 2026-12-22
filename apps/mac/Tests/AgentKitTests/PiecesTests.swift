@@ -141,6 +141,24 @@ final class PiecesTests: XCTestCase {
                        "Spent $1.20 of your $5.00 budget. Expected cost of all the pieces: $3.10 to $9.40. The high estimate is above the budget.")
         XCTAssertEqual(WorkBudgetText.line(spentMicros: 1_200_000, capMicros: nil, estLowMicros: 0, estHighMicros: 0), "Spent $1.20.")
         XCTAssertEqual(WorkBudgetText.line(spentMicros: nil, capMicros: nil, estLowMicros: 0, estHighMicros: 0), "")
+        XCTAssertEqual(WorkBudgetText.line(spentMicros: nil, capMicros: nil, estLowMicros: 3_100_000, estHighMicros: 9_400_000, estLikelyMicros: 5_200_000),
+                       "Expected cost to build and review: likely $5.20, $3.10 to $9.40.")
+    }
+
+    func testBoardReadsTheLikelyCost() throws {
+        let board = try XCTUnwrap(PieceBoard(detail: ["graph": ["pieces": [["id": "a"]], "est_low_micros": 1_000_000, "est_high_micros": 3_000_000,
+                                                               "est_usd": 1.75] as JSON]))
+        XCTAssertEqual(board.estLikelyMicros, 1_750_000)
+        XCTAssertEqual(try XCTUnwrap(PieceBoard(detail: ["graph": ["pieces": [["id": "a"]]] as JSON])).estLikelyMicros, 0)
+    }
+
+    func testPlanningEstimateText() throws {
+        XCTAssertNil(PlanningEstimate([:]))
+        let e = try XCTUnwrap(PlanningEstimate(["p50_micros": 1_600_000, "low_micros": 1_100_000, "high_micros": 2_400_000,
+                                                "p50_sec": 300, "p85_sec": 720, "basis": "defaults"]))
+        XCTAssertEqual(e.text, "Planning is likely to cost $1.60 ($1.10 to $2.40) and take about 5 min, up to 12 min (rough guess).")
+        let h = try XCTUnwrap(PlanningEstimate(["p50_micros": 2_000_000, "basis": "history"]))
+        XCTAssertEqual(h.text, "Planning is likely to cost $2.00.")
     }
 
     func testDeliverableInfo() {
