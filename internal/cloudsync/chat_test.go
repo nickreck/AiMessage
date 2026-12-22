@@ -63,11 +63,12 @@ func TestChatPartsAreTextOnly(t *testing.T) {
 		{Type: chat.PartFile},
 		{Type: "unknown", Text: "dropped"},
 	}})
+	b = cleaned[ChatBody](t, b)
 	want := []ChatPart{
 		{Type: ChatPartText, Text: "answer"},
 		{Type: ChatPartText, Text: "[thinking] " + truncate("first I weigh it "+strings.TrimSpace(long), maxChatSummary)},
-		{Type: ChatPartText, Text: "[tool Bash: go test ./...]", tool: true},
-		{Type: ChatPartText, Text: "[tool Edit: main.go (failed)]", tool: true},
+		{Type: ChatPartText, Text: "[tool Bash: go test ./...]"},
+		{Type: ChatPartText, Text: "[tool Edit: main.go (failed)]"},
 		{Type: ChatPartAttachment, Name: "shot.png"},
 		{Type: ChatPartAttachment, Name: "report.pdf"},
 		{Type: ChatPartAttachment, Name: "notes.txt"},
@@ -79,9 +80,37 @@ func TestChatPartsAreTextOnly(t *testing.T) {
 	if n := len([]rune(b.Parts[1].Text)); n > len("[thinking] ")+maxChatSummary+1 {
 		t.Errorf("a thought of %d runes", n)
 	}
-	huge := NewChatBody("s", 0, chat.Message{Parts: []chat.Part{{Type: chat.PartText, Text: strings.Repeat("x", maxChatText+10)}}})
+	huge := cleaned[ChatBody](t, NewChatBody("s", 0, chat.Message{Parts: []chat.Part{{Type: chat.PartText, Text: strings.Repeat("x", maxChatText+10)}}}))
 	if n := len([]rune(huge.Parts[0].Text)); n != maxChatText+1 {
 		t.Errorf("a long text kept %d runes", n)
+	}
+}
+
+// Each text of a chat message is cleaned before it is cut, so a key or a path at the cut is never
+// sent in part, and a label is never what is cut.
+func TestChatTextsAreCleanedBeforeTheyAreCut(t *testing.T) {
+	for _, c := range []struct {
+		what string
+		part chat.Part
+		want string
+	}{
+		{"a tool call", chat.Part{Type: chat.PartTool, Tool: "Bash", Summary: keyAtTheCut("Bash: ", maxChatSummary)}, awsRedacted},
+		{"a tool call's path", chat.Part{Type: chat.PartTool, Tool: "Read",
+			Summary: pathAtTheCut("Read: ", "/Volumes/build/out/deploy.sh", maxChatSummary)}, " deploy.sh]"},
+		{"a tool call's repo path", chat.Part{Type: chat.PartTool, Tool: "Read",
+			Summary: pathAtTheCut("Read: ", "/Users/a/src/app/b.c", maxChatSummary)}, " [repo]/b.c]"},
+		{"a thought", chat.Part{Type: chat.PartThinking, Text: keyAtTheCut("", maxChatSummary)}, awsRedacted},
+		{"a text", chat.Part{Type: chat.PartText, Text: keyAtTheCut("", maxChatText)}, awsRedacted},
+	} {
+		b := cleaned[ChatBody](t, NewChatBody("s", 0, chat.Message{Parts: []chat.Part{c.part}}))
+		got := b.Parts[0].Text
+		if !strings.Contains(got, c.want) || strings.Contains(got, "AKIA") || strings.Contains(got, "/Volumes") ||
+			strings.Contains(got, "/Users") {
+			t.Errorf("%s: %q, want %q in it and nothing of the key or the folder", c.what, got, c.want)
+		}
+		if label := map[string]string{chat.PartTool: "[tool ", chat.PartThinking: "[thinking] "}[c.part.Type]; !strings.HasPrefix(got, label) {
+			t.Errorf("%s: %q lost its label", c.what, got)
+		}
 	}
 }
 
@@ -245,5 +274,30 @@ func TestCleanRemembersWhatItCleaned(t *testing.T) {
 	theirs, _, _ := other.clean(body)
 	if !strings.Contains(string(theirs), "[repo]/app") || len(cleanedBodies.m) != 2 {
 		t.Fatalf("another scrubber's clean: %s", theirs)
+	}
+}
+
+func TestCleanThenCutRemembersWhatItCleaned(t *testing.T) {
+	resetCleanMemo()
+	t.Cleanup(resetCleanMemo)
+	sc := testScrubber()
+	text := "Bash: cat /Users/a/src/app/x.go with " + awsKey
+	first := sc.cleanThenCut(text, toolCut)
+	if first != "Bash: cat [repo]/x.go with "+awsRedacted || len(cleanedTexts.m) != 1 {
+		t.Fatalf("%q, %d texts remembered", first, len(cleanedTexts.m))
+	}
+	if again := sc.cleanThenCut(text, toolCut); again != first || len(cleanedTexts.m) != 1 {
+		t.Fatalf("a second clean: %q, %d texts remembered", again, len(cleanedTexts.m))
+	}
+	// Another cut, or other folders, make another text of it, so neither is taken from the memo.
+	if short := sc.cleanThenCut(text, cut{n: 4}); short != "Bash…" || len(cleanedTexts.m) != 2 {
+		t.Fatalf("a shorter cut: %q, %d texts remembered", short, len(cleanedTexts.m))
+	}
+	other := newScrubber(root{"/Users/a/src", "[src]"})
+	if theirs := other.cleanThenCut(text, toolCut); !strings.Contains(theirs, "[src]/app/x.go") || len(cleanedTexts.m) != 3 {
+		t.Fatalf("another scrubber's clean: %q, %d texts remembered", theirs, len(cleanedTexts.m))
+	}
+	if same := sc.cleanThenCut(text, cut{}); same != text {
+		t.Errorf("the zero cut changed the text: %q", same)
 	}
 }

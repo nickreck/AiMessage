@@ -20,12 +20,14 @@ import (
 // commands teammates send to them.
 type cloudLocal struct {
 	s *Server
-	// thread reads a session's conversation; nil means the session manager's Thread.
-	thread func(session string) []chat.Message
+	// conversation reads a session's thread and the permissions it waits on; nil means the
+	// session manager's (see liveConversation).
+	conversation func(session string) ([]chat.Message, []chat.Permission)
 }
 
 // Snapshots are the repo's open commissions, open sessions (errands and the sessions of
-// commissions) with their chats, and its todos. A private session is left out, chat and all.
+// commissions) with their chats and the permissions they wait on, and its todos. A private session
+// is left out, chat and all.
 func (l cloudLocal) Snapshots(r cloudsync.Repo) ([]cloudsync.Snapshot, error) {
 	st := l.s.store
 	items, err := st.ListWork(false)
@@ -64,8 +66,7 @@ func (l cloudLocal) Snapshots(r cloudsync.Repo) ([]cloudsync.Snapshot, error) {
 	}
 	for _, sess := range open {
 		if sess.Repo == r.Name && !sess.Private {
-			out = append(out, cloudsync.Snapshot{Kind: wire.KindSession, ID: sess.ID, Body: cloudsync.NewSessionBody(sess)})
-			out = append(out, l.chatSnapshots(sess)...)
+			out = append(out, l.sessionSnapshots(sess)...)
 		}
 	}
 	todos, err := st.ListTodos(r.Name)

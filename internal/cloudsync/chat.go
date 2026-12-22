@@ -26,17 +26,19 @@ type ChatPart struct {
 	Type string `json:"type"`
 	Text string `json:"text,omitempty"`
 	Name string `json:"name,omitempty"`
-	// tool marks the text of a tool call, which a program wrote: its paths are cut to base names.
-	tool bool
+	// cut is how clean shortens Text once it is cleaned, and label what it then puts around it: a
+	// thought or a tool call reads as one bracketed line whose label is never what is cut.
+	cut   cut
+	label [2]string
 }
 
-// withPathsScrubbed is the body with the paths of its tool parts scrubbed (scrubPaths); the text
-// of its other parts is the person's or the agent's own, and clean only scrubs it.
-func (b ChatBody) withPathsScrubbed(s scrubber) any {
+// cleanedThenCut is the body with the text of each part cleaned, cut and labeled.
+func (b ChatBody) cleanedThenCut(s scrubber) any {
 	parts := make([]ChatPart, len(b.Parts))
 	for i, p := range b.Parts {
-		if p.tool {
-			p.Text = s.scrubPaths(p.Text)
+		if p.cut.n > 0 {
+			p.Text = p.label[0] + s.cleanThenCut(p.Text, p.cut) + p.label[1]
+			p.cut, p.label = cut{}, [2]string{}
 		}
 		parts[i] = p
 	}
@@ -57,6 +59,14 @@ const (
 	maxChatSummary = 300
 )
 
+// How the texts of a chat message are cut. A tool call's summary, which a program wrote, has its
+// paths cut to base names too; so has a permission's (see SessionBody).
+var (
+	textCut    = cut{n: maxChatText}
+	thoughtCut = cut{n: maxChatSummary, line: true}
+	toolCut    = cut{n: maxChatSummary, line: true, paths: true}
+)
+
 // ChatRecordID is the record id of a session's message at index.
 func ChatRecordID(session string, index int) string {
 	return session + "/" + strconv.Itoa(index)
@@ -73,7 +83,8 @@ func ChatSnapshots(session string, msgs []chat.Message) []Snapshot {
 	return out
 }
 
-// NewChatBody makes the body of the message at index of a session's thread.
+// NewChatBody makes the body of the message at index of a session's thread. Each text is kept
+// whole: clean cuts it to its bound once it is cleaned.
 func NewChatBody(session string, index int, m chat.Message) ChatBody {
 	b := ChatBody{SessionID: session, Index: index, Role: m.Role, At: m.At, Parts: []ChatPart{}}
 	for _, p := range m.Parts {
@@ -86,17 +97,14 @@ func NewChatBody(session string, index int, m chat.Message) ChatBody {
 
 // chatPart is what goes up of a part, and false for a part with nothing to show.
 func chatPart(p chat.Part) (ChatPart, bool) {
-	text := func(s string) (ChatPart, bool) {
-		return ChatPart{Type: ChatPartText, Text: s}, strings.TrimSpace(s) != ""
+	text := func(s string, c cut, before, after string) (ChatPart, bool) {
+		return ChatPart{Type: ChatPartText, Text: s, cut: c, label: [2]string{before, after}}, strings.TrimSpace(s) != ""
 	}
 	switch p.Type {
 	case chat.PartText:
-		return text(truncate(p.Text, maxChatText))
+		return text(p.Text, textCut, "", "")
 	case chat.PartThinking:
-		if strings.TrimSpace(p.Text) == "" {
-			return ChatPart{}, false
-		}
-		return text("[thinking] " + oneLine(p.Text, maxChatSummary))
+		return text(p.Text, thoughtCut, "[thinking] ", "")
 	case chat.PartTool:
 		line := p.Tool
 		if p.Summary != "" {
@@ -105,9 +113,7 @@ func chatPart(p chat.Part) (ChatPart, bool) {
 		if p.IsError {
 			line += " (failed)"
 		}
-		part, ok := text("[tool " + oneLine(line, maxChatSummary) + "]")
-		part.tool = true
-		return part, ok
+		return text(line, toolCut, "[tool ", "]")
 	case chat.PartImage, chat.PartFile:
 		return ChatPart{Type: ChatPartAttachment, Name: attachmentName(p)}, true
 	}
@@ -122,9 +128,4 @@ func attachmentName(p chat.Part) string {
 		}
 	}
 	return p.Type
-}
-
-// oneLine joins s onto one line and cuts it to n runes.
-func oneLine(s string, n int) string {
-	return truncate(strings.Join(strings.Fields(s), " "), n)
 }

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/work"
 )
@@ -78,6 +79,29 @@ type SessionBody struct {
 	Model     string    `json:"model"`
 	WorkID    string    `json:"work_id"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// PendingPermissions are the tool calls the running session waits to have allowed or denied,
+	// [] when it waits on none.
+	PendingPermissions []PermissionBody `json:"pending_permissions"`
+}
+
+// PermissionBody is a tool call waiting to be allowed or denied, which a chat.permission answers
+// by ID. What the tool would be given is never sent, only the summary of it.
+type PermissionBody struct {
+	ID      string `json:"id"`
+	Tool    string `json:"tool"`
+	Summary string `json:"summary"`
+}
+
+// cleanedThenCut is the body with the summary of each permission cleaned and cut as a tool call's
+// is in a chat message: a program wrote it.
+func (b SessionBody) cleanedThenCut(s scrubber) any {
+	waiting := make([]PermissionBody, len(b.PendingPermissions))
+	for i, p := range b.PendingPermissions {
+		p.Summary = s.cleanThenCut(p.Summary, toolCut)
+		waiting[i] = p
+	}
+	b.PendingPermissions = waiting
+	return b
 }
 
 // TodoBody is the body of a todo record.
@@ -95,10 +119,10 @@ type TodoBody struct {
 // RecentEntries is how many of a work item's newest ledger entries its body carries.
 const RecentEntries = 50
 
-// Text bounds of a work body, so a long ledger stays well under the cloud's 1 MiB.
-const (
-	maxEntryBody = 4000
-	maxPlanBody  = 200_000
+// How the texts of a work body are cut, so a long ledger stays well under the cloud's 1 MiB.
+var (
+	entryCut = cut{n: 4000}
+	planCut  = cut{n: 200_000}
 )
 
 // WorkWith is what a work body is made of: the item, its newest plan (nil before the first), its
@@ -111,14 +135,15 @@ type WorkWith struct {
 	SpendUSD float64
 }
 
-// NewWorkBody makes the body of a commission in the repo slug.
+// NewWorkBody makes the body of a commission in the repo slug. The plan and each entry are kept
+// whole: clean cuts them once they are cleaned.
 func NewWorkBody(slug string, in WorkWith) WorkBody {
 	w := in.Work
 	b := WorkBody{ID: w.ID, Title: w.Title, Objective: w.Objective, RepoSlug: slug, Kind: KindCommission, Phase: w.Phase,
 		Status: workStatus(w), SpendUSD: in.SpendUSD, Autonomy: w.Autonomy, Questions: []QuestionBody{}, Entries: []EntryBody{},
 		UpdatedAt: w.UpdatedAt}
 	if in.Plan != nil {
-		b.Plan = &PlanBody{Version: in.Plan.Version, Body: truncate(in.Plan.Body, maxPlanBody)}
+		b.Plan = &PlanBody{Version: in.Plan.Version, Body: in.Plan.Body}
 	}
 	for _, e := range in.Open {
 		if e.Kind == work.KindOwnerQuestion {
@@ -127,8 +152,24 @@ func NewWorkBody(slug string, in WorkWith) WorkBody {
 	}
 	for _, e := range in.Recent {
 		b.Entries = append(b.Entries, EntryBody{ID: e.ID, At: e.At, Kind: e.Kind, FromRole: e.FromRole, ToRole: e.ToRole,
-			Title: e.Title, Class: e.Class, Body: truncate(e.Body, maxEntryBody)})
+			Title: e.Title, Class: e.Class, Body: e.Body})
 	}
+	return b
+}
+
+// cleanedThenCut is the body with its plan and the bodies of its entries cleaned and cut.
+func (b WorkBody) cleanedThenCut(s scrubber) any {
+	if b.Plan != nil {
+		plan := *b.Plan
+		plan.Body = s.cleanThenCut(plan.Body, planCut)
+		b.Plan = &plan
+	}
+	entries := make([]EntryBody, len(b.Entries))
+	for i, e := range b.Entries {
+		e.Body = s.cleanThenCut(e.Body, entryCut)
+		entries[i] = e
+	}
+	b.Entries = entries
 	return b
 }
 
@@ -186,9 +227,18 @@ func optionLabels(v any) []string {
 	return out
 }
 
-// NewSessionBody makes the body of a session.
-func NewSessionBody(s store.Session) SessionBody {
-	return SessionBody{ID: s.ID, Name: s.Name, Status: s.Status, Agent: s.Tool, Model: s.Model, WorkID: s.WorkID, UpdatedAt: s.StateAt}
+// NewSessionBody makes the body of a session that waits on the permissions. A permission that asks
+// the owner questions (Claude's AskUserQuestion) is left out: it is answered on the Mac, with
+// answers rather than allow or deny. Each summary is kept whole: clean cuts it once it is cleaned.
+func NewSessionBody(s store.Session, waiting []chat.Permission) SessionBody {
+	b := SessionBody{ID: s.ID, Name: s.Name, Status: s.Status, Agent: s.Tool, Model: s.Model, WorkID: s.WorkID, UpdatedAt: s.StateAt,
+		PendingPermissions: []PermissionBody{}}
+	for _, p := range waiting {
+		if len(p.Questions) == 0 {
+			b.PendingPermissions = append(b.PendingPermissions, PermissionBody{ID: p.ID, Tool: p.Tool, Summary: p.Summary})
+		}
+	}
+	return b
 }
 
 // NewTodoBody makes the body of a todo. A todo keeps no edit time, so updated_at is when it was

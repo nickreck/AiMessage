@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -97,10 +98,42 @@ func pathBase(path string) string {
 	return parts[len(parts)-1]
 }
 
-// pathScrubbed is a body with text a program wrote in it, which clean scrubs with scrubPaths
-// before it cleans the whole body.
-type pathScrubbed interface {
-	withPathsScrubbed(s scrubber) any
+// cutBody is a body with texts cut to a bound, which clean cleans and cuts (cleanThenCut) before
+// it cleans the whole body.
+type cutBody interface {
+	cleanedThenCut(s scrubber) any
+}
+
+// cut is how a text is shortened to fit its body once it is cleaned. The zero cut leaves a text
+// as it is.
+type cut struct {
+	n     int  // the runes kept
+	line  bool // joined onto one line first: a summary
+	paths bool // a program wrote it: its other absolute paths are cut to base names (scrubPaths)
+}
+
+// cleanThenCut is text cleaned as clean cleans every string, then cut as c says. The cut comes
+// last because a secret or a folder cut in half no longer looks like one: cleaned after the cut,
+// its kept half would be sent as it is.
+func (s scrubber) cleanThenCut(text string, c cut) string {
+	if c.n <= 0 {
+		return text
+	}
+	key := s.memoKey(fmt.Sprintf("text %d %t %t", c.n, c.line, c.paths), []byte(text))
+	if t, ok := cleanedTexts.get(key); ok {
+		return t
+	}
+	out := text
+	if c.paths {
+		out = s.scrubPaths(out)
+	}
+	out = s.cleanText(out)
+	if c.line {
+		out = strings.Join(strings.Fields(out), " ")
+	}
+	out = truncate(out, c.n)
+	cleanedTexts.put(key, out, len(out))
+	return out
 }
 
 // continuesName reports whether c, right after a folder, makes it a longer name.
@@ -114,14 +147,14 @@ func continuesName(c byte) bool {
 // message of a synced session, and redacting them all each time would cost far more than the
 // few that changed.
 func (s scrubber) clean(body any) (json.RawMessage, string, error) {
-	if p, ok := body.(pathScrubbed); ok {
-		body = p.withPathsScrubbed(s)
+	if b, ok := body.(cutBody); ok {
+		body = b.cleanedThenCut(s)
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, "", err
 	}
-	key := s.memoKey(raw)
+	key := s.memoKey("body", raw)
 	if c, ok := cleanedBodies.get(key); ok {
 		return c.body, c.hash, nil
 	}
@@ -137,18 +170,18 @@ func (s scrubber) clean(body any) (json.RawMessage, string, error) {
 	}
 	sum := sha256.Sum256(out)
 	c := cleanedBody{body: out, hash: hex.EncodeToString(sum[:])}
-	cleanedBodies.put(key, c)
+	cleanedBodies.put(key, c, len(c.body))
 	return c.body, c.hash, nil
 }
 
-// memoKey names a body as this scrubber cleans it: the same JSON cleaned with other folders comes
-// out different.
-func (s scrubber) memoKey(raw []byte) [sha256.Size]byte {
+// memoKey names what this scrubber makes of raw, cleaned as kind says: the same JSON or text
+// cleaned with other folders comes out different.
+func (s scrubber) memoKey(kind string, raw []byte) [sha256.Size]byte {
 	h := sha256.New()
 	for _, r := range s.roots {
 		h.Write([]byte(r.path + "\x00" + r.as + "\x00"))
 	}
-	h.Write([]byte{1})
+	h.Write([]byte(kind + "\x00"))
 	h.Write(raw)
 	var key [sha256.Size]byte
 	h.Sum(key[:0])
@@ -161,48 +194,64 @@ type cleanedBody struct {
 	hash string
 }
 
-// maxCleanMemo is how many bytes of cleaned bodies are remembered; past it the memo starts over.
+// maxCleanMemo is how many bytes a memo of clean remembers; past it the memo starts over.
 const maxCleanMemo = 32 << 20
 
-// cleanMemo remembers cleaned bodies by memoKey. What it holds is a pure function of the key, so
-// every agent in a process can share it; it only saves work.
-type cleanMemo struct {
+// cleanMemo remembers what clean made of something, by memoKey. What it holds is a pure function
+// of the key, so every agent in a process can share it; it only saves work.
+type cleanMemo[V any] struct {
 	mu    sync.Mutex
-	m     map[[sha256.Size]byte]cleanedBody
+	m     map[[sha256.Size]byte]V
 	bytes int
 }
 
-// cleanedBodies is the process's memo of clean; resetCleanMemo empties it.
-var cleanedBodies = &cleanMemo{}
+// The process's memos of clean, of whole bodies and of the texts cut in them (cleanThenCut);
+// resetCleanMemo empties them.
+var (
+	cleanedBodies = &cleanMemo[cleanedBody]{}
+	cleanedTexts  = &cleanMemo[string]{}
+)
 
-func (c *cleanMemo) get(key [sha256.Size]byte) (cleanedBody, bool) {
+func (c *cleanMemo[V]) get(key [sha256.Size]byte) (V, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	b, ok := c.m[key]
-	return b, ok
+	v, ok := c.m[key]
+	return v, ok
 }
 
-func (c *cleanMemo) put(key [sha256.Size]byte, b cleanedBody) {
+// put remembers v, which takes size bytes.
+func (c *cleanMemo[V]) put(key [sha256.Size]byte, v V, size int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.m == nil || c.bytes+len(b.body) > maxCleanMemo {
-		c.m, c.bytes = map[[sha256.Size]byte]cleanedBody{}, 0
+	if c.m == nil || c.bytes+size > maxCleanMemo {
+		c.m, c.bytes = map[[sha256.Size]byte]V{}, 0
 	}
-	c.m[key] = b
-	c.bytes += len(b.body)
+	c.m[key] = v
+	c.bytes += size
 }
 
-// resetCleanMemo forgets every cleaned body, for a test that counts the cleaning.
+func (c *cleanMemo[V]) reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.m, c.bytes = nil, 0
+}
+
+// resetCleanMemo forgets everything clean made, for a test that counts the cleaning.
 func resetCleanMemo() {
-	cleanedBodies.mu.Lock()
-	defer cleanedBodies.mu.Unlock()
-	cleanedBodies.m, cleanedBodies.bytes = nil, 0
+	cleanedBodies.reset()
+	cleanedTexts.reset()
+}
+
+// cleanText is a string as clean sends it: its local folders replaced, its secrets and contact
+// details redacted.
+func (s scrubber) cleanText(text string) string {
+	return redact.Text(s.scrub(text))
 }
 
 func (s scrubber) cleanValue(v any) any {
 	switch t := v.(type) {
 	case string:
-		return redact.Text(s.scrub(t))
+		return s.cleanText(t)
 	case []any:
 		for i := range t {
 			t[i] = s.cleanValue(t[i])
