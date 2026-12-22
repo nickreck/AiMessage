@@ -7,6 +7,8 @@ public enum SecretKey: String, CaseIterable, Sendable {
     /// The GitHub App sign-in: the access token, the refresh token and when each expires, as
     /// one JSON item, so a refresh replaces both tokens at once.
     case githubTokens = "github-tokens"
+    /// This phone's own id, made once: the device id its presence names.
+    case phoneID = "phone-id"
 }
 
 /// Where the secrets are kept. The app uses the Keychain; tests use a dictionary.
@@ -92,6 +94,15 @@ public final class CredentialStore {
     /// Forgets the tokens only, as when GitHub ends the sign-in: the cloud's address stays, so
     /// signing in again needs no retyping.
     public func forgetTokens() { secrets.removeSecret(.githubTokens) }
+
+    /// This phone's id, made and kept the first time it is asked for. It outlives signing out, as it
+    /// names the phone, not the person; when the Keychain cannot keep it, this run's id is new.
+    public var phoneID: String {
+        if let id = secrets.secret(.phoneID), !id.isEmpty { return id }
+        let id = UUID().uuidString.lowercased()
+        try? secrets.setSecret(id, .phoneID)
+        return id
+    }
 
     /// The Guild cloud's address, or nil until the person enters one.
     public var cloudURL: URL? {

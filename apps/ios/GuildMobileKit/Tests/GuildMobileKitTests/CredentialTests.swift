@@ -31,6 +31,19 @@ final class CredentialTests: XCTestCase {
         XCTAssertNil(rig.defaults.object(forKey: CredentialStore.addedReposKey))
     }
 
+    func testThePhoneIDIsMadeOnceAndKeptInTheKeychainPastSigningOut() throws {
+        let rig = Rig(self)
+        XCTAssertNil(rig.secrets.values[.phoneID])
+        let id = rig.credentials.phoneID
+        XCTAssertNotNil(UUID(uuidString: id), "a fresh id: \(id)")
+        XCTAssertEqual(rig.secrets.values[.phoneID], id)
+        XCTAssertEqual(rig.credentials.phoneID, id, "asked again, the same id")
+        XCTAssertEqual(CredentialStore(secrets: rig.secrets, defaults: rig.defaults).phoneID, id, "and on the next launch")
+        rig.credentials.signOut()
+        XCTAssertEqual(rig.credentials.phoneID, id, "it names the phone, not the person")
+        XCTAssertNil(rig.defaults.dictionaryRepresentation().values.first { "\($0)" == id }, "never in UserDefaults")
+    }
+
     func testForgettingTheTokensKeepsTheAddress() {
         let rig = Rig(self)
         rig.credentials.forgetTokens()

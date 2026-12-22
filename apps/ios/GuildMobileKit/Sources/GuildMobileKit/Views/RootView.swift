@@ -17,6 +17,7 @@ public struct RootView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
+            if case .home(let home) = app.screen, phase != .inactive { home.setForeground(phase == .active) }
             if phase == .active { Task { await app.resume() } }
         }
         .task {

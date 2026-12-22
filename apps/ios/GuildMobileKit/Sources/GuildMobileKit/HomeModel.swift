@@ -73,84 +73,83 @@ public struct SentCommand: Identifiable, Equatable, Sendable {
     }
 }
 
-/// One row of Home: a commission or an errand in one of the repos.
-public struct HomeRow: Identifiable, Equatable, Sendable {
-    public enum Kind: Equatable, Sendable { case commission, errand }
+/// A page Home opens: a commission or an errand of a repo.
+public enum Destination: Hashable, Sendable {
+    case commission(repo: CloudRepo, id: String)
+    case errand(repo: CloudRepo, id: String)
 
-    public let kind: Kind
-    public let repo: CloudRepo
-    public let itemID: String
-    public let title: String
-    /// Its state in plain words.
-    public let status: String
-    /// Whose Mac runs it.
-    public let login: String
-    /// How many things wait on the person; 0 for none.
-    public let needsYou: Int
-    let updatedAt: Date?
-    /// The errand's session status, for ordering errands.
-    let sessionStatus: String
-
-    public var id: String { "\(kind == .commission ? "w" : "s"):\(repo.slug):\(itemID)" }
-    public var subtitle: String { [repo.slug, login, status].filter { !$0.isEmpty }.joined(separator: " · ") }
-
-    /// A commission's row; nil when it is closed.
-    init?(_ item: RepoMirror.Item<CloudWork>, in repo: CloudRepo) {
-        let work = item.body
-        guard !work.isClosed else { return nil }
-        kind = .commission
-        self.repo = repo
-        itemID = work.id
-        title = work.title.isEmpty ? "Commission" : work.title
-        status = WorkPhase.label(work.phase) + (work.status == "paused" ? " · paused" : "")
-        login = item.record.login
-        needsYou = work.openQuestions.count + (work.planWaiting == nil ? 0 : 1)
-        updatedAt = work.updatedAt ?? item.record.updatedAt
-        sessionStatus = ""
+    init(_ item: CloudTeammateItem) {
+        switch item.kind {
+        case .commission: self = .commission(repo: item.repo, id: item.recordID)
+        case .errand: self = .errand(repo: item.repo, id: item.recordID)
+        }
     }
 
-    /// An errand's row: a session that works for no commission (those show on its page).
-    init?(_ item: RepoMirror.Item<CloudSession>, in repo: CloudRepo) {
-        let session = item.body
-        guard session.workID.isEmpty else { return nil }
-        kind = .errand
-        self.repo = repo
-        itemID = session.id
-        title = session.name.isEmpty ? "Errand" : session.name
-        status = StatusGlyph.words(session.status)
-        login = item.record.login
-        needsYou = session.status == "approval" ? 1 : 0
-        updatedAt = session.updatedAt ?? item.record.updatedAt
-        sessionStatus = session.status
+    /// What presence names while the page is on screen.
+    var presence: PresenceReporter.Target {
+        switch self {
+        case .commission(let repo, let id): return PresenceReporter.Target(repo: repo, kind: CloudKind.work, id: id)
+        case .errand(let repo, let id): return PresenceReporter.Target(repo: repo, kind: CloudKind.session, id: id)
+        }
     }
 }
 
-/// Home's three lists: what waits on the person first, then the other commissions and errands.
-public struct HomeSections: Equatable, Sendable {
-    public var needsYou: [HomeRow] = []
-    public var commissions: [HomeRow] = []
-    public var errands: [HomeRow] = []
+/// Home's search and filters, as the Mac's work page has them.
+public struct HomeFilters: Equatable, Sendable {
+    /// The search words: title, owner and repo.
+    public var query = ""
+    /// Needs me, Working or Done.
+    public var state = NavStateFilter.all
+    /// Commissions or errands.
+    public var kind = NavKindFilter.all
+    /// The repo slug to list alone; empty for every repo.
+    public var project = ""
+    /// Mine or others'.
+    public var owner = NavOwnerFilter.all
+    /// The one other person to list; empty for anyone.
+    public var person = ""
 
     public init() {}
+}
 
-    init(_ mirrors: some Sequence<RepoMirror>) {
-        var works: [HomeRow] = [], errands: [HomeRow] = []
-        for mirror in mirrors {
-            works += mirror.works.compactMap { HomeRow($0, in: mirror.repo) }
-            errands += mirror.sessions.compactMap { HomeRow($0, in: mirror.repo) }
-        }
-        // Newest first; the id keeps the order of equal times steady.
-        works.sort { a, b in
-            let (x, y) = (a.updatedAt ?? .distantPast, b.updatedAt ?? .distantPast)
-            return x != y ? x > y : a.id < b.id
-        }
-        errands = SessionOrder.sorted(errands, pinned: { _ in false }, status: \.sessionStatus, prompted: \.updatedAt)
-        needsYou = works.filter { $0.needsYou > 0 } + errands.filter { $0.needsYou > 0 }
-        commissions = works.filter { $0.needsYou == 0 }
-        self.errands = errands.filter { $0.needsYou == 0 }
+/// What Home lists: the items the search and filters let through, in the Mac's groups (Needs me,
+/// then one per repo, then Earlier) cut to a page each, and how many each filter choice would list.
+public struct HomeList {
+    public let layout: NavLayout
+    /// How many each Show choice lists, with the other filters as they are.
+    public let stateCounts: [NavStateFilter: Int]
+    /// How many each kind lists, with the other filters as they are.
+    public let kindCounts: [NavKindFilter: Int]
+    /// How many each repo has, with the other filters as they are.
+    public let projectCounts: [(repo: String, count: Int)]
+    /// How many each Whose choice lists, with the other filters as they are.
+    public let ownerCounts: [NavOwnerFilter: Int]
+    /// The other people, with how many items each has.
+    public let people: [(login: String, count: Int)]
+    /// How many items there are before any search or filter.
+    public let total: Int
+
+    /// me is the signed-in login; extra holds the rows asked for beyond each group's first page.
+    init(items: [CloudTeammateItem], filters f: HomeFilters, me: String, extra: [String: Int] = [:]) {
+        let query = f.query.trimmingCharacters(in: .whitespaces)
+        let searched = items.filter { query.isEmpty || CloudTeammates.matches($0, query: query, projectTitle: $0.project) }
+            .map { CloudTeammates.entry($0, projectTitle: $0.project, me: me) }
+        func inProject(_ e: NavEntry) -> Bool { f.project.isEmpty || e.repo == f.project }
+        func ownedBy(_ e: NavEntry) -> Bool { NavList.matchesOwner(e, owner: f.owner, person: f.person, me: me) }
+
+        let whose = NavList.ownerControls(searched.filter { inProject($0) && f.state.matches($0) && f.kind.matches($0) },
+                                          owner: f.owner, me: me)
+        let shown = searched.filter { inProject($0) && f.state.matches($0) && f.kind.matches($0) && ownedBy($0) }
+        let ordered = NavList.sorted(shown, by: .attention)
+        let raw = NavList.layout(active: ordered.filter { $0.state != .finished }, earlier: ordered.filter { $0.state == .finished })
+        layout = NavList.page(raw, extra: extra)
+        stateCounts = NavList.counts(searched.filter { inProject($0) && f.kind.matches($0) && ownedBy($0) })
+        kindCounts = NavList.kindCounts(searched.filter { inProject($0) && f.state.matches($0) && ownedBy($0) })
+        projectCounts = NavList.projects(searched.filter { f.state.matches($0) && f.kind.matches($0) && ownedBy($0) })
+        ownerCounts = whose.counts
+        people = whose.people
+        total = items.count
     }
-
-    public var isEmpty: Bool { needsYou.isEmpty && commissions.isEmpty && errands.isEmpty }
 }
 
 /// Home: the commissions and errands of every repo the person follows (those their Macs sync,
@@ -158,7 +157,19 @@ public struct HomeSections: Equatable, Sendable {
 @MainActor
 @Observable
 public final class HomeModel {
-    public private(set) var sections = HomeSections()
+    /// Every commission and errand of the repos followed, in a steady order.
+    public private(set) var items: [CloudTeammateItem] = []
+    /// The search and filters over them.
+    public var filters = HomeFilters() {
+        didSet { if filters != oldValue { extra = [:] } }
+    }
+    /// Rows asked for beyond each group's first page ("Show more"), by group id; a new search or
+    /// filter starts over from the first page.
+    public private(set) var extra: [String: Int] = [:]
+    /// The signed-in login, once the cloud said it; empty before, so nothing is the person's own.
+    public private(set) var me = ""
+    /// Who else is looking at each repo's items, as the cloud last said.
+    public private(set) var viewers: [CloudRepo: [CloudViewer]] = [:]
     /// The person's own Macs.
     public private(set) var machines: [CloudMachine] = []
     /// The repos added by hand.
@@ -179,6 +190,10 @@ public final class HomeModel {
     /// double tap or a retry after a lost answer is one command.
     @ObservationIgnored private var intents: [Intent] = []
     @ObservationIgnored private var stopped = false
+    @ObservationIgnored private var itemsByID: [String: CloudTeammateItem] = [:]
+    /// This phone's id, which its presence names.
+    @ObservationIgnored let deviceID: String
+    @ObservationIgnored let reporter: PresenceReporter
 
     /// The most records asked for per page: the cloud's largest.
     @ObservationIgnored private let pageSize: Int
@@ -197,10 +212,52 @@ public final class HomeModel {
         let idemKey: String
     }
 
-    init(link: CloudLink, pageSize: Int = 500) {
+    /// presenceWait is the pause between presence puts, and now the clock activity is measured on.
+    init(link: CloudLink, pageSize: Int = 500,
+         presenceWait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+         now: @escaping @Sendable () -> Date = { Date() }) {
         self.link = link
         self.pageSize = pageSize
         addedRepos = link.credentials.addedRepos
+        let deviceID = link.credentials.phoneID
+        self.deviceID = deviceID
+        reporter = PresenceReporter(
+            put: { [link] repo, items in
+                try await link.call { try await $0.putPresence(repo, deviceID: deviceID, device: .phone, items: items) }
+            },
+            now: now, wait: presenceWait)
+        reporter.onHeard = { [weak self] repo, viewers in self?.hear(viewers, in: repo) }
+    }
+
+    /// The list as the search and filters leave it.
+    public var list: HomeList { HomeList(items: items, filters: filters, me: me, extra: extra) }
+
+    /// Shows the next page of a group.
+    public func showMore(_ groupID: String) { extra[groupID, default: 0] += NavList.pageSize }
+
+    /// The page a row opens.
+    public func destination(of entry: NavEntry) -> Destination? { itemsByID[entry.id].map(Destination.init) }
+
+    /// Who else is looking at a row's item: this phone itself is left out.
+    public func viewers(of entry: NavEntry) -> [CloudViewer] {
+        guard let item = itemsByID[entry.id] else { return [] }
+        return CloudPresence.viewers(viewers[item.repo] ?? [], of: item).filter { $0.machineID != deviceID }
+    }
+
+    // MARK: Presence
+
+    /// The page on screen changed: nil when Home itself shows.
+    public func look(at page: Destination?) { reporter.show(page?.presence) }
+
+    /// The person typed on the page on screen, so it reads as active.
+    public func noteTyping() { reporter.noteActivity() }
+
+    /// The app moved to or from the foreground: in the background the phone looks at nothing.
+    public func setForeground(_ on: Bool) { reporter.setForeground(on) }
+
+    private func hear(_ fresh: [CloudViewer], in repo: CloudRepo) {
+        guard follows(repo), viewers[repo] != fresh else { return }
+        viewers[repo] = fresh
     }
 
     /// Every repo followed: those the person's Macs sync, and those added.
@@ -237,6 +294,8 @@ public final class HomeModel {
         } catch {
             self.error = CloudLink.text(error)
         }
+        // A failed lookup keeps the login known, so Needs me does not empty on a passing error.
+        if let known = try? await link.call({ try await $0.me() }) { me = known.login }
         for repo in repos { await catchUp(repo) }
         loaded = true
         follow()
@@ -267,7 +326,17 @@ public final class HomeModel {
         var mirror = mirrors[repo] ?? RepoMirror(repo: repo)
         let listed = records.filter { mirror.apply($0) && ($0.kind == CloudKind.work || $0.kind == CloudKind.session) }
         mirrors[repo] = mirror
-        if !listed.isEmpty { sections = HomeSections(mirrors.values) }
+        if !listed.isEmpty { relist() }
+    }
+
+    /// Makes the items again from the mirrors, sorted by id so equal times keep one order.
+    private func relist() {
+        items = mirrors.values.flatMap { mirror in
+            (mirror.works.map(\.record) + mirror.sessions.map(\.record)).compactMap {
+                CloudTeammates.item($0, repo: mirror.repo, project: mirror.repo.slug)
+            }
+        }.sorted { $0.id < $1.id }
+        itemsByID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     private func follows(_ repo: CloudRepo) -> Bool {
@@ -285,8 +354,9 @@ public final class HomeModel {
             feeds[repo] = nil
             feedStates[repo] = nil
             mirrors[repo] = nil
+            viewers[repo] = nil
         }
-        sections = HomeSections(mirrors.values)
+        relist()
         for repo in wanted where feeds[repo] == nil {
             let id = UUID()
             feedStates[repo] = .connecting
@@ -325,7 +395,9 @@ public final class HomeModel {
                     update(command)
                 case .dropped(let failure):
                     feedStates[repo] = failure == .githubUnreachable ? .githubUnreachable : .reconnecting
-                case .command, .skipped, .presence:
+                case .presence(let fresh):
+                    hear(fresh, in: repo)
+                case .command, .skipped:
                     break
                 case .ended(.signInAgain):
                     refused = true
@@ -370,6 +442,7 @@ public final class HomeModel {
         stopped = true
         feeds.values.forEach { $0.task.cancel() }
         feeds = [:]
+        reporter.stop()
         link.stop()
     }
 
@@ -414,6 +487,7 @@ public final class HomeModel {
     /// title says what it is about, for the list of sent commands.
     @discardableResult
     public func send(_ action: CloudAction, to target: String, in repo: CloudRepo, about title: String) async throws -> SentCommand {
+        reporter.noteActivity()
         let key: String
         if let intent = intents.first(where: { $0.repo == repo && $0.target == target && $0.action == action }) {
             key = intent.idemKey
