@@ -293,6 +293,8 @@ func TestTheNinthPhoneIsRefused(t *testing.T) {
 	}
 	ninth := fmt.Sprint("p", wire.MaxPhones)
 	e.putPhonePresence(alice, ninth, session("s1")).refused(t, http.StatusTooManyRequests, wire.CodeTooManyDevices)
+	e.putPhonePresence(alice, "P0", session("s1")).refused(t, http.StatusTooManyRequests, wire.CodeTooManyDevices)
+	e.putPhonePresence(alice, "p0 ", session("s1")).refused(t, http.StatusBadRequest, wire.CodeBadRequest)
 	if p := e.srv.presence.current(repo, stamp(e.clock.Now())); len(p.Viewers) != wire.MaxPhones {
 		t.Fatalf("after the refusal %d viewers, want %d", len(p.Viewers), wire.MaxPhones)
 	}

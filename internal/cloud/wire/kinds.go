@@ -312,8 +312,8 @@ func CheckMachineID(id string) error {
 	return nil
 }
 
-// CheckPresence checks a presence PUT: a machine id, no device or a known one, at most MaxPresenceItems items, each a work
-// item or session with a good id, and no item twice.
+// CheckPresence checks a presence PUT: a machine id, no device or a known one, at most
+// MaxPresenceItems items, each a work item or session with a good id, and no item twice.
 func CheckPresence(p PresencePut) error {
 	if err := CheckMachineID(p.MachineID); err != nil {
 		return err
