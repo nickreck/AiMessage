@@ -112,8 +112,8 @@ struct QualityReportBody: View {
                                detail: "You left the assistant's rating as it was (\(g.severityCompared) compared).")
                     ReportStat(label: "Suggested kind of bug kept", value: QualityFormat.percent(g.categoryAgreementPct),
                                detail: "You left the assistant's kind of bug as it was (\(g.categoryCompared) compared).")
-                    ReportStat(label: "Suggested impact kept", value: QualityFormat.percent(g.impactAgreementPct),
-                               detail: "You left the assistant's impact as it was (\(g.impactCompared) compared).")
+                    ReportStat(label: "Suggested 'who it hits' kept", value: QualityFormat.percent(g.impactAgreementPct),
+                               detail: "You left the assistant's 'who it hits' as it was (\(g.impactCompared) compared).")
                     ReportStat(label: "Could not be sorted", value: "\(g.failed)", detail: "Bugs the assistant could not rate or suggest a fix for.")
                 }
             }
@@ -144,7 +144,7 @@ struct QualityReportBody: View {
                 }
                 ForEach(b.groups, id: \.value) { g in
                     GridRow {
-                        Text(QualityFormat.label(key: b.key, value: g.value)).font(AppFont.body).lineLimit(1)
+                        Text(QualityFormat.groupLabel(g.value)).font(AppFont.body).lineLimit(1)
                         Text("\(g.bugs)").font(AppFont.body).monospacedDigit()
                         Text("\(g.fixed)").font(AppFont.body).monospacedDigit()
                         Text(g.fixCostUSD > 0 ? BusinessFormat.money(g.fixCostUSD) : "-").font(AppFont.body).monospacedDigit()

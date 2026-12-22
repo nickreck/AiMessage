@@ -10,7 +10,7 @@ public protocol BugChoice: CaseIterable, Identifiable, Hashable, Sendable {
 }
 
 /// How bad a bug is. The daemon's own words, lowest first.
-public enum BugSeverity: String, CaseIterable, Identifiable, BugChoice, Sendable {
+public enum BugSeverity: String, CaseIterable, Identifiable, Sendable {
     case low, medium, high, critical
 
     public var id: String { rawValue }

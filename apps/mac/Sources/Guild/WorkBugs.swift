@@ -28,7 +28,8 @@ extension AppModel {
         }
     }
 
-    /// Changes a bug (severity, won't fix, duplicate). Returns why it failed, or nil.
+    /// Changes a bug's fields (title, severity, category, impact, area) or ends it (won't fix, duplicate). Returns why it
+    /// failed, or nil.
     func changeBug(_ bug: BugItem, workID: String, body: JSON) async -> String? {
         await bugCall(workID) { _ = try await self.patchJSON(BugRequests.patch(bug.id), body) }
     }
@@ -407,7 +408,10 @@ struct BugCard: View {
     }
 
     private func saveArea() {
-        guard let body = BugRequests.area(areaText) else { return }
+        guard let body = BugRequests.area(areaText) else {
+            error = BugArea.clean(areaText).isEmpty ? "" : "An area can be at most \(BugArea.maxLength) characters."
+            return
+        }
         change(body)
     }
 

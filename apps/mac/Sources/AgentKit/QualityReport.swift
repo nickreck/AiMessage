@@ -263,16 +263,6 @@ public enum QualityFormat {
     /// "$12.40", or "No data" (a median over no fixes).
     public static func money(_ v: Double?) -> String { v.map { BusinessFormat.money($0) } ?? noData }
 
-    /// A breakdown value in the words the app uses for its key: a category or an impact by its label, anything else by
-    /// `groupLabel`.
-    public static func label(key: String, value: String) -> String {
-        switch key {
-        case "category": return BugCategory(rawValue: value)?.label ?? groupLabel(value)
-        case "impact": return BugImpact(rawValue: value)?.label ?? groupLabel(value)
-        default: return groupLabel(value)
-        }
-    }
-
     /// A breakdown value in plain words: "owner" is "Described by you", "github_issue" is "GitHub issue", an empty one "Not set"; any other gets its underscores turned to spaces and a capital.
     public static func groupLabel(_ value: String) -> String {
         switch value {

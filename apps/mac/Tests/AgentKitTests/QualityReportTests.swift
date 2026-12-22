@@ -120,22 +120,14 @@ final class QualityReportTests: XCTestCase {
         XCTAssertNil(kinds[1].foundToFixed.medianSec, "a kind with nothing fixed has no time to show")
     }
 
-    func testBreakdownValuesOfKindsAndImpactsUseTheAppsWords() {
-        XCTAssertEqual(QualityFormat.label(key: "category", value: "deployment"), "Deployment")
-        XCTAssertEqual(QualityFormat.label(key: "category", value: "user_facing"), "User-facing")
-        XCTAssertEqual(QualityFormat.label(key: "category", value: ""), "Not set")
-        XCTAssertEqual(QualityFormat.label(key: "impact", value: "one"), "One person")
-        XCTAssertEqual(QualityFormat.label(key: "impact", value: "everyone"), "Everyone")
-        XCTAssertEqual(QualityFormat.label(key: "severity", value: "critical"), "Critical")
-        XCTAssertEqual(QualityFormat.label(key: "area", value: "cloud sync"), "Cloud sync")
-        XCTAssertEqual(QualityFormat.label(key: "category", value: "weird"), "Weird", "a value the app does not know is shown plainly")
-    }
-
     func testGroupLabelsArePlainWords() {
         XCTAssertEqual(QualityFormat.groupLabel(""), "Not set")
         XCTAssertEqual(QualityFormat.groupLabel("owner"), "Described by you")
         XCTAssertEqual(QualityFormat.groupLabel("github_issue"), "GitHub issue")
         XCTAssertEqual(QualityFormat.groupLabel("critical"), "Critical")
+        XCTAssertEqual(QualityFormat.groupLabel("User-facing"), "User-facing", "the daemon's labels pass through unchanged")
+        XCTAssertEqual(QualityFormat.groupLabel("One person"), "One person")
+        XCTAssertEqual(QualityFormat.groupLabel("Not set"), "Not set")
         XCTAssertEqual(QualityFormat.groupLabel("plan_grade"), "Plan grade")
     }
 
