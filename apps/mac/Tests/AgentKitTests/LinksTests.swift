@@ -97,4 +97,60 @@ final class LinksTests: XCTestCase {
                        ["from": "a", "to": "b", "kind": "builds_on"])
         XCTAssertEqual(LinkRequests.body(from: "a", to: "b", buildsOn: false)["kind"] as? String, "related_to")
     }
+
+    // MARK: State
+
+    func testARefusedActionKeepsItsMessageThroughTheReload() {
+        var state = RelatedState()
+        state.begin()
+        state.refused("these two are already linked")
+        state.loaded(links([link("l1", "related_to", from: end("a", "A"), to: end("b", "B"))]))
+        XCTAssertEqual(state.error, "these two are already linked")
+        XCTAssertEqual(state.links.map(\.id), ["l1"])
+    }
+
+    func testTheNextActionClearsTheMessage() {
+        var state = RelatedState()
+        state.refused("no")
+        state.begin()
+        XCTAssertEqual(state.error, "")
+    }
+
+    func testAFailedLoadShowsItsMessage() {
+        var state = RelatedState()
+        state.loadFailed("daemon down")
+        XCTAssertEqual(state.error, "daemon down")
+    }
+
+    // MARK: Which items can be linked
+
+    func testLinkableSessions() {
+        XCTAssertTrue(RelatedWork.isLinkable(role: "", workID: ""))
+        XCTAssertTrue(RelatedWork.isLinkable(role: "quick", workID: ""))
+        for role in ["manager", "worker", "reviewer"] {
+            XCTAssertFalse(RelatedWork.isLinkable(role: role, workID: ""), role)
+        }
+        XCTAssertFalse(RelatedWork.isLinkable(role: "", workID: "w1"))
+    }
+
+    func testChoicesAreTheProjectsCommissionsAndErrandsOnly() {
+        let commissions = [CommissionPick(id: "w1", title: "Themes", repo: "web"),
+                           CommissionPick(id: "w2", title: "Self", repo: "web"),
+                           CommissionPick(id: "w3", title: "Elsewhere", repo: "api")]
+        let sessions = [SessionPick(id: "s1", name: "Fix typo", repo: "web", role: "", workID: ""),
+                        SessionPick(id: "s2", name: "Planner", repo: "web", role: "manager", workID: "w1"),
+                        SessionPick(id: "s3", name: "Worker", repo: "web", role: "worker", workID: ""),
+                        SessionPick(id: "s4", name: "Other project", repo: "api", role: "", workID: ""),
+                        SessionPick(id: "s5", name: "Spawned", repo: "web", role: "", workID: "w1")]
+        let out = RelatedWork.choices(itemID: "w2", repo: "web", commissions: commissions, sessions: sessions)
+        XCTAssertEqual(out.map(\.id), ["w1", "s1"])
+        XCTAssertEqual(out.map(\.title), ["Commission: Themes", "Errand: Fix typo"])
+        XCTAssertEqual(RelatedWork.choices(itemID: "w2", repo: "web", commissions: commissions, sessions: sessions), out)
+    }
+
+    func testAnErrandIsNotOfferedToItself() {
+        let sessions = [SessionPick(id: "s1", name: "A", repo: "web", role: "", workID: ""),
+                        SessionPick(id: "s2", name: "B", repo: "web", role: "", workID: "")]
+        XCTAssertEqual(RelatedWork.choices(itemID: "s1", repo: "web", commissions: [], sessions: sessions).map(\.id), ["s2"])
+    }
 }

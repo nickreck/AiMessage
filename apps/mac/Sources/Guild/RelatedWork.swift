@@ -8,16 +8,15 @@ struct RelatedWorkSection: View {
     let itemID: String
     let repo: String
 
-    @State private var links: [ItemLink] = []
-    @State private var error = ""
+    @State private var state = RelatedState()
     @State private var linking = false
 
     /// An errand can be linked; a commission's own manager, worker and reviewer cannot.
     static func isLinkable(_ session: Session) -> Bool {
-        session.workID.isEmpty && !["manager", "worker", "reviewer"].contains(session.role)
+        RelatedWork.isLinkable(role: session.role, workID: session.workID)
     }
 
-    private var groups: [RelatedGroup] { RelatedWork.groups(links: links, selfID: itemID) }
+    private var groups: [RelatedGroup] { RelatedWork.groups(links: state.links, selfID: itemID) }
 
     var body: some View {
         WorkSection(title: "Related work", trailing: { actions }) {
@@ -31,8 +30,8 @@ struct RelatedWorkSection: View {
                         ForEach(group.rows) { row in rowView(row) }
                     }
                 }
-                if !error.isEmpty {
-                    Text(error).font(AppFont.meta).foregroundStyle(.red).textSelection(.enabled)
+                if !state.error.isEmpty {
+                    Text(state.error).font(AppFont.meta).foregroundStyle(.red).textSelection(.enabled)
                 }
             }
             .padding(AppSpacing.xl)
@@ -90,19 +89,21 @@ struct RelatedWorkSection: View {
 
     private func act(_ work: @escaping () async throws -> Void) {
         Task {
-            do { try await work(); error = "" } catch { self.error = (error as? DaemonError)?.description ?? error.localizedDescription }
+            state.begin()
+            do { try await work() } catch { state.refused(Self.text(error)) }
             await load()
         }
     }
 
     private func load() async {
         do {
-            links = LinkList.decode(try await model.getJSON(LinkRequests.list(item: itemID)))
-            error = ""
+            state.loaded(LinkList.decode(try await model.getJSON(LinkRequests.list(item: itemID))))
         } catch {
-            self.error = (error as? DaemonError)?.description ?? error.localizedDescription
+            state.loadFailed(Self.text(error))
         }
     }
+
+    static func text(_ error: Error) -> String { (error as? DaemonError)?.description ?? error.localizedDescription }
 }
 
 /// Picks another commission or errand of the project and how it is linked.
@@ -117,18 +118,10 @@ private struct LinkToSheet: View {
     @State private var buildsOn = true
     @State private var error = ""
 
-    private struct Choice: Identifiable {
-        let id: String
-        let title: String
-    }
-
-    /// The project's commissions and errands, not this item and not a commission's own agents.
-    private var choices: [Choice] {
-        let commissions = model.works.filter { $0.repo == repo && $0.id != itemID }
-            .map { Choice(id: $0.id, title: "Commission: \($0.title)") }
-        let errands = model.sessions.filter { $0.repo == repo && $0.id != itemID && RelatedWorkSection.isLinkable($0) }
-            .map { Choice(id: $0.id, title: "Errand: \($0.name)") }
-        return commissions + errands
+    private var choices: [LinkChoice] {
+        RelatedWork.choices(itemID: itemID, repo: repo,
+                            commissions: model.works.map { CommissionPick(id: $0.id, title: $0.title, repo: $0.repo) },
+                            sessions: model.sessions.map { SessionPick(id: $0.id, name: $0.name, repo: $0.repo, role: $0.role, workID: $0.workID) })
     }
 
     var body: some View {
@@ -139,7 +132,7 @@ private struct LinkToSheet: View {
                 ForEach(choices) { Text($0.title).tag($0.id) }
             }
             Picker("How", selection: $buildsOn) {
-                Text("This builds on it").tag(true)
+                Text("Builds on").tag(true)
                 Text("Related to").tag(false)
             }
             .pickerStyle(.segmented)
@@ -161,7 +154,7 @@ private struct LinkToSheet: View {
                 linked()
                 dismiss()
             } catch {
-                self.error = (error as? DaemonError)?.description ?? error.localizedDescription
+                self.error = RelatedWorkSection.text(error)
             }
         }
     }

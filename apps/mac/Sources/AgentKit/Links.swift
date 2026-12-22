@@ -130,3 +130,61 @@ public enum LinkRequests {
     private static let segmentAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
     private static let queryValueAllowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+#/?"))
 }
+
+/// What the Related work section shows: the links, and the last message about a refused action or a failed load.
+public struct RelatedState: Equatable, Sendable {
+    public private(set) var links: [ItemLink] = []
+    public private(set) var error = ""
+
+    public init() {}
+
+    /// The owner starts an action: the message of the last one goes.
+    public mutating func begin() { error = "" }
+
+    /// An action was refused; its message stays through the reload that follows.
+    public mutating func refused(_ message: String) { error = message }
+
+    /// A reload brought the links. A message from a refused action is kept.
+    public mutating func loaded(_ links: [ItemLink]) { self.links = links }
+
+    /// A reload failed.
+    public mutating func loadFailed(_ message: String) { error = message }
+}
+
+/// A commission the Link to… sheet may offer.
+public struct CommissionPick: Equatable, Sendable {
+    public let id: String, title: String, repo: String
+    public init(id: String, title: String, repo: String) { self.id = id; self.title = title; self.repo = repo }
+}
+
+/// A session the Link to… sheet may offer when it is an errand.
+public struct SessionPick: Equatable, Sendable {
+    public let id: String, name: String, repo: String, role: String, workID: String
+    public init(id: String, name: String, repo: String, role: String, workID: String) {
+        self.id = id; self.name = name; self.repo = repo; self.role = role; self.workID = workID
+    }
+}
+
+/// One item of the Link to… sheet.
+public struct LinkChoice: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let title: String
+}
+
+public extension RelatedWork {
+    /// Whether a session is an errand that can be linked: not a commission's manager, worker or reviewer, and not started
+    /// from a commission.
+    static func isLinkable(role: String, workID: String) -> Bool {
+        workID.isEmpty && !["manager", "worker", "reviewer"].contains(role)
+    }
+
+    /// What the Link to… sheet offers for `itemID` of project `repo`: the project's commissions, then its errands, each in
+    /// the order given; never the item itself and never a commission's own agents.
+    static func choices(itemID: String, repo: String, commissions: [CommissionPick], sessions: [SessionPick]) -> [LinkChoice] {
+        let work = commissions.filter { $0.repo == repo && $0.id != itemID }
+            .map { LinkChoice(id: $0.id, title: "Commission: \($0.title)") }
+        let errands = sessions.filter { $0.repo == repo && $0.id != itemID && isLinkable(role: $0.role, workID: $0.workID) }
+            .map { LinkChoice(id: $0.id, title: "Errand: \($0.name)") }
+        return work + errands
+    }
+}
