@@ -193,8 +193,9 @@ func TestCloudDefaults(t *testing.T) {
 func TestCloudSyncsNeedsAURLAndTheRepo(t *testing.T) {
 	c := Default()
 	c.CloudRepos = []string{"app"}
-	if c.CloudSyncs("app") {
-		t.Error("a repo syncs with no cloud_url")
+	// With no shipped address and no cloud_url there is nothing to connect to.
+	if c.CloudSyncsWith("", "app") {
+		t.Error("a repo syncs with no cloud_url and no shipped address")
 	}
 	c.CloudURL = "https://d1.cloudfront.net"
 	if !c.CloudSyncs("app") || c.CloudSyncs("other") {
@@ -316,13 +317,16 @@ func TestCloudAddressIsTheOverrideOrTheShippedOne(t *testing.T) {
 }
 
 // The address shipped in the app must be one the daemon accepts: https and nothing but the host.
-// Empty is allowed until the first deploy has set it.
+// It must be set: the first deploy has happened, so a build with no address connects nowhere.
 func TestShippedCloudAddressIsValid(t *testing.T) {
 	got, err := CleanCloudURL(DefaultCloudURL)
 	if err != nil || got != DefaultCloudURL {
 		t.Errorf("DefaultCloudURL %q: cleaned to %q, %v", DefaultCloudURL, got, err)
 	}
-	if DefaultCloudURL != "" && !strings.HasPrefix(DefaultCloudURL, "https://") {
+	if DefaultCloudURL == "" {
+		t.Error("DefaultCloudURL is empty: ship the address from the first deploy's job summary")
+	}
+	if !strings.HasPrefix(DefaultCloudURL, "https://") {
 		t.Errorf("DefaultCloudURL %q is not https", DefaultCloudURL)
 	}
 }

@@ -13,17 +13,17 @@ Sync is **off by default**. It is turned on per project, and only for repos with
 ## Setup
 
 1. Deploy the service once (see [Running the service on AWS](#running-the-service-on-aws)). The deploy's job summary shows its address, `https://<id>.cloudfront.net`, and says whether Guild already ships it.
-2. **Ship the address with Guild** (once, after the first deploy): set `DefaultCloudURL` in `internal/config/config.go` and `GuildCloudURL` in `apps/ios/GuildMobile/Info.plist` to that address in one commit, then release. A test keeps the two equal. From then on nobody enters an address.
+2. **The address ships with Guild.** Guild and the iPhone app already know the service's address (`DefaultCloudURL` in `internal/config/config.go` and `GuildCloudURL` in `apps/ios/GuildMobile/Info.plist`; a test keeps the two equal), so nobody enters one. If you deploy your own service, set both to its address in one commit.
 3. On your Mac, open **Settings > Cloud sync**, choose **Sign in with GitHub** (Guild shows a short code and opens GitHub, where you enter it; it asks GitHub for no more than it needs, see [The GitHub App](#the-github-app)), and switch on each project you want to sync.
 4. On your iPhone, sign in with GitHub.
 
-Until the address ships (before the first release after the first deploy), or to use another cloud, such as one you run yourself, enter the address under **Settings > Cloud sync > Use a different cloud** on the Mac. On the iPhone, a build with no shipped address asks for it on the sign-in screen.
+To use another cloud, such as one you run yourself, enter its address under **Settings > Cloud sync > Use a different cloud** on the Mac. On the iPhone, a build with no shipped address asks for it on the sign-in screen.
 
 These settings live in the settings document (see [Settings](settings.md)):
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `cloud_url` | empty | Another cloud to use instead of the one shipped with Guild. Empty means the shipped one; if none ships yet, nothing connects. Nothing connects before you sign in and switch on a project |
+| `cloud_url` | empty | Another cloud to use instead of the one shipped with Guild. Empty means the shipped one. Nothing connects before you sign in and switch on a project |
 | `cloud_github_client_id` | `Iv23liRJvDpNLEYhmX3p` | The GitHub App's client id. Public, not a secret. Empty uses the default |
 | `cloud_repos` | empty | The names of the local projects that sync. Sync is off for every other project |
 
