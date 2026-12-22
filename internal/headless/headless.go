@@ -45,7 +45,7 @@ func RunInfo(parent context.Context, info agents.Info, model, prompt string, tim
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd := exec.CommandContext(ctx, info.Path, argv[1:]...)
 	// Kill the whole process group on timeout or cancel: an agent that spawned helpers
 	// would otherwise keep the output pipes open and Run would not return.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
