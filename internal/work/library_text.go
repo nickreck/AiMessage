@@ -93,13 +93,13 @@ func routingGuideText(r factory.Rubrics) string {
 		if strings.TrimSpace(r.Routing) == "" {
 			return ""
 		}
-		return "\n# The owner's routing guide\n\nThe owner wrote this guide for choosing the builder model of a piece. Follow it when you set each piece's \"model\" field; it does not change grades, and code still ignores a model that is unavailable, over budget or more than one tier from the grade.\n\n" + strings.TrimSpace(r.Routing) + "\n\n"
+		return "\n# The owner's routing guide\n\nThe owner wrote this guide for choosing the builder model of a piece. Follow it when you set each piece's \"model\" field; it does not change grades. Your choice stands: a model that is unavailable or over budget leaves the piece waiting for the owner, so choose one that can run.\n\n" + strings.TrimSpace(r.Routing) + "\n\n"
 	}
 	guides := r.Guides
 	if strings.TrimSpace(r.Routing) != "" {
 		guides = append(slices.Clone(guides), factory.RubricDoc{Name: "Routing guide", Markdown: r.Routing})
 	}
-	return "\n# The owner's routing guides\n\nThe owner wrote these guides for choosing the models of a piece. Follow them when you set each piece's \"model\" (its builder) and \"reviewer_model\" (its reviewer) fields. They do not change grades, and code still ignores a model that is unavailable or over budget, and a builder more than one tier from the grade.\n\n" + docsBlock(guides)
+	return "\n# The owner's routing guides\n\nThe owner wrote these guides for choosing the models of a piece. Follow them when you set each piece's \"model\" (its builder) and \"reviewer_model\" (its reviewer) fields. They do not change grades. Your choice stands: a model that is unavailable or over budget leaves the piece waiting for the owner, so choose one that can run.\n\n" + docsBlock(guides)
 }
 
 // libraryBuilderText is the builder's section on the owner's rubrics, or "".

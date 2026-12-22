@@ -146,15 +146,11 @@ type Config struct {
 	// settings written before v2 keep working. The planner is always a Claude chat model.
 	WorkPlannerModel  string `json:"work_planner_model"`
 	WorkPlannerEffort string `json:"work_planner_effort"`
-	// WorkRouting maps each tier "1".."5" to its candidate models and efforts; null uses the
-	// shipped table. WorkRoutingWeights are the rubric weights and WorkTokenEstimates the token
-	// table behind the cost estimates; null uses the shipped ones. See docs/factory.md.
-	WorkRouting factory.Table `json:"work_routing"`
 	// WorkRoutingWeights are the category weights of the older settings. A work_grading_rubric
 	// carries its own weights and wins; without one these are folded into the shipped rubric, so a
-	// config written before the rubric was a setting keeps its weights.
-	WorkRoutingWeights *factory.Weights   `json:"work_routing_weights"`
-	WorkTokenEstimates *factory.Estimates `json:"work_token_estimates"`
+	// config written before the rubric was a setting keeps its weights. (Which model builds a
+	// piece is chosen by the routing rubrics, not by a setting.)
+	WorkRoutingWeights *factory.Weights `json:"work_routing_weights"`
 	// WorkSensitivePaths maps path globs to the rubric fact a scope entry reaching them sets
 	// (touches_auth_or_permissions and so on); null uses the shipped paths, {} has none.
 	WorkSensitivePaths map[string]string `json:"work_sensitive_paths"`
@@ -171,15 +167,11 @@ type Config struct {
 	// WorkConsultLimit is how many consults one piece's builder may send the planner before the
 	// piece is escalated to a stronger builder (1 to 100, default 4; 0 means the default).
 	WorkConsultLimit int `json:"work_consult_limit"`
-	// WorkReviewerModel and WorkReviewerEffort are the model and effort of the independent
-	// reviewer of each piece (default sonnet, medium). WorkReviewRounds is how many times the
-	// planner may send a piece back after a review before it moves to a stronger builder (1 to
-	// 10, default 3). WorkReviewRubric replaces the shipped review items; null uses the shipped
-	// ones. See docs/factory.md.
-	WorkReviewerModel  string               `json:"work_reviewer_model"`
-	WorkReviewerEffort string               `json:"work_reviewer_effort"`
-	WorkReviewRounds   int                  `json:"work_review_rounds"`
-	WorkReviewRubric   []factory.ReviewItem `json:"work_review_rubric"`
+	// WorkReviewRubric replaces the shipped review items; null uses the shipped ones. See
+	// docs/factory.md. (The reviewer's model and effort come from the routing rubrics, else
+	// DefaultReviewerModel and DefaultReviewerEffort; a piece is sent back DefaultReviewRounds
+	// times unless the commission says otherwise.)
+	WorkReviewRubric []factory.ReviewItem `json:"work_review_rubric"`
 	// WorkGradingRubric is the grading rubric: categories with facts and weights, floors, how risk
 	// and context are derived and which facts code sets. WorkQuestionRubric is the facts
 	// answer_worker requires and the gate rule. Null uses the shipped ones. A work item records the
@@ -306,30 +298,6 @@ const (
 	DefaultReviewerEffort   = "medium"
 	DefaultReviewRounds     = 3
 )
-
-// ReviewerModel is work_reviewer_model with its default applied.
-func (c Config) ReviewerModel() string {
-	if c.WorkReviewerModel == "" {
-		return DefaultReviewerModel
-	}
-	return c.WorkReviewerModel
-}
-
-// ReviewerEffort is work_reviewer_effort with its default applied.
-func (c Config) ReviewerEffort() string {
-	if c.WorkReviewerEffort == "" {
-		return DefaultReviewerEffort
-	}
-	return c.WorkReviewerEffort
-}
-
-// ReviewRounds is work_review_rounds with its default applied.
-func (c Config) ReviewRounds() int {
-	if c.WorkReviewRounds <= 0 {
-		return DefaultReviewRounds
-	}
-	return c.WorkReviewRounds
-}
 
 // ReviewItems is the review rubric in force: work_review_rubric, or the shipped items (those
 // whose condition names a category of the grading rubric) when null.
@@ -462,9 +430,6 @@ func Default() Config {
 		WorkLoopRounds:      6,
 		WorkMaxBuilders:     DefaultWorkMaxBuilders,
 		WorkConsultLimit:    DefaultWorkConsultLimit,
-		WorkReviewerModel:   DefaultReviewerModel,
-		WorkReviewerEffort:  DefaultReviewerEffort,
-		WorkReviewRounds:    DefaultReviewRounds,
 		PrSummary:           true,
 		SwitchSummary:       true,
 		TimesheetIdleMin:    5,
@@ -754,16 +719,13 @@ func Validate(c *Config) error {
 	if c.WorkConsultLimit < 0 || c.WorkConsultLimit > 100 {
 		return fmt.Errorf("work_consult_limit must be 1 to 100")
 	}
-	if c.WorkReviewRounds < 0 || c.WorkReviewRounds > 10 {
-		return fmt.Errorf("work_review_rounds must be 1 to 10")
-	}
 	if len(c.WorkRoutingGuide) > factory.MaxRoutingGuideBytes {
 		return fmt.Errorf("work_routing_guide is larger than %d KB", factory.MaxRoutingGuideBytes>>10)
 	}
 	if errs := c.validateRubrics(); len(errs) > 0 {
 		return fmt.Errorf("work rubrics: %s", strings.Join(errs, "; "))
 	}
-	for _, e := range []struct{ key, effort string }{{"work_manager_effort", c.WorkManagerEffort}, {"work_planner_effort", c.WorkPlannerEffort}, {"work_worker_effort", c.WorkWorkerEffort}, {"work_reviewer_effort", c.WorkReviewerEffort}} {
+	for _, e := range []struct{ key, effort string }{{"work_manager_effort", c.WorkManagerEffort}, {"work_planner_effort", c.WorkPlannerEffort}, {"work_worker_effort", c.WorkWorkerEffort}} {
 		if err := agents.ValidEffort(agents.Claude, e.effort); err != nil {
 			return fmt.Errorf("%s: %w", e.key, err)
 		}
@@ -818,16 +780,10 @@ func GetKey(c Config, key string) (string, error) {
 	return string(v), nil
 }
 
-// RoutingConfig is the routing configuration in force: each part the settings leave null is the
-// shipped default.
+// RoutingConfig is the grading and estimating configuration in force: each part the settings leave
+// null is the shipped default.
 func (c Config) RoutingConfig() factory.Config {
 	out := factory.DefaultConfig()
-	if len(c.WorkRouting) > 0 {
-		out.Table = c.WorkRouting.Clone()
-	}
-	if c.WorkTokenEstimates != nil {
-		out.Estimates = *c.WorkTokenEstimates
-	}
 	out.Grading = c.GradingRubric()
 	out.Sensitive = c.SensitivePaths()
 	return out
@@ -836,17 +792,11 @@ func (c Config) RoutingConfig() factory.Config {
 // validateRouting checks the routing settings that are set.
 func (c Config) validateRouting() []string {
 	var errs []string
-	if len(c.WorkRouting) > 0 {
-		errs = append(errs, c.WorkRouting.Validate(factory.CatalogPrices{})...)
-	}
 	if c.WorkRoutingWeights != nil && c.WorkGradingRubric == nil {
 		errs = append(errs, c.WorkRoutingWeights.Validate()...)
 		if _, unknown := factory.DefaultGrading().WithWeights(*c.WorkRoutingWeights); len(unknown) > 0 {
 			errs = append(errs, fmt.Sprintf("work_routing_weights: %s is not a category of the grading rubric", strings.Join(unknown, ", ")))
 		}
-	}
-	if c.WorkTokenEstimates != nil {
-		errs = append(errs, c.WorkTokenEstimates.Validate()...)
 	}
 	return errs
 }

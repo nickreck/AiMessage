@@ -36,6 +36,10 @@ public struct RubricFile: Identifiable, Equatable, Sendable {
     public let name: String
     public let kind: RubricFileKind
     public let content: String
+    /// True for a rubric that ships with Guild: it can be switched off but not edited or removed.
+    public let isDefault: Bool
+    /// True when the rubric is switched off, so new commissions do not use it.
+    public let disabled: Bool
     public var id: String { file }
 
     public init?(_ j: JSON) {
@@ -45,6 +49,8 @@ public struct RubricFile: Identifiable, Equatable, Sendable {
         name = n.isEmpty ? (file as NSString).deletingPathExtension : n
         kind = k
         content = j.str("content")
+        isDefault = j.bool("default")
+        disabled = j.bool("disabled")
     }
 }
 
@@ -60,6 +66,13 @@ public struct RubricUse: Identifiable, Equatable, Sendable {
         title = j.str("title").isEmpty ? RubricText.sentence(id) : j.str("title")
         files = j.list("files").compactMap(RubricFile.init)
     }
+
+    /// The rubrics the list shows: yours, and Guild's own too when `showDefaults`. Guild's own apply either way.
+    public func shown(showDefaults: Bool) -> [RubricFile] { showDefaults ? files : files.filter { !$0.isDefault } }
+
+    /// How many of Guild's own rubrics are in this use, and how many of them are switched off.
+    public var defaultCount: Int { files.filter(\.isDefault).count }
+    public var defaultsOff: Int { files.filter { $0.isDefault && $0.disabled }.count }
 
     /// One plain line on who reads this use's files and what its scripts do.
     public var summary: String {
@@ -96,7 +109,12 @@ public struct RubricLibrary: Equatable, Sendable {
         migrationError = j.str("migration_error")
     }
 
-    public var fileCount: Int { uses.reduce(0) { $0 + $1.files.count } }
+    /// How many files are yours (the ones that ship with Guild are not counted).
+    public var fileCount: Int { uses.reduce(0) { $0 + $1.files.filter { !$0.isDefault }.count } }
+
+    /// How many of Guild's own rubrics there are, and how many of them are switched off.
+    public var defaultCount: Int { uses.reduce(0) { $0 + $1.defaultCount } }
+    public var defaultsOff: Int { uses.reduce(0) { $0 + $1.defaultsOff } }
 }
 
 public enum RubricFiles {
@@ -121,6 +139,12 @@ public enum RubricFiles {
 
     /// The characters a path segment keeps as they are: a slash or percent sign in a name is escaped.
     private static let segmentAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/%"))
+
+    /// The path of the call that switches one rubric on or off.
+    public static func enabledPath(_ use: String, file: String) -> String { path(use, file: file) + "/enabled" }
+
+    /// The body of PUT /v1/rubrics/{use}/{file}/enabled.
+    public static func enabledBody(_ on: Bool) -> JSON { ["enabled": on] }
 
     /// The body of POST /v1/rubrics/{use}, which adds a file.
     public static func createBody(file: String, content: String) -> JSON { ["file": file, "content": content] }
@@ -246,6 +270,16 @@ public struct RubricFileDraft: Equatable, Sendable {
         name = file.name
         content = file.content
         startContent = file.content
+    }
+
+    /// A draft of your own copy of a rubric that ships with Guild: a new file with the same name, which replaces the
+    /// shipped one. It starts as a change, so it can be saved as it is.
+    public init(use: String, copyOf file: RubricFile) {
+        self.use = use
+        kind = file.kind
+        name = file.name
+        content = file.content
+        startContent = ""
     }
 
     /// A draft of a new file, starting from `content`.

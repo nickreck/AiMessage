@@ -42,7 +42,6 @@ final class ReviewsAndQuestionsTests: XCTestCase {
 
     func testCategoryNamesAreOnePlainSet() {
         XCTAssertEqual(RubricText.categories.map(\.name), ["How unclear", "How much it touches", "Security", "Outside effects", "Cost", "Speed", "How new", "How hard to check"])
-        XCTAssertEqual(RoutingDraft.weightKeys.map(\.label), RubricText.categories.map(\.name), "the Routing settings use the same names")
         let words = RubricText.categories.map(\.name).joined(separator: " ").lowercased()
         for jargon in ["consult", "disposition", "ledger", "blast", "radius"] { XCTAssertFalse(words.contains(jargon)) }
     }

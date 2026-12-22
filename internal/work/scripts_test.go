@@ -56,7 +56,7 @@ func scriptSvc(t *testing.T, estimating, routing []factory.RubricCheck) *svcFixt
 func twoPieces(edit func(id string, p map[string]any)) map[string]any {
 	var pieces []any
 	for _, id := range []string{"a", "b"} {
-		p := map[string]any{"id": id, "title": "Piece " + id, "kind": "backend", "scope": []any{"pkg/" + id + ".go"},
+		p := map[string]any{"id": id, "title": "Piece " + id, "kind": "backend", "model": "sonnet", "scope": []any{"pkg/" + id + ".go"},
 			"acceptance": []any{"tests pass"}, "facts": answers(factory.DefaultGrading().FactIDs())}
 		if edit != nil {
 			edit(id, p)
@@ -131,8 +131,8 @@ func TestEstimatingScriptFactsRaiseTheNamedPieces(t *testing.T) {
 	}
 }
 
-// A routing script's builder beats the planner's model within RoutePreferred's limits, the reason
-// names the script when it is refused, and per field the first script by file name wins.
+// A routing script's builder beats the planner's model whatever the tier, the reason names the
+// script, and per field the first script by file name wins.
 func TestRoutingScriptsChooseTheModels(t *testing.T) {
 	f := scriptSvc(t, nil, []factory.RubricCheck{
 		echoScript("a-first", `{"a": {"builder": "sonnet"}, "b": {"builder": "opus"}}`),
@@ -153,12 +153,12 @@ func TestRoutingScriptsChooseTheModels(t *testing.T) {
 	var a, b factory.Assignment
 	_ = json.Unmarshal([]byte(rows[0].AssignmentJSON), &a)
 	_ = json.Unmarshal([]byte(rows[1].AssignmentJSON), &b)
-	// a is grade 1 (tier 1): sonnet is offered one tier up, so the script's choice beats the planner's haiku.
-	if a.Model != "sonnet" || a.PreferredScript != "a-first" || !strings.HasPrefix(a.Reason, "the routing script a-first chose sonnet; ") {
+	// a is grade 1: the script's choice beats the planner's haiku.
+	if a.Model != "sonnet" || a.PreferredScript != "a-first" || !strings.Contains(a.Reason, "the routing script a-first chose sonnet/default") {
 		t.Fatalf("a: %+v", a)
 	}
-	// opus is three tiers from b's: refused, with the reason.
-	if b.Model != "haiku" || b.PreferredScript != "a-first" || !strings.HasPrefix(b.Reason, "the routing script a-first asked for opus but it could not take this piece, so ") {
+	// opus for a grade 1 piece stands too: the tier does not limit a script's choice.
+	if b.Model != "opus" || b.PreferredScript != "a-first" || !strings.Contains(b.Reason, "the routing script a-first chose opus/default") {
 		t.Fatalf("b: %+v", b)
 	}
 	// The script's reviewer beats the planner's reviewer_model.
@@ -223,7 +223,7 @@ func TestPlannerCannotSupplyScriptResults(t *testing.T) {
 	plain.submitGraph(t, "s", twoPieces(forged))
 	graph, rows := plain.storedGraph(t, "s")
 	for i, p := range graph.Pieces {
-		if p.ScriptFacts != nil || p.ScriptRoute != nil || rows[i].Grade != 1 || rows[i].Model != "haiku" {
+		if p.ScriptFacts != nil || p.ScriptRoute != nil || rows[i].Grade != 1 || rows[i].Model != "sonnet" {
 			t.Fatalf("without scripts nothing is kept: %+v %+v", p, rows[i])
 		}
 	}
@@ -264,13 +264,13 @@ func TestStoredScriptResultsAreNotRunAgain(t *testing.T) {
 	w, _ := f.st.GetWork("s")
 	gx := &ExecGraph{Version: 1, Graph: graph, Rows: rows}
 	a, err := f.RouteForStart(w, gx, rows[0])
-	if err != nil || a.Model != "opus" || !strings.HasPrefix(a.Reason, "the routing script route chose opus; ") {
+	if err != nil || a.Model != "opus" || !strings.Contains(a.Reason, "the routing script route chose opus/default") {
 		t.Fatalf("a starts on the script's builder: %+v %v", a, err)
 	}
 	f.Routing = func(store.Work) RoutingEnv { return envMissing("sonnet") }
 	b, err := f.RouteForStart(w, gx, rows[1])
-	if err != nil || b.Model == "sonnet" || !strings.Contains(b.Reason, "the routing script route asked for sonnet but it could not take this piece") {
-		t.Fatalf("b's script builder is not installed at start: %+v %v", b, err)
+	if err != nil || !b.Blocked() || !strings.Contains(b.Reason, "the routing script route chose sonnet/default but it cannot take the piece") {
+		t.Fatalf("b's script builder is not installed at start, so the piece is blocked: %+v %v", b, err)
 	}
 	if _, err := f.RoutePiece("s", "b", "haiku", "low"); err != nil {
 		t.Fatal(err)
@@ -358,5 +358,18 @@ func TestAFailingScriptIsLeftOut(t *testing.T) {
 				t.Fatalf("the same failure was recorded again: %d -> %d", len(es), n)
 			}
 		})
+	}
+}
+
+// With no script and no planner choice nobody chose a builder, and there is no table to fall back
+// on: the piece is blocked and the owner decides.
+func TestAPieceNobodyChoseABuilderForIsBlocked(t *testing.T) {
+	f := scriptSvc(t, nil, nil)
+	f.submitGraph(t, "s", twoPieces(func(id string, p map[string]any) { delete(p, "model") }))
+	_, rows := f.storedGraph(t, "s")
+	for _, r := range rows {
+		if r.Status != store.PieceStatusBlocked || !strings.Contains(r.BlockedReason, "no routing rubric chose a builder") {
+			t.Fatalf("%+v", r)
+		}
 	}
 }

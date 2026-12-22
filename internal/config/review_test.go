@@ -7,25 +7,23 @@ import (
 
 func TestReviewSettings(t *testing.T) {
 	c := Default()
-	if c.ReviewerModel() != "sonnet" || c.ReviewerEffort() != "medium" || c.ReviewRounds() != 3 || len(c.ReviewItems()) == 0 {
+	if len(c.ReviewItems()) == 0 {
 		t.Fatalf("defaults: %+v", c)
 	}
-	var old Config // a config stored before the settings existed
-	if old.ReviewerModel() != "sonnet" || old.ReviewRounds() != 3 {
-		t.Fatalf("an old config gets the defaults: %q %d", old.ReviewerModel(), old.ReviewRounds())
+	if err := SetKey(&c, "work_review_rubric", `[{"id":"only","question":"Is it right?","required":true,"when":"security >= 2"}]`); err != nil {
+		t.Fatal(err)
 	}
-	for key, value := range map[string]string{
-		"work_reviewer_model": "opus", "work_reviewer_effort": "high", "work_review_rounds": "5",
-		"work_review_rubric": `[{"id":"only","question":"Is it right?","required":true,"when":"security >= 2"}]`,
-	} {
-		if err := SetKey(&c, key, value); err != nil {
-			t.Fatalf("%s: %v", key, err)
-		}
-	}
-	if c.ReviewerModel() != "opus" || c.ReviewRounds() != 5 || len(c.ReviewItems()) != 1 || c.ReviewItems()[0].ID != "only" {
+	if len(c.ReviewItems()) != 1 || c.ReviewItems()[0].ID != "only" {
 		t.Fatalf("%+v", c)
 	}
-	for _, kv := range [][2]string{{"work_review_rounds", "-1"}, {"work_review_rounds", "11"}, {"work_reviewer_effort", "ludicrous"},
+	// The reviewer's model, effort and rounds, the routing table and the token estimates are no
+	// longer settings: the routing rubrics choose models.
+	for _, key := range []string{"work_reviewer_model", "work_reviewer_effort", "work_review_rounds", "work_routing", "work_token_estimates"} {
+		if err := SetKey(&c, key, `"x"`); err == nil || !strings.Contains(err.Error(), "unknown setting") {
+			t.Errorf("%s must be an unknown setting: %v", key, err)
+		}
+	}
+	for _, kv := range [][2]string{
 		{"work_review_rubric", `[]`}, {"work_review_rubric", `[{"id":"A","question":"x"}]`}, {"work_review_rubric", `[{"id":"a","question":"x","when":"bogus >= 3"}]`}} {
 		c := Default()
 		if err := SetKey(&c, kv[0], kv[1]); err == nil {

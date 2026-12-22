@@ -10,7 +10,6 @@ struct SettingsView: View {
             GeneralPane().tabItem { Label("General", systemImage: "gearshape") }
             ProjectsPane().tabItem { Label("Projects", systemImage: "folder") }
             BudgetPane().tabItem { Label("Budgets", systemImage: "dollarsign.circle") }
-            RoutingPane().tabItem { Label("Routing", systemImage: "arrow.triangle.branch") }
             RubricsPane().tabItem { Label("Rubrics", systemImage: "checklist") }
             SkillsPane().tabItem { Label("Skills", systemImage: "puzzlepiece.extension") }
             ToolsPane().tabItem { Label("Tools", systemImage: "wrench.and.screwdriver") }
@@ -38,7 +37,7 @@ func saveSettings(_ model: AppModel, _ pairs: [(String, Any?)]) async -> String 
     return ""
 }
 
-/// The picker the planner, builder and reviewer settings share: the Claude models the installed agents offer,
+/// The picker the planner, builder and built-in reviewers share: the Claude models the installed agents offer,
 /// and "Agent's own default" for an empty choice.
 struct ClaudeModelPicker: View {
     let label: String

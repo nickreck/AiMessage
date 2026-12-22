@@ -237,8 +237,8 @@ func runningReserve(rows []store.WorkPiece, skip string) int64 {
 
 // RouteForStart is the assignment a piece starts with. It is evaluated now, with the live budget:
 // what the cost cap leaves, less what the running pieces are expected to cost at least. A piece
-// that was escalated keeps the route the escalation chose; one the owner routed by hand keeps the
-// owner's choice.
+// that an older version escalated keeps the route the escalation chose; one the owner routed by hand
+// keeps the owner's choice.
 func (s *Service) RouteForStart(w store.Work, gx *ExecGraph, row store.WorkPiece) (factory.Assignment, error) {
 	piece, ok := gx.Graph.Piece(row.ID)
 	if !ok {
@@ -262,7 +262,7 @@ func (s *Service) RouteForStart(w store.Work, gx *ExecGraph, row store.WorkPiece
 	if row.Overridden && row.Model != "" {
 		return factory.Override(req, row.Model, row.Effort, env.Config, env.Avail, env.Prices), nil
 	}
-	return factory.RoutePreferred(req, factory.PreferenceOf(piece), env.Config, env.Avail, env.Prices, b), nil
+	return factory.RouteChosen(req, factory.PreferenceOf(piece), env.Config, env.Avail, env.Prices, b), nil
 }
 
 // ClaimPiece is the one place a builder is decided on: under the work item's lock the piece goes
@@ -831,16 +831,17 @@ func (s *Service) failPieceLocked(w store.Work, gx *ExecGraph, pieceID, reason s
 
 // EscalateResult says what an escalation did.
 type EscalateResult struct {
-	// Failed is true when the piece could not go higher and failed; the owner was asked.
+	// Failed is true when the piece failed and the owner was asked (always, now).
 	Failed bool
-	// OldSession is the builder that was replaced (to close).
+	// OldSession is the builder that was stopped (to close).
 	OldSession string
 	Assignment factory.Assignment
 }
 
-// EscalatePiece moves a piece one tier up the ladder (factory.Escalate, at most two times): the
-// piece goes back to ready with the higher route, and the scheduler starts a new builder on the
-// same branch. The old builder is closed by the orchestrator. Past the limit the piece fails.
+// EscalatePiece is what happens when a piece's builder has been sent back or consulted too often.
+// Routing rubrics choose a builder once, so code never moves the piece to another one
+// (factory.Escalate): the piece fails with the reason and the owner decides, by choosing a builder
+// for it (POST /v1/work/{id}/pieces/{piece}/route).
 func (s *Service) EscalatePiece(workID, pieceID, reason string) (EscalateResult, error) {
 	defer s.lock(workID)()
 	var res EscalateResult
@@ -855,54 +856,15 @@ func (s *Service) EscalatePiece(workID, pieceID, reason string) (EscalateResult,
 	if (row.Status != store.PieceStatusBuilding && row.Status != store.PieceStatusVerifying) || row.Accepted {
 		return res, nil
 	}
-	env, err := s.routingEnv(w)
-	if err != nil {
-		return res, err
-	}
 	var prev factory.Assignment
 	if row.AssignmentJSON == "" || json.Unmarshal([]byte(row.AssignmentJSON), &prev) != nil {
 		piece, _ := gx.Graph.Piece(pieceID)
 		prev = factory.Assignment{Status: factory.StatusAssigned, Model: row.Model, Effort: row.Effort, Tier: row.Tier, Request: factory.RequestOf(piece, row.Grade)}
 	}
 	prev.Escalations = make([]factory.Escalation, row.Escalations) // the stored count is the truth
-	b := env.Budget
-	if b.Limited {
-		b.RemainingMicros = max(b.RemainingMicros-runningReserve(gx.Rows, pieceID), 0)
-	}
-	next := factory.Escalate(prev, reason, env.Config, env.Avail, env.Prices, b)
-	res.OldSession, res.Assignment = row.SessionID, next
-	if next.Blocked() {
-		res.Failed = true
-		return res, s.failPieceLocked(w, gx, pieceID, "escalated as far as it can go: "+next.Reason)
-	}
-	aj, _ := json.Marshal(next)
-	_, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusBuilding, store.PieceStatusVerifying}, func(p *store.WorkPiece) bool {
-		p.Status, p.SessionID, p.Worktree = store.PieceStatusReady, "", ""
-		p.Escalations++
-		p.Rejections, p.Accepted, p.Overridden = 0, false, false
-		p.Tier, p.Model, p.Effort, p.EstLowMicros, p.EstHighMicros, p.AssignmentJSON = next.Tier, next.Model, next.Effort, next.EstLowMicros, next.EstHighMicros, string(aj)
-		return true
-	})
-	if err != nil || !changed {
-		return res, err
-	}
-	// What was still on its way to the old builder is in the bootstrap of the new one.
-	if pend, _ := s.Store.PendingDelivery(w.ID, RoleWorker); len(pend) > 0 {
-		for _, e := range pend {
-			if p, _ := e.Data["piece"].(string); p == pieceID {
-				_, _ = s.Store.ClaimDelivery(e.ID, s.now())
-			}
-		}
-	}
-	piece, _ := gx.Graph.Piece(pieceID)
-	s.note(w, store.WorkEntry{Kind: KindPieceEscalated, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("Piece %s moves to a stronger builder", pieceID),
-		Body: fmt.Sprintf("%s (%s): %s. It continues on tier %d with %s/%s.", pieceID, piece.Title, reason, next.Tier, next.Model, orDefault(next.Effort, "default")),
-		Data: map[string]any{"piece": pieceID, "reason": reason, "from_tier": prev.Tier, "to_tier": next.Tier, "model": next.Model, "effort": next.Effort,
-			"old_session": res.OldSession, "escalations": row.Escalations + 1},
-		IdemKey: fmt.Sprintf("pieceescalated:%s:%s:%d", w.ID, pieceID, row.Escalations+1)})
-	s.changed(workID)
-	s.wake(workID)
-	return res, nil
+	next := factory.Escalate(prev, reason)
+	res.OldSession, res.Assignment, res.Failed = row.SessionID, next, true
+	return res, s.failPieceLocked(w, gx, pieceID, next.Reason)
 }
 
 // --- the whole: integration and phases ---

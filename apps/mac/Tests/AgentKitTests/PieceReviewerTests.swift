@@ -14,9 +14,9 @@ final class PieceReviewerTests: XCTestCase {
             (["model": "opus", "by": "master", "reason": "the master chose it"], "Reviewer: Opus. The master chose it."),
             (["model": "haiku", "by": "script", "reason": "your routing script pick-models chose it"],
              "Reviewer: Haiku. Your routing script pick-models chose it."),
-            (["model": "sonnet", "by": "setting", "reason": "the reviewer setting"], "Reviewer: Sonnet, from your settings."),
-            (["model": "sonnet", "by": "fallback", "reason": "opus was not available, so the reviewer setting was used"],
-             "Reviewer: Sonnet. Opus was not available, so the reviewer setting was used."),
+            (["model": "sonnet", "by": "setting", "reason": "the built-in reviewer"], "Reviewer: Sonnet, the built-in reviewer."),
+            (["model": "sonnet", "by": "fallback", "reason": "opus was not available, so the built-in reviewer was used"],
+             "Reviewer: Sonnet. Opus was not available, so the built-in reviewer was used."),
             // A reviewer from before the choice was recorded has only its model.
             (["model": "claude-sonnet-4-5"], "Reviewer: Sonnet 4.5."),
         ]

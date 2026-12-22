@@ -367,7 +367,9 @@ func TestThreePieceGraphBuildsInParallelMergesAndOpensOnePR(t *testing.T) {
 	}
 }
 
-func TestEscalationStartsAStrongerBuilderOnTheSameBranchAndClosesTheOldOne(t *testing.T) {
+// Too many send-backs do not move a piece to another builder by themselves: it fails, the old builder
+// is closed with its work saved on the branch, and the owner's choice of a builder starts a new one.
+func TestTooManySendBacksFailThePieceAndTheOwnersChoiceStartsANewBuilder(t *testing.T) {
 	w := newBuildersHarness(t)
 	id, mgr := w.plannedWork(1)
 	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 3, "pkg/a/**")), "")
@@ -379,24 +381,24 @@ func TestEscalationStartsAStrongerBuilderOnTheSameBranchAndClosesTheOldOne(t *te
 		t.Fatal(err)
 	}
 	before := len(w.builderLaunches())
-	w.want(200, "POST", "/v1/settings", SettingRequest{Key: "work_review_rounds", Value: "2"}, nil)
-	for i := 0; i < 2; i++ {
+	for i := 0; i < 3; i++ { // the default is three send-backs
 		w.mustTool(a.Session, "report_done", map[string]any{"summary": "done?"}, "")
 		w.reviewPiece(id, "a", false)
 		w.mustTool(mgr, "instruct_worker", map[string]any{"piece": "a", "message": "not good enough"}, "")
 	}
-	reviewer := w.pieceView(id, "a").ReviewerSession
-	var b work.PieceView
-	w.pump("a new builder", func() bool {
-		b = w.pieceView(id, "a")
-		return b.Escalations == 1 && b.Session != a.Session && b.Status == "building"
+	var failed work.PieceView
+	w.pump("the piece fails", func() bool {
+		failed = w.pieceView(id, "a")
+		return failed.Status == "failed"
 	})
-	waitFor(t, "the new builder's launch", func() bool { return len(w.builderLaunches()) > before })
-	if b.Branch != a.Branch || b.Model == a.Model && b.Effort == a.Effort {
-		t.Fatalf("same branch, higher route: old %+v new %+v", a, b)
+	if !strings.Contains(failed.FailReason, "you decide") || failed.Escalations != 0 {
+		t.Fatalf("%+v", failed)
 	}
-	if n := len(w.builderLaunches()) - before; n != 1 {
-		t.Fatalf("exactly one new launch after the escalation, got %d", n)
+	if es := entriesOfKind(w.entriesOf(id), work.KindPieceEscalated); len(es) != 0 {
+		t.Fatalf("nothing was escalated: %+v", es)
+	}
+	if len(w.builderLaunches()) != before {
+		t.Fatal("no new builder starts by itself")
 	}
 	var old *store.Session
 	for _, r := range w.detail(id).Sessions {
@@ -415,15 +417,16 @@ func TestEscalationStartsAStrongerBuilderOnTheSameBranchAndClosesTheOldOne(t *te
 	if code, _ := w.tool(a.Session, "get_plan", nil, ""); code == 200 {
 		t.Fatal("the replaced builder has no tools")
 	}
-	if es := entriesOfKind(w.entriesOf(id), work.KindPieceEscalated); len(es) != 1 {
-		t.Fatalf("%+v", es)
-	}
-	// The reviewer is kept through the escalation: same session, still open, one launch.
-	if rec, err := w.srv.store.GetSession(reviewer); err != nil || rec.Closed || b.ReviewerSession != reviewer || len(w.waitReviewerLaunch()) != 1 {
-		t.Fatalf("%+v %v %s %d", rec, err, b.ReviewerSession, len(w.reviewerLaunches()))
-	}
-	if reviews := w.srv.workSvc().Reviews(id, "a"); len(reviews) != 2 || reviews[1].Round != 2 {
-		t.Fatalf("%+v", reviews)
+	// The owner chooses a stronger builder and a new one starts.
+	w.want(200, "POST", "/v1/work/"+id+"/pieces/a/route", WorkPieceRouteRequest{Model: "opus", Effort: "high"}, nil)
+	var b work.PieceView
+	w.pump("a new builder", func() bool {
+		b = w.pieceView(id, "a")
+		return b.Status == "building" && b.Session != a.Session
+	})
+	waitFor(t, "the new builder's launch", func() bool { return len(w.builderLaunches()) > before })
+	if b.Model != "opus" || b.Effort != "high" || !b.Overridden {
+		t.Fatalf("the owner's choice: %+v", b)
 	}
 }
 

@@ -112,7 +112,8 @@ struct PieceReviewBlock: View {
     @State private var showEarlier = SnapshotFixture.openAll
     @State private var earlier: [PieceReview] = []
 
-    private var limit: Int { Int(model.settings.int("work_review_rounds") ?? 3) }
+    /// How many send-backs a piece gets before it fails for the owner to decide (a commission may set its own).
+    private let limit = 3
     private var inReview: Bool { piece.status == "reviewing" }
     /// The newest review is the one of the current round; while a later round is out it is the previous one.
     private var current: PieceReview? { piece.review }

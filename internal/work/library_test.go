@@ -109,7 +109,7 @@ func TestOldSnapshotRendersTheOldText(t *testing.T) {
 	if got, want := libraryBuilderText(r), "# The owner's rubrics\n\nYour piece is held to these. A reviewer judges each written rubric. Each check listed runs by itself on your branch after you call report_done; if one fails you are sent back with its output, so run what you can yourself first.\n\n"+block+"\n"; got != want {
 		t.Fatalf("builder:\n%q\n%q", got, want)
 	}
-	if got, want := routingGuideText(r), "\n# The owner's routing guide\n\nThe owner wrote this guide for choosing the builder model of a piece. Follow it when you set each piece's \"model\" field; it does not change grades, and code still ignores a model that is unavailable, over budget or more than one tier from the grade.\n\nDocs go to haiku.\n\n"; got != want {
+	if got, want := routingGuideText(r), "\n# The owner's routing guide\n\nThe owner wrote this guide for choosing the builder model of a piece. Follow it when you set each piece's \"model\" field; it does not change grades. Your choice stands: a model that is unavailable or over budget leaves the piece waiting for the owner, so choose one that can run.\n\nDocs go to haiku.\n\n"; got != want {
 		t.Fatalf("routing:\n%q\n%q", got, want)
 	}
 	if got, want := libraryReviewerText(r.Library), "\nThe owner's written rubrics. Judge the change against each one and answer its item (pass only when the whole rubric is met; say in the evidence what you checked):\n\n## House style (item rubric_house_style)\nPrefer small functions.\n\n"; got != want {
