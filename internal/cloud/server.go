@@ -2,10 +2,12 @@
 // sessions, chat, todos, memory, repo settings), streams them to readers, and relays commands to
 // the machine that owns their target. Agents never run here: the owning Mac runs every command.
 // Access follows GitHub: pull access to a repo lets a caller read it, push access lets them write
-// records and send commands.
+// records and send commands, and admin access to the admin repo lets them read the usage
+// statistics signed-in Macs report.
 package cloud
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +23,9 @@ import (
 	"github.com/nickreck/guild/internal/cloud/wire"
 )
 
+// DefaultAdminRepo is the GitHub repo whose admins may read the usage statistics.
+const DefaultAdminRepo = "nickreck/guild"
+
 // DefaultPingInterval is how often an idle feed sends a comment, well inside CloudFront's 30s
 // origin timeout.
 const DefaultPingInterval = 15 * time.Second
@@ -31,6 +36,15 @@ type Options struct {
 	DB string
 	// GitHubAPI is the GitHub REST API to check tokens with; empty means ghauth.API.
 	GitHubAPI string
+	// GitHubURL is where the admin sign-in relays GitHub's OAuth device flow; empty means
+	// ghauth.GitHubURL.
+	GitHubURL string
+	// GitHubClientID is the OAuth app the admin sign-in signs in to. It is public; with none,
+	// GitHub refuses the sign-in.
+	GitHubClientID string
+	// AdminRepo is the "owner/repo" whose admins may call the admin routes; empty means
+	// DefaultAdminRepo.
+	AdminRepo string
 	// Now reads the time; nil means time.Now.
 	Now func() time.Time
 	// PingInterval is how often an idle feed pings; zero means DefaultPingInterval.
@@ -41,9 +55,13 @@ type Options struct {
 type Server struct {
 	store *store
 	gh    *ghauth.Checker
-	now   func() time.Time
-	ping  time.Duration
-	hub   *hub
+	// device relays the admin sign-in to GitHub.
+	device *ghauth.DeviceFlow
+	// adminRepo is the lowercase slug whose admins may call the admin routes.
+	adminRepo string
+	now       func() time.Time
+	ping      time.Duration
+	hub       *hub
 	// presence is who is looking at what, in memory only.
 	presence *presenceBook
 	mux      *http.ServeMux
@@ -56,8 +74,11 @@ type Server struct {
 
 // New opens the database and returns the server. Close it when done.
 func New(o Options) (*Server, error) {
-	if o.GitHubAPI == "" {
-		o.GitHubAPI = ghauth.API
+	o.GitHubAPI = cmp.Or(o.GitHubAPI, ghauth.API)
+	o.GitHubURL = cmp.Or(o.GitHubURL, ghauth.GitHubURL)
+	adminRepo, err := wire.ParseSlug(cmp.Or(o.AdminRepo, DefaultAdminRepo))
+	if err != nil {
+		return nil, fmt.Errorf("admin repo: %w", err)
 	}
 	if o.Now == nil {
 		o.Now = time.Now
@@ -70,14 +91,16 @@ func New(o Options) (*Server, error) {
 		return nil, fmt.Errorf("open %s: %w", o.DB, err)
 	}
 	s := &Server{
-		store:    st,
-		gh:       ghauth.NewChecker(o.GitHubAPI, o.Now),
-		now:      o.Now,
-		ping:     o.PingInterval,
-		hub:      newHub(),
-		presence: newPresenceBook(),
-		mux:      http.NewServeMux(),
-		ending:   make(chan struct{}),
+		store:     st,
+		gh:        ghauth.NewChecker(o.GitHubAPI, o.Now),
+		device:    ghauth.NewDeviceFlow(o.GitHubURL, o.GitHubClientID, &http.Client{}, o.Now),
+		adminRepo: adminRepo,
+		now:       o.Now,
+		ping:      o.PingInterval,
+		hub:       newHub(),
+		presence:  newPresenceBook(),
+		mux:       http.NewServeMux(),
+		ending:    make(chan struct{}),
 	}
 	// Every route is declared here, with who may call it. The middleware in route does the
 	// sign-in and the repo check before a handler runs, so a handler never has to, and a route
@@ -97,6 +120,13 @@ func New(o Options) (*Server, error) {
 	s.route("POST /v1/repos/{o}/{r}/commands", accessRepoWrite, s.sendCommand)
 	s.route("GET /v1/repos/{o}/{r}/commands/{cid}", accessRepoRead, s.getCommand)
 	s.route("POST /v1/repos/{o}/{r}/commands/{cid}/result", accessRepoWrite, s.commandResult)
+	s.route("PUT /v1/telemetry", accessSignedIn, s.putTelemetry)
+	s.route("GET /v1/admin/summary", accessAdmin, s.adminSummary)
+	s.route("GET /v1/admin/users", accessAdmin, s.adminUsers)
+	// The browser cannot call GitHub's OAuth endpoints itself (they send no CORS headers), so
+	// the dashboard signs in through these. They keep nothing and answer only what GitHub said.
+	s.route("POST /v1/admin/signin", accessPublic, s.adminSignIn)
+	s.route("POST /v1/admin/signin/poll", accessPublic, s.adminSignInPoll)
 	return s, nil
 }
 
@@ -114,10 +144,11 @@ type access int
 
 const (
 	accessUnset     access = iota
-	accessPublic           // anyone, with no sign-in: only /healthz
+	accessPublic           // anyone, with no sign-in: /healthz and the admin sign-in relays
 	accessSignedIn         // any signed-in GitHub account
 	accessRepoRead         // pull access to the repo in the path
 	accessRepoWrite        // push access to the repo in the path
+	accessAdmin            // admin access to the service's admin repo
 )
 
 func (a access) needsRepo() bool { return a == accessRepoRead || a == accessRepoWrite }
@@ -132,7 +163,7 @@ type route struct {
 // goes through here: the checks run before the handler, so a handler reads the caller from the
 // request (callerOf, repoOf) and does not sign anyone in itself.
 func (s *Server) route(pattern string, a access, handle func(http.ResponseWriter, *http.Request) error) {
-	if a < accessPublic || a > accessRepoWrite {
+	if a < accessPublic || a > accessAdmin {
 		panic(fmt.Sprintf("cloud: route %q declares no access", pattern))
 	}
 	s.routes = append(s.routes, route{pattern, a})
@@ -147,8 +178,8 @@ func (s *Server) route(pattern string, a access, handle func(http.ResponseWriter
 	})
 }
 
-// guard signs the request's caller in and checks the repo access a asks for, then stores the
-// caller and repo on *r for the handler.
+// guard signs the request's caller in and checks the repo or admin access a asks for, then
+// stores the caller and repo on *r for the handler.
 func (s *Server) guard(a access, r *http.Request, out **http.Request) error {
 	if a == accessPublic {
 		return nil
@@ -158,6 +189,11 @@ func (s *Server) guard(a access, r *http.Request, out **http.Request) error {
 		return err
 	}
 	ctx := context.WithValue(r.Context(), callerKey{}, c)
+	if a == accessAdmin {
+		if err := s.checkAdmin(r.Context(), c); err != nil {
+			return err
+		}
+	}
 	if a.needsRepo() {
 		slug, err := wire.Slug(r.PathValue("o"), r.PathValue("r"))
 		if err != nil {
@@ -251,9 +287,24 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	}
 }
 
-// readJSON decodes the request body, at most wire.MaxBody, into v.
+// bodyRules is how a JSON request body is read: at most max bytes, and with unknown fields
+// refused when strict.
+type bodyRules struct {
+	max    int64
+	strict bool
+}
+
+// readJSON decodes the request body, at most wire.MaxBody, into v; unknown fields are ignored.
 func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, wire.MaxBody))
+	return readBody(w, r, v, bodyRules{max: wire.MaxBody})
+}
+
+// readBody decodes the request body into v as the rules say.
+func readBody(w http.ResponseWriter, r *http.Request, v any, rules bodyRules) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, rules.max))
+	if rules.strict {
+		dec.DisallowUnknownFields()
+	}
 	err := dec.Decode(v)
 	if err == nil {
 		if err = dec.Decode(new(json.RawMessage)); err == io.EOF {
@@ -265,7 +316,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):
-		return fail(http.StatusRequestEntityTooLarge, wire.CodeTooLarge, "the request is over %d bytes", wire.MaxBody)
+		return fail(http.StatusRequestEntityTooLarge, wire.CodeTooLarge, "the request is over %d bytes", rules.max)
 	case err != nil:
 		return fail(http.StatusBadRequest, wire.CodeBadRequest, "bad JSON: %v", err)
 	}
@@ -309,6 +360,18 @@ func (s *Server) checkAccess(ctx context.Context, c caller, slug string, n need)
 		return fail(http.StatusForbidden, wire.CodeRepo, "you need write access to %s on GitHub", slug)
 	case !a.Pull:
 		return fail(http.StatusForbidden, wire.CodeRepo, "you need read access to %s on GitHub", slug)
+	}
+	return nil
+}
+
+// checkAdmin asks GitHub (or its cached answer) whether c has admin access to the admin repo.
+func (s *Server) checkAdmin(ctx context.Context, c caller) error {
+	a, err := s.gh.Repo(ctx, c.token, s.adminRepo)
+	if err != nil {
+		return err
+	}
+	if !a.Admin {
+		return fail(http.StatusForbidden, wire.CodeAdmin, "you need admin access to %s on GitHub", s.adminRepo)
 	}
 	return nil
 }

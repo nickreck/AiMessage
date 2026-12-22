@@ -223,6 +223,10 @@ public enum QuitPolicy {
         !exited && (status == "working" || status == "approval")
     }
 
+    /// Whether quitting this app should also stop the daemon: only when no other Guild app is running,
+    /// since a second copy (a build under test, say) shares the daemon and would close the first one.
+    public static func stopsDaemon(otherGuildApps: Int) -> Bool { otherGuildApps == 0 }
+
     public static func title(names: [String]) -> String {
         names.count == 1 ? "\u{2018}\(names[0])\u{2019} is still working" : "\(names.count) errands are still running"
     }

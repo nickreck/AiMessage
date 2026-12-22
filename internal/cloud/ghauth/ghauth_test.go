@@ -63,6 +63,7 @@ func TestUserRefusals(t *testing.T) {
 func TestRepo(t *testing.T) {
 	gh := cloudtest.NewGitHub(t)
 	gh.SetUser("tok", "octocat", 1)
+	gh.SetRepo("tok", "acme/admin", cloudtest.Admin)
 	gh.SetRepo("tok", "acme/write", cloudtest.Write)
 	gh.SetRepo("tok", "acme/read", cloudtest.Read)
 	gh.SetRepo("tok", "acme/none", cloudtest.None)
@@ -71,6 +72,7 @@ func TestRepo(t *testing.T) {
 		slug string
 		want Access
 	}{
+		{"acme/admin", Access{Pull: true, Push: true, Admin: true}},
 		{"acme/write", Access{Pull: true, Push: true}},
 		{"acme/read", Access{Pull: true}},
 		{"acme/none", Access{}},

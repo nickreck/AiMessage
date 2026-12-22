@@ -4,9 +4,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/nickreck/guild/internal/cloud/cloudtest"
 	"github.com/nickreck/guild/internal/cloud/wire"
 )
 
@@ -19,9 +21,9 @@ func concrete(pattern string) (method, path string) {
 	return method, path
 }
 
-// Every route the service declares is guarded by the middleware: the only public one is
-// /healthz, and a route that asks for sign-in refuses a request with no token, an unknown token
-// and a revoked one before its handler runs.
+// Every route the service declares is guarded by the middleware: the only public ones are
+// /healthz and the admin sign-in relays, and a route that asks for sign-in refuses a request with
+// no token, an unknown token and a revoked one before its handler runs.
 func TestEveryRouteIsGuarded(t *testing.T) {
 	e := newEnv(t)
 	e.gh.SetStatus("tok-revoked", http.StatusUnauthorized)
@@ -43,8 +45,51 @@ func TestEveryRouteIsGuarded(t *testing.T) {
 			e.do(method, path, token, body).refused(t, http.StatusUnauthorized, wire.CodeGitHub)
 		}
 	}
-	if len(public) != 1 || public[0] != "GET /healthz" {
-		t.Errorf("public routes = %v, want only GET /healthz", public)
+	want := []string{"GET /healthz", "POST /v1/admin/signin", "POST /v1/admin/signin/poll"}
+	if !slices.Equal(public, want) {
+		t.Errorf("public routes = %v, want %v", public, want)
+	}
+}
+
+// An admin route lets in only an admin of the admin repo: write access there is not enough, nor
+// is an account GitHub shows no access, and GitHub down is a 503, never a pass.
+func TestAdminRoutesNeedAdminOfTheAdminRepo(t *testing.T) {
+	e := newEnv(t)
+	var admin []string
+	for _, rt := range e.srv.routes {
+		if rt.access != accessAdmin {
+			continue
+		}
+		admin = append(admin, rt.pattern)
+		method, path := concrete(rt.pattern)
+		for _, token := range []string{alice, bob, dave} {
+			r := e.do(method, path, token, nil)
+			r.refused(t, http.StatusForbidden, wire.CodeAdmin)
+			if !strings.Contains(string(r.body), "admin access to "+adminRepo) {
+				t.Errorf("%s refusal: %s", rt.pattern, r.body)
+			}
+		}
+		e.do(method, path, erin, nil).ok(t, http.StatusOK, nil)
+	}
+	if want := []string{"GET /v1/admin/summary", "GET /v1/admin/users"}; !slices.Equal(admin, want) {
+		t.Errorf("admin routes = %v, want %v", admin, want)
+	}
+
+	// Signed in already (its account is cached), but its admin repo access cannot be checked.
+	e.gh.SetUser("tok-frank", "frank", 6)
+	e.gh.SetRepo("tok-frank", adminRepo, cloudtest.Admin)
+	e.do(http.MethodGet, "/v1/me", "tok-frank", nil).ok(t, http.StatusOK, nil)
+	e.gh.SetStatus("tok-frank", http.StatusServiceUnavailable)
+	for _, path := range []string{"/v1/admin/summary", "/v1/admin/users"} {
+		e.do(http.MethodGet, path, "tok-frank", nil).refused(t, http.StatusServiceUnavailable, wire.CodeGitHubUnreachable)
+	}
+}
+
+// The admin repo comes from the options; a bad one stops the service from starting.
+func TestAdminRepoMustBeASlug(t *testing.T) {
+	_, err := New(Options{DB: filepath.Join(t.TempDir(), "cloud.db"), AdminRepo: "not a repo"})
+	if err == nil || !strings.Contains(err.Error(), "admin repo") {
+		t.Fatalf("New with a bad admin repo: %v", err)
 	}
 }
 
