@@ -127,6 +127,24 @@ final class AppModel: ObservableObject {
     @Published var kindFilter = NavKindFilter.all {
         didSet { if kindFilter != oldValue { resetPaging() } }
     }
+    /// The "Whose" filter (all, mine, others). Not remembered, like the Kind filter.
+    @Published var ownerFilter = NavOwnerFilter.all {
+        didSet {
+            guard ownerFilter != oldValue else { return }
+            if ownerFilter != .others { personFilter = "" }
+            resetPaging()
+        }
+    }
+    /// One other person's login to show, or "" for anyone. Choosing a person shows Others. Not remembered.
+    @Published var personFilter = "" {
+        didSet {
+            guard personFilter != oldValue else { return }
+            if !personFilter.isEmpty { ownerFilter = .others }
+            resetPaging()
+        }
+    }
+    /// The login this Mac is signed in to Guild Cloud as; empty when signed out. Decides which synced items are mine.
+    @Published var myLogin = ""
     /// How the work bar orders its pills. Remembered.
     @Published var barSort = NavSort.resolve(stored: UserDefaults.standard.string(forKey: NavSort.storageKey)) {
         didSet { if barSort != oldValue { UserDefaults.standard.set(barSort.rawValue, forKey: NavSort.storageKey) } }
@@ -167,13 +185,17 @@ final class AppModel: ObservableObject {
         updateBadge()
     }
 
-    /// Any filter set: the project (repo), the "Show" choice or the kind.
-    var filtersActive: Bool { stateFilter != .all || kindFilter != .all || !projectFilter.isEmpty }
-    /// How many filters are set, for the badge on the bar's filter button.
-    var activeFilterCount: Int { [stateFilter != .all, kindFilter != .all, !projectFilter.isEmpty].filter { $0 }.count }
+    /// Any filter set: the project (repo), the "Show" choice, the kind or whose.
+    var filtersActive: Bool { activeFilterCount > 0 }
+    /// How many filters are set, for the badge on the bar's filter button. Whose counts once, with or without a person.
+    var activeFilterCount: Int {
+        [stateFilter != .all, kindFilter != .all, !projectFilter.isEmpty, ownerFilter != .all].filter { $0 }.count
+    }
     func clearFilters() {
         stateFilter = .all
         kindFilter = .all
+        ownerFilter = .all
+        personFilter = ""
         projectFilter = ""
     }
     /// Rows asked for beyond the first page, by group id ("Show more"). Transient: a search, a filter or another grouping starts
@@ -552,6 +574,13 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func refreshMyLogin() {
+        Task {
+            guard let login = await CloudTeammates.signedInLogin(daemon: client), login != myLogin else { return }
+            myLogin = login
+        }
+    }
+
     private func listen() {
         let stream = client.events()
         Task {
@@ -562,6 +591,7 @@ final class AppModel: ObservableObject {
                     status = "Ready"
                     scheduleReload()
                     cloudChanged(nil)
+                    refreshMyLogin()
                     resyncChats()
                     resyncWork()
                 case "chat":
@@ -578,7 +608,9 @@ final class AppModel: ObservableObject {
                 case "todos":
                     todosRevision += 1
                 case "cloud":
-                    cloudChanged(CloudEvent(ev.obj("data")))
+                    let event = CloudEvent(ev.obj("data"))
+                    cloudChanged(event)
+                    if event.repo.isEmpty { refreshMyLogin() } // a sign-in or status change, not a record
                 case "quit":
                     if !quitting {
                         daemonQuit = true

@@ -74,6 +74,19 @@ public enum CloudTeammates {
         try await JSONDecoder().decode(CloudMirroredRecords.self, from: daemon.get(CloudSyncPaths.records(repo: repo, kind: kind))).records
     }
 
+    /// The login this Mac is signed in as: empty when signed out or sync is not running, nil when the daemon could not be read
+    /// (so the caller keeps what it knew).
+    public static func signedInLogin(daemon: DaemonTransport) async -> String? {
+        do {
+            let status = try JSONDecoder().decode(CloudSyncStatus.self, from: try await daemon.get(CloudSyncPaths.status))
+            return status.signedIn ? status.login : ""
+        } catch let error as DaemonError where error.status == 503 {
+            return ""
+        } catch {
+            return nil
+        }
+    }
+
     /// The list after reading the daemon again: the teammates' items when sync runs, none when it is off (not running, no
     /// cloud address, signed out, or no project syncs), and `current` unchanged when the daemon could not be read, so
     /// one failed read never empties the list.
@@ -129,10 +142,12 @@ public enum CloudTeammates {
                                       isFinished: false, updatedAt: item.updatedAt,
                                       mark: RequestList.mark(phase: item.phase, closed: false))
             return NavEntry(id: item.id, title: item.title, subtitle: subtitle, status: item.status, needsYou: 0, isFinished: false,
-                            request: request, state: .working, repo: item.project, kind: .job, updated: item.updatedAt)
+                            request: request, state: .working, repo: item.project, kind: .job, updated: item.updatedAt,
+                            owner: item.login)
         case .errand:
             return NavEntry(id: item.id, title: item.title, subtitle: subtitle, status: item.status, needsYou: 0, isFinished: false,
-                            sessionStatus: item.sessionStatus, state: .working, repo: item.project, kind: .task, updated: item.updatedAt)
+                            sessionStatus: item.sessionStatus, state: .working, repo: item.project, kind: .task, updated: item.updatedAt,
+                            owner: item.login)
         }
     }
 
