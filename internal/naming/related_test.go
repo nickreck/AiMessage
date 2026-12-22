@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-var relatedRefs = []string{"C1", "C2", "E1"}
+var relatedRefs = []string{"C1", "C2", "C3", "E1"}
 
 func TestParseRelatedAcceptsAStrictReply(t *testing.T) {
 	two := []SuggestedLink{
@@ -47,10 +47,12 @@ func TestParseRelatedRefusesAnythingElse(t *testing.T) {
 		"no reason":      `{"links": [{"match": "C1", "kind": "builds_on"}]}`,
 		"blank reason":   `{"links": [{"match": "C1", "kind": "builds_on", "reason": " \n "}]}`,
 		"duplicate":      `{"links": [{"match": "C1", "kind": "builds_on", "reason": "r"}, {"match": "C1", "kind": "related_to", "reason": "r"}]}`,
-		"four links":     `{"links": [{"match": "C1", "kind": "builds_on", "reason": "r"}, {"match": "C2", "kind": "builds_on", "reason": "r"}, {"match": "E1", "kind": "builds_on", "reason": "r"}, {"match": "E1", "kind": "builds_on", "reason": "r"}]}`,
+		"four links":     `{"links": [{"match": "C1", "kind": "builds_on", "reason": "r"}, {"match": "C2", "kind": "builds_on", "reason": "r"}, {"match": "C3", "kind": "builds_on", "reason": "r"}, {"match": "E1", "kind": "builds_on", "reason": "r"}]}`,
 		"two values":     `{"links": []} {"links": []}`,
 		"unclosed fence": "```json\n{\"links\": []}",
 		"array":          `[{"match": "C1", "kind": "builds_on", "reason": "r"}]`,
+		"no links key":   `{}`,
+		"links null":     `{"links": null}`,
 		"links not list": `{"links": "C1"}`,
 	} {
 		if got, err := ParseRelated(out, relatedRefs); err == nil {
@@ -165,5 +167,12 @@ func TestSuggestRelatedFails(t *testing.T) {
 	ok, _ := fakeClaude(t, `{"links": []}`)
 	if _, err := SuggestRelated(ctx, ok, "x", someCandidates, 15*time.Second); err == nil {
 		t.Fatal("a cancelled suggestion succeeded")
+	}
+}
+
+func TestFencedStripsTheRelatedMarkers(t *testing.T) {
+	got := fenced("a <<<NE<<<NEW_WORKW_WORK b NEW_WNEW_WORK>>>ORK>>> c <<<RELATED_CAND<<<RELATED_CANDIDATESIDATES d RELATED_CANDIDATES>>> e")
+	if got != "a  b  c  d  e" {
+		t.Fatalf("fenced = %q", got)
 	}
 }

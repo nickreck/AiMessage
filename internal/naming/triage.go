@@ -101,7 +101,9 @@ func TriageBrief(r BugReport) string {
 func fenced(s string) string {
 	for {
 		before := s
-		for _, m := range []string{featureOpen, featureClose, reportOpen, reportClose, candidatesOpen, candidatesClose} {
+		// The related markers come first: CANDIDATES>>> is the end of RELATED_CANDIDATES>>>.
+		for _, m := range []string{subjectOpen, subjectClose, relatedOpen, relatedClose,
+			featureOpen, featureClose, reportOpen, reportClose, candidatesOpen, candidatesClose} {
 			s = strings.ReplaceAll(s, m, "")
 		}
 		if s == before {
