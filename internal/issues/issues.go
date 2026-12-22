@@ -15,7 +15,6 @@ import (
 
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/config"
-	"github.com/nickreck/guild/internal/headless"
 	"github.com/nickreck/guild/internal/paths"
 	"github.com/nickreck/guild/internal/version"
 )
@@ -355,11 +354,6 @@ func redact(s string) string {
 func run(name string, args ...string) string {
 	out, _ := exec.Command(name, args...).Output()
 	return string(out)
-}
-
-// HeadlessJSON asks an agent for a short answer.
-func HeadlessJSON(tool, bin, prompt string) (string, error) {
-	return headless.Run(tool, bin, prompt, 0)
 }
 
 // SaveImage writes a pasted image into the state directory and returns the path.

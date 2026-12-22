@@ -547,4 +547,7 @@ var migrations = []string{
 	 );
 	 CREATE INDEX IF NOT EXISTS item_links_from ON item_links(from_id);
 	 CREATE INDEX IF NOT EXISTS item_links_to ON item_links(to_id)`,
+	// The program running a grok session: '' for Grok Build, 'cursor-agent' for the fallback used
+	// while Grok Build refuses the account.
+	`ALTER TABLE sessions ADD COLUMN agent_cli TEXT NOT NULL DEFAULT ''`,
 }

@@ -36,6 +36,12 @@ type Options struct {
 	// caller can keep it for next time.
 	Session   string
 	OnSession func(id string)
+	// Model, for ACP only, is the model to switch the agent to once its session is open. An agent
+	// that will not switch keeps its own model, and the thread says so.
+	Model string
+	// OnPromptError, for ACP only, is told when the agent refuses a message: the reason it gave and
+	// the text of the message. It runs in its own goroutine, never under the chat's lock.
+	OnPromptError func(errText, prompt string)
 	// OnRateLimit is given each rate_limit_event line Claude prints: the plan's
 	// 5 hour and weekly usage.
 	OnRateLimit func(line []byte)
@@ -104,7 +110,7 @@ func Start(argv []string, dir string, env []string, opts Options) (*Chat, error)
 	}
 	if opts.Protocol == "acp" {
 		// The id is kept here as well as handed on, so a caller that was not ready to hear it can ask later.
-		ch.w = newACPWire(dir, opts.Session, func(id string) {
+		w := newACPWire(dir, opts.Session, func(id string) {
 			ch.mu.Lock()
 			ch.agentSession = id
 			ch.mu.Unlock()
@@ -112,6 +118,8 @@ func Start(argv []string, dir string, env []string, opts Options) (*Chat, error)
 				opts.OnSession(id)
 			}
 		})
+		w.model, w.onPromptError = opts.Model, opts.OnPromptError
+		ch.w = w
 	}
 	cmd.Stderr = &lockedWriter{ch: ch}
 	if opts.HistoryPath != "" {
@@ -412,6 +420,32 @@ func (ch *Chat) SendAttached(text string, atts []Attachment) error {
 	ch.publishLocked(evs)
 	ch.mu.Unlock()
 	return ch.writeAll(append(first, lines...))
+}
+
+// retryWire is a wire that can take a message the thread does not show as a new one.
+type retryWire interface {
+	retry(text string) []any
+}
+
+// Retry sends text to the agent again, as a prompt the thread does not show as a new message: the
+// thread already has the user's message, and the agent is only being asked once more. A message
+// sent before the agent is ready waits for it, as Send's does.
+func (ch *Chat) Retry(text string) error {
+	if text == "" {
+		return errors.New("empty message")
+	}
+	rw, ok := ch.w.(retryWire)
+	if !ok {
+		return errors.New("this agent cannot take a message without a new one in the thread")
+	}
+	if ex, _ := ch.Exited(); ex {
+		return ErrExited
+	}
+	ch.mu.Lock()
+	lines := rw.retry(text)
+	ch.publishLocked(ch.c.setStatus(StatusWorking, nil))
+	ch.mu.Unlock()
+	return ch.writeAll(lines)
 }
 
 // PermissionModes are the ways a Claude conversation can decide whether to ask before a tool runs.
