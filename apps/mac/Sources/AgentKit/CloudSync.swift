@@ -30,17 +30,22 @@ public enum CloudSyncPaths {
 
     /// A command sent in the repo, with its result once the owning Mac has answered.
     public static func command(_ id: String, in repo: CloudRepo) -> String {
-        "/v1/cloud/commands/\(repo.slug)/" + (id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)
+        "/v1/cloud/commands/\(repo.slug)/\(escaped(id))"
     }
 
     /// Marks one of the owner's sessions private (never sent to the cloud) or shared.
     public static func privacy(session id: String) -> String {
-        "/v1/sessions/" + (id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id) + "/private"
+        "/v1/sessions/\(escaped(id))/private"
     }
 
     /// A secret of a skill a synced repo shares, kept apart from the owner's own skill of that id.
     public static func sharedSecret(_ name: String, skill: String, repo: CloudRepo) -> String {
         SkillText.path(skill, secret: name) + "?repo=" + repo.slug
+    }
+
+    /// An id as one path segment.
+    private static func escaped(_ id: String) -> String {
+        id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? id
     }
 }
 

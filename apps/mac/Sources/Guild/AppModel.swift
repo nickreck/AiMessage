@@ -43,6 +43,12 @@ final class AppModel: ObservableObject {
     @Published var todosRevision = 0
     /// Counts the `bugs` events, so the all-bugs sheet reloads when a bug changes.
     @Published var bugsRevision = 0
+    /// Teammates' commissions and errands in the projects that sync (CloudTeammates), for the one list.
+    @Published var teammates: [CloudTeammateItem] = []
+    /// Counts the `cloud` events, so the Cloud sync pane and teammates' pages read the mirror again.
+    @Published var cloudRevision = 0
+    /// The pending reload of `teammates`, so a burst of cloud events reads the mirror once.
+    var teammatesReload: Task<Void, Never>?
     @Published var update: JSON?
     @Published var query = "" {
         didSet { if query != oldValue { resetPaging() } }
@@ -475,7 +481,7 @@ final class AppModel: ObservableObject {
         loaded = true
         // A selection that is gone falls back to nothing selected (the start box). A task that just closed stays selected: it is
         // listed as Done.
-        if let id = selectedID, session(id) == nil, closedTask(id) == nil, SidebarID.isSession(id) { selectedID = nil }
+        if let id = selectedID, session(id) == nil, closedTask(id) == nil, SidebarID.isSession(id), !CloudTeammates.isTeammate(id) { selectedID = nil }
         if let id = open?.sessionID, session(id) == nil { open = nil }
         if !comparePair.isEmpty {
             let kept = comparePair.filter { session($0) != nil }
@@ -550,6 +556,7 @@ final class AppModel: ObservableObject {
                 case "hello":
                     status = "Ready"
                     scheduleReload()
+                    cloudChanged()
                     resyncChats()
                     resyncWork()
                 case "chat":
@@ -565,6 +572,8 @@ final class AppModel: ObservableObject {
                     scheduleReload()
                 case "todos":
                     todosRevision += 1
+                case "cloud":
+                    cloudChanged()
                 case "quit":
                     if !quitting {
                         daemonQuit = true
@@ -610,12 +619,13 @@ final class AppModel: ObservableObject {
     func navTitle(row n: Int) -> String? {
         guard let id = ShellNav.jump(navIDs, to: n) else { return nil }
         if let w = SidebarID.workID(id) { return workItem(w)?.title }
+        if let t = teammate(id) { return t.title }
         return session(id)?.name
     }
 
     /// Opens a job (its page) or a task (its chat or terminal) by its id.
     func openItem(_ id: String) {
-        if let work = SidebarID.workID(id) { openWork(work) } else { openSession(id) }
+        if CloudTeammates.isTeammate(id) { present(.teammate(id)) } else if let work = SidebarID.workID(id) { openWork(work) } else { openSession(id) }
     }
 
     /// Opens the Quick task panel under the New menu, on the work page (so a New menu is on screen to take it).
@@ -948,7 +958,7 @@ final class AppModel: ObservableObject {
 
     /// Flips between the open session and its overview page. A work item's page is its own overview.
     func toggleOverview() {
-        if open?.workID != nil || !SidebarID.isSession(selectedID) { return }
+        if open?.workID != nil || !SidebarID.isSession(selectedID) || CloudTeammates.isTeammate(selectedID ?? "") { return }
         if open != nil { open = nil } else if let id = selectedID { openSession(id) }
     }
 
