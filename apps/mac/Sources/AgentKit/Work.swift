@@ -16,6 +16,8 @@ public enum WorkPhase: String, Sendable, CaseIterable {
     case done
     /// The draft pull request is open and its checks run or fail.
     case prOpen = "pr_open"
+    /// A tweak round is building on the open pull request's branch: the owner asked for changes before merging.
+    case tweaking
     /// The draft pull request passes its checks and waits for the owner.
     case draftReady = "draft_ready"
     /// The pull request is marked ready for review.
@@ -36,14 +38,14 @@ public enum WorkPhase: String, Sendable, CaseIterable {
     /// Nil for cancelled, not merged, a legacy delivery and a phase this app does not know.
     public static func stepIndex(of raw: String, closed: Bool = false) -> Int? {
         guard let phase = WorkPhase(rawValue: raw), !isLegacyDelivery(raw, closed: closed) else { return nil }
-        if phase == .done { return steps.firstIndex(of: .prOpen) }
+        if phase == .done || phase == .tweaking { return steps.firstIndex(of: .prOpen) }
         return steps.firstIndex(of: phase)
     }
 
     /// Whether the master has called the work complete: the phases from `done` on, except cancelled.
     public var masterFinished: Bool {
         switch self {
-        case .done, .prOpen, .draftReady, .inReview, .merged, .notMerged: return true
+        case .done, .prOpen, .tweaking, .draftReady, .inReview, .merged, .notMerged: return true
         default: return false
         }
     }
@@ -58,6 +60,7 @@ public enum WorkPhase: String, Sendable, CaseIterable {
         case .verifying: return "Reviewing"
         case .done: return closed ? "Delivered" : "Opening PR"
         case .prOpen: return "PR open"
+        case .tweaking: return "Making changes"
         case .draftReady: return "Draft ready"
         case .inReview: return "In review"
         case .merged: return "Merged"

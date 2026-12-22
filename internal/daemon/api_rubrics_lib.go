@@ -42,11 +42,13 @@ type RubricEnabled struct {
 	Enabled bool `json:"enabled"`
 }
 
-// rubricsFor are the rubrics a new work item records: the settings' rubrics and every rubric that is on
-// (the owner's files and the ones that ship), read now. Every rubric applies to every project. A use that cannot be read is left out.
-func rubricsFor(cfg config.Config) factory.Rubrics {
+// rubricsFor are the rubrics a new work item records: the settings' rubrics, every rubric that is on
+// (the owner's files and the ones that ship) and the shared files of its repo this Mac uses
+// (Shared.Rubrics), read now. Every rubric of the owner's applies to every project. A use that
+// cannot be read is left out.
+func rubricsFor(cfg config.Config, shared []rubrics.Shared) factory.Rubrics {
 	r := cfg.Rubrics()
-	if err := rubrics.AddTo(&r); err != nil {
+	if err := rubrics.AddShared(&r, shared); err != nil {
 		slog.Warn("rubrics: reading the rubric files", "err", err)
 	}
 	return r

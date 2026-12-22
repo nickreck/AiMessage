@@ -751,6 +751,7 @@ Work (a read-only manager plans, you steer with an autonomy slider)
 Setup
   guild repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
   guild repo rename NAME TITLE  give a repo a display name (--clear removes it)
+  guild repo deploy NAME WORKFLOW   the GitHub Actions workflow that deploys it (--clear removes it)
   guild repo use NAME           set the current repo (checked against repo ls)
   guild repo use --none         clear it; "repo use" alone prints it
   guild worktrees ls|prune|rm PATH [--force]
@@ -785,7 +786,7 @@ Budgets are monthly spend (dollars) and monthly tokens. Unpriced usage stays una
 
 func isRepoVerb(v string) bool {
 	switch v {
-	case "ls", "add", "clone", "rename", "rm", "use":
+	case "ls", "add", "clone", "rename", "deploy", "rm", "use":
 		return true
 	}
 	return false

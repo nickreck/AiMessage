@@ -145,6 +145,15 @@ func AddLabels(dir string, number int, labels []string) error {
 	return err
 }
 
+// EditBody replaces the description of a pull request.
+func EditBody(dir string, number int, body string) error {
+	if number <= 0 {
+		return errNoPRNumber
+	}
+	_, err := gh(dir, "pr", "edit", strconv.Itoa(number), "--body", body)
+	return err
+}
+
 // MergeMethods picks the merge method the repository allows, preferring
 // squash, then merge, then rebase.
 func MergeMethods(dir string) (string, error) {
@@ -215,9 +224,11 @@ type Detail struct {
 	// UNSTABLE, HAS_HOOKS or UNKNOWN.
 	MergeState string
 	HeadSHA    string
-	CI         string
-	Checks     []Check
-	Comments   []Comment
+	// MergeSHA is the commit the merge made on the base branch; empty until it is merged.
+	MergeSHA string
+	CI       string
+	Checks   []Check
+	Comments []Comment
 	// Lifecycle and size; zero when GitHub did not say.
 	CreatedAt, MergedAt, ClosedAt time.Time
 	Additions, Deletions          int
@@ -340,21 +351,24 @@ func ViewDetail(dir string, number int) (Detail, error) {
 func ViewDetailRef(dir, ref string) (Detail, error) {
 	out, err := gh(dir, "pr", "view", ref, "--json",
 		"number,url,state,title,baseRefName,headRefName,isDraft,reviewDecision,statusCheckRollup,comments,reviews,"+
-			"createdAt,closedAt,mergedAt,additions,deletions,changedFiles,commits,author,labels,body,mergeStateStatus,headRefOid")
+			"createdAt,closedAt,mergedAt,additions,deletions,changedFiles,commits,author,labels,body,mergeStateStatus,headRefOid,mergeCommit")
 	if err != nil {
 		return Detail{}, err
 	}
 	var raw struct {
-		Number         int        `json:"number"`
-		URL            string     `json:"url"`
-		State          string     `json:"state"`
-		Title          string     `json:"title"`
-		Base           string     `json:"baseRefName"`
-		Head           string     `json:"headRefName"`
-		IsDraft        bool       `json:"isDraft"`
-		Body           string     `json:"body"`
-		MergeState     string     `json:"mergeStateStatus"`
-		HeadSHA        string     `json:"headRefOid"`
+		Number      int    `json:"number"`
+		URL         string `json:"url"`
+		State       string `json:"state"`
+		Title       string `json:"title"`
+		Base        string `json:"baseRefName"`
+		Head        string `json:"headRefName"`
+		IsDraft     bool   `json:"isDraft"`
+		Body        string `json:"body"`
+		MergeState  string `json:"mergeStateStatus"`
+		HeadSHA     string `json:"headRefOid"`
+		MergeCommit *struct {
+			OID string `json:"oid"`
+		} `json:"mergeCommit"`
 		ReviewDecision string     `json:"reviewDecision"`
 		CreatedAt      time.Time  `json:"createdAt"`
 		ClosedAt       time.Time  `json:"closedAt"`
@@ -396,6 +410,9 @@ func ViewDetailRef(dir, ref string) (Detail, error) {
 		CreatedAt:  raw.CreatedAt, MergedAt: raw.MergedAt, ClosedAt: raw.ClosedAt,
 		Additions: raw.Additions, Deletions: raw.Deletions, ChangedFiles: raw.ChangedFiles,
 		CommitCount: len(raw.Commits), Author: raw.Author.Login,
+	}
+	if raw.MergeCommit != nil {
+		d.MergeSHA = raw.MergeCommit.OID
 	}
 	for _, l := range raw.Labels {
 		d.Labels = append(d.Labels, l.Name)
@@ -650,4 +667,70 @@ func ActiveRuns(dir, sha string) (int, error) {
 		}
 	}
 	return n, nil
+}
+
+// Run is one GitHub Actions workflow run, as of its latest attempt (1 for a run never re-run).
+// Conclusion is success, failure, cancelled, timed_out and the like once it completed.
+type Run struct {
+	ID         int64
+	Attempt    int
+	HeadSHA    string
+	Conclusion string
+	URL        string
+	// CreatedAt is when the run started and UpdatedAt when it last changed: when it finished, for a
+	// completed run.
+	CreatedAt, UpdatedAt time.Time
+}
+
+// WorkflowRuns lists the completed runs of workflow (a file name like deploy.yml, or its name) on
+// branch, newest first.
+func WorkflowRuns(dir, workflow, branch string) ([]Run, error) {
+	out, err := gh(dir, "run", "list", "--workflow", workflow, "--branch", branch, "--status", "completed",
+		"--json", "databaseId,attempt,headSha,conclusion,createdAt,updatedAt,url", "--limit", "50")
+	if err != nil {
+		return nil, err
+	}
+	var raw []struct {
+		ID         int64     `json:"databaseId"`
+		Attempt    int       `json:"attempt"`
+		HeadSHA    string    `json:"headSha"`
+		Conclusion string    `json:"conclusion"`
+		CreatedAt  time.Time `json:"createdAt"`
+		UpdatedAt  time.Time `json:"updatedAt"`
+		URL        string    `json:"url"`
+	}
+	if err := json.Unmarshal([]byte(out), &raw); err != nil {
+		return nil, fmt.Errorf("gh run list: %w", err)
+	}
+	runs := make([]Run, len(raw))
+	for i, r := range raw {
+		runs[i] = Run{ID: r.ID, Attempt: r.Attempt, HeadSHA: r.HeadSHA, Conclusion: r.Conclusion, URL: r.URL, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+	}
+	sort.SliceStable(runs, func(i, j int) bool { return runs[i].CreatedAt.After(runs[j].CreatedAt) })
+	return runs, nil
+}
+
+// AttemptURL is the page of the run's latest attempt: the run's own page for its first attempt, so
+// each attempt has its own address.
+func (r Run) AttemptURL() string {
+	if r.Attempt <= 1 {
+		return r.URL
+	}
+	return fmt.Sprintf("%s/attempts/%d", r.URL, r.Attempt)
+}
+
+// Contains reports whether commit head contains commit base: head is base or comes after it.
+func Contains(dir, base, head string) (bool, error) {
+	out, err := gh(dir, "api", fmt.Sprintf("repos/{owner}/{repo}/compare/%s...%s", base, head), "--jq", ".status")
+	if err != nil {
+		return false, err
+	}
+	switch status := strings.TrimSpace(out); status {
+	case "identical", "ahead":
+		return true, nil
+	case "behind", "diverged":
+		return false, nil
+	default:
+		return false, fmt.Errorf("gh api compare: unknown status %q", status)
+	}
 }

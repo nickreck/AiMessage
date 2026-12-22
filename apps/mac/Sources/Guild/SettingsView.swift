@@ -13,8 +13,8 @@ struct SettingsView: View {
             RubricsPane().tabItem { Label("Rubrics", systemImage: "checklist") }
             SkillsPane().tabItem { Label("Skills", systemImage: "puzzlepiece.extension") }
             ToolsPane().tabItem { Label("Tools", systemImage: "wrench.and.screwdriver") }
-            RemoteAccessPane().tabItem { Label("Remote access", systemImage: "iphone.and.arrow.forward") }
             MemoryPane().tabItem { Label("Memory", systemImage: "brain") }
+            CloudSyncPane().tabItem { Label("Cloud sync", systemImage: "icloud") }
             AppearancePane().tabItem { Label("Appearance", systemImage: "paintpalette") }
             // A domain expert sees no key hints, so no Keys tab either; every key still works.
             if model.isEngineer {
@@ -576,6 +576,7 @@ private struct MemoryPane: View {
                     Text("Auto uses ONNX semantic embeddings when the runtime and model are available, otherwise hashing. Full-text search always carries exact terms.")
                 }
             }
+            MemoryRulesShareSection()
         }
         .formStyle(.grouped)
         .onAppear {

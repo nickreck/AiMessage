@@ -350,7 +350,7 @@ A piece fails (`failed`, with a `piece_failed` entry and an `owner_question` of 
 
 ### One pull request
 
-When every piece is merged the master verifies the **integrated** branch (`refresh_workspace` with no arguments checks out the integration tip into its scratch folder), then calls `complete_work(report)`. The daemon then pushes the integration branch and opens **one draft pull request** (title from the work, body from the plan: objective, the pieces with their builders and costs, the acceptance checklist and the report), records a `deliverable` ledger entry (`data.pr_url`, `data.url`, `data.number`), and closes the work. If the push or the pull request fails, an `owner_question` of kind `pr_failed` is raised, the branch and the work stay, and `POST /v1/work/{id}/pr/retry` tries again. `WorkDetail.deliverables` lists it.
+When every piece is merged the master verifies the **integrated** branch (`refresh_workspace` with no arguments checks out the integration tip into its scratch folder), then calls `complete_work(report)`. The daemon then pushes the integration branch and opens **one draft pull request** (title from the work, body from the plan: objective, the pieces with their builders and costs, the acceptance checklist and the report), records a `deliverable` ledger entry (`data.pr_url`, `data.url`, `data.number`), and the work waits with the pull request open (phases `pr_open` to `in_review`) rather than closing. Later changes to the pull request are [tweak rounds](work.md#tweak-rounds), which push to the same pull request. If the push or the pull request fails, an `owner_question` of kind `pr_failed` is raised, the branch and the work stay, and `POST /v1/work/{id}/pr/retry` tries again. `WorkDetail.deliverables` lists it.
 
 ### Recovery
 

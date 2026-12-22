@@ -1,0 +1,189 @@
+// Package wire is version 1 of the Guild cloud contract: the JSON the cloud service, the Mac
+// daemon and the iOS app send each other. Every route lives under /v1 and is authorized by
+// "Authorization: Bearer <GitHub user token>"; GET /healthz needs no sign-in.
+package wire
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// MaxBody is the largest JSON request body the service reads; a larger one gets 413.
+const MaxBody = 1 << 20
+
+// Error codes, sent as Error.Code.
+const (
+	// CodeGitHub: GitHub rejected the token, or there was none (401).
+	CodeGitHub = "github"
+	// CodeRepo: the caller lacks the repo access the route needs: pull to read, push to write or
+	// send commands (403).
+	CodeRepo = "repo"
+	// CodeGitHubUnreachable: GitHub could not be asked and no recent answer was at hand (503).
+	CodeGitHubUnreachable = "github_unreachable"
+	// CodeMachine: the machine is bound to another account, is not the caller's, or does not sync
+	// the repo (403 or 409).
+	CodeMachine = "machine"
+	// CodeNotOwner: another machine owns this record (409).
+	CodeNotOwner = "not_owner"
+	// CodeTooLarge: the request body is over MaxBody (413).
+	CodeTooLarge = "too_large"
+	// CodeBadRequest: the request is malformed (400).
+	CodeBadRequest = "bad_request"
+	// CodeNotFound: the record or command does not exist (404).
+	CodeNotFound = "not_found"
+	// CodeAnswered: the command already has its result (409).
+	CodeAnswered = "answered"
+	// CodeInternal: the service failed (500).
+	CodeInternal = "internal"
+)
+
+// Error is the body of every error response.
+type Error struct {
+	Error string `json:"error"`
+	Code  string `json:"code"`
+}
+
+// Me is GET /v1/me: the signed-in GitHub account.
+type Me struct {
+	Login string `json:"login"`
+	ID    int64  `json:"id"`
+}
+
+// MachineBind is the body of POST /v1/machines. It binds the machine to the caller's account;
+// binding it again updates its name and repos.
+type MachineBind struct {
+	MachineID string   `json:"machine_id"`
+	Name      string   `json:"name"`
+	Repos     []string `json:"repos"`
+}
+
+// Machine is one of the caller's machines, as GET /v1/machines lists them.
+type Machine struct {
+	MachineID  string    `json:"machine_id"`
+	Name       string    `json:"name"`
+	Repos      []string  `json:"repos"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+}
+
+// RecordPut is the body of PUT /v1/repos/{o}/{r}/records/{kind}/{id}.
+type RecordPut struct {
+	MachineID string `json:"machine_id"`
+	// Version orders writes of one record (unix nanoseconds); a write at or below the stored
+	// version changes nothing.
+	Version int64           `json:"version"`
+	Deleted bool            `json:"deleted"`
+	Body    json.RawMessage `json:"body"`
+}
+
+// Record is a stored record, as the service returns and streams it.
+type Record struct {
+	Kind      string `json:"kind"`
+	ID        string `json:"id"`
+	MachineID string `json:"machine_id"`
+	Login     string `json:"login"`
+	Version   int64  `json:"version"`
+	Deleted   bool   `json:"deleted"`
+	// Seq is the repo's sequence number of the write, and the feed's event id.
+	Seq       int64           `json:"seq"`
+	UpdatedAt time.Time       `json:"updated_at"`
+	Body      json.RawMessage `json:"body"`
+}
+
+// RecordPage is GET /v1/repos/{o}/{r}/records: the records written after the asked seq, in seq
+// order. Next is the seq to ask after for the next page (the asked one when the page is empty);
+// a page shorter than the limit is the last.
+type RecordPage struct {
+	Records []Record `json:"records"`
+	Next    int64    `json:"next"`
+}
+
+// Feed event names. A record event carries a Record and its seq as the event id, a command
+// event a Command for the reading machine to run, and a command_result event a Command that has
+// its result.
+const (
+	EventRecord        = "record"
+	EventCommand       = "command"
+	EventCommandResult = "command_result"
+)
+
+// CommandPost is the body of POST /v1/repos/{o}/{r}/commands. ID is the target record's id, or
+// the machine id for KindMachine. The same IdemKey from the same account in the same repo
+// returns the command already sent.
+type CommandPost struct {
+	Kind    string          `json:"kind"`
+	ID      string          `json:"id"`
+	Action  string          `json:"action"`
+	Args    json.RawMessage `json:"args"`
+	IdemKey string          `json:"idem_key"`
+}
+
+// Command states. A command is pending until the owning machine posts its result.
+const (
+	StatusPending  = "pending"
+	StatusDone     = "done"
+	StatusRejected = "rejected"
+	StatusFailed   = "failed"
+)
+
+// Command is a command and, once the owning machine has answered, its result.
+type Command struct {
+	ID        string          `json:"id"`
+	Kind      string          `json:"kind"`
+	TargetID  string          `json:"target_id"`
+	Action    string          `json:"action"`
+	Args      json.RawMessage `json:"args"`
+	Login     string          `json:"login"`
+	Status    string          `json:"status"`
+	Message   string          `json:"message"`
+	WorkID    string          `json:"work_id,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt time.Time       `json:"updated_at"`
+}
+
+// CommandResult is the body of POST /v1/repos/{o}/{r}/commands/{cid}/result. Status is done,
+// rejected (the item refused, say a question already answered) or failed; WorkID names the work
+// item a work.create made.
+type CommandResult struct {
+	Status  string `json:"status"`
+	Message string `json:"message"`
+	WorkID  string `json:"work_id,omitempty"`
+}
+
+// EventPresence is the feed event that carries the repo's Presence. It has no id and is not
+// replayed: a feed sends the current snapshot when it starts and again whenever it changes.
+const EventPresence = "presence"
+
+// MaxPresenceItems is the most items one machine may say it is looking at in one repo.
+const MaxPresenceItems = 16
+
+// PresencePut is the body of PUT /v1/repos/{o}/{r}/presence: everything the machine shows of
+// the repo now. It replaces what the machine said before; an empty Items means nothing.
+type PresencePut struct {
+	MachineID string         `json:"machine_id"`
+	Items     []PresenceItem `json:"items"`
+}
+
+// PresenceItem is one work item or session on screen. Active means its viewer is typing or
+// sending in it, not only watching.
+type PresenceItem struct {
+	Kind   string `json:"kind"`
+	ID     string `json:"id"`
+	Active bool   `json:"active"`
+}
+
+// Presence is who is looking at what in a repo: the presence feed event and the answer to a
+// presence PUT. Viewers are sorted by kind, id, login and machine.
+type Presence struct {
+	Viewers []Viewer `json:"viewers"`
+}
+
+// Viewer is one account's machine looking at one item. Since is when that machine started
+// looking at it, kept across heartbeats while the item stays on its screen.
+type Viewer struct {
+	Login     string    `json:"login"`
+	MachineID string    `json:"machine_id"`
+	Kind      string    `json:"kind"`
+	ID        string    `json:"id"`
+	Active    bool      `json:"active"`
+	Since     time.Time `json:"since"`
+}

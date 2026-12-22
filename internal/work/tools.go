@@ -108,7 +108,7 @@ func ManagerToolsWith(r factory.Rubrics, skills []SkillInfo) []ToolSpec {
 		},
 		{
 			Name:        "update_plan",
-			Description: "Write the plan: the whole plan as free-form text for another AI agent, not a diff. Every call is a new version; the same text as the latest version is not. Before handoff a revision is simply the new current plan. After handoff, a revision whose class the policy makes the owner approve is only proposed until they do.",
+			Description: "Write the plan: the whole plan as free-form text for another AI agent, not a diff. Every call is a new version; the same text as the latest version is not. Before handoff a revision is simply the new current plan. After handoff, a revision whose class the policy makes the owner approve is only proposed until they do. While the pull request is open a revision is the current plan but changes nothing until submit_plan starts a tweak round.",
 			InputSchema: object(props{
 				"body":         tStr("The whole plan."),
 				"change_note":  tStr("What changed since the previous version and why, in a sentence or two."),
@@ -122,7 +122,7 @@ func ManagerToolsWith(r factory.Rubrics, skills []SkillInfo) []ToolSpec {
 		},
 		{
 			Name:        "submit_plan",
-			Description: "Declare the current plan execution-ready. Depending on the autonomy policy it is handed off at once or waits for the owner's approval (their decision arrives as a message). Idempotent.",
+			Description: "Declare the current plan execution-ready. Depending on the autonomy policy it is handed off at once or waits for the owner's approval (their decision arrives as a message). While the pull request is open it starts a tweak round: builders make the graph's new pieces on the pull request's branch. Idempotent.",
 			InputSchema: object(props{}),
 		},
 	}
@@ -178,7 +178,7 @@ func SupervisionToolsFor(r factory.Rubrics) []ToolSpec {
 		},
 		{
 			Name:        "complete_work",
-			Description: "Declare the work done after you verified it against the plan's acceptance criteria. Your report goes to the owner and into ONE draft pull request the daemon opens for the whole request; the builders are closed. You stay open until the pull request is merged or closed: you are told about its CI, Mend runs, comments and merge, and you answer the owner. When the work was built by two or more pieces it is refused until the whole integrated change has been reviewed; if that review asked for changes you must give waive.",
+			Description: "Declare the work done after you verified it against the plan's acceptance criteria. Your report goes to the owner and into ONE draft pull request the daemon opens for the whole request (after a tweak round: the branch is pushed to that same pull request and its description rewritten from your report); the builders are closed. You stay open until the pull request is merged or closed: you are told about its CI, Mend runs, comments and merge, and you answer the owner. When the work was built by two or more pieces it is refused until the whole integrated change has been reviewed; if that review asked for changes you must give waive.",
 			InputSchema: object(props{"report": tStr("What was done, how you verified it, what the owner should know or decide next."), "waive": tStr("Required when the review of the whole change asked for changes: why you complete the work anyway."), "unverified_note": tStr("Required when the review of the whole change lists required items the reviewer could not check: how you covered them."), "type": tEnum("What this request turned out to be, judged from what was actually delivered, not from how it was asked: feature (new capability people can use), fix (something broken now works), improvement (existing behaviour made better, faster or clearer), maintenance (refactoring, tests, docs, dependencies, infrastructure with no change in behaviour), investigation (the deliverable is findings, not a change).", store.WorkTypeKeys...), "type_reason": tStr("Optional: one line on why you chose that type."), "labels": strList("Optional: the labels for the pull request, chosen by the repository's own rules (CLAUDE.md, CONTRIBUTING, its workflows). Leave it out when the repository has no such rules.")}, "report", "type"),
 		},
 	}

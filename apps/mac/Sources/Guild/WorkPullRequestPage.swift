@@ -73,11 +73,12 @@ struct WorkPullRequestPage: View {
 
     @ViewBuilder
     private func actions(_ pr: PullRequestPage) -> some View {
-        if pr.canMarkReady || pr.canMerge || pr.merge != nil {
+        if pr.canMarkReady || pr.canMerge || pr.merge != nil || pr.tweakBlockedText != nil {
             WorkSection(title: "Next step") {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     if pr.canMarkReady { readyRow(pr) }
                     if pr.canMerge { mergeRow(pr) }
+                    if let reason = pr.tweakBlockedText { blockedMergeRow(reason) }
                     if let merge = pr.merge { waitingRow(merge) }
                 }
                 .padding(AppSpacing.xl)
@@ -101,6 +102,16 @@ struct WorkPullRequestPage: View {
         .confirmationDialog(pr.readyWarning ?? "", isPresented: $confirmReady, titleVisibility: .visible) {
             Button("Mark ready anyway") { run { await model.markPullRequestReady(controller.workID) } }
             Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func blockedMergeRow(_ reason: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.lg) {
+            Text(reason).font(AppFont.body).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            Button("Merge", action: {})
+                .disabled(true)
+                .help(reason)
         }
     }
 

@@ -244,6 +244,32 @@ func findOpenPR(dir, branch string) (work.PR, bool) {
 	return work.PR{URL: pr.URL, Number: pr.Number, Title: pr.Title, State: state}, true
 }
 
+// SyncIntegration fast-forwards the integration branch to origin's copy before a tweak round.
+func (a workAgents) SyncIntegration(w store.Work) (string, error) {
+	_, dir, err := a.srv.integrationDir(w)
+	if err != nil {
+		return "", err
+	}
+	return integrate.Sync(dir, w.IntegrationBranch)
+}
+
+// UpdatePR pushes a tweak round to the work item's open pull request, never forced, then rewrites
+// its body (naming the GitHub issues of the work item's to-dos, as OpenPR does) and adds the labels.
+// A label failure is logged: the push and the body are what matter.
+func (a workAgents) UpdatePR(w store.Work, req work.PRUpdate) error {
+	if err := gitx.Push(req.Dir, req.Branch); err != nil {
+		return fmt.Errorf("pushing %s: %w", req.Branch, err)
+	}
+	body := withIssueRefs(req.Body, a.srv.linkedIssues(func(td store.Todo) bool { return td.WorkID == w.ID }))
+	if err := github.EditBody(req.Dir, req.Number, body); err != nil {
+		return fmt.Errorf("rewriting the description of pull request #%d: %w", req.Number, err)
+	}
+	if err := github.AddLabels(req.Dir, req.Number, req.Labels); err != nil {
+		slog.Warn("work: the labels of a tweak round could not be added; the pull request is up to date otherwise", "work", w.ID, "number", req.Number, "err", err)
+	}
+	return nil
+}
+
 func (a workAgents) RemoveIntegration(w store.Work) error {
 	repo, err := a.srv.workRepoPath(w)
 	if err != nil {
@@ -440,7 +466,8 @@ func (s *Server) workRepoName(w store.Work) string {
 func (s *Server) workSkills(w store.Work) []work.SkillInfo {
 	repo := s.workRepoName(w)
 	var out []work.SkillInfo
-	for _, sk := range configOf(s.store).Skills {
+	cfg, _ := s.skillsFor(repo)
+	for _, sk := range cfg.Skills {
 		if sk.AllowedIn(repo) {
 			out = append(out, work.SkillInfo{ID: sk.ID, Name: sk.Name, Description: sk.Description, ReadOnly: sk.ReadOnly, Risk: append([]string{}, sk.Risk...)})
 		}

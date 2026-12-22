@@ -146,6 +146,7 @@ private struct JobCard: View {
                 HStack {
                     NavMark(entry: entry, size: 34)
                     Spacer(minLength: 0)
+                    PresenceFaces(viewers: model.viewers.viewers(of: entry, teammate: model.teammate), size: 18)
                     if entry.needsAttention { NeedsYouDot() }
                 }
                 Text(entry.title).font(AppFont.system(size: 14, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
@@ -189,6 +190,7 @@ private struct JobRow: View {
         Button { model.openItem(entry.id) } label: {
             HStack(spacing: AppSpacing.xl) {
                 NavMark(entry: entry, size: 28)
+                PresenceFaces(viewers: model.viewers.viewers(of: entry, teammate: model.teammate), size: 18)
                 Text(entry.title).font(AppFont.system(size: 13, weight: .semibold)).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(entry.subtitle).font(AppFont.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)

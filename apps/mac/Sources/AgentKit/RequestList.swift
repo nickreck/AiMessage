@@ -130,6 +130,7 @@ public enum RequestList {
         case .verifying: return RingMark(symbol: builder, ring: .dashed(.accent))
         case .done: return RingMark(symbol: pull, ring: .dashed(.muted))
         case .prOpen: return RingMark(symbol: pull, ring: .dashed(.accent))
+        case .tweaking: return RingMark(symbol: pull, ring: .progress)
         case .draftReady: return RingMark(symbol: pull, ring: .full(.accent))
         case .inReview: return RingMark(symbol: pull, ring: .full(.good))
         case .merged: return RingMark(symbol: pull, ring: .full(.muted), dimmed: true)
@@ -149,7 +150,7 @@ public enum RequestList {
     public static func fraction(phase: String, pieces: PieceProgress?, closed: Bool = false) -> Double? {
         if WorkPhase.isLegacyDelivery(phase, closed: closed) { return 1 }
         switch WorkPhase(rawValue: phase) {
-        case .done, .prOpen, .draftReady, .inReview, .merged: return 1
+        case .done, .prOpen, .tweaking, .draftReady, .inReview, .merged: return 1
         case .notMerged, .cancelled, nil: return nil
         default: break
         }

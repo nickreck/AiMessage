@@ -160,12 +160,21 @@ func (s *Service) PROpened(workID string) error {
 	if ds := s.Deliverables(workID); len(ds) > 0 {
 		d = ds[0]
 	}
-	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager, Title: fmt.Sprintf("Draft pull request #%d is open", d.Number),
-		Body: fmt.Sprintf("The draft pull request #%d is open: %s. %s", d.Number, d.URL, afterDoneText),
-		Data: map[string]any{"number": d.Number, "url": d.URL}, IdemKey: "propened:" + workID}); err != nil {
+	title, body, idem, note := fmt.Sprintf("Draft pull request #%d is open", d.Number), fmt.Sprintf("The draft pull request #%d is open: %s. %s", d.Number, d.URL, afterDoneText),
+		"propened:"+workID, fmt.Sprintf("draft pull request #%d opened", d.Number)
+	round, err := s.tweakRounds(workID)
+	if err != nil {
 		return err
 	}
-	if err := s.setPhase(&w, PhasePROpen, fmt.Sprintf("draft pull request #%d opened", d.Number)); err != nil {
+	if round > 0 {
+		title, body = fmt.Sprintf("Tweak round %d is on pull request #%d", round, d.Number), fmt.Sprintf("The tweak was pushed to pull request #%d: %s. %s", d.Number, d.URL, afterDoneText)
+		idem, note = fmt.Sprintf("propened:%s:round:%d", workID, round), fmt.Sprintf("tweak round %d pushed to pull request #%d", round, d.Number)
+	}
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager, Title: title, Body: body,
+		Data: map[string]any{"number": d.Number, "url": d.URL}, IdemKey: idem}); err != nil {
+		return err
+	}
+	if err := s.setPhase(&w, PhasePROpen, note); err != nil {
 		return err
 	}
 	s.changed(workID)
@@ -173,29 +182,32 @@ func (s *Service) PROpened(workID string) error {
 }
 
 // ObservePR takes one snapshot of the work item's pull request. It acts only while the pull request
-// is open (pr_open, draft_ready, in_review): it records new head commits, CI results and comments,
-// moves the phase (in_review when not a draft; draft_ready when CI is green or there are no checks
-// NoChecksGrace after the last push; pr_open otherwise), decides about a waiting merge, and closes the
-// work item when the pull request was merged (merged) or closed (not_merged). The same snapshot twice
-// changes nothing the second time.
+// is open (pr_open, draft_ready, in_review, tweaking): it records new head commits, CI results and
+// comments, moves the phase (in_review when not a draft; draft_ready when CI is green or there are no
+// checks NoChecksGrace after the last push; pr_open otherwise), decides about a waiting merge, and
+// closes the work item when the pull request was merged (merged) or closed (not_merged). During a
+// tweak round the phase stays and nothing is merged or mended (only noteSnapshot). The same snapshot
+// twice changes nothing the second time.
 func (s *Service) ObservePR(workID string, snap PRSnapshot) (PRObservation, error) {
 	defer s.lock(workID)()
 	w, err := s.open(workID)
 	if err != nil {
 		return PRObservation{}, err
 	}
-	if !PRPhase(w.Phase) {
+	if !PRWatched(w.Phase) {
 		return PRObservation{}, nil // done: the orchestrator is still opening it; before done there is none
 	}
 	before := s.lastEntryID(workID)
 	var obs PRObservation
-	switch strings.ToUpper(snap.State) {
-	case PRStateMerged:
+	switch state := strings.ToUpper(snap.State); {
+	case state == PRStateMerged:
 		err = s.endPR(&w, snap, PhaseMerged)
 		obs.Ended = err == nil
-	case PRStateClosed:
+	case state == PRStateClosed:
 		err = s.endPR(&w, snap, PhaseNotMerged)
 		obs.Ended = err == nil
+	case w.Phase == PhaseTweaking:
+		err = s.noteSnapshot(w, snap)
 	default:
 		obs, err = s.observeOpenPR(&w, snap)
 	}
@@ -220,16 +232,10 @@ func (s *Service) lastEntryID(workID string) int64 {
 // observeOpenPR is ObservePR for an open pull request.
 func (s *Service) observeOpenPR(w *store.Work, snap PRSnapshot) (PRObservation, error) {
 	var obs PRObservation
-	if err := s.notePush(*w, snap); err != nil {
-		return obs, err
-	}
-	if err := s.noteCI(*w, snap); err != nil {
+	if err := s.noteSnapshot(*w, snap); err != nil {
 		return obs, err
 	}
 	obs.AutoMend = s.autoMendDue(w.ID, snap)
-	if err := s.noteComments(*w, snap); err != nil {
-		return obs, err
-	}
 	to := s.prPhaseFor(*w, snap)
 	if err := s.setPhase(w, to, prPhaseNote(to)); err != nil {
 		return obs, err
@@ -301,6 +307,18 @@ func (s *Service) lastPush(workID string) time.Time {
 	return at
 }
 
+// noteSnapshot records what is new in the snapshot (the head commit, CI's result, comments), each of
+// which reaches the master.
+func (s *Service) noteSnapshot(w store.Work, snap PRSnapshot) error {
+	if err := s.notePush(w, snap); err != nil {
+		return err
+	}
+	if err := s.noteCI(w, snap); err != nil {
+		return err
+	}
+	return s.noteComments(w, snap)
+}
+
 // notePush records a head commit not seen before.
 func (s *Service) notePush(w store.Work, snap PRSnapshot) error {
 	if snap.HeadSHA == "" {
@@ -344,6 +362,9 @@ func (s *Service) noteCI(w store.Work, snap PRSnapshot) error {
 		return err
 	}
 	_, capped, next := s.mendCheck(w.ID, snap.HeadSHA)
+	if w.Phase == PhaseTweaking {
+		capped, next = false, "A tweak round is building on the pull request, so no Mend run starts; the round's push runs CI again."
+	}
 	checks := "the checks"
 	if len(snap.FailingChecks) > 0 {
 		checks = strings.Join(snap.FailingChecks, ", ")

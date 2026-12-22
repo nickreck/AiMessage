@@ -231,7 +231,7 @@ func TestShippedRubricsAPI(t *testing.T) {
 	if on.Enabled || !find("code-review", "gofmt.py").Disabled {
 		t.Fatal("it was not switched off")
 	}
-	snap := rubricsFor(configOf(h.srv.store))
+	snap := rubricsFor(configOf(h.srv.store), nil)
 	for _, c := range snap.ReviewScripts {
 		if c.Name == "gofmt" {
 			t.Fatal("a work item recorded a rubric that is off")

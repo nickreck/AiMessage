@@ -11,13 +11,14 @@ import (
 var bugMeasures = []Measure{
 	{"bugs", "Bugs found", "count", false},
 	{"fixed", "Fixed", "count", false},
-	{"open", "Still open or being fixed", "count", false},
+	{"open", "Still open, being fixed or waiting for a deploy", "count", false},
 	{"wont_fix", "Won't fix", "count", false},
 	{"duplicate", "Duplicates", "count", false},
 	{"reopens", "Times reopened", "count", false},
 	{"triage_failed", "Not triaged (triage failed)", "count", false},
 	{"fix_cost", "Fix spend", "usd", false},
 	{"found_to_fixed_sec", "Found to fixed (total)", "sec", false},
+	{"deploy_wait_sec", "Fix merged to deployed (total)", "sec", false},
 	{"fix_rate", "Fix rate", "pct", true},
 	{"avg_found_to_fixed_sec", "Average time from found to fixed", "sec", true},
 	{"fix_cost_per_bug", "Fix spend per bug", "usd", true},
@@ -58,18 +59,21 @@ func bugRows(st *store.Store, cfg config.Config, q Query) ([]frow, []string, err
 			r.d["commission"] = bf.feature.w.Title
 		}
 		r.add("bugs", 1)
-		switch b.Status {
-		case store.BugFixed:
+		switch {
+		case b.Status == store.BugFixed:
 			r.add("fixed", 1)
 			if b.FixedAt != nil {
 				r.add("found_to_fixed_sec", b.FixedAt.Sub(b.FoundAt).Seconds())
 			}
-		case store.BugOpen, store.BugFixing:
+		case stillToFix(b.Status):
 			r.add("open", 1)
-		case store.BugWontFix:
+		case b.Status == store.BugWontFix:
 			r.add("wont_fix", 1)
-		case store.BugDuplicate:
+		case b.Status == store.BugDuplicate:
 			r.add("duplicate", 1)
+		}
+		if wait, ok := deployWait(b); ok {
+			r.add("deploy_wait_sec", wait.Seconds())
 		}
 		r.add("reopens", float64(b.ReopenCount))
 		if b.TriageFailed {

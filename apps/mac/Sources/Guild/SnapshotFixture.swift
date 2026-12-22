@@ -259,11 +259,12 @@ enum SnapshotFixture {
     }
 
     /// The pull request of the request: a draft whose checks fail, with a labelled description, comments and two Mend runs.
-    /// Which state of the pull request "fixture:request:pr:<variant>" draws: green, review, merge or stale.
+    /// Which state of the pull request "fixture:request:pr:<variant>" draws: green, review, merge, tweak or stale.
     static var pullRequestVariant = ""
 
     /// The pull request in one of its states: the default (draft, failing checks), "green" (draft ready), "review" (in review,
-    /// Merge offered), "merge" (a merge waiting for GitHub) and "stale" (the last refresh failed).
+    /// Merge offered), "merge" (a merge waiting for GitHub), "tweak" (a tweak round builds on the branch: Mend and Merge wait)
+    /// and "stale" (the last refresh failed).
     static func pullRequest(variant: String) -> JSON {
         var pr = basePullRequest
         let waiting: JSON = ["entry_id": 9, "at": "2026-12-18T11:30:00Z", "state": "BLOCKED", "reason": "A required check has not passed yet."]
@@ -278,6 +279,8 @@ enum SnapshotFixture {
             pr.overlay(["phase": "in_review", "draft": false, "ci": "passing", "checks": green, "merge_state": "CLEAN", "mend_runs": [finished]])
         case "merge":
             pr.overlay(["phase": "in_review", "draft": false, "ci": "pending", "merge_state": "BLOCKED", "merge": waiting, "mend_runs": [finished]])
+        case "tweak":
+            pr.overlay(["phase": "tweaking", "ci": "pending", "checks": green, "mend_runs": [finished]])
         case "stale":
             pr.overlay(["error": "gh: HTTP 502"])
         default: break

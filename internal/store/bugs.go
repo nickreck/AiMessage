@@ -11,17 +11,19 @@ import (
 )
 
 // Bug statuses. A bug is open until a fix starts (fixing); it ends fixed (the fix's pull request
-// was merged), wont_fix or duplicate, and any end can be reopened.
+// was merged), wont_fix or duplicate, and any end can be reopened. A deployment bug whose fix merged
+// waits for a successful deployment (awaiting_deploy) before it is fixed.
 const (
-	BugOpen      = "open"
-	BugFixing    = "fixing"
-	BugFixed     = "fixed"
-	BugWontFix   = "wont_fix"
-	BugDuplicate = "duplicate"
+	BugOpen           = "open"
+	BugFixing         = "fixing"
+	BugAwaitingDeploy = "awaiting_deploy"
+	BugFixed          = "fixed"
+	BugWontFix        = "wont_fix"
+	BugDuplicate      = "duplicate"
 )
 
 // BugStatuses are the statuses in the order a bug moves through them.
-var BugStatuses = []string{BugOpen, BugFixing, BugFixed, BugWontFix, BugDuplicate}
+var BugStatuses = []string{BugOpen, BugFixing, BugAwaitingDeploy, BugFixed, BugWontFix, BugDuplicate}
 
 // Bug severities, mildest first.
 const (
@@ -34,10 +36,47 @@ const (
 // Severities are the severities, mildest first.
 var Severities = []string{SeverityLow, SeverityMedium, SeverityHigh, SeverityCritical}
 
-// Who set a bug's severity.
+// Bug categories: what kind of problem a bug is.
 const (
-	SeverityByTriage = "haiku"
-	SeverityByOwner  = "owner"
+	// CategoryUserFacing is wrong in what people using the product see or do.
+	CategoryUserFacing = "user_facing"
+	// CategoryDeployment is in the build, CI, release, infrastructure, configuration or rollout of a
+	// running service.
+	CategoryDeployment = "deployment"
+	// CategoryData is stored data that is wrong, lost or corrupted.
+	CategoryData = "data"
+	// CategorySecurity is a hole, a leak or a lost limit.
+	CategorySecurity = "security"
+	// CategoryPerformance is too slow or too heavy.
+	CategoryPerformance = "performance"
+	// CategoryDeveloper is in the tests, tooling, docs or development setup.
+	CategoryDeveloper = "developer"
+)
+
+// Categories are the bug categories.
+var Categories = []string{CategoryUserFacing, CategoryDeployment, CategoryData, CategorySecurity, CategoryPerformance, CategoryDeveloper}
+
+// Bug impacts: how far a bug reaches, narrowest first. Impact is apart from severity: a critical bug
+// can hit one person.
+const (
+	// ImpactOne hits one person or one workflow.
+	ImpactOne = "one"
+	// ImpactSome hits some people or workflows.
+	ImpactSome = "some"
+	// ImpactEveryone hits everyone using the product.
+	ImpactEveryone = "everyone"
+)
+
+// Impacts are the bug impacts, narrowest first.
+var Impacts = []string{ImpactOne, ImpactSome, ImpactEveryone}
+
+// MaxBugArea caps a bug's area (where in the product it is), in runes.
+const MaxBugArea = 60
+
+// Who set a bug's severity, category, impact or area.
+const (
+	SetByTriage = "haiku"
+	SetByOwner  = "owner"
 )
 
 // Where a bug came from.
@@ -57,12 +96,24 @@ const (
 	BugEventFiled           = "filed"
 	BugEventTriaged         = "triaged"
 	BugEventSeverityChanged = "severity_changed"
+	BugEventCategoryChanged = "category_changed"
+	BugEventImpactChanged   = "impact_changed"
+	BugEventAreaChanged     = "area_changed"
 	BugEventFixStarted      = "fix_started"
 	BugEventFixAbandoned    = "fix_abandoned"
 	BugEventFixed           = "fixed"
-	BugEventReopened        = "reopened"
-	BugEventWontFix         = "wont_fix"
-	BugEventDuplicate       = "duplicate"
+	// BugEventMergedAwaitingDeploy is a deployment bug's fix merged (data pr_number, pr_url and sha,
+	// the merge commit): the bug waits for a deploy.
+	BugEventMergedAwaitingDeploy = "merged_awaiting_deploy"
+	// BugEventDeployFailed is a deploy run containing the fix that failed (data run_id, attempt,
+	// run_url, sha and conclusion), once per attempt; the bug keeps waiting.
+	BugEventDeployFailed = "deploy_failed"
+	// BugEventDeployed is the fix deployed (data run_id, attempt, run_url and sha, or by owner): the
+	// bug is fixed.
+	BugEventDeployed  = "deployed"
+	BugEventReopened  = "reopened"
+	BugEventWontFix   = "wont_fix"
+	BugEventDuplicate = "duplicate"
 	// BugEventLinked records what the cheap model linked a bug filed on its own to: data work_id or
 	// session_id, or none; model and reason; failed and error when it could not tell.
 	BugEventLinked = "linked"
@@ -115,6 +166,19 @@ type Bug struct {
 	Severity          string `json:"severity,omitempty"`
 	SeveritySource    string `json:"severity_source,omitempty"`
 	SuggestedSeverity string `json:"suggested_severity,omitempty"`
+	// Category is what kind of bug it is (user_facing, deployment, data, security, performance or
+	// developer), Impact how far it reaches (one, some or everyone) and Area where in the product it is
+	// (short free text, at most MaxBugArea runes). Each is empty until triage or the owner sets it; its
+	// source says who set it (haiku or owner) and its suggestion is triage's.
+	Category          string `json:"category,omitempty"`
+	CategorySource    string `json:"category_source,omitempty"`
+	SuggestedCategory string `json:"suggested_category,omitempty"`
+	Impact            string `json:"impact,omitempty"`
+	ImpactSource      string `json:"impact_source,omitempty"`
+	SuggestedImpact   string `json:"suggested_impact,omitempty"`
+	Area              string `json:"area,omitempty"`
+	AreaSource        string `json:"area_source,omitempty"`
+	SuggestedArea     string `json:"suggested_area,omitempty"`
 	// Source is owner or github_issue; IssueNumber and IssueURL name the issue (0 and empty otherwise).
 	Source      string    `json:"source"`
 	IssueNumber int       `json:"issue_number,omitempty"`
@@ -153,10 +217,20 @@ type Bug struct {
 	FixedAt  *time.Time `json:"fixed_at,omitempty"`
 	ClosedAt *time.Time `json:"closed_at,omitempty"`
 	// The pull request that fixed it.
-	FixPRNumber int       `json:"fix_pr_number,omitempty"`
-	FixPRURL    string    `json:"fix_pr_url,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	FixPRNumber int    `json:"fix_pr_number,omitempty"`
+	FixPRURL    string `json:"fix_pr_url,omitempty"`
+	// A deployment bug's wait for its fix to deploy: DeploySHA is the fix's merge commit (empty when
+	// GitHub did not say, so only the owner can mark it deployed), DeployWaitingAt when the fix merged
+	// and DeployedAt when it deployed. DeployRunURL is the page of the last deploy run attempt seen
+	// that contained the fix: the one that deployed it, or the last that failed. DeployFailures counts
+	// the failed attempts. A reopen clears them all.
+	DeploySHA       string     `json:"deploy_sha,omitempty"`
+	DeployWaitingAt *time.Time `json:"deploy_waiting_at,omitempty"`
+	DeployedAt      *time.Time `json:"deployed_at,omitempty"`
+	DeployRunURL    string     `json:"deploy_run_url,omitempty"`
+	DeployFailures  int        `json:"deploy_failures,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 // BugEvent is one change of a bug: its kind, the status before and after, and what changed.
@@ -176,6 +250,7 @@ type BugQuery struct {
 	SessionID    string
 	Repo         string
 	Status       string
+	Category     string
 	FixSessionID string
 	FixWorkID    string
 }
@@ -186,12 +261,20 @@ func ValidBugStatus(s string) bool { return slices.Contains(BugStatuses, s) }
 // ValidSeverity reports whether s is a severity.
 func ValidSeverity(s string) bool { return slices.Contains(Severities, s) }
 
+// ValidCategory reports whether s is a bug category.
+func ValidCategory(s string) bool { return slices.Contains(Categories, s) }
+
+// ValidImpact reports whether s is a bug impact.
+func ValidImpact(s string) bool { return slices.Contains(Impacts, s) }
+
 // bugColumns are the bugs table's columns, id first; bugArgs gives their values in this order.
 var bugColumns = []string{"id", "work_id", "repo", "title", "description", "severity", "severity_source", "suggested_severity", "source",
 	"issue_number", "issue_url", "found_at", "feature_merged_at", "feature_pr_number", "feature_pr_url", "feature_changed_lines",
 	"feature_cost_micros", "triage_kind", "triage_reason", "triage_model", "triage_failed", "fix_kind", "fix_session_id",
 	"fix_work_id", "status", "duplicate_of", "reopen_count", "fixing_at", "fixed_at", "closed_at", "fix_pr_number", "fix_pr_url",
-	"created_at", "updated_at", "session_id", "link_state", "link_reason", "link_model"}
+	"created_at", "updated_at", "session_id", "link_state", "link_reason", "link_model",
+	"category", "category_source", "suggested_category", "impact", "impact_source", "suggested_impact", "area", "area_source", "suggested_area",
+	"deploy_sha", "deploy_waiting_at", "deployed_at", "deploy_run_url", "deploy_failures"}
 
 var (
 	bugCols   = strings.Join(bugColumns, ", ")
@@ -204,12 +287,14 @@ func scanBug(sc rowScanner) (Bug, error) {
 	var b Bug
 	var found, created, updated int64
 	var triageFailed int
-	var mergedAt, lines, cost, fixingAt, fixedAt, closedAt sql.NullInt64
+	var mergedAt, lines, cost, fixingAt, fixedAt, closedAt, deployWaitingAt, deployedAt sql.NullInt64
 	if err := sc.Scan(&b.ID, &b.WorkID, &b.Repo, &b.Title, &b.Description, &b.Severity, &b.SeveritySource, &b.SuggestedSeverity, &b.Source,
 		&b.IssueNumber, &b.IssueURL, &found, &mergedAt, &b.FeaturePRNumber, &b.FeaturePRURL, &lines,
 		&cost, &b.TriageKind, &b.TriageReason, &b.TriageModel, &triageFailed, &b.FixKind, &b.FixSessionID,
 		&b.FixWorkID, &b.Status, &b.DuplicateOf, &b.ReopenCount, &fixingAt, &fixedAt, &closedAt, &b.FixPRNumber, &b.FixPRURL,
-		&created, &updated, &b.SessionID, &b.LinkState, &b.LinkReason, &b.LinkModel); err != nil {
+		&created, &updated, &b.SessionID, &b.LinkState, &b.LinkReason, &b.LinkModel,
+		&b.Category, &b.CategorySource, &b.SuggestedCategory, &b.Impact, &b.ImpactSource, &b.SuggestedImpact, &b.Area, &b.AreaSource, &b.SuggestedArea,
+		&b.DeploySHA, &deployWaitingAt, &deployedAt, &b.DeployRunURL, &b.DeployFailures); err != nil {
 		return Bug{}, err
 	}
 	b.FoundAt, b.CreatedAt, b.UpdatedAt = time.UnixMilli(found), time.UnixMilli(created), time.UnixMilli(updated)
@@ -223,6 +308,7 @@ func scanBug(sc rowScanner) (Bug, error) {
 		b.TriageState = TriageStateDone
 	}
 	b.FeatureMergedAt, b.FixingAt, b.FixedAt, b.ClosedAt = msTime(mergedAt), msTime(fixingAt), msTime(fixedAt), msTime(closedAt)
+	b.DeployWaitingAt, b.DeployedAt = msTime(deployWaitingAt), msTime(deployedAt)
 	b.FeatureCostMicros = ptrNull(cost)
 	if lines.Valid {
 		n := int(lines.Int64)
@@ -245,7 +331,9 @@ func bugArgs(b Bug) []any {
 		b.IssueNumber, b.IssueURL, b.FoundAt.UnixMilli(), nullMS(b.FeatureMergedAt), b.FeaturePRNumber, b.FeaturePRURL, lines,
 		cost, b.TriageKind, b.TriageReason, b.TriageModel, b2i(b.TriageFailed), b.FixKind, b.FixSessionID,
 		b.FixWorkID, b.Status, b.DuplicateOf, b.ReopenCount, nullMS(b.FixingAt), nullMS(b.FixedAt), nullMS(b.ClosedAt), b.FixPRNumber, b.FixPRURL,
-		b.CreatedAt.UnixMilli(), b.UpdatedAt.UnixMilli(), b.SessionID, b.LinkState, b.LinkReason, b.LinkModel}
+		b.CreatedAt.UnixMilli(), b.UpdatedAt.UnixMilli(), b.SessionID, b.LinkState, b.LinkReason, b.LinkModel,
+		b.Category, b.CategorySource, b.SuggestedCategory, b.Impact, b.ImpactSource, b.SuggestedImpact, b.Area, b.AreaSource, b.SuggestedArea,
+		b.DeploySHA, nullMS(b.DeployWaitingAt), nullMS(b.DeployedAt), b.DeployRunURL, b.DeployFailures}
 }
 
 func msTime(n sql.NullInt64) *time.Time {
@@ -412,7 +500,7 @@ func (s *Store) ListBugs(q BugQuery) ([]Bug, error) {
 	var args []any
 	for _, f := range []struct {
 		col, val string
-	}{{"work_id", q.WorkID}, {"session_id", q.SessionID}, {"repo", q.Repo}, {"status", q.Status}, {"fix_session_id", q.FixSessionID}, {"fix_work_id", q.FixWorkID}} {
+	}{{"work_id", q.WorkID}, {"session_id", q.SessionID}, {"repo", q.Repo}, {"status", q.Status}, {"category", q.Category}, {"fix_session_id", q.FixSessionID}, {"fix_work_id", q.FixWorkID}} {
 		if f.val != "" {
 			where = append(where, f.col+" = ?")
 			args = append(args, f.val)

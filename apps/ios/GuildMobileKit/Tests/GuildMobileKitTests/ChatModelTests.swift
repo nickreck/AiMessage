@@ -4,86 +4,245 @@ import XCTest
 
 @MainActor
 final class ChatModelTests: XCTestCase {
-    private var transport: StubTransport!
+    private var rig: Rig!
+    private var home: HomeModel!
     private var model: ChatModel!
 
-    static let snapshot: JSON = [
-        "epoch": "e1", "seq": 4, "status": "working",
-        "messages": [["id": "m1", "role": "user", "parts": [["type": "text", "text": "Fix the footer"]]]],
-        "permissions": [
-            ["id": "p1", "tool": "Bash", "summary": "npm test"],
-            ["id": "p2", "tool": "AskUserQuestion", "questions": [["question": "Which colour?", "options": [["label": "Blue"]]]]],
-        ],
-    ]
-
     override func setUp() async throws {
-        transport = StubTransport()
-        transport.answer("GET", "/v1/sessions/s1/chat", Self.snapshot)
-        model = ChatModel(sessionID: "s1", connection: connection(transport))
-        await model.load()
+        rig = Rig(self)
+        home = await rig.loadedHome(records: [
+            Samples.session("s1", seq: 1, name: "Fix the footer"),
+            Samples.chat("s1", 1, seq: 2, parts: [["type": "text", "text": "On it."], ["type": "attachment", "name": "shot.png"]]),
+            Samples.chat("s1", 0, seq: 3, role: "user", parts: [["type": "text", "text": "Fix the footer"]]),
+            Samples.chat("s2", 0, seq: 4, parts: [["type": "text", "text": "another errand"]]),
+        ])
+        model = ChatModel(repo: Samples.shop, sessionID: "s1", home: home)
     }
 
-    func testItLoadsTheNewestMessagesAndWhatTheAgentAsks() {
-        XCTAssertEqual(transport.requests.map(\.path), ["/v1/sessions/s1/chat?limit=\(ChatState.initialLimit)"])
-        XCTAssertEqual(model.state.messages.map(\.text), ["Fix the footer"])
-        XCTAssertEqual(model.state.permissions.map(\.id), ["p1", "p2"])
-        XCTAssertTrue(model.state.working)
+    func testItShowsTheSessionsMessagesInOrder() {
+        XCTAssertEqual(model.name, "Fix the footer")
+        XCTAssertEqual(model.statusText, "Working")
+        XCTAssertEqual(model.messages.map(\.index), [0, 1])
+        XCTAssertEqual(model.messages[1].parts, [.text("On it."), .attachment(name: "shot.png")])
+        XCTAssertTrue(model.canSend)
+        XCTAssertTrue(model.permissions.isEmpty)
+        XCTAssertFalse(model.answersOnTheMac)
     }
 
-    func testSendingPostsTheTrimmedDraftAndClearsIt() async {
-        model.draft = "   "
-        await model.send()
-        XCTAssertTrue(transport.posts.isEmpty, "nothing to send")
+    func testNewAndDeletedMessagesArriveByTheFeed() async throws {
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.record(Samples.chat("s1", 2, seq: 5, parts: [["type": "text", "text": "Done."]]).record))
+        await eventually("the new message") { self.model.messages.count == 3 }
+        feed.continuation.yield(.record(Samples.record("chat", "s1/1", seq: 6, body: nil).record))
+        await eventually("the deleted message goes") { self.model.messages.map(\.index) == [0, 2] }
+    }
 
-        model.draft = "  Also the header \n"
+    func testASessionMadePrivateIsNoLongerShown() async throws {
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.record(Samples.record("session", "s1", seq: 5, body: nil).record))
+        await eventually("gone") { self.model.session == nil }
+        XCTAssertFalse(model.canSend)
+        XCTAssertEqual(model.name, "Errand")
+    }
+
+    func testAWaitNotListedIsAnsweredOnTheMac() async throws {
+        // A question to the person (AskUserQuestion) is never in pending_permissions.
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.record(Samples.session("s1", seq: 5, status: "approval").record))
+        await eventually("waiting") { self.model.answersOnTheMac }
+        XCTAssertTrue(model.permissions.isEmpty)
+    }
+
+    // MARK: Permission requests
+
+    /// Puts the errand in wait for the steps given, by the feed, as its Mac sends them.
+    private func waitFor(_ permissions: [[String: Any]], seq: Int64 = 5) async throws {
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.record(Samples.session("s1", seq: seq, status: "approval", permissions: permissions).record))
+        await eventually("the requests") { self.model.permissions.map(\.id) == permissions.map { $0["id"] as! String } }
+    }
+
+    private func permission(_ id: String) throws -> CloudPermission {
+        try XCTUnwrap(model.permissions.first { $0.id == id })
+    }
+
+    func testTheListedStepsAreShownInsteadOfTheMacNote() async throws {
+        try await waitFor([Samples.permission("p1"), Samples.permission("p2", tool: "Edit", summary: "src/app.swift")])
+        XCTAssertEqual(model.permissions.map(\.tool), ["Bash", "Edit"])
+        XCTAssertEqual(model.permissions.map(\.summary), ["ls", "src/app.swift"])
+        XCTAssertFalse(model.answersOnTheMac)
+        XCTAssertFalse(model.isAnswering(try permission("p1")))
+    }
+
+    func testAllowPostsTheRequestsIdWithAKey() async throws {
+        try await waitFor([Samples.permission("p1")])
+        await model.answer(try permission("p1"), allow: true)
+        let sent = try XCTUnwrap(rig.cloud.sent.first)
+        XCTAssertEqual(rig.cloud.sent.count, 1)
+        XCTAssertEqual(sent.action, .chatPermission(id: "p1", allow: true))
+        XCTAssertEqual(Samples.args(sent.action) as NSDictionary, ["id": "p1", "allow": true])
+        XCTAssertEqual(sent.target, "s1")
+        XCTAssertEqual(sent.repo, Samples.shop)
+        XCTAssertFalse(sent.idemKey.isEmpty)
+        XCTAssertEqual(model.lastCommand?.title, "Allow Bash: ls")
+        XCTAssertEqual(model.lastCommand?.statusText, "Waiting for the Mac that runs it…")
+        XCTAssertNil(model.error)
+    }
+
+    func testDenyPostsAllowFalse() async throws {
+        try await waitFor([Samples.permission("p1")])
+        await model.answer(try permission("p1"), allow: false)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.chatPermission(id: "p1", allow: false)])
+        XCTAssertEqual(Samples.args(rig.cloud.sent[0].action) as NSDictionary, ["id": "p1", "allow": false])
+        XCTAssertEqual(model.lastCommand?.title, "Deny Bash: ls")
+    }
+
+    func testTheButtonsNameTheStep() throws {
+        let bare: CloudPermission = Samples.decode(["id": "p1", "tool": "", "summary": ""])
+        let toolOnly: CloudPermission = Samples.decode(["id": "p2", "tool": "WebFetch"])
+        XCTAssertEqual(ChatModel.answerTitle(bare, allow: true), "Allow the step")
+        XCTAssertEqual(ChatModel.answerTitle(toolOnly, allow: false), "Deny WebFetch")
+    }
+
+    func testADoubleTapSendsOneAnswer() async throws {
+        try await waitFor([Samples.permission("p1")])
+        let request = try permission("p1")
+        rig.cloud.holdSends()
+        let first = Task { await self.model.answer(request, allow: true) }
+        await eventually("the first tap reaches the cloud") { self.rig.cloud.sent.count == 1 }
+        XCTAssertTrue(model.isAnswering(request))
+        // Run apart, so a tap that does get sent waits at the held cloud and fails the wait.
+        var laterTapsReturned = false
+        Task {
+            await self.model.answer(request, allow: true)
+            await self.model.answer(request, allow: false)
+            laterTapsReturned = true
+        }
+        await eventually("the later taps return without sending") { laterTapsReturned }
+        rig.cloud.releaseSends()
+        await first.value
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.chatPermission(id: "p1", allow: true)])
+        XCTAssertEqual(home.sent.count, 1)
+    }
+
+    func testAnAnswerWaitingForTheMacIsNotSentAgain() async throws {
+        try await waitFor([Samples.permission("p1"), Samples.permission("p2")])
+        await model.answer(try permission("p1"), allow: true)
+        XCTAssertTrue(model.isAnswering(try permission("p1")), "pending on the Mac")
+        await model.answer(try permission("p1"), allow: false)
+        XCTAssertEqual(rig.cloud.sent.count, 1)
+
+        XCTAssertFalse(model.isAnswering(try permission("p2")), "each request is answered on its own")
+        await model.answer(try permission("p2"), allow: true)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.chatPermission(id: "p1", allow: true), .chatPermission(id: "p2", allow: true)])
+        XCTAssertNotEqual(rig.cloud.sent[0].idemKey, rig.cloud.sent[1].idemKey)
+    }
+
+    func testAnAnswerSomeoneElseGaveFirstSaysSo() async throws {
+        try await waitFor([Samples.permission("p1")])
+        await model.answer(try permission("p1"), allow: true)
+        let command = try XCTUnwrap(model.lastCommand)
+        try XCTUnwrap(rig.cloud.feed(Samples.shop)).continuation
+            .yield(.commandResult(rig.cloud.finish(command.id, .rejected, message: "already answered")))
+        await eventually("turned down") { self.model.lastCommand?.status == .rejected }
+        XCTAssertEqual(model.lastCommand?.statusText, "Turned down: already answered")
+        XCTAssertFalse(model.isAnswering(try permission("p1")))
+    }
+
+    func testAnAnswerThatFailedSaysWhyAndCanBeSentAgain() async throws {
+        try await waitFor([Samples.permission("p1")])
+        await model.answer(try permission("p1"), allow: true)
+        let command = try XCTUnwrap(model.lastCommand)
+        try XCTUnwrap(rig.cloud.feed(Samples.shop)).continuation
+            .yield(.commandResult(rig.cloud.finish(command.id, .failed, message: "the session is not running")))
+        await eventually("failed") { self.model.lastCommand?.status == .failed }
+        XCTAssertEqual(model.lastCommand?.statusText, "Didn't work: the session is not running")
+        XCTAssertFalse(model.isAnswering(try permission("p1")))
+
+        await model.answer(try permission("p1"), allow: true)
+        XCTAssertEqual(rig.cloud.sent.count, 2)
+        XCTAssertNotEqual(rig.cloud.sent[0].idemKey, rig.cloud.sent[1].idemKey, "a finished answer is not reused")
+    }
+
+    func testARefusedAnswerSaysWhyAndFreesTheButtons() async throws {
+        try await waitFor([Samples.permission("p1")])
+        rig.cloud.failNextSend(CloudError.notOwner("another Mac"))
+        await model.answer(try permission("p1"), allow: true)
+        XCTAssertEqual(model.error, "Another Mac runs this item.")
+        XCTAssertFalse(model.isAnswering(try permission("p1")))
+        XCTAssertTrue(home.sent.isEmpty)
+    }
+
+    func testAStepNoLongerListedLosesItsButtons() async throws {
+        try await waitFor([Samples.permission("p1"), Samples.permission("p2")])
+        let answered = try permission("p1")
+        try XCTUnwrap(rig.cloud.feed(Samples.shop)).continuation
+            .yield(.record(Samples.session("s1", seq: 6, status: "approval", permissions: [Samples.permission("p2")]).record))
+        await eventually("p1 goes") { self.model.permissions.map(\.id) == ["p2"] }
+        await model.answer(answered, allow: true)
+        XCTAssertTrue(rig.cloud.sent.isEmpty, "a request no longer waiting is not answered")
+
+        try XCTUnwrap(rig.cloud.feed(Samples.shop)).continuation
+            .yield(.record(Samples.session("s1", seq: 7, permissions: []).record))
+        await eventually("all answered") { self.model.permissions.isEmpty }
+        XCTAssertFalse(model.answersOnTheMac)
+    }
+
+    func testSendingPostsTheMessageAndClearsTheDraft() async throws {
+        model.draft = "  Make it blue \n"
         await model.send()
-        XCTAssertEqual(transport.posts, [.init(method: "POST", path: "/v1/sessions/s1/chat/send", body: #"{"text":"Also the header"}"#)])
+        let sent = try XCTUnwrap(rig.cloud.sent.first)
+        XCTAssertEqual(sent.action, .chatSend(text: "Make it blue"))
+        XCTAssertEqual(sent.target, "s1")
+        XCTAssertEqual(sent.repo, Samples.shop)
+        XCTAssertFalse(sent.idemKey.isEmpty)
+        XCTAssertEqual(model.draft, "")
+        XCTAssertEqual(model.lastCommand?.title, "Message to Fix the footer")
+        XCTAssertNil(model.error)
+
+        await model.send()
+        XCTAssertEqual(rig.cloud.sent.count, 1, "an empty draft is not sent")
+    }
+
+    func testADoubleTapSendsOneMessage() async {
+        model.draft = "Make it blue"
+        rig.cloud.holdSends()
+        let first = Task { await self.model.send() }
+        let second = Task { await self.model.send() }
+        await eventually("both taps reach the cloud") { self.rig.cloud.sent.count == 2 }
+        rig.cloud.releaseSends()
+        _ = await (first.value, second.value)
+        XCTAssertEqual(rig.cloud.sent[0].idemKey, rig.cloud.sent[1].idemKey)
+        XCTAssertEqual(home.sent.count, 1)
         XCTAssertEqual(model.draft, "")
     }
 
-    func testAFailedSendKeepsTheDraft() async {
-        transport.fail("POST", "/v1/sessions/s1/chat/send", DaemonError.http(409, "the session has ended", Data()))
-        model.draft = "Hello"
+    func testTheSameWordsSentAgainLaterAreANewMessage() async throws {
+        model.draft = "yes"
         await model.send()
-        XCTAssertEqual(model.draft, "Hello")
-        XCTAssertEqual(model.error, "the session has ended")
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.commandResult(rig.cloud.finish(try XCTUnwrap(model.lastCommand).id, .done)))
+        await eventually("done") { self.model.lastCommand?.status == .done }
+        model.draft = "yes"
+        await model.send()
+        XCTAssertNotEqual(rig.cloud.sent[0].idemKey, rig.cloud.sent[1].idemKey)
     }
 
-    func testInterruptPostsAnEmptyBody() async {
-        await model.interrupt()
-        XCTAssertEqual(transport.posts, [.init(method: "POST", path: "/v1/sessions/s1/chat/interrupt", body: "{}")])
+    func testAFailedSendKeepsTheDraftAndSaysWhy() async {
+        rig.cloud.failNextSend(CloudError.notOwner("another Mac"))
+        model.draft = "Make it blue"
+        await model.send()
+        XCTAssertEqual(model.error, "Another Mac runs this item.")
+        XCTAssertEqual(model.draft, "Make it blue")
+        XCTAssertFalse(model.sending)
     }
 
-    func testAllowingOrDenyingAStepPostsThePermission() async {
-        let step = model.state.permissions[0]
-        await model.reply(step, allow: true)
-        await model.reply(step, allow: false)
-        XCTAssertEqual(transport.posts, [
-            .init(method: "POST", path: "/v1/sessions/s1/chat/permission", body: #"{"allow":true,"id":"p1"}"#),
-            .init(method: "POST", path: "/v1/sessions/s1/chat/permission", body: #"{"allow":false,"id":"p1"}"#),
-        ])
-    }
-
-    func testAnsweringTheAgentsQuestionPostsTheAnswers() async {
-        let ask = model.state.permissions[1]
-        var answers = ChatAnswers()
-        answers.write(ask.questions[0], "Green, please")
-        await model.reply(ask, answers: answers)
-        XCTAssertEqual(transport.posts, [.init(method: "POST", path: "/v1/sessions/s1/chat/permission",
-                                               body: #"{"answers":{"Which colour?":"Green, please"},"id":"p2"}"#)])
-    }
-
-    func testChatEventsForThisSessionApplyAndAGapFetchesAgain() async {
-        let message: JSON = ["id": "m2", "role": "assistant", "parts": [["type": "text", "text": "On it"]]]
-        model.receive(MacEvent(Events.event("chat", ["session": "other", "epoch": "e1", "seq": 5, "type": "message", "message": message]))!)
-        XCTAssertEqual(model.state.messages.count, 1, "another session's change is ignored")
-
-        model.receive(MacEvent(Events.event("chat", ["session": "s1", "epoch": "e1", "seq": 5, "type": "message", "message": message]))!)
-        XCTAssertEqual(model.state.messages.map(\.text), ["Fix the footer", "On it"])
-        XCTAssertNil(model.reloader.running)
-
-        model.receive(MacEvent(Events.event("chat", ["session": "s1", "epoch": "e1", "seq": 9, "type": "status", "status": "idle"]))!)
-        await model.reloader.running?.value
-        XCTAssertEqual(transport.requests.filter { $0.method == "GET" }.count, 2, "a skipped change fetches the thread again")
+    func testAFinishedErrandTakesNoMessages() async throws {
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.record(Samples.session("s1", seq: 5, status: "finished").record))
+        await eventually("finished") { !self.model.canSend }
+        model.draft = "more"
+        await model.send()
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
     }
 }

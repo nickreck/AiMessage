@@ -64,6 +64,8 @@ Work (a read-only manager plans, you steer with an autonomy slider)
 
 Setup
   guild repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
+  guild repo rename NAME TITLE  give a repo a display name (--clear removes it)
+  guild repo deploy NAME WORKFLOW   the GitHub Actions workflow that deploys it (--clear removes it)
   guild repo use NAME           set the current repo (checked against repo ls)
   guild repo use --none         clear it; "repo use" alone prints it
   guild worktrees ls|prune|rm PATH [--force]
@@ -146,6 +148,7 @@ A first word that is not a command runs the prompt once in this terminal, in the
 | `/repo`, `/repo NAME-or-PATH` | List repos, or switch to one |
 | `/repo add PATH [NAME]`, `/repo clone URL [NAME]`, `/repo rm NAME` | Add, clone or remove |
 | `guild repo rename NAME TITLE`, `guild repo rename NAME --clear` | Set or clear a repo's display name (up to 60 characters). The name itself does not change |
+| `guild repo deploy NAME WORKFLOW`, `guild repo deploy NAME --clear` | Set or clear the GitHub Actions workflow that deploys the repo: its file name (`cloud-deploy.yml`) or its name (`Deploy to production`), up to 200 characters. A deployment bug's fix counts as fixed only once a run of it succeeds. See [Bugs](bugs.md#deployment-bugs-wait-for-a-deploy) |
 | `/model [NAME]`, `/model --clear`, `/model --default NAME` | Show, set for this shell, clear, or set the global default |
 | `/models [words]` | List models |
 | `/tool claude\|grok\|auto` | Force a tool, or route by model |

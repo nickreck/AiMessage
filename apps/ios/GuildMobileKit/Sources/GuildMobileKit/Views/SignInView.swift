@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Signing in with GitHub: the device flow when the app has a client id, or a pasted token.
+/// Signing in: the Guild cloud's address (only when none ships with the app), then GitHub.
 struct SignInView: View {
     @Bindable var model: SignInModel
     @Environment(\.openURL) private var openURL
@@ -13,15 +13,42 @@ struct SignInView: View {
                     Section { Label(notice, systemImage: "exclamationmark.circle").foregroundStyle(.orange) }
                 }
                 Section {
-                    Text("Guild on your phone works with Guild on your Mac. First, sign in with the GitHub account your Mac allows.")
+                    Text("Guild on your phone shows the work of your repos and lets you answer it. The Mac that runs each item does the work.")
                 }
-                if model.canUseDeviceFlow {
+                if model.canSignIn {
+                    if model.asksForAddress { addressSection }
                     Section("Sign in with GitHub") { deviceFlow }
+                } else {
+                    Section {
+                        Text("This copy of Guild has no GitHub sign-in set up, so it can't sign in.").foregroundStyle(.red)
+                    }
                 }
-                Section(model.canUseDeviceFlow ? "Use a token instead" : "Sign in with a GitHub token") { paste }
             }
             .navigationTitle("Sign in")
         }
+    }
+
+    private var addressSection: some View {
+        Section {
+            TextField("https://…", text: $model.cloudAddress)
+                .textContentType(.URL)
+                .keyboardType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .disabled(model.step != .choosing && !isFailed)
+            if let error = model.addressError {
+                Text(error).foregroundStyle(.red)
+            }
+        } header: {
+            Text("Guild cloud address")
+        } footer: {
+            Text("Your Mac shows it in Settings, Cloud sync.")
+        }
+    }
+
+    private var isFailed: Bool {
+        if case .failed = model.step { return true }
+        return false
     }
 
     @ViewBuilder private var deviceFlow: some View {
@@ -43,18 +70,5 @@ struct SignInView: View {
             Text(reason).foregroundStyle(.red)
             Button("Try again") { model.begin() }
         }
-    }
-
-    @ViewBuilder private var paste: some View {
-        Text("Make a personal access token on GitHub and paste it here. It needs no permissions: your Mac only checks who you are.")
-            .font(.footnote).foregroundStyle(.secondary)
-        SecureField("GitHub token", text: $model.pastedToken)
-            .textContentType(.password)
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-        if let error = model.pasteError {
-            Text(error).foregroundStyle(.red)
-        }
-        Button("Sign in with this token") { model.usePastedToken() }
     }
 }

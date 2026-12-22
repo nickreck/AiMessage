@@ -425,7 +425,7 @@ func (s *Server) simulateRouting(w http.ResponseWriter, r *http.Request) {
 			models = append(models, m)
 		}
 	}
-	scripts := rubricsFor(cfg).RoutingScripts
+	scripts := rubricsFor(cfg, nil).RoutingScripts
 	g := factory.Graph{Pieces: []factory.Piece{piece}}
 	out.ScriptsRan = len(scripts)
 	out.ScriptProblems = s.workSvc().RunRoutingScripts(scripts, &g, []factory.Grade{gr}, models)

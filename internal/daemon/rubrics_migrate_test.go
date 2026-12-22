@@ -154,7 +154,7 @@ func TestMigrateRubrics(t *testing.T) {
 	if cfg.Rubrics().Hash() != config.Default().Rubrics().Hash() {
 		t.Fatal("the shipped rubrics must apply after the migration")
 	}
-	snap := rubricsFor(cfg)
+	snap := rubricsFor(cfg, nil)
 	if len(snap.Library) != 2 || len(snap.ReviewScripts) != 3 || len(snap.Guides) != 1 || snap.Guides[0].Name != "Routing guide" {
 		t.Fatalf("a new work item records: %+v", snap)
 	}

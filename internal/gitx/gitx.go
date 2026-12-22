@@ -177,9 +177,10 @@ func BranchesWithOrigin(dir string) ([]string, error) {
 	return list, nil
 }
 
-// RemoteOrigin returns the origin URL or an empty string.
+// RemoteOrigin returns the origin URL as configured, or an empty string. url.<base>.insteadOf
+// rewrites are not applied: this is the address the repo names, not where git fetches from.
 func RemoteOrigin(dir string) string {
-	out, err := Run(dir, "remote", "get-url", "origin")
+	out, err := Run(dir, "config", "--local", "--get", "remote.origin.url")
 	if err != nil {
 		return ""
 	}

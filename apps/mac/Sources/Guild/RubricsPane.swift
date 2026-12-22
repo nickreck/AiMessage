@@ -116,6 +116,8 @@ struct RubricsPane: View {
     @EnvironmentObject var model: AppModel
     @StateObject private var files = RubricFilesModel()
     @StateObject private var tools = RoutingToolsModel()
+    /// For Share with repo.
+    @ObservedObject private var cloud = AppModel.shared.cloudSync
     @State private var editing: RubricEditorItem?
     /// The use a drag is over, so its drop box lights up.
     @State private var dropTarget: String?
@@ -130,6 +132,7 @@ struct RubricsPane: View {
                     ErrorLine(text: files.error)
                 }
             }
+            Section { ShareErrorLine(cloud: cloud) }
             defaultsToggle
             ForEach(files.library.uses) { use in
                 section(use)
@@ -147,6 +150,7 @@ struct RubricsPane: View {
             await files.load(model)
             await tools.load(model)
         }
+        .task { await cloud.loadForSharing() }
         .sheet(item: $editing) { e in
             RubricEditorSheet(files: files, draft: e.draft) { editing = nil }
                 .environmentObject(model)
@@ -199,6 +203,7 @@ struct RubricsPane: View {
             Text(file.name).font(AppFont.label).lineLimit(1).foregroundStyle(file.disabled ? .secondary : .primary)
             if file.isDefault { Text("Guild's own").font(AppFont.meta).foregroundStyle(.secondary) }
             Spacer(minLength: AppSpacing.md)
+            ShareWithRepoMenu(item: .rubric(use: use.id, file: file.file), cloud: cloud)
             if file.isDefault {
                 Button { editing = RubricEditorItem(draft: RubricFileDraft(use: use.id, copyOf: file)) } label: { Image(systemName: "doc.on.doc") }
                     .buttonStyle(.borderless).help("Make your own copy to change").accessibilityLabel("Make your own copy of \(file.name)")

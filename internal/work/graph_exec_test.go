@@ -51,6 +51,12 @@ type fakeGraph struct {
 	refreshErr    error
 	startRevErr   error
 	revStartCalls int
+	// syncErr makes SyncIntegration fail; buildersAtSync are how many builders had started at each
+	// sync. updates are the UpdatePR calls; updateErr makes them fail.
+	syncErr        error
+	buildersAtSync []int
+	updates        []PRUpdate
+	updateErr      error
 }
 
 func (f *fakeAgents) StartReviewer(w store.Work, spec ReviewerSpec) (string, error) {

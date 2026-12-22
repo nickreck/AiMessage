@@ -438,7 +438,16 @@
       },
       "BugPatchRequest": {
         "properties": {
+          "area": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
           "duplicate_of": {
+            "type": "string"
+          },
+          "impact": {
             "type": "string"
           },
           "severity": {
@@ -487,11 +496,40 @@
       },
       "BugView": {
         "properties": {
+          "area": {
+            "type": "string"
+          },
+          "area_source": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "category_source": {
+            "type": "string"
+          },
           "closed_at": {
             "format": "date-time",
             "type": "string"
           },
           "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deploy_failures": {
+            "type": "integer"
+          },
+          "deploy_run_url": {
+            "type": "string"
+          },
+          "deploy_sha": {
+            "type": "string"
+          },
+          "deploy_waiting_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deployed_at": {
             "format": "date-time",
             "type": "string"
           },
@@ -553,6 +591,12 @@
           "id": {
             "type": "string"
           },
+          "impact": {
+            "type": "string"
+          },
+          "impact_source": {
+            "type": "string"
+          },
           "issue_number": {
             "type": "integer"
           },
@@ -587,6 +631,15 @@
             "type": "string"
           },
           "status": {
+            "type": "string"
+          },
+          "suggested_area": {
+            "type": "string"
+          },
+          "suggested_category": {
+            "type": "string"
+          },
+          "suggested_impact": {
             "type": "string"
           },
           "suggested_severity": {
@@ -1198,6 +1251,182 @@
         ],
         "type": "object"
       },
+      "CloudApprovalRequest": {
+        "properties": {
+          "approved": {
+            "type": "boolean"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "CloudApprovals": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SharedItem"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "CloudCommand": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "args": {
+            "format": "byte",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "target_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "args",
+          "created_at",
+          "id",
+          "kind",
+          "login",
+          "message",
+          "status",
+          "target_id",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "CloudCommandRequest": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "args": {
+            "format": "byte",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "idem_key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "args",
+          "id",
+          "idem_key",
+          "kind",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "CloudPresence": {
+        "properties": {
+          "viewers": {
+            "items": {
+              "$ref": "#/components/schemas/Viewer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "viewers"
+        ],
+        "type": "object"
+      },
+      "CloudRecords": {
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/MirroredRecord"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "records"
+        ],
+        "type": "object"
+      },
+      "CloudRepoRequest": {
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "on",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "CloudViewItem": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "repo"
+        ],
+        "type": "object"
+      },
       "CodeFactBindings": {
         "properties": {
           "cross_cutting": {
@@ -1282,6 +1511,18 @@
           "claude_path": {
             "type": "string"
           },
+          "cloud_github_client_id": {
+            "type": "string"
+          },
+          "cloud_repos": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cloud_url": {
+            "type": "string"
+          },
           "embedder": {
             "type": "string"
           },
@@ -1350,18 +1591,6 @@
               "type": "string"
             },
             "type": "array"
-          },
-          "remote_enabled": {
-            "type": "boolean"
-          },
-          "remote_github_logins": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "remote_port": {
-            "type": "integer"
           },
           "repos": {
             "items": {
@@ -1509,6 +1738,9 @@
           "claude_args",
           "claude_fallback",
           "claude_path",
+          "cloud_github_client_id",
+          "cloud_repos",
+          "cloud_url",
           "embedder",
           "grok_args",
           "grok_fallback",
@@ -1525,9 +1757,6 @@
           "pr_summary",
           "readonly_allow_commands",
           "readonly_write_paths",
-          "remote_enabled",
-          "remote_github_logins",
-          "remote_port",
           "repos",
           "repos_dir",
           "rubric_library",
@@ -3528,6 +3757,31 @@
         ],
         "type": "object"
       },
+      "MemoryRules": {
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "aliases",
+          "exclude",
+          "name"
+        ],
+        "type": "object"
+      },
       "MemorySearchRequest": {
         "properties": {
           "query": {
@@ -3673,6 +3927,59 @@
         "required": [
           "previous",
           "value"
+        ],
+        "type": "object"
+      },
+      "MirroredRecord": {
+        "properties": {
+          "body": {
+            "format": "byte",
+            "type": "string"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "machine_id": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "body",
+          "deleted",
+          "id",
+          "kind",
+          "login",
+          "machine_id",
+          "mine",
+          "repo",
+          "seq",
+          "updated_at",
+          "version"
         ],
         "type": "object"
       },
@@ -4624,6 +4931,17 @@
         ],
         "type": "object"
       },
+      "PrivateRequest": {
+        "properties": {
+          "private": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "private"
+        ],
+        "type": "object"
+      },
       "QualityBreakdown": {
         "properties": {
           "groups": {
@@ -4643,6 +4961,44 @@
           "groups",
           "key",
           "label"
+        ],
+        "type": "object"
+      },
+      "QualityCategory": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "fixed": {
+            "type": "integer"
+          },
+          "found": {
+            "type": "integer"
+          },
+          "found_to_fixed": {
+            "$ref": "#/components/schemas/Spread"
+          },
+          "label": {
+            "type": "string"
+          },
+          "open": {
+            "type": "integer"
+          },
+          "severities": {
+            "items": {
+              "$ref": "#/components/schemas/QualityGroup"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "category",
+          "fixed",
+          "found",
+          "found_to_fixed",
+          "label",
+          "open",
+          "severities"
         ],
         "type": "object"
       },
@@ -4704,6 +5060,9 @@
       },
       "QualityCounts": {
         "properties": {
+          "awaiting_deploy": {
+            "type": "integer"
+          },
           "bugs_in_merged": {
             "type": "integer"
           },
@@ -4760,6 +5119,7 @@
           }
         },
         "required": [
+          "awaiting_deploy",
           "bugs_in_merged",
           "changed_lines",
           "commissions_with_bugs",
@@ -4860,6 +5220,12 @@
             },
             "type": "array"
           },
+          "by_category": {
+            "items": {
+              "$ref": "#/components/schemas/QualityCategory"
+            },
+            "type": "array"
+          },
           "cost": {
             "$ref": "#/components/schemas/QualityCost"
           },
@@ -4905,6 +5271,7 @@
         },
         "required": [
           "breakdowns",
+          "by_category",
           "cost",
           "counts",
           "from",
@@ -4933,6 +5300,9 @@
             },
             "type": "array"
           },
+          "merge_to_deployed": {
+            "$ref": "#/components/schemas/Spread"
+          },
           "merge_to_found": {
             "$ref": "#/components/schemas/Spread"
           }
@@ -4941,13 +5311,32 @@
           "found_to_fix_started",
           "found_to_fixed",
           "in_status",
+          "merge_to_deployed",
           "merge_to_found"
         ],
         "type": "object"
       },
       "QualityTriage": {
         "properties": {
+          "category_agreed": {
+            "type": "integer"
+          },
+          "category_agreement_pct": {
+            "type": "number"
+          },
+          "category_compared": {
+            "type": "integer"
+          },
           "failed": {
+            "type": "integer"
+          },
+          "impact_agreed": {
+            "type": "integer"
+          },
+          "impact_agreement_pct": {
+            "type": "number"
+          },
+          "impact_compared": {
             "type": "integer"
           },
           "kind_agreed": {
@@ -4973,7 +5362,11 @@
           }
         },
         "required": [
+          "category_agreed",
+          "category_compared",
           "failed",
+          "impact_agreed",
+          "impact_compared",
           "kind_agreed",
           "kind_compared",
           "severity_agreed",
@@ -5263,181 +5656,11 @@
         ],
         "type": "object"
       },
-      "RemoteDevice": {
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "github_login": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "last_seen_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "revoked_at": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "created_at",
-          "github_login",
-          "id",
-          "name"
-        ],
-        "type": "object"
-      },
-      "RemoteDeviceList": {
-        "properties": {
-          "devices": {
-            "items": {
-              "$ref": "#/components/schemas/RemoteDevice"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "devices"
-        ],
-        "type": "object"
-      },
-      "RemotePairReply": {
-        "properties": {
-          "device_id": {
-            "type": "string"
-          },
-          "github_login": {
-            "type": "string"
-          },
-          "token": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "device_id",
-          "github_login",
-          "token"
-        ],
-        "type": "object"
-      },
-      "RemotePairRequest": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "device_name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "device_name"
-        ],
-        "type": "object"
-      },
-      "RemotePairing": {
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "expires_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "fingerprint": {
-            "type": "string"
-          },
-          "hosts": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "port": {
-            "type": "integer"
-          },
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "expires_at",
-          "fingerprint",
-          "hosts",
-          "port",
-          "url"
-        ],
-        "type": "object"
-      },
-      "RemoteSettingsRequest": {
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "github_logins": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "port": {
-            "type": "integer"
-          }
-        },
-        "type": "object"
-      },
-      "RemoteStatus": {
-        "properties": {
-          "allowed_logins": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "fingerprint": {
-            "type": "string"
-          },
-          "hosts": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "listen_error": {
-            "type": "string"
-          },
-          "listening": {
-            "type": "boolean"
-          },
-          "port": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "allowed_logins",
-          "enabled",
-          "fingerprint",
-          "hosts",
-          "listen_error",
-          "listening",
-          "port"
-        ],
-        "type": "object"
-      },
       "Repo": {
         "properties": {
+          "deploy_workflow": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -5487,6 +5710,17 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "RepoDeployRequest": {
+        "properties": {
+          "workflow": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow"
+        ],
         "type": "object"
       },
       "RepoList": {
@@ -5563,6 +5797,38 @@
           "repo",
           "typed_sec",
           "viewed_sec"
+        ],
+        "type": "object"
+      },
+      "RepoStatus": {
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "syncable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connected",
+          "name",
+          "on",
+          "syncable"
         ],
         "type": "object"
       },
@@ -6790,6 +7056,9 @@
           "pr_url": {
             "type": "string"
           },
+          "private": {
+            "type": "boolean"
+          },
           "prompt": {
             "type": "string"
           },
@@ -6861,6 +7130,30 @@
         "required": [
           "key",
           "value"
+        ],
+        "type": "object"
+      },
+      "SettingsBody": {
+        "properties": {
+          "memory_rules": {
+            "$ref": "#/components/schemas/MemoryRules"
+          },
+          "rubrics": {
+            "items": {
+              "$ref": "#/components/schemas/SharedRubric"
+            },
+            "type": "array"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SharedSkill"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rubrics",
+          "skills"
         ],
         "type": "object"
       },
@@ -6995,6 +7288,190 @@
         ],
         "type": "object"
       },
+      "ShareRequest": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "remove": {
+            "type": "boolean"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "use": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "SharedItem": {
+        "properties": {
+          "approved": {
+            "type": "boolean"
+          },
+          "content": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "needs_approval": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "use": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved",
+          "content",
+          "kind",
+          "login",
+          "name",
+          "needs_approval",
+          "repo",
+          "sha256",
+          "slug",
+          "state"
+        ],
+        "type": "object"
+      },
+      "SharedRubric": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "use": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "file",
+          "kind",
+          "sha256",
+          "use"
+        ],
+        "type": "object"
+      },
+      "SharedSkill": {
+        "properties": {
+          "allow_commands": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mcp_servers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MCPServer"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plugin": {
+            "type": "boolean"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "risk": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "allow_commands",
+          "created_at",
+          "description",
+          "env",
+          "id",
+          "mcp_servers",
+          "name",
+          "plugin",
+          "projects",
+          "read_only",
+          "risk",
+          "sha256"
+        ],
+        "type": "object"
+      },
       "ShipRequest": {
         "properties": {
           "base": {
@@ -7049,6 +7526,47 @@
           "committed",
           "pr",
           "pushed"
+        ],
+        "type": "object"
+      },
+      "SignIn": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "interval": {
+            "type": "integer"
+          },
+          "user_code": {
+            "type": "string"
+          },
+          "verification_uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expires_at",
+          "interval",
+          "user_code",
+          "verification_uri"
+        ],
+        "type": "object"
+      },
+      "SignInPoll": {
+        "properties": {
+          "interval": {
+            "type": "integer"
+          },
+          "login": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
         ],
         "type": "object"
       },
@@ -7549,6 +8067,48 @@
         ],
         "type": "object"
       },
+      "Status": {
+        "properties": {
+          "custom": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "machine_id": {
+            "type": "string"
+          },
+          "machine_name": {
+            "type": "string"
+          },
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/RepoStatus"
+            },
+            "type": "array"
+          },
+          "sign_in": {
+            "$ref": "#/components/schemas/SignIn"
+          },
+          "signed_in": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "custom",
+          "machine_name",
+          "repos",
+          "signed_in",
+          "url"
+        ],
+        "type": "object"
+      },
       "StatusTime": {
         "properties": {
           "count": {
@@ -8014,6 +8574,70 @@
           "cost",
           "model",
           "tokens"
+        ],
+        "type": "object"
+      },
+      "Viewer": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "machine_id": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "active",
+          "id",
+          "kind",
+          "login",
+          "machine_id",
+          "repo",
+          "since"
+        ],
+        "type": "object"
+      },
+      "ViewingRequest": {
+        "properties": {
+          "cloud": {
+            "items": {
+              "$ref": "#/components/schemas/CloudViewItem"
+            },
+            "type": "array"
+          },
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "work_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cloud",
+          "ids",
+          "work_ids"
         ],
         "type": "object"
       },
@@ -9312,7 +9936,7 @@
     }
   },
   "info": {
-    "description": "Local daemon API over ~/.guild/daemon/daemon.sock. With remote access on, paired phones reach an allowlisted subset over TLS with a device token and a GitHub token (docs/remote-access.md). Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/api.md.",
+    "description": "Local daemon API over ~/.guild/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/api.md.",
     "title": "guild",
     "version": "1"
   },
@@ -9727,7 +10351,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The quality report for a day, week, month, quarter or year (period, default month; page 0 is the current one, 1 the one before): the bugs found in the window by status, fix rate, reopens, escape rate (commissions merged in the window with a bug), bugs per merged commission and per thousand changed lines; the median and 90th percentile of feature merge to found, found to fix started, found to fixed and time waiting or being fixed; fix cost against the feature's cost; how often triage's suggested way to fix and severity were kept; the bugs broken down by severity, source, project, request type, planner and builder model, autonomy, plan grade, number of tasks, whether the feature needed Mend and how it was fixed; bugs found and fixed per week; the commissions with the most bugs; and the pull request flow (done to draft ready, CI failures, automatic and owner Mend runs and their success, draft ready to ready, ready to merged, merge wait, not merged). A rate, median or percentile with nothing to measure is null."
+        "summary": "The quality report for a day, week, month, quarter or year (period, default month; page 0 is the current one, 1 the one before): the bugs found in the window by status (a deployment bug whose fix merged waits for a deploy and is not fixed until it deploys), fix rate, reopens, escape rate (commissions merged in the window with a bug), bugs per merged commission and per thousand changed lines; the median and 90th percentile of feature merge to found, found to fix started, found to fixed, fix merged to deployed and time waiting, being fixed or waiting for a deploy; fix cost against the feature's cost; how often triage's suggested way to fix, severity, kind of bug and impact were kept; the bugs broken down by severity, kind of bug, who it hits, area, source, project, request type, planner and builder model, autonomy, plan grade, number of tasks, whether the feature needed Mend and how it was fixed; the kinds of bug side by side (found, fixed, still open, found to fixed and the severity split); bugs found and fixed per week; the commissions with the most bugs; and the pull request flow (done to draft ready, CI failures, automatic and owner Mend runs and their success, draft ready to ready, ready to merged, merge wait, not merged). A rate, median or percentile with nothing to measure is null."
       }
     },
     "/v1/analytics/schema": {
@@ -9785,6 +10409,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9809,7 +10441,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Every bug, newest first, with its audit trail; repo and status (open, fixing, fixed, wont_fix, duplicate) narrow the list. It includes bugs filed on their own (POST /v1/bugs): work_id names the commission a bug was found in and session_id the errand, both empty for a bug linked to nothing; link_state is empty for a bug filed in a commission, else pending, linked, none or failed, with link_reason and link_model."
+        "summary": "Every bug, newest first, with its audit trail; repo, status (open, fixing, awaiting_deploy, fixed, wont_fix, duplicate) and category (user_facing, deployment, data, security, performance, developer) narrow the list, and an unknown status or category is 400. It includes bugs filed on their own (POST /v1/bugs): work_id names the commission a bug was found in and session_id the errand, both empty for a bug linked to nothing; link_state is empty for a bug filed in a commission, else pending, linked, none or failed, with link_reason and link_model."
       },
       "post": {
         "requestBody": {
@@ -9891,7 +10523,44 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Change a bug, all fields in one change: title; severity (it becomes the owner's, severity_source owner); status wont_fix, or duplicate with duplicate_of another bug's id that is not itself a duplicate. Each change but the title is an event. 400 for an empty patch, an unknown severity or status, or a duplicate_of that is missing, the bug itself, a duplicate (the message names its original) or without status duplicate; 409, with nothing changed, when the bug is no longer open or being fixed."
+        "summary": "Change a bug, all fields in one change: title; severity, category, impact and area (each becomes the owner's: its _source is owner, and a category_changed, impact_changed or area_changed event like severity_changed records from and to; an area is trimmed with its spaces collapsed); status wont_fix, or duplicate with duplicate_of another bug's id that is not itself a duplicate. Each change but the title is an event. 400 for an empty patch, an unknown severity, category, impact or status, an empty area or one over 60 characters, or a duplicate_of that is missing, the bug itself, a duplicate (the message names its original) or without status duplicate; 409, with nothing changed, when the bug is no longer open, being fixed or waiting for a deploy. A category change leaves a bug waiting for a deploy waiting (mark it deployed)."
+      }
+    },
+    "/v1/bugs/{id}/deployed": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BugView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The owner says a deployment bug's fix deployed: the fallback when the repo has no deploy workflow or the merge commit is unknown. The bug becomes fixed (fixed_at, closed_at and deployed_at now) with a deployed event whose data is by owner. 404 for an unknown bug; 409 unless it is awaiting_deploy."
       }
     },
     "/v1/bugs/{id}/reopen": {
@@ -9928,7 +10597,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Reopen a bug that was fixed, won't be fixed or was a duplicate: it is open again and its reopen_count goes up. 409 when it is open or being fixed."
+        "summary": "Reopen a bug that was fixed, won't be fixed, was a duplicate or waits for its fix to deploy: it is open again, its reopen_count goes up, and its fix and deploy wait (deploy_sha, deploy_waiting_at, deployed_at, deploy_run_url, deploy_failures) are cleared. 409 when it is open or being fixed."
       }
     },
     "/v1/bugs/{id}/start": {
@@ -9975,7 +10644,413 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Start an open bug's fix as the owner chose (as errand or commission): an errand is a quick session in the bug's repository (with the commission's work_id for a bug of a commission), whose prompt is the fix; a commission is a new work item whose objective carries the bug, the feature's objective, its pull request and branch, linked to the original in both ledgers. A bug of an errand starts from the errand's base branch and its fix is told what the errand was asked and its pull request or branch; a bug linked to nothing starts from the default branch. An issue's fix is asked to write Fixes #N in its pull request. The bug becomes fixing, and fixed when the fix's pull request is merged; a fix that ends any other way returns it to open. 400 for another as; 409 unless the bug is open, or with budget_warning when over budget (resend with confirm_budget true)."
+        "summary": "Start an open bug's fix as the owner chose (as errand or commission): an errand is a quick session in the bug's repository (with the commission's work_id for a bug of a commission), whose prompt is the fix; a commission is a new work item whose objective carries the bug, the feature's objective, its pull request and branch, linked to the original in both ledgers. A bug of an errand starts from the errand's base branch and its fix is told what the errand was asked and its pull request or branch; a bug linked to nothing starts from the default branch. An issue's fix is asked to write Fixes #N in its pull request. The bug becomes fixing, and fixed when the fix's pull request is merged; a deployment bug (category deployment) becomes awaiting_deploy instead (deploy_sha the merge commit, deploy_waiting_at, a merged_awaiting_deploy event) and fixed (fixed_at, closed_at and deployed_at the deploy's time, a deployed event) once a run of the repo's deploy workflow on the default branch that contains the merge commit has succeeded, or the owner marks it deployed; when none has and the newest run with the commit failed, was cancelled or timed out, that is a deploy_failed event, once per run attempt (deploy_failures counts them), and the bug keeps waiting. A fix that ends any other way returns it to open. 400 for another as; 409 unless the bug is open, or with budget_warning when over budget (resend with confirm_budget true)."
+      }
+    },
+    "/v1/cloud": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Cloud sync: the cloud address in use (cloud_url, else the one shipped with Guild; empty means there is none and nothing connects) and whether cloud_url overrides the shipped one, whether this Mac is signed in and as whom, its machine id and name, a sign-in in progress, and every repo with its GitHub slug, whether it can sync (a github.com origin), whether sync is on and its feed open, and its last error. Reads nothing remote."
+      }
+    },
+    "/v1/cloud/approvals": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudApprovals"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Every rubric, skill and memory rule the synced repos share, with what this Mac makes of it: state ready, needs_secret (used, but a session with it needs the secrets reason names, set with PUT /v1/skills/{id}/secrets/{name}?repo=), needs_approval (a Python rubric, or a skill with MCP servers, allow_commands or env: unused until this exact content, by sha256, is approved), local_wins (the owner's own of that name is used) or invalid (a shared skill may not read the environment with env: references). content is what to read before approving."
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudApprovalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudApprovals"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Approve shared content that needs approval (approved true), by its sha256, or withdraw an approval. Changed content has another sha256 and needs approving again. 404 when no synced repo shares content needing approval with that sha256. Returns the items."
+      }
+    },
+    "/v1/cloud/commands": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudCommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudCommand"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Send a command through the cloud to the machine that owns its target (kind machine: one of your own machines, id its machine id). The cloud's refusals keep their status and code (403 repo or machine, 404 no such record, 400 bad args); 409 when this Mac does not sync the repo or there is no cloud address, 401 when not signed in. Returns the command; poll it for its result."
+      }
+    },
+    "/v1/cloud/commands/{owner}/{name}/{cid}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudCommand"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "A command sent in the synced repo owner/name, with its status (pending, done, rejected or failed) and message once the owning machine has run it."
+      }
+    },
+    "/v1/cloud/presence": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudPresence"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Who else is looking at the synced repos' commissions and sessions now, as each repo's open feed last said: every account's other machines, this Mac left out. repo is the slug, kind and id the item, active whether that person typed or sent in it within the last minute, since when they started looking. The bus announces a change as a cloud event with presence changed. 503 when cloud sync is not running."
+      }
+    },
+    "/v1/cloud/records": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudRecords"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The mirrored records of the synced repos that are not deleted, every machine's: of repo (a slug, owner/repo) and kind (work, session, chat, todo, memory, repo_settings) when given, in each repo's seq order. mine marks this Mac's own."
+      }
+    },
+    "/v1/cloud/repos": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudRepoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Turn cloud sync on or off for a repo (by name). Only a repo with a github.com origin can sync (400 otherwise; 404 for an unknown repo). Turned off, its records are deleted from the cloud and its mirror forgotten. Returns the status."
+      }
+    },
+    "/v1/cloud/share": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsBody"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Put one of the owner's rubrics (use and file), skills (id; secret references only, without projects or plugin) or the repo's memory rule from projects.toml (never a path) in the synced repo's shared settings, replacing the one of that name, or take it out (remove). Returns the shared settings the cloud keeps. 404 when there is nothing of that name, 400 for a request naming none, 409 when the repo does not sync."
+      }
+    },
+    "/v1/cloud/signin": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignIn"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Start signing in with GitHub's device flow: enter user_code at verification_uri, then poll. 409 without a cloud address; 502 when GitHub cannot be reached."
+      }
+    },
+    "/v1/cloud/signin/poll": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInPoll"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Ask once whether the code was entered (no sooner than interval seconds; an early poll is answered pending without asking GitHub). status is pending, signed_in (the tokens are saved in the Keychain and syncing starts), expired or denied. 409 when no sign-in is in progress."
+      }
+    },
+    "/v1/cloud/signout": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Remove the cloud tokens from the Keychain, close the feeds and forget the mirror. The machine id is kept. Returns the status."
       }
     },
     "/v1/cost": {
@@ -10420,189 +11495,6 @@
         "summary": "Stop the daemon. when is now (default), idle (wait until no session is working or waiting for approval; pending is true while waiting) or cancel (drop a scheduled idle quit)."
       }
     },
-    "/v1/remote": {
-      "get": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RemoteStatus"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "Remote access: whether it is on, the port phones connect to (the bound port while listening), whether it is listening and listen_error when it is on but cannot listen, the fingerprint of the certificate phones pin (lowercase hex SHA-256 of its DER bytes), the hosts a phone tries in order, and the GitHub accounts allowed to sign in (remote_github_logins, or the Mac's own gh account when that is empty)."
-      },
-      "post": {
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RemoteSettingsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RemoteStatus"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "Change remote access (fields left out are kept) and start or stop the TLS listener to match, without a restart. Changing github_logins forgets every cached GitHub check, so a removed account is locked out on its next request. 400 for an invalid port or account name, and when turning it on with no accounts while gh is not logged in (nothing is saved then). A port in use is saved and reported in listen_error."
-      }
-    },
-    "/v1/remote/devices": {
-      "get": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RemoteDeviceList"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "The paired phones that are not revoked, newest first, with the GitHub account each signed in with and when it was last seen. Tokens are never returned."
-      }
-    },
-    "/v1/remote/devices/{id}": {
-      "delete": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "Revoke a paired phone: its next request is refused and its open streams end at once. 404 for an unknown or revoked device."
-      }
-    },
-    "/v1/remote/pair": {
-      "post": {
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RemotePairRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RemotePairReply"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "Remote listener only (404 on the socket). A phone redeems the pairing code with its GitHub token in X-GitHub-Token; the account must be allowed. Returns the device token, once. 403 with part code for a wrong, expired or used code; 401 with part github when the GitHub sign-in does not pass; both count towards the five attempts that use up the code. 503 when GitHub cannot be reached."
-      }
-    },
-    "/v1/remote/pairing": {
-      "post": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RemotePairing"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "Make a one-time pairing code (160 random bits, base32, valid five minutes); it replaces any live code. Returns it with the certificate fingerprint, port, hosts and the guild://pair link for a QR code. 409 unless remote access is listening."
-      }
-    },
     "/v1/repos": {
       "get": {
         "responses": {
@@ -10768,6 +11660,53 @@
           }
         ],
         "summary": "GET /v1/repos/{name}/branches"
+      }
+    },
+    "/v1/repos/{name}/deploy": {
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepoDeployRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Repo"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Set the GitHub Actions workflow that deploys a repo (workflow: its file name, like cloud-deploy.yml, or its name; trimmed, at most 200 characters); an empty workflow clears it. A deployment bug's fix counts as fixed once a run of it succeeds on the fix's merge commit or a later commit of the default branch. A repo found under repos_dir is saved to the list. 400 for a workflow over 200 characters; 404 for an unknown repo."
       }
     },
     "/v1/repos/{name}/prs": {
@@ -11814,6 +12753,53 @@
         "summary": "POST /v1/sessions/{id}/pr"
       }
     },
+    "/v1/sessions/{id}/private": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsRow"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Mark a session private or shared. Cloud sync never sends a private session or its chat, and deletes one it sent before. 404 for an unknown session."
+      }
+    },
     "/v1/sessions/{id}/remove": {
       "post": {
         "parameters": [
@@ -12577,6 +13563,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12601,7 +13595,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Remove a keychain secret of the skill."
+        "summary": "Remove a keychain secret of the skill (the owner's, else a shared one, as for PUT)."
       },
       "put": {
         "parameters": [
@@ -12617,6 +13611,14 @@
             "in": "path",
             "name": "name",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -12654,7 +13656,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Set a keychain secret the skill refers to (keychain:NAME). Write-only: the value is stored in the macOS login Keychain and never returned. 404 when the skill has no such reference."
+        "summary": "Set a keychain secret the skill refers to (keychain:NAME). Write-only: the value is stored in the macOS login Keychain and never returned. The skill is the owner's of that id, else one a synced repo shares (repo, owner/repo, says which when several do; 409 without it), whose secrets are kept apart from the owner's own. 404 when the skill has no such reference."
       }
     },
     "/v1/terminals": {
@@ -13108,7 +14110,32 @@
     },
     "/v1/viewing": {
       "post": {
-        "summary": "POST /v1/viewing"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ViewingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Say what this client shows now; repeat it every two seconds while visible, since each report expires after 4 seconds. ids are the sessions on screen and work_ids the work items whose request page is (each second one is, a viewed second counts against it). cloud are other machines' synced items on screen, {repo (owner/repo), kind (work or session), id}. The cloud is told of the sessions and commission pages this Mac pushed (never a private session) and of the cloud items, in the repos that sync. 400 for a cloud item with a bad repo, kind or id."
       }
     },
     "/v1/work": {
@@ -13776,7 +14803,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "File a bug in a commission (open or closed): described by the owner, or the repository's GitHub issue issue_number. It is recorded with what the feature was (merge time, pull request, changed lines, cost), the commission's ledger points at it, and the reply comes at once with triage_state pending. The cheap model then triages it in the background: a suggested way to fix it (triage_kind errand or commission), a severity and a title (an issue, or a title the owner set, is kept), recorded with a triaged event and announced by the bugs event; triage_state becomes done, or failed (triage_failed, no suggestion) when triage gives nothing usable. A triage the daemon's quit cuts short leaves the bug pending, and it is triaged once when the daemon starts again. A fix can start while triage is pending. 400 for both or neither field; 404 for an issue the repository does not have; 409 when the issue is already a bug; 500 when the commission's ledger cannot be read (nothing is written); 502 when GitHub cannot be read."
+        "summary": "File a bug in a commission (open or closed): described by the owner, or the repository's GitHub issue issue_number. It is recorded with what the feature was (merge time, pull request, changed lines, cost), the commission's ledger points at it, and the reply comes at once with triage_state pending. The cheap model then triages it in the background: a suggested way to fix it (triage_kind errand or commission), a severity, a category (user_facing, deployment, data, security, performance or developer), an impact (one, some or everyone: how far it reaches), an area (where in the product it is, at most 60 characters) and a title (an issue, or a title the owner set, is kept). Each suggestion is kept in its suggested_ field and becomes the value (source haiku) unless the owner already set it (source owner); all of them are recorded with a triaged event and announced by the bugs event; triage_state becomes done, or failed (triage_failed, no suggestion) when triage gives nothing usable. A triage the daemon's quit cuts short leaves the bug pending, and it is triaged once when the daemon starts again. A fix can start while triage is pending. 400 for both or neither field; 404 for an issue the repository does not have; 409 when the issue is already a bug; 500 when the commission's ledger cannot be read (nothing is written); 502 when GitHub cannot be read."
       }
     },
     "/v1/work/{id}/cancel": {

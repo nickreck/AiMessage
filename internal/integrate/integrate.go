@@ -148,6 +148,30 @@ func containing(dir, tip string) string {
 	return head
 }
 
+// Sync fetches origin and fast-forwards the integration branch, checked out in the worktree dir, to
+// origin/<branch> when origin is ahead (commits pushed there by a Mend run or by hand). It returns the
+// branch's commit afterwards. A branch already at or ahead of origin, or one origin does not have, is
+// left as it is. A branch that diverged from origin is an error: nothing is reset or forced.
+func Sync(dir, branch string) (string, error) {
+	if err := gitx.FetchOrigin(dir); err != nil {
+		return "", fmt.Errorf("fetching origin: %w", err)
+	}
+	remote := "refs/remotes/origin/" + branch
+	if _, err := gitx.Run(dir, "rev-parse", "--verify", "--quiet", remote); err != nil {
+		return gitx.Head(dir)
+	}
+	if _, err := gitx.Run(dir, "merge-base", "--is-ancestor", remote, "HEAD"); err == nil {
+		return gitx.Head(dir)
+	}
+	if _, err := gitx.Run(dir, "merge-base", "--is-ancestor", "HEAD", remote); err != nil {
+		return "", fmt.Errorf("%s has diverged from origin/%s: both have commits the other lacks, so it cannot be fast-forwarded", branch, branch)
+	}
+	if _, err := gitx.Run(dir, "merge", "--ff-only", "--quiet", remote); err != nil {
+		return "", fmt.Errorf("fast-forwarding %s to origin/%s: %w", branch, branch, err)
+	}
+	return gitx.Head(dir)
+}
+
 // Tip is the commit the integration branch points at, or "" when it does not exist.
 func Tip(repo, branch string) string { return gitx.BranchTip(repo, branch) }
 
