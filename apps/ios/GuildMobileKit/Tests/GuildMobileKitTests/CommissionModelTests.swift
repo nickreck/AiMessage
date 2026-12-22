@@ -139,4 +139,284 @@ final class CommissionModelTests: XCTestCase {
         await model.approve(plan)
         XCTAssertNotEqual(rig.cloud.sent[0].idemKey, rig.cloud.sent[1].idemKey)
     }
+
+    // MARK: The page
+
+    /// A commission with everything the page can show.
+    static let full: [String: Any] = [
+        "paused": false, "pieces_done": 2, "pieces_total": 4, "cap_usd": 5.0,
+        "pieces": [["id": "p1", "title": "Cart", "state": "merged", "model": "opus", "cost_usd": 0.5]],
+        "pull_request": ["url": "https://github.com/octo/shop/pull/3", "number": 3, "state": "open", "checks": "passing"],
+        "overlaps": [["name": "Search", "kind": "work", "files": ["a.go", "b.go"]]],
+        "consults": [["entry": 11, "kind": "question", "question": "Which table?"]],
+        "health": ["rounds": 3, "restarts": 1, "send_failures": 0, "panics": 0, "last_reconcile_at": ""],
+        "agents": [["session_id": "s1", "role": "builder", "name": "cart", "model": "opus"]],
+        "final_report": ["title": "Checkout", "body": "Done"],
+    ]
+
+    private func page(_ extra: [String: Any], phase: String = "implementing", status: String = "open",
+                      audience: UserAudience = .engineer) async -> CommissionModel {
+        rig = Rig(self)
+        home = await rig.loadedHome(records: [Samples.work("w1", seq: 1, title: "Checkout", phase: phase, status: status,
+                                                           extra: extra)])
+        return CommissionModel(repo: Samples.shop, id: "w1", home: home, audience: audience)
+    }
+
+    func testTheSectionsFollowTheMacsOverviewOrder() async {
+        let model = await page(Self.full.merging(["plan_waiting": 2, "budget_waiting": ["version": 4, "kind": "cap", "cap_usd": 5.0]]) { $1 },
+                               phase: "awaiting_approval")
+        XCTAssertEqual(model.sections, [.decisions, .overlaps, .builderWaiting, .asked, .progress, .pieces, .pullRequest, .agents,
+                                        .spend, .summary, .involvement, .message, .activity, .details])
+    }
+
+    func testASectionWithNothingToShowIsLeftOut() async {
+        let model = await page([:])
+        XCTAssertEqual(model.sections, [.asked, .progress, .spend, .involvement, .message, .activity])
+    }
+
+    func testAClosedCommissionKeepsTheStoryAndLosesTheControls() async {
+        let model = await page(Self.full, phase: "delivered", status: "closed")
+        XCTAssertTrue(model.isReadOnly)
+        XCTAssertFalse(model.sections.contains(.involvement))
+        XCTAssertFalse(model.sections.contains(.message))
+        XCTAssertFalse(model.sections.contains(.decisions))
+        XCTAssertTrue(model.sections.contains(.spend))
+        let pause = await model.pause()
+        let budget = await model.changeBudget(text: "9")
+        let level = await model.setInvolvement(3)
+        XCTAssertFalse(pause || budget || level)
+        XCTAssertTrue(rig.cloud.sent.isEmpty, "a closed commission takes no command")
+    }
+
+    func testEngineersSeeModelsFilesAndDetailsAndDomainExpertsDoNot() async throws {
+        let engineer = await page(Self.full)
+        XCTAssertEqual(engineer.overlapFiles(try XCTUnwrap(engineer.work?.overlaps.first)), ["a.go", "b.go"])
+        XCTAssertEqual(engineer.pieceModel(try XCTUnwrap(engineer.work?.pieces.first)), "opus")
+        XCTAssertEqual(engineer.agentWords(try XCTUnwrap(engineer.work?.agents.first)), "Builder cart, opus")
+        XCTAssertEqual(engineer.detailLines.first?.label, "Rounds without a change")
+
+        let expert = await page(Self.full, audience: .domainExpert)
+        XCTAssertEqual(expert.overlapFiles(try XCTUnwrap(expert.work?.overlaps.first)), [])
+        XCTAssertNil(expert.pieceModel(try XCTUnwrap(expert.work?.pieces.first)))
+        XCTAssertEqual(expert.agentWords(try XCTUnwrap(expert.work?.agents.first)), "Builder cart")
+        XCTAssertTrue(expert.detailLines.isEmpty)
+        XCTAssertFalse(expert.sections.contains(.details))
+    }
+
+    func testProgressAndSpendUseThePiecesAndTheCap() async {
+        let model = await page(Self.full)
+        XCTAssertEqual(model.piecesWords, "2 of 4 pieces")
+        XCTAssertEqual(model.progress, 0.5)
+        XCTAssertEqual(model.spendWords, "$1.50 of $5.00")
+        XCTAssertEqual(model.spendShare ?? 0, 0.3, accuracy: 0.001)
+
+        let uncapped = await page(["cap_usd": 0.0])
+        XCTAssertEqual(uncapped.spendWords, "$1.50")
+        XCTAssertNil(uncapped.spendShare)
+        XCTAssertNil(uncapped.piecesWords)
+    }
+
+    // MARK: The budget approval
+
+    func testABudgetApprovalIsSaidPlainlyAndIsNotAPlan() async throws {
+        let cap = await page(["budget_waiting": ["version": 4, "kind": "cap", "cap_usd": 5.0]], phase: "awaiting_approval")
+        XCTAssertEqual(cap.budgetWords, "The budget is used up")
+        XCTAssertNil(cap.planWaiting, "a held budget is not a plan to approve")
+        let start = await page(["budget_waiting": ["version": 4, "kind": "start", "cap_usd": 0.0]])
+        XCTAssertEqual(start.budgetWords, "Starting would go over the budget")
+        let none = await page([:])
+        XCTAssertNil(none.budgetWords)
+    }
+
+    func testApprovingAndSendingBackTheBudgetNameItsVersion() async throws {
+        let model = await page(["budget_waiting": ["version": 4, "kind": "cap", "cap_usd": 5.0]])
+        let budget = try XCTUnwrap(model.budgetWaiting)
+        let noReason = await model.reject(budget, reason: "  ")
+        XCTAssertFalse(noReason)
+        await model.reject(budget, reason: " Raise it to ten ")
+        await model.approve(budget)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workReject(version: 4, reason: "Raise it to ten"), .workApprove(version: 4)])
+    }
+
+    func testAPlanWaitingVersionComesFromTheMacsPlanWaiting() async throws {
+        let model = await page(["plan_waiting": 3, "plan": ["version": 3, "body": "# Plan"]], phase: "planning")
+        XCTAssertEqual(model.planWaiting?.version, 3)
+    }
+
+    // MARK: Controls
+
+    func testEachControlSendsItsActionToTheCommissionWithAKey() async throws {
+        let model = await page([:])
+        await model.pause()
+        await model.resume()
+        await model.cancel()
+        await model.close()
+        await model.changeBudget(text: "12.5", locale: Locale(identifier: "en_US"))
+        await model.setInvolvement(7)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workPause, .workResume, .workCancel, .workClose,
+                                                      .workCap(usd: 12.5), .workAutonomy(level: 7)])
+        XCTAssertTrue(rig.cloud.sent.allSatisfy { $0.target == "w1" && $0.repo == Samples.shop && !$0.idemKey.isEmpty })
+        XCTAssertEqual(Set(rig.cloud.sent.map(\.idemKey)).count, 6, "six actions are six commands")
+    }
+
+    func testTheSameControlTappedTwiceIsOneCommand() async {
+        let model = await page([:])
+        rig.cloud.holdSends()
+        let first = Task { await model.pause() }
+        let second = Task { await model.pause() }
+        await eventually("both taps reach the cloud") { self.rig.cloud.sent.count == 2 }
+        rig.cloud.releaseSends()
+        _ = await (first.value, second.value)
+        XCTAssertEqual(rig.cloud.sent[0].idemKey, rig.cloud.sent[1].idemKey)
+        XCTAssertEqual(home.sent.count, 1)
+    }
+
+    func testTheBudgetIsReadInThePersonsLocale() async {
+        let model = await page([:])
+        await model.changeBudget(text: " 12,5 ", locale: Locale(identifier: "de_DE"))
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workCap(usd: 12.5)])
+    }
+
+    func testABudgetThatIsNotAnAmountAboveZeroSaysSoAndIsNotSent() async {
+        let model = await page([:])
+        for text in ["0", "-3", "", "ten", "5 dollars"] {
+            let sent = await model.changeBudget(text: text, locale: Locale(identifier: "en_US"))
+            XCTAssertFalse(sent, text)
+            XCTAssertEqual(model.error, "Enter an amount above zero.", text)
+        }
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
+    }
+
+    func testAPausedCommissionOffersResume() async {
+        let running = await page([:])
+        XCTAssertFalse(running.isPaused)
+        let paused = await page(["paused": true])
+        XCTAssertTrue(paused.isPaused)
+    }
+
+    func testARefusedControlSaysWhy() async {
+        let model = await page([:])
+        rig.cloud.failNextSend(CloudError.noRepoAccess("needs push"))
+        let refused = await model.cancel()
+        XCTAssertFalse(refused)
+        XCTAssertEqual(model.error, "Your GitHub account can't do this in that repo.")
+    }
+
+    func testInvolvementShowsTheNewLevelAtOnceAndSnapsBackWhenRefused() async {
+        let model = await page(["autonomy": 3])
+        XCTAssertEqual(model.involvement, 3)
+        rig.cloud.holdSends()
+        let change = Task { await model.setInvolvement(8) }
+        await eventually("sent") { self.rig.cloud.sent.count == 1 }
+        XCTAssertEqual(model.involvement, 8, "shown while it is on its way")
+        rig.cloud.failNextSend(CloudError.noRepoAccess("needs push"))
+        rig.cloud.releaseSends()
+        let kept = await change.value
+        XCTAssertFalse(kept)
+        XCTAssertEqual(model.involvement, 3, "refused: back to the commission's own level")
+        XCTAssertNotNil(model.error)
+    }
+
+    func testARequestedLevelIsDroppedOnceTheCommissionPublishesItsOwn() async throws {
+        let model = await page(["autonomy": 3])
+        await model.setInvolvement(8)
+        XCTAssertEqual(model.requestedLevel, 8, "sent, and the Mac has not published yet")
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.record(Samples.work("w1", seq: 2, title: "Checkout", extra: ["autonomy": 8]).record))
+        await eventually("the Mac's level") { model.work?.autonomy == 8 }
+        XCTAssertEqual(model.involvement, 8)
+        XCTAssertNil(model.requestedLevel)
+    }
+
+    func testAnotherLevelFromTheMacWinsOverTheRequest() async throws {
+        let model = await page(["autonomy": 3])
+        await model.setInvolvement(8)
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.record(Samples.work("w1", seq: 2, title: "Checkout", extra: ["autonomy": 5]).record))
+        await eventually("the Mac's level") { model.work?.autonomy == 5 }
+        XCTAssertEqual(model.involvement, 5)
+        XCTAssertNil(model.requestedLevel)
+    }
+
+    func testCancelAndCloseAreRefusedOnAClosedCommission() async {
+        let model = await page([:], phase: "delivered", status: "closed")
+        let cancel = await model.cancel()
+        let close = await model.close()
+        XCTAssertFalse(cancel || close)
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
+    }
+
+    func testACancelledCommissionIsReadOnlyAndTakesNoControls() async {
+        let model = await page([:], phase: "cancelled")
+        XCTAssertTrue(model.isReadOnly)
+        XCTAssertFalse(model.sections.contains(.decisions))
+        XCTAssertFalse(model.sections.contains(.involvement))
+        let resume = await model.resume()
+        XCTAssertFalse(resume)
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
+    }
+
+    func testPlanWaitingBeatsAConflictingPhase() async {
+        let plan: [String: Any] = ["plan_waiting": 3, "plan": ["version": 3, "body": "# Plan"]]
+        let building = await page(plan, phase: "implementing")
+        XCTAssertEqual(building.planWaiting?.version, 3)
+        let budgetToo = await page(plan.merging(["budget_waiting": ["version": 4, "kind": "cap", "cap_usd": 5.0]]) { $1 },
+                                   phase: "awaiting_approval")
+        XCTAssertEqual(budgetToo.planWaiting?.version, 3, "both wait: the plan is still a plan")
+    }
+
+    func testWhatYouSentShowsWhetherOrNotDecisionsRemain() async {
+        let model = await page([:])
+        XCTAssertFalse(model.sections.contains(.decisions))
+        XCTAssertFalse(model.sections.contains(.sent))
+        await model.pause()
+        XCTAssertEqual(Array(model.sections.prefix(1)), [.sent])
+    }
+
+    func testInvolvementOutsideOneToNineIsClamped() async {
+        let model = await page([:])
+        await model.setInvolvement(40)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workAutonomy(level: 9)])
+    }
+
+    // MARK: Activity
+
+    private func ledger(_ n: Int) -> [[String: Any]] {
+        (1...n).map { ["id": $0, "kind": "progress", "title": "Step \($0)", "body": "", "at": "2026-12-21T10:00:00Z"] }
+    }
+
+    func testActivityIsNewestFirstInPlainSentencesAndShowsFortyMore() async {
+        rig = Rig(self)
+        home = await rig.loadedHome(records: [Samples.work("w1", seq: 1, entries: ledger(100))])
+        let model = CommissionModel(repo: Samples.shop, id: "w1", home: home)
+        XCTAssertEqual(model.activityLines.count, 40)
+        XCTAssertEqual(model.activityLines.first?.id, 100)
+        XCTAssertEqual(model.moreActivity, 40)
+        model.showMoreActivity()
+        model.showMoreActivity()
+        XCTAssertEqual(model.activityLines.count, 100)
+        XCTAssertEqual(model.moreActivity, 0)
+    }
+
+    func testActivityFiltersNarrowTheFeedAndStartOverFromTheFirstPage() async {
+        let entries = ledger(3) + [["id": 9, "kind": "owner_question", "title": "", "body": "Which?", "at": "2026-12-21T10:00:00Z"]]
+        rig = Rig(self)
+        home = await rig.loadedHome(records: [Samples.work("w1", seq: 1, entries: entries)])
+        let model = CommissionModel(repo: Samples.shop, id: "w1", home: home)
+        XCTAssertEqual(model.activityLines.count, 4)
+        model.filters = [.messages]
+        XCTAssertEqual(model.activityLines.map(\.id), [9])
+    }
+
+    // MARK: Presence
+
+    func testTheFacesAreThePeopleLookingAtThisCommissionButNotThisPhone() async throws {
+        let model = await page([:])
+        let feed = try await unwrap(rig.openFeed())
+        let bob = Samples.viewer("bob", device: .phone, id: "w1")
+        let mine = Samples.viewer("alice", device: .phone, id: "w1", machineID: home.deviceID)
+        let other = Samples.viewer("carol", id: "w2")
+        feed.continuation.yield(.presence([bob, mine, other]))
+        await eventually("the faces") { model.viewers == [bob] }
+    }
 }

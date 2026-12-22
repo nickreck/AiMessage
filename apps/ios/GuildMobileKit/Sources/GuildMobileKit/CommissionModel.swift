@@ -28,8 +28,24 @@ extension CloudWork {
         return order.map { OpenQuestion(entry: $0, parts: parts[$0] ?? []) }
     }
 
-    /// The plan waiting for approval; nil when none is.
-    public var planWaiting: CloudPlan? { phase == WorkPhase.awaitingApproval.rawValue ? plan : nil }
+    /// The plan waiting for approval; nil when none is. A budget held for approval is not a plan.
+    public var planWaiting: CloudPlan? {
+        if planWaitingVersion > 0 { return plan }
+        return phase == WorkPhase.awaitingApproval.rawValue && budgetWaiting == nil ? plan : nil
+    }
+}
+
+/// The parts of a commission's page, in the order the Mac's overview shows them.
+public enum CommissionSection: CaseIterable, Sendable {
+    case sent, decisions, overlaps, builderWaiting, asked, progress, pieces, pullRequest, agents, spend, summary, involvement,
+         message, activity, details
+}
+
+/// One row of the activity feed: the Mac's plain sentence for a ledger entry.
+public struct ActivityLine: Identifiable, Equatable, Sendable {
+    public let id: Int64
+    public let row: WorkFeedView.Row
+    public let at: Date?
 }
 
 /// A commission's page, as the Mac that runs it last sent it: its status, its plan, its ledger,
@@ -43,13 +59,26 @@ public final class CommissionModel {
     public private(set) var error: String?
     /// True while a command is on its way to the cloud.
     public private(set) var acting = false
+    /// How much technical detail the page shows: models, file names and Details are for engineers.
+    public var audience: UserAudience
+    /// The activity kinds shown.
+    public var filters = WorkFeedFilter.all { didSet { activityLimit = Self.activityPage } }
+    /// Whether decisions the master made alone show in the activity.
+    public var showQuiet = false { didSet { activityLimit = Self.activityPage } }
+    /// The level asked for and the commission's level when it was asked.
+    private var request: (level: Int, baseline: Int)?
+    /// How many activity rows are shown.
+    private var activityLimit = CommissionModel.activityPage
+
+    private static let activityPage = 40
 
     @ObservationIgnored private let home: HomeModel
 
-    public init(repo: CloudRepo, id: String, home: HomeModel) {
+    public init(repo: CloudRepo, id: String, home: HomeModel, audience: UserAudience = .engineer) {
         self.repo = repo
         self.id = id
         self.home = home
+        self.audience = audience
     }
 
     public var item: RepoMirror.Item<CloudWork>? { home.mirrors[repo]?.work(id) }
@@ -72,10 +101,145 @@ public final class CommissionModel {
     /// The ledger, newest first.
     public var activity: [CloudWorkEntry] { (work?.entries ?? []).reversed() }
 
+    /// The budget approval waiting; nil when none is.
+    public var budgetWaiting: CloudBudgetWaiting? {
+        isReadOnly ? nil : work?.budgetWaiting
+    }
+
+    /// What the held budget means, in plain words.
+    public var budgetWords: String? {
+        switch budgetWaiting?.kind {
+        case .start: return "Starting would go over the budget"
+        case .cap: return "The budget is used up"
+        case nil: return nil
+        }
+    }
+
+    // MARK: What the page shows
+
+    public var isEngineer: Bool { audience != .domainExpert }
+
+    /// The sections with something to show, in the Mac's order.
+    public var sections: [CommissionSection] {
+        CommissionSection.allCases.filter(shows)
+    }
+
+    private func shows(_ section: CommissionSection) -> Bool {
+        guard let work else { return false }
+        switch section {
+        case .sent: return lastCommand != nil
+        case .decisions: return planWaiting != nil || !questions.isEmpty || budgetWaiting != nil
+        case .overlaps: return !work.overlaps.isEmpty
+        case .builderWaiting: return !work.consults.isEmpty
+        case .asked: return !work.objective.isEmpty
+        case .progress: return true
+        case .pieces: return !work.pieces.isEmpty
+        case .pullRequest: return work.pullRequest != nil
+        case .agents: return !work.agents.isEmpty
+        case .spend: return true
+        case .summary: return work.finalReport != nil
+        case .involvement, .message: return !isReadOnly
+        case .activity: return true
+        case .details: return !detailLines.isEmpty
+        }
+    }
+
+    /// The steps of the commission's progress.
+    public var stepper: WorkStepper? { work.map { WorkStepper(cloud: $0) } }
+    public var isPaused: Bool { stepper?.paused ?? false }
+
+    /// "2 of 4 pieces"; nil before there are pieces.
+    public var piecesWords: String? {
+        guard let work, work.piecesTotal > 0 else { return nil }
+        return "\(work.piecesDone) of \(work.piecesTotal) \(work.piecesTotal == 1 ? "piece" : "pieces")"
+    }
+
+    /// Done pieces as a share of all, for the bar.
+    public var progress: Double {
+        guard let work, work.piecesTotal > 0 else { return 0 }
+        return Double(work.piecesDone) / Double(work.piecesTotal)
+    }
+
+    /// "$1.20 of $5.00", or just the spend when there is no cap.
+    public var spendWords: String {
+        let spent = (work?.spendUSD ?? 0).formatted(.currency(code: "USD"))
+        guard let cap = work?.capUSD, cap > 0 else { return spent }
+        return "\(spent) of \(cap.formatted(.currency(code: "USD")))"
+    }
+
+    /// Spent as a share of the cap; nil when there is none.
+    public var spendShare: Double? {
+        guard let work, work.capUSD > 0 else { return nil }
+        return min(1, work.spendUSD / work.capUSD)
+    }
+
+    /// The files two pieces of work both change; engineers only.
+    public func overlapFiles(_ overlap: CloudOverlap) -> [String] { isEngineer ? overlap.files : [] }
+
+    /// An agent's role and name, and its model for engineers.
+    public func agentWords(_ agent: CloudAgent) -> String {
+        let who = agent.name.isEmpty ? agent.role.capitalized : "\(agent.role.capitalized) \(agent.name)"
+        return isEngineer && !agent.model.isEmpty ? "\(who), \(agent.model)" : who
+    }
+
+    /// A piece's model, for engineers; nil for everyone else.
+    public func pieceModel(_ piece: CloudPiece) -> String? { isEngineer && !piece.model.isEmpty ? piece.model : nil }
+
+    /// How the orchestrator has been treating the commission; engineers only.
+    public var detailLines: [(label: String, value: String)] {
+        guard isEngineer, let health = work?.health else { return [] }
+        return health.lines()
+    }
+
+    /// A level asked for and not yet seen in the commission; nil once the commission's own level moved.
+    public var requestedLevel: Int? {
+        guard let request, work?.autonomy == request.baseline else { return nil }
+        return request.level
+    }
+
+    /// The level to show for how involved the person wants to be.
+    public var involvement: Int { requestedLevel ?? work?.autonomy ?? 0 }
+
+    /// The newest activity rows, as many as asked for; the Mac's sentences and filters.
+    public var activityLines: [ActivityLine] {
+        let (ledger, shown) = feed
+        return shown.prefix(activityLimit).map {
+            ActivityLine(id: $0.id, row: WorkFeedView.row($0, entries: ledger), at: SessionOrder.date($0.at))
+        }
+    }
+
+    /// The whole ledger, and the entries the filters leave, newest first.
+    private var feed: (ledger: [WorkEntry], shown: [WorkEntry]) {
+        let ledger = (work?.entries ?? []).compactMap(WorkEntry.init(cloud:))
+        return (ledger, WorkFeedView.visible(ledger, filters: filters, showQuiet: showQuiet))
+    }
+
+    /// How many more rows "Show more" adds; 0 when all show.
+    public var moreActivity: Int {
+        let hidden = feed.shown.count - activityLimit
+        return max(0, min(Self.activityPage, hidden))
+    }
+
+    public func showMoreActivity() { activityLimit += Self.activityPage }
+
+    /// Who else is looking at the commission; this phone itself is left out.
+    public var viewers: [CloudViewer] {
+        CloudPresence.viewers(home.viewers[repo] ?? [], workID: id).filter { $0.machineID != home.deviceID }
+    }
+
+    /// The signed-in login, for the faces' words.
+    public var me: String { home.me }
+
+    /// The person typed here, so presence reads them as active.
+    public func noteTyping() { home.noteTyping() }
+
     /// The newest command sent from here about this commission.
     public var lastCommand: SentCommand? { home.latest(for: id, in: repo) }
 
-    private var name: String { work?.title.isEmpty == false ? work!.title : "the commission" }
+    private var name: String {
+        guard let title = work?.title, !title.isEmpty else { return "the commission" }
+        return title
+    }
 
     // MARK: Acting
 
@@ -121,6 +285,63 @@ public final class CommissionModel {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return false }
         return await act(.workMessage(text: words), "Message the master of \(name)")
+    }
+
+    @discardableResult
+    public func approve(_ budget: CloudBudgetWaiting) async -> Bool {
+        await act(.workApprove(version: budget.version), "Approve the budget of \(name)")
+    }
+
+    /// Sends the budget request back with what should change. It needs a reason.
+    @discardableResult
+    public func reject(_ budget: CloudBudgetWaiting, reason: String) async -> Bool {
+        let words = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return false }
+        return await act(.workReject(version: budget.version, reason: words), "Send back the budget of \(name)")
+    }
+
+    @discardableResult
+    public func pause() async -> Bool { await controlling(.workPause, "Pause \(name)") }
+
+    @discardableResult
+    public func resume() async -> Bool { await controlling(.workResume, "Resume \(name)") }
+
+    @discardableResult
+    public func cancel() async -> Bool { await controlling(.workCancel, "Cancel \(name)") }
+
+    @discardableResult
+    public func close() async -> Bool { await controlling(.workClose, "Close \(name)") }
+
+    /// Sets the budget from what was typed, read in `locale`; it must be an amount above zero.
+    @discardableResult
+    public func changeBudget(text: String, locale: Locale = .current) async -> Bool {
+        let reader = NumberFormatter()
+        reader.locale = locale
+        reader.numberStyle = .decimal
+        let amount = reader.number(from: text.trimmingCharacters(in: .whitespacesAndNewlines))?.doubleValue
+        guard let usd = amount, usd > 0 else {
+            error = "Enter an amount above zero."
+            return false
+        }
+        return await controlling(.workCap(usd: usd), "Change the budget of \(name)")
+    }
+
+    /// Asks for a level of involvement from 1 to 9. The page shows it at once and goes back to the
+    /// commission's own if the Mac's cloud refuses.
+    @discardableResult
+    public func setInvolvement(_ level: Int) async -> Bool {
+        let level = WorkPolicySet.clamp(level)
+        guard !isReadOnly else { return false }
+        request = (level, work?.autonomy ?? 0)
+        let sent = await act(.workAutonomy(level: level), "Change how involved you are in \(name)")
+        if !sent { request = nil }
+        return sent
+    }
+
+    /// A control of an open commission; a closed one takes none.
+    private func controlling(_ action: CloudAction, _ title: String) async -> Bool {
+        guard !isReadOnly else { return false }
+        return await act(action, title)
     }
 
     private func act(_ action: CloudAction, _ title: String) async -> Bool {

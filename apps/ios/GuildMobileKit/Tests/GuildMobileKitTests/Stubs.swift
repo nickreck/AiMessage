@@ -400,11 +400,13 @@ enum Samples {
 
     static func work(_ id: String, seq: Int64, title: String = "Checkout", phase: String = "implementing",
                      status: String = "open", questions: [[String: Any]] = [], plan: Int? = nil,
-                     entries: [[String: Any]] = [], updated: String = "2026-12-21T10:00:00Z", login: String = "alice") -> RawRecord {
+                     entries: [[String: Any]] = [], updated: String = "2026-12-21T10:00:00Z", login: String = "alice",
+                     extra: [String: Any] = [:]) -> RawRecord {
         var body: [String: Any] = ["id": id, "title": title, "objective": "Build it", "repo_slug": "octo/shop",
                                    "kind": "commission", "phase": phase, "status": status, "spend_usd": 1.5,
                                    "autonomy": 1, "questions": questions, "entries": entries, "updated_at": updated]
         body["plan"] = plan.map { ["version": $0, "body": "# Plan v\($0)"] } ?? NSNull()
+        body.merge(extra) { _, new in new }
         return record("work", id, seq: seq, body: body, login: login)
     }
 

@@ -1,60 +1,22 @@
 import AgentKit
 import SwiftUI
 
-/// A commission: its status, what waits on the person, its plan and what happened so far.
+/// A commission as one scrolling page, in the order of the Mac's overview.
 struct CommissionView: View {
     @State private var model: CommissionModel
     @State private var note = ""
+    @State private var changingBudget = false
+    @State private var budgetText = ""
+    @State private var confirmingCancel = false
 
-    init(repo: CloudRepo, id: String, home: HomeModel) {
-        _model = State(initialValue: CommissionModel(repo: repo, id: id, home: home))
+    init(repo: CloudRepo, id: String, home: HomeModel, audience: UserAudience = .engineer) {
+        _model = State(initialValue: CommissionModel(repo: repo, id: id, home: home, audience: audience))
     }
 
     var body: some View {
         List {
-            if let item = model.item {
-                let work = item.body
-                Section {
-                    LabeledContent("Status", value: WorkPhase.label(work.phase, closed: model.isReadOnly))
-                    LabeledContent("Repo", value: model.repo.slug)
-                    if !item.record.login.isEmpty { LabeledContent("Runs on", value: "\(item.record.login)'s Mac") }
-                    LabeledContent("Spent", value: work.spendUSD.formatted(.currency(code: "USD")))
-                }
-                if let command = model.lastCommand {
-                    Section("You sent") { SentRow(command: command) }
-                }
-                if let plan = model.planWaiting {
-                    Section("Needs you") { PlanApproval(model: model, plan: plan) }
-                }
-                if !model.questions.isEmpty {
-                    Section(model.planWaiting == nil ? "Needs you" : "Questions") {
-                        ForEach(model.questions) { QuestionView(model: model, question: $0) }
-                    }
-                }
-                if let plan = work.plan {
-                    Section("Plan") {
-                        DisclosureGroup("Version \(plan.version)") {
-                            Text(PlainMarkdown.text(plan.body)).font(.callout).textSelection(.enabled)
-                        }
-                    }
-                }
-                if !model.isReadOnly {
-                    Section("Message the master") {
-                        TextField("What should the master know?", text: $note, axis: .vertical).lineLimit(1...5)
-                        Button("Send") { Task { if await model.message(note) { note = "" } } }
-                            .disabled(model.acting || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                }
-                Section("What happened") {
-                    ForEach(model.activity, id: \.id) { entry in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.title.isEmpty ? Self.firstLine(entry.body) : entry.title)
-                            if !entry.title.isEmpty && !entry.body.isEmpty {
-                                Text(entry.body).font(.footnote).foregroundStyle(.secondary).lineLimit(4)
-                            }
-                        }
-                    }
-                }
+            if let work = model.work {
+                ForEach(model.sections, id: \.self) { section in sectionView(section, work) }
             } else {
                 ContentUnavailableView("Not shared", systemImage: "icloud.slash",
                                        description: Text("This commission is no longer shared with the repo."))
@@ -65,32 +27,226 @@ struct CommissionView: View {
         }
         .navigationTitle(model.work?.title ?? "Commission")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) { PresenceFaces(viewers: model.viewers, me: model.me) }
+            if !model.isReadOnly { ToolbarItem(placement: .primaryAction) { moreMenu } }
+        }
+        .alert("Change budget", isPresented: $changingBudget) {
+            TextField("Dollars", text: $budgetText).keyboardType(.decimalPad)
+            Button("Change") { Task { await model.changeBudget(text: budgetText) } }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("The most this commission may spend, in dollars.")
+        }
+        .confirmationDialog("Cancel this commission?", isPresented: $confirmingCancel, titleVisibility: .visible) {
+            Button("Cancel the commission", role: .destructive) { Task { await model.cancel() } }
+            Button("Keep it", role: .cancel) {}
+        } message: {
+            Text("The master and builders stop. Nothing more is built.")
+        }
     }
 
-    private static func firstLine(_ text: String) -> String {
-        String(text.split(separator: "\n", maxSplits: 1).first ?? "")
+    private var moreMenu: some View {
+        Menu {
+            Button(model.isPaused ? "Resume" : "Pause", systemImage: model.isPaused ? "play" : "pause") {
+                Task { if model.isPaused { await model.resume() } else { await model.pause() } }
+            }
+            Button("Change budget", systemImage: "dollarsign.circle") {
+                budgetText = ""
+                changingBudget = true
+            }
+            Button("Cancel", systemImage: "xmark.circle", role: .destructive) { confirmingCancel = true }
+            Button("Close", systemImage: "archivebox") { Task { await model.close() } }
+        } label: {
+            Label("More", systemImage: "ellipsis.circle")
+        }
+        .disabled(model.acting)
+    }
+
+    @ViewBuilder
+    private func sectionView(_ section: CommissionSection, _ work: CloudWork) -> some View {
+        switch section {
+        case .sent:
+            if let command = model.lastCommand { Section("You sent") { SentRow(command: command) } }
+        case .decisions: decisions
+        case .overlaps:
+            Section("Overlapping work") {
+                ForEach(work.overlaps, id: \.name) { overlap in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(overlap.name)
+                        let files = model.overlapFiles(overlap)
+                        if !files.isEmpty { Text(files.joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary) }
+                    }
+                }
+            }
+        case .builderWaiting:
+            Section("A builder is waiting on the master") {
+                ForEach(work.consults) { Text($0.question) }
+            }
+        case .asked: Section("What you asked for") { Text(work.objective).textSelection(.enabled) }
+        case .progress: progress(work)
+        case .pieces:
+            Section("Pieces") {
+                ForEach(work.pieces) { piece in
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack {
+                            Text(piece.title)
+                            Spacer()
+                            Text(piece.state.replacingOccurrences(of: "_", with: " ")).foregroundStyle(.secondary)
+                        }
+                        if let engineerLine = model.pieceModel(piece) {
+                            Text(engineerLine).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        case .pullRequest:
+            if let pr = work.pullRequest {
+                Section("Pull request") {
+                    if let url = URL(string: pr.url) { Link("Pull request #\(pr.number)", destination: url) }
+                    LabeledContent("State", value: pr.state.capitalized)
+                    if !pr.checks.isEmpty, pr.checks != "none" { LabeledContent("Checks", value: pr.checks.capitalized) }
+                }
+            }
+        case .agents:
+            Section("Agents") {
+                ForEach(work.agents) { agent in
+                    NavigationLink(value: Destination.errand(repo: model.repo, id: agent.sessionID)) {
+                        Text(model.agentWords(agent))
+                    }
+                }
+            }
+        case .spend:
+            Section("Spend") {
+                Text(model.spendWords)
+                if let share = model.spendShare { ProgressView(value: share) }
+            }
+        case .summary:
+            if let report = work.finalReport {
+                Section("Summary") { Text(PlainMarkdown.text(report.body)).textSelection(.enabled) }
+            }
+        case .involvement: involvement
+        case .message:
+            Section("Message the master") {
+                TextField("What should the master know?", text: $note, axis: .vertical).lineLimit(1...5)
+                    .onChange(of: note) { _, _ in model.noteTyping() }
+                Button("Send") { Task { if await model.message(note) { note = "" } } }
+                    .disabled(model.acting || note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        case .activity: ActivitySection(model: model)
+        case .details:
+            DisclosureGroup("Details") {
+                ForEach(model.detailLines, id: \.label) { LabeledContent($0.label, value: $0.value) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var decisions: some View {
+        Section("Waiting for you") {
+            if let plan = model.planWaiting {
+                ApprovalCard(model: model, title: plan.version > 1 ? "Approve a change to the plan?" : "Approve the plan?",
+                             detail: plan.version > 1 ? "The current plan stays in force until you approve this."
+                                                      : "Approving starts the work. Until then nothing is built.",
+                             onApprove: { await model.approve(plan) },
+                             onSendBack: { await model.reject(plan, reason: $0) })
+            }
+            if let budget = model.budgetWaiting {
+                ApprovalCard(model: model, title: model.budgetWords ?? "",
+                             detail: budget.capUSD > 0 ? "The budget is \(budget.capUSD.formatted(.currency(code: "USD"))). Approving lets the work go on." : "",
+                             onApprove: { await model.approve(budget) },
+                             onSendBack: { await model.reject(budget, reason: $0) })
+            }
+            ForEach(model.questions) { QuestionView(model: model, question: $0) }
+        }
+    }
+
+    private func progress(_ work: CloudWork) -> some View {
+        Section("Progress") {
+            LabeledContent("Stage", value: WorkPhase.label(work.phase, closed: model.isReadOnly))
+            if let stepper = model.stepper {
+                ForEach(stepper.steps, id: \.label) { step in
+                    Label(step.label, systemImage: step.state == .done ? "checkmark.circle.fill" : step.state == .current ? "circle.inset.filled" : "circle")
+                }
+            }
+            if let words = model.piecesWords {
+                ProgressView(value: model.progress) { Text(words).font(.footnote) }
+            }
+            if model.isPaused { Text("Paused. Resume it from More.").foregroundStyle(.orange) }
+        }
+    }
+
+    private var involvement: some View {
+        Section("How involved do you want to be?") {
+            Stepper("Level \(model.involvement) of 9", value: Binding(get: { model.involvement },
+                                                                         set: { level in Task { await model.setInvolvement(level) } }),
+                    in: WorkPolicySet.minLevel...WorkPolicySet.maxLevel)
+                .disabled(model.acting)
+            Text(AutonomyExamples.summary(model.involvement)).font(.footnote).foregroundStyle(.secondary)
+        }
     }
 }
 
-/// A plan waiting for approval: approve it or send it back with what should change.
-private struct PlanApproval: View {
+/// What happened, newest first, in the Mac's plain sentences, narrowed by kind.
+private struct ActivitySection: View {
+    @Bindable var model: CommissionModel
+
+    var body: some View {
+        Section {
+            ForEach(model.activityLines) { line in
+                VStack(alignment: .leading, spacing: 2) {
+                    Label(line.row.headline, systemImage: line.row.symbol)
+                        .foregroundStyle(line.row.quiet ? Color.secondary : Color.primary)
+                    if !line.row.detail.isEmpty {
+                        Text(line.row.detail).font(.footnote).foregroundStyle(.secondary).lineLimit(4)
+                    }
+                    if let at = line.at { Text(at, style: .relative).font(.caption).foregroundStyle(.secondary) }
+                }
+            }
+            if model.moreActivity > 0 {
+                Button("Show \(model.moreActivity) more") { model.showMoreActivity() }
+            }
+        } header: {
+            HStack {
+                Text("Activity")
+                Spacer()
+                Menu {
+                    ForEach(WorkFeedFilter.allCases, id: \.self) { kind in
+                        Toggle(kind.label, isOn: Binding(
+                            get: { model.filters.contains(kind) },
+                            set: { on in if on { model.filters.insert(kind) } else { model.filters.remove(kind) } }))
+                    }
+                    Divider()
+                    Toggle("Decisions the master made alone", isOn: $model.showQuiet)
+                } label: {
+                    Label("Filter", systemImage: "line.3.horizontal.decrease.circle")
+                }
+            }
+        }
+    }
+}
+
+/// An approval waiting on the person: approve it or send it back with what should change.
+private struct ApprovalCard: View {
     let model: CommissionModel
-    let plan: CloudPlan
+    let title: String
+    let detail: String
+    let onApprove: () async -> Void
+    let onSendBack: (String) async -> Void
     @State private var rejecting = false
     @State private var reason = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(plan.version > 1 ? "Approve a change to the plan?" : "Approve the plan?").font(.headline)
-            Text(plan.version > 1 ? "The current plan stays in force until you approve this."
-                                  : "Approving starts the work. Until then nothing is built.")
-                .font(.callout).foregroundStyle(.secondary)
+            Text(title).font(.headline)
+            if !detail.isEmpty { Text(detail).font(.callout).foregroundStyle(.secondary) }
             if rejecting {
                 TextField("What should change? The master reads this.", text: $reason, axis: .vertical).lineLimit(2...5)
+                    .onChange(of: reason) { _, _ in model.noteTyping() }
                 HStack {
                     Button("Cancel") { rejecting = false }
                     Spacer()
-                    Button("Send it back", role: .destructive) { Task { await model.reject(plan, reason: reason) } }
+                    Button("Send it back", role: .destructive) { Task { await onSendBack(reason) } }
                         .buttonStyle(.borderedProminent)
                         .disabled(reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -99,7 +255,7 @@ private struct PlanApproval: View {
                 HStack {
                     Button("Send back") { rejecting = true }.buttonStyle(.bordered)
                     Spacer()
-                    Button("Approve") { Task { await model.approve(plan) } }.buttonStyle(.borderedProminent)
+                    Button("Approve") { Task { await onApprove() } }.buttonStyle(.borderedProminent)
                 }
             }
         }
@@ -135,6 +291,7 @@ private struct QuestionView: View {
                                             set: { choices[part.text] = $0 }),
                               axis: .vertical)
                         .lineLimit(1...6)
+                        .onChange(of: choices[part.text]) { _, _ in model.noteTyping() }
                 }
             }
             HStack {
