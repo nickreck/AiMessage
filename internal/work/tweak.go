@@ -1,0 +1,285 @@
+package work
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/store"
+)
+
+// Tweak rounds: while a commission built in pieces has its pull request open, the owner asks the
+// master for changes. The master revises the plan, slices the new work into new pieces and calls
+// submit_plan, which starts a round through the normal handoff gate. Builders make the new pieces on
+// the pull request's own branch (the integration branch, fast-forwarded to origin first), and
+// complete_work pushes the branch to the same pull request and returns the work to pr_open.
+
+// Ledger kinds of tweak rounds; data.round numbers the round (1 for the first) and data.version is
+// the plan version it builds.
+const (
+	// KindTweakStarted is a tweak round that started: its plan version was handed off.
+	KindTweakStarted = "tweak_started"
+	// KindTweakSynced is the integration branch brought up to date with origin before the round's
+	// first builder (data.sha); once per round.
+	KindTweakSynced = "tweak_synced"
+	// KindTweakFinished is a round pushed to the pull request (data.sha, data.number).
+	KindTweakFinished = "tweak_finished"
+)
+
+// buildPhase reports whether builders may be at work in the phase: implementing, verifying, or a
+// tweak round.
+func buildPhase(phase string) bool {
+	return phase == PhaseImplementing || phase == PhaseVerifying || phase == PhaseTweaking
+}
+
+// tweakRound is one tweak round as the ledger records it.
+type tweakRound struct {
+	Number  int
+	Version int
+	// Synced says the integration branch was brought up to date for it.
+	Synced bool
+}
+
+func tweakKey(kind, workID string, round int) string {
+	return fmt.Sprintf("%s:%s:%d", kind, workID, round)
+}
+
+// tweakRounds is how many tweak rounds the work item has started.
+func (s *Service) tweakRounds(workID string) int {
+	es, _ := s.Store.EntriesOfKind(workID, KindTweakStarted)
+	return len(es)
+}
+
+// openRound is the newest tweak round when it was not pushed to the pull request yet.
+func (s *Service) openRound(workID string) (tweakRound, bool) {
+	started, _ := s.Store.EntriesOfKind(workID, KindTweakStarted)
+	if len(started) == 0 {
+		return tweakRound{}, false
+	}
+	r := tweakRound{Number: len(started)}
+	if v, ok := started[len(started)-1].Data["version"].(float64); ok {
+		r.Version = int(v)
+	}
+	if _, done, _ := s.Store.EntryByIdem(tweakKey(KindTweakFinished, workID, r.Number)); done {
+		return tweakRound{}, false
+	}
+	_, r.Synced, _ = s.Store.EntryByIdem(tweakKey(KindTweakSynced, workID, r.Number))
+	return r, true
+}
+
+// tweakRefusal says why plan version cannot start a tweak round on the work item's open pull
+// request, or nil when it can.
+func (s *Service) tweakRefusal(w store.Work, version int) error {
+	if w.IntegrationBranch == "" {
+		return errors.New("tweak rounds need work built in pieces; this work item was built by a single worker, so its pull request cannot be changed from here. Answer the owner with reply_owner")
+	}
+	for _, r := range s.MendRuns(w.ID) {
+		if r.FinishedAt == nil {
+			return fmt.Errorf("a Mend run (session %s) is working on the pull request: wait until you are told it finished, then submit_plan again", r.Session)
+		}
+	}
+	g, ok, err := s.Store.GetGraph(w.ID, version)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("slice the tweak with submit_plan_graph first: keep the merged pieces under their ids and add new pieces for the change")
+	}
+	newPieces, err := s.unbuiltPieces(w, g)
+	if err != nil {
+		return err
+	}
+	if len(newPieces) == 0 {
+		return errors.New("there is nothing new to build: revise the plan with update_plan (add a tweak round section), slice the change into new pieces with submit_plan_graph, then submit_plan")
+	}
+	return nil
+}
+
+// unbuiltPieces are the pieces of graph g that the executing graph has not merged or skipped.
+func (s *Service) unbuiltPieces(w store.Work, g store.WorkGraph) ([]string, error) {
+	var graph factory.Graph
+	if err := json.Unmarshal([]byte(g.GraphJSON), &graph); err != nil {
+		return nil, fmt.Errorf("stored graph of %s is damaged: %w", w.ID, err)
+	}
+	done := map[string]bool{}
+	if gx, err := s.ExecGraph(w); err != nil {
+		return nil, err
+	} else if gx != nil {
+		for _, r := range gx.Rows {
+			done[r.ID] = factory.Done(r.Status)
+		}
+	}
+	var out []string
+	for _, p := range graph.Pieces {
+		if !done[p.ID] {
+			out = append(out, p.ID)
+		}
+	}
+	return out, nil
+}
+
+// startTweak is handoff for a work item whose pull request is open: the plan version is approved
+// and a tweak round starts. A waiting merge is withdrawn (the branch is about to change), and the
+// whole-change reviewer of the last round is let go so the round gets a fresh one.
+func (s *Service) startTweak(w *store.Work, version int, note string) error {
+	if err := s.tweakRefusal(*w, version); err != nil {
+		return conflict("%s", err.Error())
+	}
+	if req, waiting := s.pendingMerge(w.ID); waiting {
+		if err := s.withdrawMerge(*w, req, "A tweak round started, so the waiting merge was withdrawn. Merge again once the round is pushed."); err != nil {
+			return err
+		}
+	}
+	round, n := s.tweakRounds(w.ID)+1, s.prNumber(w.ID)
+	if err := s.setPhaseWith(w, PhaseTweaking, note, func(x *store.Work) { x.ApprovedVersion, x.IntegrationReviewer = version, "" }); err != nil {
+		return err
+	}
+	_, _, err := s.appendEntry(*w, store.WorkEntry{Kind: KindTweakStarted, FromRole: RoleSystem, ToRole: RoleManager, Title: fmt.Sprintf("Tweak round %d started", round),
+		Body: fmt.Sprintf("Tweak round %d builds plan version %d on pull request #%d. Builders start on the new pieces once the branch is up to date with GitHub; supervise them as before, then complete_work pushes the branch to the same pull request.", round, version, n),
+		Data: map[string]any{"round": round, "version": version, "number": n}, IdemKey: tweakKey(KindTweakStarted, w.ID, round)})
+	return err
+}
+
+// TweakSynced records that the integration branch is up to date with origin for the open round, at
+// sha: the round's builders may start.
+func (s *Service) TweakSynced(workID string, round int, sha string) error {
+	_, _, err := s.Record(workID, store.WorkEntry{Kind: KindTweakSynced, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The pull request's branch is up to date",
+		Body: fmt.Sprintf("Tweak round %d builds on %s, the pull request's branch as GitHub has it.", round, shortSHA(sha)),
+		Data: map[string]any{"round": round, "sha": sha}, IdemKey: tweakKey(KindTweakSynced, workID, round)})
+	return err
+}
+
+// TweakFinished records that the open round was pushed to pull request n at sha.
+func (s *Service) TweakFinished(workID string, r tweakRound, n int, sha string) error {
+	_, _, err := s.Record(workID, store.WorkEntry{Kind: KindTweakFinished, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("Tweak round %d pushed to pull request #%d", r.Number, n),
+		Body: fmt.Sprintf("The changes of tweak round %d are on pull request #%d (at %s). CI runs again.", r.Number, n, shortSHA(sha)),
+		Data: map[string]any{"round": r.Number, "version": r.Version, "number": n, "sha": sha}, IdemKey: tweakKey(KindTweakFinished, workID, r.Number)})
+	return err
+}
+
+// observeRoundPR is ObservePR for an open pull request while a tweak round builds on it: pushes, CI
+// and comments are recorded and reach the master, but the phase stays and no Mend run or merge is
+// asked for.
+func (s *Service) observeRoundPR(w store.Work, snap PRSnapshot) error {
+	if err := s.notePush(w, snap); err != nil {
+		return err
+	}
+	if err := s.noteCI(w, snap); err != nil {
+		return err
+	}
+	return s.noteComments(w, snap)
+}
+
+// syncRound brings the integration branch up to date with origin before the open round's first
+// builder starts, once per round (the ledger remembers it across restarts). It reports whether the
+// round's builders may start. A failure (a diverged branch, no network) is told to the owner once
+// and retried with a growing delay: nothing is ever reset or forced.
+func (o *Orchestrator) syncRound(w *store.Work, st *runState) bool {
+	svc := o.o.Service
+	r, open := svc.openRound(w.ID)
+	if !open || r.Synced {
+		return true
+	}
+	if o.o.Now().Before(st.syncNext) || !o.runnableNow(w.ID) {
+		return false
+	}
+	sha, err := o.prepareAndSync(w)
+	if err != nil {
+		slog.Warn("work: bringing the pull request's branch up to date", "work", w.ID, "err", err)
+		st.syncFails++
+		st.syncNext = o.o.Now().Add(o.backoff(st.syncFails))
+		_, _, _ = svc.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The tweak round cannot start",
+			Body: fmt.Sprintf("Before tweak round %d, the branch %s could not be brought up to date with GitHub: %s. Nothing was reset or forced, and no builder started. Fix the branch (for example merge or rebase it by hand so it contains GitHub's commits); the daemon keeps trying.",
+				r.Number, w.IntegrationBranch, err.Error()),
+			Data: map[string]any{"cause": "tweak_sync", "round": r.Number}, IdemKey: tweakKey("stalled:tweaksync", w.ID, r.Number)})
+		return false
+	}
+	st.syncFails = 0
+	if err := svc.TweakSynced(w.ID, r.Number, sha); err != nil {
+		slog.Warn("work: recording the tweak round's sync", "work", w.ID, "err", err)
+		return false
+	}
+	return true
+}
+
+// prepareAndSync attaches the integration worktree again (the last round removed it) and
+// fast-forwards the branch to origin.
+func (o *Orchestrator) prepareAndSync(w *store.Work) (string, error) {
+	wt, err := o.o.Agents.PrepareIntegration(*w, w.IntegrationBranch)
+	if err != nil {
+		return "", fmt.Errorf("preparing the integration worktree: %w", err)
+	}
+	if nw, _, err := o.o.Store.SetIntegration(w.ID, "", wt); err == nil {
+		*w = nw
+	}
+	return o.o.Agents.SyncIntegration(*w)
+}
+
+// shipRound pushes a finished tweak round to the work item's pull request and records it; it
+// reports whether there is nothing (left) to push. A failure is told to the owner once per round
+// and retried with a growing delay.
+func (o *Orchestrator) shipRound(w store.Work, st *runState) bool {
+	svc := o.o.Service
+	r, open := svc.openRound(w.ID)
+	if !open {
+		return true
+	}
+	if o.o.Now().Before(st.pushNext) || o.closedNow(w.ID) {
+		return false
+	}
+	n := svc.prNumber(w.ID)
+	err := o.pushRound(w, n)
+	if err != nil {
+		slog.Warn("work: pushing a tweak round to the pull request", "work", w.ID, "err", err)
+		st.pushFails++
+		st.pushNext = o.o.Now().Add(o.backoff(st.pushFails))
+		_, _, _ = svc.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The tweak round could not be pushed",
+			Body: fmt.Sprintf("Pushing tweak round %d to pull request #%d failed: %s. The branch is safe: nothing was lost, rewritten or forced. The daemon keeps trying.", r.Number, n, store.Excerpt(err.Error(), 400)),
+			Data: map[string]any{"cause": "tweak_push", "round": r.Number}, IdemKey: tweakKey("stalled:tweakpush", w.ID, r.Number)})
+		return false
+	}
+	st.pushFails = 0
+	if err := svc.TweakFinished(w.ID, r, n, svc.IntegrationTip(w.ID)); err != nil {
+		slog.Warn("work: recording a pushed tweak round", "work", w.ID, "err", err)
+		return false
+	}
+	return true
+}
+
+// pushRound pushes the integration branch to pull request n with a body rewritten from the new plan
+// and report, and the labels of the new completion.
+func (o *Orchestrator) pushRound(w store.Work, n int) error {
+	svc := o.o.Service
+	dir, err := o.o.Agents.PrepareIntegration(w, w.IntegrationBranch)
+	if err != nil {
+		return fmt.Errorf("preparing the integration worktree: %w", err)
+	}
+	gx, _ := svc.ExecGraph(w)
+	var plan *store.WorkPlan
+	if p, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent); ok {
+		plan = &p
+	}
+	_, body := PRText(w, plan, gx, o.o.Agents.PieceCosts(w), svc.CompletionReport(w.ID))
+	return o.o.Agents.UpdatePR(w, PRUpdate{Dir: dir, Branch: w.IntegrationBranch, Number: n, Body: body, Labels: svc.CompletionLabels(w.ID)})
+}
+
+// closeRoundSessions closes the builders and reviewers of a tweak round whose work closed before the
+// round was pushed (the pull request was merged or closed, or the owner cancelled).
+func (o *Orchestrator) closeRoundSessions(w store.Work) {
+	if o.o.Service == nil {
+		return
+	}
+	if _, open := o.o.Service.openRound(w.ID); !open {
+		return
+	}
+	for _, sid := range append(o.builderSessions(w), o.reviewerSessions(w)...) {
+		if info := o.o.Agents.Info(sid); !info.Exists || info.Closed {
+			continue
+		}
+		if err := o.o.Agents.Close(sid); err != nil {
+			slog.Warn("work: closing a session of a tweak round whose work closed", "work", w.ID, "session", sid, "err", err)
+		}
+	}
+}
