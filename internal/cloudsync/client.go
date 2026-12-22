@@ -149,6 +149,10 @@ func (c *client) putRecord(ctx context.Context, slug, kind, id string, put wire.
 	return rec, c.do(ctx, http.MethodPut, repoPath(slug, "records", kind, id), put, &rec)
 }
 
+func (c *client) putPresence(ctx context.Context, slug string, put wire.PresencePut) error {
+	return c.do(ctx, http.MethodPut, repoPath(slug, "presence"), put, nil)
+}
+
 func (c *client) sendCommand(ctx context.Context, slug string, post wire.CommandPost) (wire.Command, error) {
 	var cmd wire.Command
 	return cmd, c.do(ctx, http.MethodPost, repoPath(slug, "commands"), post, &cmd)

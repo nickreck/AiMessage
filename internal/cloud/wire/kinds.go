@@ -245,3 +245,29 @@ func CheckMachineID(id string) error {
 	}
 	return nil
 }
+
+// CheckPresence checks a presence PUT: a machine id, at most MaxPresenceItems items, each a work
+// item or session with a good id, and no item twice.
+func CheckPresence(p PresencePut) error {
+	if err := CheckMachineID(p.MachineID); err != nil {
+		return err
+	}
+	if len(p.Items) > MaxPresenceItems {
+		return fmt.Errorf("%d items, at most %d", len(p.Items), MaxPresenceItems)
+	}
+	seen := make(map[PresenceItem]bool, len(p.Items))
+	for _, it := range p.Items {
+		if it.Kind != KindWork && it.Kind != KindSession {
+			return fmt.Errorf("presence kind must be %s or %s, not %q", KindWork, KindSession, it.Kind)
+		}
+		if err := CheckID(it.ID); err != nil {
+			return err
+		}
+		key := PresenceItem{Kind: it.Kind, ID: it.ID}
+		if seen[key] {
+			return fmt.Errorf("%s %q is listed twice", it.Kind, it.ID)
+		}
+		seen[key] = true
+	}
+	return nil
+}

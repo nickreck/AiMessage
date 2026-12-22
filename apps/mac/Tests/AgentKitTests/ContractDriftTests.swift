@@ -85,7 +85,7 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/cloud"), ("POST", "/v1/cloud/signin"), ("POST", "/v1/cloud/signin/poll"), ("POST", "/v1/cloud/signout"),
         ("POST", "/v1/cloud/repos"), ("GET", "/v1/cloud/records"), ("POST", "/v1/cloud/commands"),
         ("GET", "/v1/cloud/commands/{o}/{r}/{cid}"), ("GET", "/v1/cloud/approvals"), ("POST", "/v1/cloud/approvals"),
-        ("POST", "/v1/cloud/share"), ("POST", "/v1/sessions/{id}/private"),
+        ("POST", "/v1/cloud/share"), ("POST", "/v1/sessions/{id}/private"), ("GET", "/v1/cloud/presence"),
     ]
 
     /// Calls whose daemon side is being built on another branch and is not in api/openapi.json yet. Move them into `calls`
@@ -293,6 +293,8 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/cloud/signout", cloudStatusKeys),
         ("POST", "/v1/cloud/signin", ["user_code", "verification_uri", "expires_at", "interval"]),
         ("POST", "/v1/cloud/signin/poll", ["status", "login", "interval"]),
+        ("GET", "/v1/cloud/presence", ["viewers[].repo", "viewers[].login", "viewers[].machine_id", "viewers[].kind", "viewers[].id",
+                                       "viewers[].active", "viewers[].since"]),
         ("GET", "/v1/cloud/approvals", cloudSharedKeys),
         ("POST", "/v1/cloud/approvals", cloudSharedKeys),
         ("GET", "/v1/cloud/records", ["records[].repo", "records[].mine", "records[].kind", "records[].id", "records[].machine_id",
@@ -452,6 +454,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/routing", ["table", "weights", "estimates", "sensitive_paths", "reset"]),
         ("POST", "/v1/work/routing/simulate", ["kind", "grade", "risk", "context", "facts", "budget_usd"]),
         ("POST", "/v1/cloud/repos", ["repo", "on"]),
+        ("POST", "/v1/viewing", ["ids", "work_ids", "cloud"]),
         ("POST", "/v1/cloud/commands", ["repo", "kind", "id", "action", "args", "idem_key"]),
         ("POST", "/v1/cloud/approvals", ["sha256", "approved"]),
         ("POST", "/v1/cloud/share", ["repo", "kind", "use", "file", "id", "remove"]),

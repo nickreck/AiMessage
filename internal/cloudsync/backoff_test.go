@@ -11,8 +11,11 @@ import (
 )
 
 // timers is a fake Options.After: every wait the agent asks for is handed to the test, which fires
-// it.
-type timers struct{ asked chan timer }
+// it. A wait of ignore never ends and is not handed over: it is a connected feed's presence read.
+type timers struct {
+	asked  chan timer
+	ignore time.Duration
+}
 
 type timer struct {
 	d    time.Duration
@@ -20,6 +23,9 @@ type timer struct {
 }
 
 func (f *timers) after(d time.Duration) <-chan time.Time {
+	if d == f.ignore {
+		return nil
+	}
 	tm := timer{d, make(chan time.Time, 1)}
 	f.asked <- tm // buffered: the agent never blocks on the test
 	return tm.fire
@@ -48,8 +54,9 @@ func TestFailedPassesBackOff(t *testing.T) {
 	}))
 	t.Cleanup(down.Close)
 	a.config(func(c *config.Config) { c.CloudURL = down.URL })
-	tm := &timers{asked: make(chan timer, 100)}
+	tm := &timers{asked: make(chan timer, 100), ignore: time.Hour}
 	a.Agent.o.After = tm.after
+	a.Agent.o.PresenceEvery = tm.ignore
 	a.Agent.o.ReconcileEvery = 1 << 62 // no ticks: only wakes and the backoff
 	a.Agent.o.RetryEvery = 3 * time.Second
 	a.Start()

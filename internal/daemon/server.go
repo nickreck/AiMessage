@@ -108,6 +108,8 @@ type Server struct {
 	// cloud syncs the repos turned on for it with the Guild cloud (internal/daemon/cloud.go); nil
 	// until Run starts it, and in tests that do not.
 	cloud *cloudsync.Agent
+	// cloudViews is what this Mac shows of other machines' synced items, for cloud presence.
+	cloudViews cloudViews
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -466,6 +468,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/cloud/repos", s.cloudSetRepo},
 		{"GET /v1/cloud/records", s.cloudRecords},
 		{"POST /v1/cloud/commands", s.cloudSendCommand},
+		{"GET /v1/cloud/presence", s.cloudPresence},
 		{"GET /v1/cloud/commands/{owner}/{name}/{cid}", s.cloudCommand},
 		{"GET /v1/cloud/approvals", s.cloudApprovals},
 		{"POST /v1/cloud/approvals", s.cloudApprove},
@@ -579,19 +582,34 @@ func (s *Server) cancelIdleQuit(reason string) {
 	}
 }
 
+// ViewingRequest is POST /v1/viewing: what a client shows now.
+type ViewingRequest struct {
+	// IDs are the sessions on screen.
+	IDs []string `json:"ids"`
+	// WorkIDs are the work items whose request page is on screen; their viewed minutes are
+	// attributed to the work.
+	WorkIDs []string `json:"work_ids"`
+	// Cloud are other machines' synced items on screen (a teammate's page), announced to the
+	// cloud as presence.
+	Cloud []CloudViewItem `json:"cloud"`
+}
+
 func (s *Server) viewing(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		IDs []string `json:"ids"`
-		// WorkIDs are the work items whose request page is on screen; their viewed minutes are
-		// attributed to the work.
-		WorkIDs []string `json:"work_ids"`
-	}
+	var body ViewingRequest
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	for i, it := range body.Cloud {
+		var err error
+		if body.Cloud[i], err = checkCloudViewItem(it); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	s.sess.SetViewing(body.IDs)
 	s.sess.SetViewingWork(body.WorkIDs)
+	s.cloudViews.show(body.Cloud, s.sess.Now())
 	s.prWatch.setViewed(body.WorkIDs, time.Now())
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
