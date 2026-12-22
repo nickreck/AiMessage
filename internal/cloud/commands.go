@@ -12,10 +12,7 @@ import (
 const maxIdemKeyLen = 256
 
 func (s *Server) sendCommand(w http.ResponseWriter, r *http.Request) error {
-	c, slug, err := s.inRepo(r, needPush)
-	if err != nil {
-		return err
-	}
+	c, slug := callerOf(r), repoOf(r)
 	var in wire.CommandPost
 	if err := readJSON(w, r, &in); err != nil {
 		return err
@@ -79,10 +76,7 @@ func (s *Server) commandTarget(r *http.Request, c caller, slug string, in wire.C
 }
 
 func (s *Server) getCommand(w http.ResponseWriter, r *http.Request) error {
-	_, slug, err := s.inRepo(r, needPull)
-	if err != nil {
-		return err
-	}
+	slug := repoOf(r)
 	cmd, err := s.store.command(r.Context(), slug, r.PathValue("cid"))
 	if err != nil {
 		return commandLookupError(err)
@@ -92,10 +86,7 @@ func (s *Server) getCommand(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) commandResult(w http.ResponseWriter, r *http.Request) error {
-	c, slug, err := s.inRepo(r, needPush)
-	if err != nil {
-		return err
-	}
+	c, slug := callerOf(r), repoOf(r)
 	var in wire.CommandResult
 	if err := readJSON(w, r, &in); err != nil {
 		return err

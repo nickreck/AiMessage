@@ -18,10 +18,7 @@ const (
 )
 
 func (s *Server) putRecord(w http.ResponseWriter, r *http.Request) error {
-	c, slug, err := s.inRepo(r, needPush)
-	if err != nil {
-		return err
-	}
+	c, slug := callerOf(r), repoOf(r)
 	kind, recordID := r.PathValue("kind"), r.PathValue("id")
 	if !wire.IsRecordKind(kind) {
 		return fail(http.StatusBadRequest, wire.CodeBadRequest, "unknown record kind %q", kind)
@@ -67,10 +64,7 @@ func (s *Server) putRecord(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (s *Server) records(w http.ResponseWriter, r *http.Request) error {
-	_, slug, err := s.inRepo(r, needPull)
-	if err != nil {
-		return err
-	}
+	slug := repoOf(r)
 	q := r.URL.Query()
 	after, err := queryInt(q.Get("after"), 0, 0, math.MaxInt64)
 	if err != nil {

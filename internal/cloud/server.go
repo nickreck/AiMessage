@@ -45,6 +45,8 @@ type Server struct {
 	ping  time.Duration
 	hub   *hub
 	mux   *http.ServeMux
+	// routes is every route and who may call it, in the order they were declared; tests walk it.
+	routes []route
 
 	endFeeds sync.Once
 	ending   chan struct{} // closed by EndFeeds
@@ -74,35 +76,125 @@ func New(o Options) (*Server, error) {
 		mux:    http.NewServeMux(),
 		ending: make(chan struct{}),
 	}
-	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	// Every route is declared here, with who may call it. The middleware in route does the
+	// sign-in and the repo check before a handler runs, so a handler never has to, and a route
+	// cannot be added without saying who may call it.
+	s.route("GET /healthz", accessPublic, func(w http.ResponseWriter, _ *http.Request) error {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = io.WriteString(w, "ok")
+		_, err := io.WriteString(w, "ok")
+		return err
 	})
-	for _, r := range []struct {
-		pattern string
-		handle  func(http.ResponseWriter, *http.Request) error
-	}{
-		{"GET /v1/me", s.me},
-		{"POST /v1/machines", s.bindMachine},
-		{"GET /v1/machines", s.machines},
-		{"PUT /v1/repos/{o}/{r}/records/{kind}/{id...}", s.putRecord},
-		{"GET /v1/repos/{o}/{r}/records", s.records},
-		{"GET /v1/repos/{o}/{r}/feed", s.feed},
-		{"POST /v1/repos/{o}/{r}/commands", s.sendCommand},
-		{"GET /v1/repos/{o}/{r}/commands/{cid}", s.getCommand},
-		{"POST /v1/repos/{o}/{r}/commands/{cid}/result", s.commandResult},
-	} {
-		s.mux.HandleFunc(r.pattern, func(w http.ResponseWriter, req *http.Request) {
-			if err := r.handle(w, req); err != nil {
-				writeError(w, req, err)
-			}
-		})
-	}
+	s.route("GET /v1/me", accessSignedIn, s.me)
+	s.route("POST /v1/machines", accessSignedIn, s.bindMachine)
+	s.route("GET /v1/machines", accessSignedIn, s.machines)
+	s.route("PUT /v1/repos/{o}/{r}/records/{kind}/{id...}", accessRepoWrite, s.putRecord)
+	s.route("GET /v1/repos/{o}/{r}/records", accessRepoRead, s.records)
+	s.route("GET /v1/repos/{o}/{r}/feed", accessRepoRead, s.feed)
+	s.route("POST /v1/repos/{o}/{r}/commands", accessRepoWrite, s.sendCommand)
+	s.route("GET /v1/repos/{o}/{r}/commands/{cid}", accessRepoRead, s.getCommand)
+	s.route("POST /v1/repos/{o}/{r}/commands/{cid}/result", accessRepoWrite, s.commandResult)
 	return s, nil
 }
 
-// ServeHTTP serves one request.
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+// ServeHTTP serves one request. Nothing the service answers is for a shared cache or for sniffing.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	s.mux.ServeHTTP(w, r)
+}
+
+// access is who may call a route. Every route declares one; accessUnset is the zero value so that
+// forgetting to declare it is refused when the server starts, never served open.
+type access int
+
+const (
+	accessUnset     access = iota
+	accessPublic           // anyone, with no sign-in: only /healthz
+	accessSignedIn         // any signed-in GitHub account
+	accessRepoRead         // pull access to the repo in the path
+	accessRepoWrite        // push access to the repo in the path
+)
+
+func (a access) needsRepo() bool { return a == accessRepoRead || a == accessRepoWrite }
+
+// route is one declared route and who may call it.
+type route struct {
+	pattern string
+	access  access
+}
+
+// route registers a handler behind the sign-in and repo checks its access asks for. Every route
+// goes through here: the checks run before the handler, so a handler reads the caller from the
+// request (callerOf, repoOf) and does not sign anyone in itself.
+func (s *Server) route(pattern string, a access, handle func(http.ResponseWriter, *http.Request) error) {
+	if a < accessPublic || a > accessRepoWrite {
+		panic(fmt.Sprintf("cloud: route %q declares no access", pattern))
+	}
+	s.routes = append(s.routes, route{pattern, a})
+	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		err := s.guard(a, r, &r)
+		if err == nil {
+			err = handle(w, r)
+		}
+		if err != nil {
+			writeError(w, r, err)
+		}
+	})
+}
+
+// guard signs the request's caller in and checks the repo access a asks for, then stores the
+// caller and repo on *r for the handler.
+func (s *Server) guard(a access, r *http.Request, out **http.Request) error {
+	if a == accessPublic {
+		return nil
+	}
+	c, err := s.signedIn(r)
+	if err != nil {
+		return err
+	}
+	ctx := context.WithValue(r.Context(), callerKey{}, c)
+	if a.needsRepo() {
+		slug, err := wire.Slug(r.PathValue("o"), r.PathValue("r"))
+		if err != nil {
+			return badRequest(err)
+		}
+		n := needPull
+		if a == accessRepoWrite {
+			n = needPush
+		}
+		if err := s.checkAccess(r.Context(), c, slug, n); err != nil {
+			return err
+		}
+		ctx = context.WithValue(ctx, repoKey{}, slug)
+	}
+	*out = r.WithContext(ctx)
+	return nil
+}
+
+type (
+	callerKey struct{}
+	repoKey   struct{}
+)
+
+// callerOf is the signed-in account of a request on a route that is not public. It panics on a
+// public route, which is a bug in the route's declaration, never a request's doing.
+func callerOf(r *http.Request) caller {
+	c, ok := r.Context().Value(callerKey{}).(caller)
+	if !ok {
+		panic("cloud: handler of a public route asked for the caller")
+	}
+	return c
+}
+
+// repoOf is the repo slug of a request on a repo route, whose caller has the access it declared.
+func repoOf(r *http.Request) string {
+	slug, ok := r.Context().Value(repoKey{}).(string)
+	if !ok {
+		panic("cloud: handler of a route with no repo asked for it")
+	}
+	return slug
+}
 
 // EndFeeds ends every open feed and every feed opened later, so an http.Server shutting down
 // does not wait on them; its other requests run to the end.
@@ -203,23 +295,6 @@ const (
 	needPush             // write records, send commands
 )
 
-// inRepo returns the signed-in caller and the repo slug of the request's path, checking that
-// the caller has the access the route needs there.
-func (s *Server) inRepo(r *http.Request, n need) (caller, string, error) {
-	slug, err := wire.Slug(r.PathValue("o"), r.PathValue("r"))
-	if err != nil {
-		return caller{}, "", badRequest(err)
-	}
-	c, err := s.signedIn(r)
-	if err != nil {
-		return caller{}, "", err
-	}
-	if err := s.checkAccess(r.Context(), c, slug, n); err != nil {
-		return caller{}, "", err
-	}
-	return c, slug, nil
-}
-
 // checkAccess asks GitHub (or its cached answer) whether c has the access n to the repo slug.
 func (s *Server) checkAccess(ctx context.Context, c caller, slug string, n need) error {
 	a, err := s.gh.Repo(ctx, c.token, slug)
@@ -255,10 +330,7 @@ func (s *Server) touch(ctx context.Context, machineID string, now time.Time) {
 }
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
-	c, err := s.signedIn(r)
-	if err != nil {
-		return err
-	}
+	c := callerOf(r)
 	writeJSON(w, http.StatusOK, wire.Me{Login: c.Login, ID: c.ID})
 	return nil
 }
@@ -267,10 +339,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 const maxNameLen = 200
 
 func (s *Server) bindMachine(w http.ResponseWriter, r *http.Request) error {
-	c, err := s.signedIn(r)
-	if err != nil {
-		return err
-	}
+	c := callerOf(r)
 	var in wire.MachineBind
 	if err := readJSON(w, r, &in); err != nil {
 		return err
@@ -286,9 +355,11 @@ func (s *Server) bindMachine(w http.ResponseWriter, r *http.Request) error {
 	if len(m.Name) > maxNameLen {
 		return fail(http.StatusBadRequest, wire.CodeBadRequest, "the name is over %d bytes", maxNameLen)
 	}
-	if m.Repos, err = slugSet(in.Repos); err != nil {
+	repos, err := slugSet(in.Repos)
+	if err != nil {
 		return badRequest(err)
 	}
+	m.Repos = repos
 	now := stamp(s.now())
 	switch err := s.store.bindMachine(r.Context(), m, now); {
 	case errors.Is(err, errMachineTaken):
@@ -319,10 +390,7 @@ func slugSet(in []string) ([]string, error) {
 }
 
 func (s *Server) machines(w http.ResponseWriter, r *http.Request) error {
-	c, err := s.signedIn(r)
-	if err != nil {
-		return err
-	}
+	c := callerOf(r)
 	ms, err := s.store.machinesOf(r.Context(), c.ID)
 	if err != nil {
 		return err

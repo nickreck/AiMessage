@@ -72,6 +72,14 @@ Turning sync off for a project removes that project's items from the cloud, and 
 - **Your local values win.** A value you set on your Mac overrides the shared one of the same name.
 - **The service can read what it stores.** Data on the service's disk is encrypted at rest, but there is no end-to-end encryption: the service itself reads the records it keeps so it can serve them.
 
+## How the service checks every request
+
+- **Who you are (authentication).** Every request except `GET /healthz` carries your GitHub App user token as `Authorization: Bearer <token>`. The service asks GitHub who the token belongs to (`GET /user`) and answers `401` if GitHub does not accept it. The answer is reused for 5 minutes, kept under a hash of the token, never the token. If GitHub cannot be reached and there is no fresh answer, the request fails (`503`): the service never lets a request through on a guess.
+- **What you may do (authorization).** A route on a repo (`/v1/repos/{owner}/{repo}/...`) asks GitHub what your token may do in that repo: **read** (pull) to read records, commands and the feed; **write** (push) to put records, send a command or answer one. No access is `403`. The answer is the smaller of what you and the Guild GitHub App may do there, and it is reused for 5 minutes, so a removed collaborator loses access within about 5 minutes (a live feed re-checks on every ping). Machines belong to the numeric GitHub account that bound them, so only that account can open a feed for a machine or send results for it.
+- **Where it is enforced.** In one place, a guard in front of every handler (`route` in `internal/cloud/server.go`). A route must declare who may call it (public, any signed-in account, repo read, or repo write); one that declares nothing stops the service from starting, and handlers never check sign-in themselves. The only public route is `GET /healthz`. Tests walk every declared route and check that each refuses a missing, unknown and revoked token, and that repo routes refuse an account with no access, and read-only accounts on write routes. Responses are `Cache-Control: no-store`.
+- **What the service never sees:** GitHub passwords. It does see your token while it checks it, so it must be trusted like any service you sign in to. The token can only do what the Guild GitHub App's permissions allow (metadata read).
+- **Not covered by this guard:** the service does not rate-limit callers itself, and CloudFront has no firewall rules in front of it. The service host accepts traffic only from CloudFront's VPC origin, so it cannot be reached directly.
+
 ## Shared rubrics and skills
 
 You share a rubric, skill or memory rule from your Mac (through the share action, which calls `POST /v1/cloud/share`). A teammate's copy appears in the repo's settings on their Mac, marked with its state:
