@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -13,7 +14,7 @@ import (
 func (s *Server) adminSummary(w http.ResponseWriter, r *http.Request) error {
 	sum, err := s.store.adminSummary(r.Context(), s.now())
 	if err != nil {
-		return err
+		return fmt.Errorf("admin summary: %w", err)
 	}
 	writeJSON(w, http.StatusOK, sum)
 	return nil
@@ -22,7 +23,7 @@ func (s *Server) adminSummary(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) adminUsers(w http.ResponseWriter, r *http.Request) error {
 	users, err := s.store.adminUsers(r.Context(), s.now(), maxAdminUsers)
 	if err != nil {
-		return err
+		return fmt.Errorf("admin users: %w", err)
 	}
 	writeJSON(w, http.StatusOK, users)
 	return nil

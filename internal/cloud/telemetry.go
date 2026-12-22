@@ -1,6 +1,7 @@
 package cloud
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/nickreck/guild/internal/cloud/wire"
@@ -21,7 +22,7 @@ func (s *Server) putTelemetry(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if err := s.store.putTelemetry(r.Context(), c.User, in, s.now()); err != nil {
-		return err
+		return fmt.Errorf("telemetry of %s: %w", in.MachineID, err)
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil

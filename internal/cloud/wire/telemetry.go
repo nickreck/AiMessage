@@ -62,7 +62,7 @@ func CheckTelemetry(t Telemetry) error {
 	}
 	for _, s := range texts {
 		if len(s) > MaxTelemetryText {
-			return fmt.Errorf("%.20q… is over %d bytes", s, MaxTelemetryText)
+			return fmt.Errorf("a text field is over %d bytes", MaxTelemetryText)
 		}
 	}
 	for _, n := range numbers {
