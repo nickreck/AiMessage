@@ -1,7 +1,8 @@
 import Foundation
 @testable import AgentKit
 
-/// A daemon that answers from a script: each "METHOD path" has a queue of answers, the last of which repeats. It records
+/// A daemon that answers from a script: each "METHOD path" has a queue of answers, served in order, the last of which
+/// repeats until another is queued. It records
 /// every call. A call with no answer fails with a 404, so a test notices a call it did not expect.
 final class StubDaemon: DaemonTransport, @unchecked Sendable {
     struct Call {
@@ -18,6 +19,8 @@ final class StubDaemon: DaemonTransport, @unchecked Sendable {
 
     private let lock = NSLock()
     private var answers: [String: [Result<Data, DaemonError>]] = [:]
+    /// How many answers of each queue were served.
+    private var served: [String: Int] = [:]
     private var log: [Call] = []
 
     var calls: [Call] { lock.withLock { log } }
@@ -37,9 +40,10 @@ final class StubDaemon: DaemonTransport, @unchecked Sendable {
         let next: Result<Data, DaemonError>? = lock.withLock {
             log.append(Call(method: method, path: path, body: body))
             let key = method + " " + path
-            guard var queue = answers[key], let first = queue.first else { return nil }
-            if queue.count > 1 { queue.removeFirst(); answers[key] = queue }
-            return first
+            guard let queue = answers[key], !queue.isEmpty else { return nil }
+            let n = served[key, default: 0]
+            served[key] = n + 1
+            return queue[min(n, queue.count - 1)]
         }
         guard let next else { throw DaemonError.http(404, "no answer for \(method) \(path)", Data()) }
         return try next.get()

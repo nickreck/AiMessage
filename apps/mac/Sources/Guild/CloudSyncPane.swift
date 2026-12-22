@@ -6,7 +6,7 @@ import SwiftUI
 /// private, and what teammates share with you (approve code before it runs here, set a shared skill's secrets).
 struct CloudSyncPane: View {
     @EnvironmentObject var model: AppModel
-    @StateObject private var cloud = CloudSyncModel(daemon: AppModel.shared.client)
+    @ObservedObject private var cloud = AppModel.shared.cloudSync
     @State private var url = ""
     @State private var signInTask: Task<Void, Never>?
 
@@ -90,7 +90,11 @@ struct CloudSyncPane: View {
                 .accessibilityLabel("Code \(code.userCode)")
             HStack {
                 Button("Copy code") { copyToPasteboard(code.userCode) }
-                Button("Open GitHub") { if let u = URL(string: code.verificationURI) { NSWorkspace.shared.open(u) } }
+                if let link = code.gitHubLink {
+                    Button("Open GitHub") { NSWorkspace.shared.open(link) }
+                } else {
+                    Text("Open github.com/login/device in your browser.").font(AppFont.body)
+                }
                 Spacer()
                 ProgressView().controlSize(.small)
                 Text("Waiting for you to enter it").font(AppFont.meta).foregroundStyle(.secondary)

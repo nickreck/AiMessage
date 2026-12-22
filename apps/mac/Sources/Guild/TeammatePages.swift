@@ -9,36 +9,18 @@ extension AppModel {
     /// A teammate's item by its list id.
     func teammate(_ id: String) -> CloudTeammateItem? { teammates.first { $0.id == id } }
 
-    /// The mirror changed (a record or a command's answer arrived), or the daemon reconnected: the pages and the pane read
-    /// it again, and the list does once a burst of changes has settled.
-    func cloudChanged() {
+    /// The mirror changed (a record or a command's answer arrived; nil when the daemon reconnected): an open teammate page
+    /// and the pane take it, and the list reads the mirror again once a burst of changes has settled.
+    func cloudChanged(_ event: CloudEvent?) {
+        lastCloudEvent = event
         cloudRevision += 1
         teammatesReload?.cancel()
         teammatesReload = Task {
             try? await Task.sleep(for: .milliseconds(300))
             if Task.isCancelled { return }
-            await reloadTeammates()
+            let fresh = await CloudTeammates.refresh(teammates, daemon: client)
+            if fresh != teammates { teammates = fresh }
         }
-    }
-
-    /// Reads the teammates' commissions and errands of the projects that sync. When cloud sync is off or not running there
-    /// are none; when the daemon cannot be read the list keeps what it had.
-    func reloadTeammates() async {
-        let fresh: [CloudTeammateItem]
-        do {
-            let status = try JSONDecoder().decode(CloudSyncStatus.self, from: try await client.get(CloudSyncPaths.status))
-            if status.synced.isEmpty {
-                fresh = []
-            } else {
-                let records = try await CloudTeammates.records(client, kind: CloudKind.work) + CloudTeammates.records(client, kind: CloudKind.session)
-                fresh = CloudTeammates.items(records, status: status)
-            }
-        } catch let error as DaemonError where error.status != 0 {
-            fresh = [] // the daemon answered: cloud sync is not running
-        } catch {
-            return
-        }
-        if fresh != teammates { teammates = fresh }
     }
 }
 
@@ -97,7 +79,8 @@ private struct TeammatePage: View {
         }
         .padding(AppSpacing.section)
         .frame(minWidth: 620, idealWidth: 720, minHeight: 480, idealHeight: 640)
-        .task(id: model.cloudRevision) { await page.load() }
+        .task { await page.load() }
+        .onChange(of: model.cloudRevision) { page.receive(model.lastCloudEvent) }
         .onDisappear { page.close() }
     }
 }
@@ -119,20 +102,24 @@ private struct CommandOutcome: View {
     }
 }
 
-/// A box to type a message in, with a Send button.
+/// A box to type a message in, with a Send button. What was typed stays until the command is taken, so a refusal or a
+/// lost connection never loses it.
 private struct SendBox: View {
     let placeholder: String
     let busy: (String) -> Bool
-    let send: (String) async -> Void
+    /// Sends the text; true once the command was taken.
+    let send: (String) async -> Bool
     @State private var text = ""
 
     var body: some View {
         HStack(alignment: .bottom) {
             TextField(placeholder, text: $text, axis: .vertical).lineLimit(1...5).textFieldStyle(.roundedBorder)
             Button("Send") {
-                let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                text = ""
-                Task { await send(typed) }
+                let typed = text
+                Task {
+                    let taken = await send(typed.trimmingCharacters(in: .whitespacesAndNewlines))
+                    if taken && text == typed { text = "" }
+                }
             }
             .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy(text))
         }
@@ -157,7 +144,7 @@ private struct TeammateWork: View {
             section("Message the master") {
                 SendBox(placeholder: "Write to \(page.item.owner)'s master", busy: { page.isSending(.workMessage(text: $0)) }) { text in
                     lastMessage = text
-                    await page.send(.workMessage(text: text))
+                    return await page.send(.workMessage(text: text))
                 }
                 if !lastMessage.isEmpty { CommandOutcome(page: page, action: .workMessage(text: lastMessage)) }
             }
@@ -234,7 +221,7 @@ private struct TeammateErrand: View {
             ForEach(session.pendingPermissions) { p in permission(p) }
             SendBox(placeholder: "Write to \(page.item.owner)'s errand", busy: { page.isSending(.chatSend(text: $0)) }) { text in
                 lastMessage = text
-                await page.send(.chatSend(text: text))
+                return await page.send(.chatSend(text: text))
             }
             if !lastMessage.isEmpty { CommandOutcome(page: page, action: .chatSend(text: lastMessage)) }
         }

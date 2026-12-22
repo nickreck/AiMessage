@@ -296,9 +296,8 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/cloud/records", ["records[].repo", "records[].mine", "records[].kind", "records[].id", "records[].machine_id",
                                       "records[].login", "records[].version", "records[].deleted", "records[].seq",
                                       "records[].updated_at", "records[].body"]),
-        // POST /v1/cloud/commands and GET /v1/cloud/commands/{owner}/{name}/{cid} answer a wire.Command, which the
-        // generated spec mixes up with the slash-command type of the same name, so its keys are not checked here; CloudWireTests
-        // decode a sample with the contract's keys.
+        ("POST", "/v1/cloud/commands", cloudCommandKeys),
+        ("GET", "/v1/cloud/commands/octo/app/c1", cloudCommandKeys),
         ("POST", "/v1/work/routing/simulate", ["grade.final", "grade.risk", "grade.categories[].id", "grade.categories[].score", "tier", "tier_steps", "status", "model", "effort", "reason", "est_low_usd", "est_high_usd",
                                                "candidates[].model", "candidates[].effort", "candidates[].eligible",
                                                "candidates[].rejected", "candidates[].chosen"]),
@@ -309,6 +308,10 @@ final class ContractDriftTests: XCTestCase {
                                   "sign_in.user_code", "sign_in.verification_uri", "sign_in.expires_at", "sign_in.interval",
                                   "repos[].name", "repos[].slug", "repos[].syncable", "repos[].reason", "repos[].on",
                                   "repos[].connected", "repos[].error"]
+
+    /// What a teammate page reads from a command it sent (CloudCommand).
+    static let cloudCommandKeys = ["id", "kind", "target_id", "action", "args", "login", "status", "message", "work_id",
+                                   "created_at", "updated_at"]
 
     /// What the pane reads from each shared item.
     static let cloudSharedKeys = ["repo", "slug", "kind", "use", "file", "id", "name", "content", "sha256", "needs_approval",

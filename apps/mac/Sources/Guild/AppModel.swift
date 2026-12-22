@@ -47,6 +47,11 @@ final class AppModel: ObservableObject {
     @Published var teammates: [CloudTeammateItem] = []
     /// Counts the `cloud` events, so the Cloud sync pane and teammates' pages read the mirror again.
     @Published var cloudRevision = 0
+    /// The data of the last `cloud` event (nil for a reconnect), for the teammate page to tell whether it is about it.
+    var lastCloudEvent: CloudEvent?
+    /// The state of cloud sync and what the synced repos share: one for the Cloud sync pane and every Share with repo
+    /// menu, so a share or an approval shows everywhere at once.
+    lazy var cloudSync = CloudSyncModel(daemon: client)
     /// The pending reload of `teammates`, so a burst of cloud events reads the mirror once.
     var teammatesReload: Task<Void, Never>?
     @Published var update: JSON?
@@ -556,7 +561,7 @@ final class AppModel: ObservableObject {
                 case "hello":
                     status = "Ready"
                     scheduleReload()
-                    cloudChanged()
+                    cloudChanged(nil)
                     resyncChats()
                     resyncWork()
                 case "chat":
@@ -573,7 +578,7 @@ final class AppModel: ObservableObject {
                 case "todos":
                     todosRevision += 1
                 case "cloud":
-                    cloudChanged()
+                    cloudChanged(CloudEvent(ev.obj("data")))
                 case "quit":
                     if !quitting {
                         daemonQuit = true

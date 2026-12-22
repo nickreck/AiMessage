@@ -144,7 +144,7 @@ struct SkillsPane: View {
     @EnvironmentObject var model: AppModel
     @StateObject private var editor = SkillsEditorModel()
     /// For Share with repo.
-    @StateObject private var cloud = CloudSyncModel(daemon: AppModel.shared.client)
+    @ObservedObject private var cloud = AppModel.shared.cloudSync
     @State private var sheet: SkillSheetMode?
 
     var body: some View {

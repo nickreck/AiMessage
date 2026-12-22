@@ -135,6 +135,20 @@ final class CloudSyncModelTests: XCTestCase {
         XCTAssertEqual(model.signIn?.userCode, "WXYZ")
     }
 
+    func testOnlyAGitHubPageIsOpenedForTheCode() throws {
+        func link(_ uri: String) throws -> URL? {
+            try JSONDecoder().decode(CloudSignIn.self, from: Data(#"{"user_code":"C","verification_uri":"\#(uri)"}"#.utf8)).gitHubLink
+        }
+        XCTAssertEqual(try link("https://github.com/login/device")?.absoluteString, "https://github.com/login/device")
+        XCTAssertNotNil(try link("https://GITHUB.com/login/device"))
+        XCTAssertNotNil(try link("https://enterprise.github.com/login/device"))
+        for bad in ["http://github.com/login/device", "https://github.com.evil.example/login/device", "https://evilgithub.com/x",
+                    "https://user@github.com/login/device", "https://github.com:8443/login/device", "file:///etc/passwd",
+                    "javascript:alert(1)", "github.com/login/device", ""] {
+            XCTAssertNil(try link(bad), bad)
+        }
+    }
+
     func testCancellingStopsThePolling() async {
         model = CloudSyncModel(daemon: daemon, wait: { _ in throw CancellationError() })
         daemon.answer("POST", "/v1/cloud/signin", #"{"user_code":"C","verification_uri":"https://github.com/login/device","interval":5}"#)

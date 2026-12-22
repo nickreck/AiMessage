@@ -74,6 +74,27 @@ public enum CloudTeammates {
         try await JSONDecoder().decode(CloudMirroredRecords.self, from: daemon.get(CloudSyncPaths.records(repo: repo, kind: kind))).records
     }
 
+    /// The list after reading the daemon again: the teammates' items when sync runs, none when it is off (not running, no
+    /// cloud address, signed out, or no project syncs), and `current` unchanged when the daemon could not be read, so
+    /// one failed read never empties the list.
+    public static func refresh(_ current: [CloudTeammateItem], daemon: DaemonTransport) async -> [CloudTeammateItem] {
+        let status: CloudSyncStatus
+        do {
+            status = try JSONDecoder().decode(CloudSyncStatus.self, from: try await daemon.get(CloudSyncPaths.status))
+        } catch let error as DaemonError where error.status == 503 {
+            return [] // cloud sync is not running
+        } catch {
+            return current
+        }
+        guard !status.url.isEmpty, status.signedIn, !status.synced.isEmpty else { return [] }
+        do {
+            let records = try await self.records(daemon, kind: CloudKind.work) + self.records(daemon, kind: CloudKind.session)
+            return items(records, status: status)
+        } catch {
+            return current
+        }
+    }
+
     /// The teammates' items of the synced projects: every commission another Mac runs, and every errand (a session of
     /// no commission; a commission's sessions are its agents). A record of a repo no project here syncs is left out.
     public static func items(_ records: [CloudMirroredRecord], status: CloudSyncStatus) -> [CloudTeammateItem] {
@@ -132,10 +153,13 @@ public struct CloudSentCommand: Identifiable, Equatable, Sendable {
     public let status: CloudCommandStatus
     /// The owning Mac's answer, such as why it refused.
     public let message: String
+    /// Still pending when the page stopped waiting for it (CloudTeammatePage.followLimit): the Mac may be offline.
+    public var unanswered = false
 
     /// Where it stands, in words.
     public func words(owner: String) -> String {
         switch status {
+        case .pending where unanswered: return "No answer yet from the Mac that runs it. It may be offline; try again later."
         case .pending: return "Sent. Waiting for \(owner)'s Mac to act on it."
         case .done: return "Done."
         case .rejected: return message.isEmpty ? "Not done: someone answered first." : "Not done: \(message)."
@@ -161,6 +185,22 @@ extension CloudAction {
     }
 }
 
+/// A `cloud` event of the daemon: a record of a synced repo was written (repo, kind, id), a command got its result
+/// (repo, command, status), or the state of sync changed (status alone).
+public struct CloudEvent: Equatable, Sendable {
+    public let repo: String
+    public let kind: String
+    public let id: String
+    public let command: String
+
+    public init(_ data: JSON) {
+        repo = data.str("repo")
+        kind = data.str("kind")
+        id = data.str("id")
+        command = data.str("command")
+    }
+}
+
 /// A teammate's commission or errand page: what its Mac last synced, and the commands sent to it. It reads and sends
 /// through the daemon's /v1/cloud routes only; nothing here calls the local work or session routes.
 @MainActor
@@ -177,20 +217,28 @@ public final class CloudTeammatePage: ObservableObject {
     @Published public private(set) var gone = false
     @Published public var error = ""
 
+    /// How long a pending command is followed, and how many polls in a row may fail, before the page stops waiting and
+    /// lets the answer be sent again.
+    public static let followLimit = (time: TimeInterval(120), failures: 5)
+    /// How long a burst of events for the item settles before the page reads it again.
+    static let reloadDelay = Duration.milliseconds(300)
+
     private let daemon: DaemonTransport
     private let wait: @Sendable (Duration) async throws -> Void
-    private let pollEvery: Duration
+    private let now: @Sendable () -> Date
     /// Answers on their way: posted, or pending on the owning Mac.
     private var inFlight: Set<String> = []
     private var follows: [String: Task<Void, Never>] = [:]
+    private var reload: Task<Void, Never>?
 
-    /// Takes the daemon, the wait between polls of a pending command and how often to poll.
-    public init(item: CloudTeammateItem, daemon: DaemonTransport, pollEvery: Duration = .seconds(2),
-                wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+    /// Takes the daemon, the wait between polls (with RemoteBackoff) and the clock the follow limit is measured on.
+    public init(item: CloudTeammateItem, daemon: DaemonTransport,
+                wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+                now: @escaping @Sendable () -> Date = Date.init) {
         self.item = item
         self.daemon = daemon
-        self.pollEvery = pollEvery
         self.wait = wait
+        self.now = now
     }
 
     /// Reads the item (and an errand's chat) from the mirror.
@@ -215,6 +263,35 @@ public final class CloudTeammatePage: ObservableObject {
         loaded = true
     }
 
+    /// Takes a cloud event: the item read again (once a burst settles) when the event is about it, a followed command's
+    /// answer read when the event names it, nothing for anything else. An event that names nothing reads the item again.
+    public func receive(_ event: CloudEvent?) {
+        guard let event, let repo = CloudRepo(event.repo) else { return scheduleReload() }
+        guard repo == item.repo else { return }
+        if !event.command.isEmpty {
+            if let follow = follows[event.command] { Task { await self.check(event.command, follow) } }
+            return
+        }
+        if event.kind.isEmpty || concerns(kind: event.kind, id: event.id) { scheduleReload() }
+    }
+
+    /// Whether a record is the item, or for an errand one of its chat messages.
+    private func concerns(kind: String, id: String) -> Bool {
+        switch item.kind {
+        case .commission: return kind == CloudKind.work && id == item.recordID
+        case .errand: return (kind == CloudKind.session && id == item.recordID) || (kind == CloudKind.chat && id.hasPrefix(item.recordID + "/"))
+        }
+    }
+
+    private func scheduleReload() {
+        reload?.cancel()
+        reload = Task { [weak self, wait] in
+            do { try await wait(Self.reloadDelay) } catch { return }
+            if Task.isCancelled { return }
+            await self?.load()
+        }
+    }
+
     /// Whether an answer like this one is on its way, so its buttons wait.
     public func isSending(_ action: CloudAction) -> Bool { inFlight.contains(action.answerKey) }
 
@@ -222,10 +299,12 @@ public final class CloudTeammatePage: ObservableObject {
     public func outcome(of action: CloudAction) -> CloudSentCommand? { sent.last { $0.action.answerKey == action.answerKey } }
 
     /// Sends a command to the Mac that runs the item, then follows it until that Mac answers. A second press while the
-    /// same answer is on its way sends nothing.
-    public func send(_ action: CloudAction) async {
+    /// same answer is on its way sends nothing. Reports whether the command was taken (pending or done), so a box can keep
+    /// what was typed when it was not.
+    @discardableResult
+    public func send(_ action: CloudAction) async -> Bool {
         let key = action.answerKey
-        guard inFlight.insert(key).inserted else { return }
+        guard inFlight.insert(key).inserted else { return false }
         let command: CloudCommand
         do {
             let args = try JSONSerialization.jsonObject(with: action.encodedArgs())
@@ -235,43 +314,65 @@ public final class CloudTeammatePage: ObservableObject {
         } catch {
             inFlight.remove(key)
             self.error = CloudSyncModel.words(error)
-            return
+            return false
         }
         error = ""
         record(command, as: action)
         follows[command.id] = Task { [weak self] in await self?.follow(command.id, action) }
+        return command.status == .pending || command.status == .done
     }
 
-    /// Waits until every command sent has its answer (or was stopped).
+    /// Waits until the item has been read again and every command sent has its answer (or was let go).
     public func settle() async {
+        await reload?.value
         while let next = follows.values.first { await next.value }
     }
 
     /// Stops following the commands sent; call it when the page closes.
     public func close() {
+        reload?.cancel()
         follows.values.forEach { $0.cancel() }
     }
 
+    /// Polls a pending command, waiting longer each time, until its Mac answers or the follow limit is reached; then the
+    /// answer can be sent again. A poll that says pending is no failure.
     private func follow(_ id: String, _ action: CloudAction) async {
         defer {
             follows[id] = nil
             inFlight.remove(action.answerKey)
         }
-        var status = sent.last { $0.id == id }?.status
-        while status == .pending {
-            do { try await wait(pollEvery) } catch { return }
+        let deadline = now().addingTimeInterval(Self.followLimit.time)
+        var backoff = RemoteBackoff()
+        var failures = 0
+        while status(of: id) == .pending {
+            if failures >= Self.followLimit.failures || now() >= deadline {
+                if let i = sent.firstIndex(where: { $0.id == id }) { sent[i].unanswered = true }
+                return
+            }
+            do { try await wait(backoff.next()) } catch { return }
             do {
-                let command = try await JSONDecoder().decode(CloudCommand.self, from: daemon.get(CloudSyncPaths.command(id, in: item.repo)))
-                record(command, as: action)
-                status = command.status
-                error = ""
+                record(try await fetch(id), as: action)
+                failures = 0
             } catch {
                 if Task.isCancelled { return }
-                self.error = CloudSyncModel.words(error)
+                failures += 1
             }
         }
-        if status != .pending { await load() } // its Mac's change follows the answer
+        await load() // its Mac's change follows the answer
     }
+
+    /// Reads a followed command's answer at once, and lets the follow go when it has one.
+    private func check(_ id: String, _ follow: Task<Void, Never>) async {
+        guard let action = sent.last(where: { $0.id == id })?.action, let command = try? await fetch(id) else { return }
+        record(command, as: action)
+        if command.status != .pending { follow.cancel() }
+    }
+
+    private func fetch(_ id: String) async throws -> CloudCommand {
+        try await JSONDecoder().decode(CloudCommand.self, from: daemon.get(CloudSyncPaths.command(id, in: item.repo)))
+    }
+
+    private func status(of id: String) -> CloudCommandStatus? { sent.last { $0.id == id }?.status }
 
     private func record(_ command: CloudCommand, as action: CloudAction) {
         let entry = CloudSentCommand(id: command.id, action: action, status: command.status, message: command.message)

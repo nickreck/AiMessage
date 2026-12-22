@@ -2,8 +2,8 @@ import AgentKit
 import SwiftUI
 
 /// Share with repo: puts one of your rubrics or skills, or a project's memory rules, in the shared settings of a project
-/// that syncs, so teammates who can see its repo get it, or takes it out again. The pane that shows it owns `cloud` and
-/// loads it once.
+/// that syncs, so teammates who can see its repo get it, or takes it out again. `cloud` is the app's one CloudSyncModel,
+/// which the pane showing the menu loads when it appears.
 struct ShareWithRepoMenu: View {
     let item: CloudShareItem
     @ObservedObject var cloud: CloudSyncModel
@@ -57,7 +57,7 @@ struct ShareErrorLine: View {
 /// Settings > Memory: share a project's memory rules (its name, other names and the folders memory leaves out) with its
 /// repo, so teammates' memory files the project's knowledge the same way.
 struct MemoryRulesShareSection: View {
-    @StateObject private var cloud = CloudSyncModel(daemon: AppModel.shared.client)
+    @ObservedObject private var cloud = AppModel.shared.cloudSync
 
     var body: some View {
         Section {

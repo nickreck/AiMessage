@@ -155,6 +155,16 @@ public struct CloudSignIn: Decodable, Equatable, Sendable {
         expiresAt = try c.time(.expiresAt)
         interval = try c.lenient(.interval, 5)
     }
+
+    /// The page to enter the code on, when it is an https page of github.com (or a part of it); nil for anything else, so
+    /// the app never opens an address the daemon was handed by something other than GitHub.
+    public var gitHubLink: URL? {
+        guard let parts = URLComponents(string: verificationURI), parts.scheme?.lowercased() == "https",
+              parts.user == nil, parts.password == nil, parts.port == nil,
+              let host = parts.host?.lowercased(), host == "github.com" || host.hasSuffix(".github.com")
+        else { return nil }
+        return parts.url
+    }
 }
 
 /// The answer to one poll of a sign-in.

@@ -122,15 +122,58 @@ final class CloudTeammatesTests: XCTestCase {
 
     // MARK: Pages
 
-    private func page(_ kind: CloudTeammateItem.Kind, wait: @escaping @Sendable (Duration) async throws -> Void = { _ in }) async throws -> CloudTeammatePage {
+    private func page(_ kind: CloudTeammateItem.Kind, wait: (@Sendable (Duration) async throws -> Void)? = nil,
+                      clock: FakeClock = FakeClock()) async throws -> CloudTeammatePage {
         let items = try await teammates()
         let item = try XCTUnwrap(items.first { $0.kind == kind })
-        return CloudTeammatePage(item: item, daemon: daemon, wait: wait)
+        return CloudTeammatePage(item: item, daemon: daemon, wait: wait ?? { clock.sleep($0) }, now: { clock.now })
     }
 
     private func command(_ id: String, _ action: String, args: String, status: String, message: String = "") -> String {
         #"{"id":"\#(id)","kind":"work","target_id":"w9","action":"\#(action)","args":\#(args),"login":"octo","status":"\#(status)","message":"\#(message)"}"#
     }
+
+    // MARK: The list's refresh
+
+    func testRefreshReadsTheTeammatesItems() async throws {
+        daemon.answer("GET", "/v1/cloud", CloudSyncModelTests.status)
+        daemon.answer("GET", "/v1/cloud/records?kind=work", #"{"records":[\#(Self.work)]}"#)
+        daemon.answer("GET", "/v1/cloud/records?kind=session", #"{"records":[\#(Self.errand)]}"#)
+        let items = await CloudTeammates.refresh([], daemon: daemon)
+        XCTAssertEqual(items.map(\.recordID), ["w9", "s7"])
+    }
+
+    func testRefreshEmptiesTheListOnlyWhenSyncIsOff() async throws {
+        let before = try await teammates()
+        XCTAssertFalse(before.isEmpty)
+        let off = [#"{"url":"","signed_in":true,"repos":[]}"#, CloudSyncModelTests.signedOut,
+                   #"{"url":"https://d1.cloudfront.net","signed_in":true,"repos":[{"name":"app","slug":"octo/app","syncable":true,"on":false}]}"#]
+        for status in off {
+            daemon = StubDaemon()
+            daemon.answer("GET", "/v1/cloud", status)
+            let after = await CloudTeammates.refresh(before, daemon: daemon)
+            XCTAssertEqual(after, [], status)
+        }
+        daemon = StubDaemon()
+        daemon.fail("GET", "/v1/cloud", status: 503, error: "cloud sync is not running")
+        let notRunning = await CloudTeammates.refresh(before, daemon: daemon)
+        XCTAssertEqual(notRunning, [])
+    }
+
+    func testRefreshKeepsTheListWhenTheDaemonCannotBeRead() async throws {
+        let before = try await teammates()
+        daemon = StubDaemon()
+        let unanswered = await CloudTeammates.refresh(before, daemon: daemon)
+        XCTAssertEqual(unanswered, before, "no answer at all (the stub's 404)")
+        daemon.answer("GET", "/v1/cloud", CloudSyncModelTests.status)
+        daemon.fail("GET", "/v1/cloud/records?kind=work", status: 500, error: "database is locked")
+        let failedRecords = await CloudTeammates.refresh(before, daemon: daemon)
+        XCTAssertEqual(failedRecords, before)
+        let unreachable = await CloudTeammates.refresh(before, daemon: Unreachable())
+        XCTAssertEqual(unreachable, before, "the daemon is not running")
+    }
+
+    // MARK: Pages
 
     func testACommissionPageReadsTheMirroredWork() async throws {
         let p = try await page(.commission)
@@ -207,10 +250,153 @@ final class CloudTeammatesTests: XCTestCase {
     func testARefusedSendSaysWhyAndCanBeTriedAgain() async throws {
         let p = try await page(.commission)
         daemon.fail("POST", "/v1/cloud/commands", status: 403, error: "push access needed", code: "repo")
-        await p.send(.workMessage(text: "hello"))
+        let taken = await p.send(.workMessage(text: "hello"))
+        XCTAssertFalse(taken, "so the box keeps what was typed")
         XCTAssertTrue(p.error.contains("write access"))
         XCTAssertFalse(p.isSending(.workMessage(text: "hello")))
         XCTAssertNil(p.outcome(of: .workMessage(text: "hello")))
+    }
+
+    func testASendIsTakenWhenPendingOrDoneAndNotWhenItFailsOrRepeats() async throws {
+        for (status, taken) in [("pending", true), ("done", true), ("failed", false), ("rejected", false)] {
+            daemon = StubDaemon()
+            let p = try await page(.commission, wait: { _ in try await Task.sleep(for: .seconds(3600)) })
+            daemon.answer("POST", "/v1/cloud/commands", command("c\(status)", "work.message", args: #"{"text":"hi"}"#, status: status))
+            let first = await p.send(.workMessage(text: "hi"))
+            XCTAssertEqual(first, taken, status)
+            let again = await p.send(.workMessage(text: "hi"))
+            if status == "pending" { XCTAssertFalse(again, "the same message on its way is not sent twice") }
+            p.close()
+            await p.settle()
+        }
+        daemon = StubDaemon()
+        let p = try await page(.commission)
+        let unreachable = await p.send(.workMessage(text: "hi"))
+        XCTAssertFalse(unreachable, "the daemon did not answer")
+    }
+
+    // MARK: Following a command
+
+    func testAMacThatNeverAnswersIsLetGoAndTheAnswerCanBeSentAgain() async throws {
+        for code in [503, 404] {
+            daemon = StubDaemon()
+            let clock = FakeClock()
+            let p = try await page(.errand, clock: clock)
+            let action = CloudAction.chatPermission(id: "p1", allow: true)
+            daemon.answer("POST", "/v1/cloud/commands", #"{"id":"c1","kind":"session","action":"chat.permission","args":{"id":"p1","allow":true},"status":"pending"}"#)
+            daemon.fail("GET", "/v1/cloud/commands/octo/app/c1", status: code, error: "no such command")
+            await p.send(action)
+            await p.settle()
+            let polls = daemon.calls.filter { $0.path == "/v1/cloud/commands/octo/app/c1" }.count
+            XCTAssertEqual(polls, CloudTeammatePage.followLimit.failures, "\(code): it stops after the failures in a row")
+            XCTAssertEqual(clock.waits, [.seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(16)], "it backs off")
+            XCTAssertFalse(p.isSending(action), "\(code): Allow and Deny work again")
+            let outcome = try XCTUnwrap(p.outcome(of: action))
+            XCTAssertEqual(outcome.words(owner: "bo"), "No answer yet from the Mac that runs it. It may be offline; try again later.")
+            XCTAssertFalse(daemon.calls.contains { $0.path.hasPrefix("/v1/cloud/records?repo") }, "nothing to read again")
+
+            daemon.answer("POST", "/v1/cloud/commands", #"{"id":"c2","kind":"session","action":"chat.permission","args":{"id":"p1","allow":true},"status":"done"}"#)
+            daemon.answer("GET", "/v1/cloud/records?repo=octo/app&kind=session", #"{"records":[\#(Self.errand)]}"#)
+            daemon.answer("GET", "/v1/cloud/records?repo=octo/app&kind=chat", #"{"records":[]}"#)
+            let again = await p.send(action)
+            XCTAssertTrue(again, "\(code): the button sends again")
+            let keys = daemon.calls.filter { $0.method == "POST" }.compactMap { ($0.body as? JSON)?.str("idem_key") }
+            XCTAssertEqual(keys.count, 2)
+            XCTAssertNotEqual(keys[0], keys[1], "a new send is a new command")
+            await p.settle()
+            XCTAssertEqual(p.outcome(of: action)?.status, .done)
+        }
+    }
+
+    func testAPendingAnswerIsNoFailureAndIsFollowedUpToTheDeadline() async throws {
+        let clock = FakeClock()
+        let p = try await page(.commission, clock: clock)
+        let pending = command("c1", "work.approve", args: #"{"version":2}"#, status: "pending")
+        daemon.answer("POST", "/v1/cloud/commands", pending)
+        daemon.answer("GET", "/v1/cloud/commands/octo/app/c1", pending)
+        await p.send(.workApprove(version: 2))
+        await p.settle()
+        let polls = daemon.calls.filter { $0.path == "/v1/cloud/commands/octo/app/c1" }.count
+        XCTAssertGreaterThan(polls, CloudTeammatePage.followLimit.failures, "pending answers do not count as failures")
+        XCTAssertEqual(clock.waits.map { $0.components.seconds }, [1, 2, 4, 8, 16, 30, 30, 30], "up to 30s apart, for two minutes")
+        XCTAssertTrue(p.outcome(of: .workApprove(version: 2))?.unanswered == true)
+        XCTAssertFalse(p.isSending(.workApprove(version: 2)))
+    }
+
+    func testAFailedPollFollowedByAnAnswerStartsTheCountAgain() async throws {
+        let p = try await page(.commission)
+        daemon.answer("POST", "/v1/cloud/commands", command("c1", "work.approve", args: #"{"version":2}"#, status: "pending"))
+        // Six failures in all, never five in a row, all within the two minutes.
+        for _ in 0..<3 { daemon.fail("GET", "/v1/cloud/commands/octo/app/c1", status: 503, error: "down") }
+        daemon.answer("GET", "/v1/cloud/commands/octo/app/c1", command("c1", "work.approve", args: #"{"version":2}"#, status: "pending"))
+        for _ in 0..<3 { daemon.fail("GET", "/v1/cloud/commands/octo/app/c1", status: 503, error: "down") }
+        daemon.answer("GET", "/v1/cloud/commands/octo/app/c1", command("c1", "work.approve", args: #"{"version":2}"#, status: "done"))
+        daemon.answer("GET", "/v1/cloud/records?repo=octo/app&kind=work", #"{"records":[\#(Self.work)]}"#)
+        await p.send(.workApprove(version: 2))
+        await p.settle()
+        XCTAssertEqual(p.outcome(of: .workApprove(version: 2))?.status, .done)
+        XCTAssertEqual(p.outcome(of: .workApprove(version: 2))?.unanswered, false)
+    }
+
+    // MARK: Events
+
+    private func loads(_ kind: String) -> Int { daemon.calls.filter { $0.path == "/v1/cloud/records?repo=octo/app&kind=\(kind)" }.count }
+
+    private func errandPage() async throws -> CloudTeammatePage {
+        let p = try await page(.errand)
+        daemon.answer("GET", "/v1/cloud/records?repo=octo/app&kind=session", #"{"records":[\#(Self.errand)]}"#)
+        daemon.answer("GET", "/v1/cloud/records?repo=octo/app&kind=chat", #"{"records":[]}"#)
+        return p
+    }
+
+    func testOnlyEventsAboutThePageReadItAgain() async throws {
+        let p = try await errandPage()
+        for event: JSON in [["repo": "octo/app", "kind": "chat", "id": "s8/0"], ["repo": "octo/site", "kind": "chat", "id": "s7/0"],
+                            ["repo": "octo/app", "kind": "session", "id": "s8"], ["repo": "octo/app", "kind": "work", "id": "s7"],
+                            ["repo": "octo/app", "command": "c-not-mine", "status": "done"]] {
+            p.receive(CloudEvent(event))
+        }
+        await p.settle()
+        XCTAssertEqual(daemon.calls.count, 1, "nothing read but the list in setUp: \(daemon.calls.map(\.path))")
+        p.receive(CloudEvent(["repo": "octo/app", "kind": "chat", "id": "s7/3"]))
+        await p.settle()
+        XCTAssertEqual(loads("session"), 1, "its own chat reads it once")
+        XCTAssertEqual(loads("chat"), 1)
+        p.receive(CloudEvent(["repo": "Octo/App", "kind": "session", "id": "s7"]))
+        await p.settle()
+        XCTAssertEqual(loads("session"), 2, "and so does the session itself")
+    }
+
+    func testABurstOfItsOwnEventsReadsItOnce() async throws {
+        let p = try await errandPage()
+        for i in 0..<10 { p.receive(CloudEvent(["repo": "octo/app", "kind": "chat", "id": "s7/\(i)"])) }
+        await p.settle()
+        XCTAssertEqual(loads("session"), 1)
+        XCTAssertEqual(loads("chat"), 1)
+    }
+
+    func testAnEventThatNamesNothingReadsItOnce() async throws {
+        let p = try await errandPage()
+        p.receive(nil)
+        p.receive(CloudEvent(["status": "changed"]))
+        p.receive(CloudEvent(["repo": "octo/app"]))
+        await p.settle()
+        XCTAssertEqual(loads("session"), 1)
+    }
+
+    func testACommandResultEventReadsTheCommandAndNoRecords() async throws {
+        let p = try await page(.commission, wait: { _ in try await Task.sleep(for: .seconds(3600)) })
+        let args = #"{"version":2}"#
+        daemon.answer("POST", "/v1/cloud/commands", command("c1", "work.approve", args: args, status: "pending"))
+        daemon.answer("GET", "/v1/cloud/commands/octo/app/c1", command("c1", "work.approve", args: args, status: "done"))
+        await p.send(.workApprove(version: 2))
+        p.receive(CloudEvent(["repo": "octo/app", "command": "c1", "status": "done"]))
+        let deadline = Date().addingTimeInterval(15)
+        while p.isSending(.workApprove(version: 2)) && Date() < deadline { await Task.yield() }
+        XCTAssertEqual(p.outcome(of: .workApprove(version: 2))?.status, .done)
+        XCTAssertFalse(p.isSending(.workApprove(version: 2)), "the follow lets go at once, without waiting out its backoff")
+        XCTAssertEqual(daemon.calls.filter { $0.path == "/v1/cloud/commands/octo/app/c1" }.count, 1)
+        XCTAssertFalse(daemon.calls.contains { $0.path.hasPrefix("/v1/cloud/records?repo") }, "no records read")
     }
 
     func testAnErrandPageShowsItsChatAndPermissionPrompts() async throws {
@@ -248,4 +434,28 @@ final class CloudTeammatesTests: XCTestCase {
         XCTAssertEqual(second.obj("args").bool("allow"), false, "Deny sends allow false")
         XCTAssertTrue(daemon.calls.allSatisfy { $0.path.hasPrefix("/v1/cloud/") })
     }
+}
+
+/// A clock that moves only when the page waits, so the follow limit is reached without real waiting.
+final class FakeClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var time = Date(timeIntervalSince1970: 1_766_311_200)
+    private var log: [Duration] = []
+
+    var now: Date { lock.withLock { time } }
+    /// Every wait asked for, in order.
+    var waits: [Duration] { lock.withLock { log } }
+
+    func sleep(_ d: Duration) {
+        lock.withLock {
+            log.append(d)
+            time += TimeInterval(d.components.seconds) + TimeInterval(d.components.attoseconds) / 1e18
+        }
+    }
+}
+
+/// A daemon that is not running.
+private struct Unreachable: DaemonTransport {
+    func call(_ method: String, _ path: String, _ body: Any?) async throws -> Data { throw DaemonError.connect("daemon is not running") }
+    func events() -> AsyncStream<Data> { AsyncStream { $0.finish() } }
 }

@@ -102,7 +102,7 @@ struct RubricsPane: View {
     @EnvironmentObject var model: AppModel
     @StateObject private var files = RubricFilesModel()
     /// For Share with repo.
-    @StateObject private var cloud = CloudSyncModel(daemon: AppModel.shared.client)
+    @ObservedObject private var cloud = AppModel.shared.cloudSync
     @State private var editing: RubricEditorItem?
     /// The use a drag is over, so its drop box lights up.
     @State private var dropTarget: String?
