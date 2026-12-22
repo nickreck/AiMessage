@@ -87,7 +87,7 @@ func Ask(ctx context.Context, t *Tracker, grokPath, model, prompt string, timeou
 	}
 	grok, err := agents.GrokBin(grokPath)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("finding Grok Build: %w", err)
 	}
 	out, err := headless.RunInfo(ctx, grok, model, prompt, timeout)
 	if err == nil || !agents.GrokRefused(err.Error()) {
@@ -105,7 +105,7 @@ func Ask(ctx context.Context, t *Tracker, grokPath, model, prompt string, timeou
 func askCursor(ctx context.Context, grokPath, model, prompt string, timeout time.Duration) (string, error) {
 	info, err := agents.GrokCLIFor(grokPath, true)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("finding Cursor Agent: %w", err)
 	}
 	return headless.RunInfo(ctx, info, cursorModel(grokPath, model), prompt, timeout)
 }
