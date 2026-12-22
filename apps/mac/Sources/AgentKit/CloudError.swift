@@ -18,6 +18,8 @@ public enum CloudError: Error, Equatable, LocalizedError {
     case alreadyAnswered(String)
     /// 404: no such record or command.
     case notFound(String)
+    /// 429 code too_many_devices: the person already has the most phones the cloud takes for the repo.
+    case tooManyDevices(String)
     /// Any other failing status, with the service's code and message (both may be empty, as
     /// when CloudFront answers instead of the service).
     case refused(status: Int, code: String, message: String)
@@ -35,6 +37,7 @@ public enum CloudError: Error, Equatable, LocalizedError {
         case .notOwner: return "Another Mac runs this item."
         case .alreadyAnswered: return "This was already answered."
         case .notFound: return "It's no longer there."
+        case .tooManyDevices: return "You already use Guild on too many phones. Sign out on one you no longer use."
         case let .refused(status, _, message): return message.isEmpty ? "Guild cloud answered with status \(status)." : message
         case .unreachable: return "Can't reach Guild cloud."
         case .badAnswer: return "Guild cloud sent an answer the app can't read."
@@ -62,6 +65,7 @@ public enum CloudError: Error, Equatable, LocalizedError {
         case (409, "not_owner"): return .notOwner(message)
         case (409, "answered"): return .alreadyAnswered(message)
         case (404, _): return .notFound(message)
+        case (429, "too_many_devices"): return .tooManyDevices(message)
         default: return .refused(status: status, code: code, message: message)
         }
     }

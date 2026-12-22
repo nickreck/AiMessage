@@ -329,20 +329,7 @@ enum Samples {
 
     /// An action's arguments as the cloud stores them.
     static func args(_ action: CloudAction) -> [String: Any] {
-        switch action {
-        case let .workAnswer(entry, answers, text, youDecide):
-            return ["entry": entry, "answers": answers, "text": text, "you_decide": youDecide]
-        case let .workApprove(version, reason), let .workReject(version, reason):
-            return ["version": version, "reason": reason]
-        case let .workMessage(text), let .chatSend(text):
-            return ["text": text]
-        case let .chatPermission(id, allow):
-            return ["id": id, "allow": allow]
-        case let .todoUpdate(title, done, notes):
-            return ["title": title as Any, "done": done as Any, "notes": notes as Any].compactMapValues { $0 }
-        case let .workCreate(kind, objective, title):
-            return ["kind": kind.rawValue, "objective": objective, "title": title]
-        }
+        try! JSONSerialization.jsonObject(with: action.encodedArgs()) as! [String: Any]
     }
 }
 

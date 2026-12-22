@@ -325,7 +325,7 @@ public final class HomeModel {
                     update(command)
                 case .dropped(let failure):
                     feedStates[repo] = failure == .githubUnreachable ? .githubUnreachable : .reconnecting
-                case .command, .skipped:
+                case .command, .skipped, .presence:
                     break
                 case .ended(.signInAgain):
                     refused = true

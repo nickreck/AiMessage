@@ -7,14 +7,16 @@ import XCTest
 final class CloudPresenceTests: XCTestCase {
     /// A viewer as the daemon sends it (CloudViewer has no initialiser of its own).
     private static func viewer(_ login: String, kind: String = "session", id: String = "s1", repo: String = "octo/app",
-                               active: Bool = false) -> CloudViewer {
-        let json: JSON = ["repo": repo, "login": login, "machine_id": "m-\(login)", "kind": kind, "id": id, "active": active]
+                               active: Bool = false, device: String? = nil) -> CloudViewer {
+        var json: JSON = ["repo": repo, "login": login, "machine_id": "m-\(login)", "kind": kind, "id": id, "active": active]
+        if let device { json["device"] = device }
         return try! JSONDecoder().decode(CloudViewer.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
     private static func item(kind: CloudTeammateItem.Kind, id: String, repo: String = "octo/app") -> CloudTeammateItem {
         CloudTeammateItem(repo: CloudRepo(repo)!, project: "app", recordID: id, kind: kind, login: "ana", title: "Work",
-                          status: "", phase: "", sessionStatus: "", updatedAt: nil)
+                          phase: "", sessionStatus: "", updatedAt: nil, waiting: 0, questions: 0, closed: false, paused: false,
+                          pieces: nil, prState: "")
     }
 
     private static let presenceJSON = """
@@ -40,6 +42,13 @@ final class CloudPresenceTests: XCTestCase {
         XCTAssertEqual(sparse.id, "")
         XCTAssertFalse(sparse.active)
         XCTAssertNil(sparse.since)
+        XCTAssertEqual(sparse.device, .mac, "a Mac reports no device")
+    }
+
+    func testViewerReadsItsDeviceAndAnUnknownOneIsAMac() {
+        XCTAssertEqual(Self.viewer("ana", device: "phone").device, .phone)
+        XCTAssertEqual(Self.viewer("ana", device: "mac").device, .mac)
+        XCTAssertEqual(Self.viewer("ana", device: "watch").device, .mac)
     }
 
     func testViewerRefusesAFieldOfTheWrongType() {
@@ -97,14 +106,22 @@ final class CloudPresenceTests: XCTestCase {
 
     // MARK: Words and faces
 
-    func testLabelSaysWatchingActiveOrMine() {
-        XCTAssertEqual(CloudPresence.label(Self.viewer("alice"), me: "ana"), "alice is watching")
-        XCTAssertEqual(CloudPresence.label(Self.viewer("bob", active: true), me: "ana"), "bob is active now")
+    func testLabelSaysWatchingActiveOrMineAndOnWhichDevice() {
+        XCTAssertEqual(CloudPresence.label(Self.viewer("alice"), me: "ana"), "alice is watching on a Mac")
+        XCTAssertEqual(CloudPresence.label(Self.viewer("alice", device: "phone"), me: "ana"), "alice is watching on a phone")
+        XCTAssertEqual(CloudPresence.label(Self.viewer("bob", active: true), me: "ana"), "bob is active now on a Mac")
+        XCTAssertEqual(CloudPresence.label(Self.viewer("bob", active: true, device: "phone"), me: "ana"), "bob is active now on a phone")
         XCTAssertEqual(CloudPresence.label(Self.viewer("Ana", active: true), me: "ana"), "You, on another Mac")
+        XCTAssertEqual(CloudPresence.label(Self.viewer("Ana", device: "phone"), me: "ana"), "You, on your phone")
+    }
+
+    func testTheBadgeIsALaptopOrAnIPhone() {
+        XCTAssertEqual(CloudPresence.symbol(for: Self.viewer("ana")), "laptopcomputer")
+        XCTAssertEqual(CloudPresence.symbol(for: Self.viewer("ana", device: "phone")), "iphone")
     }
 
     func testLabelIsNeverMineWhenSignedOut() {
-        XCTAssertEqual(CloudPresence.label(Self.viewer("", active: false), me: ""), "Someone is watching")
+        XCTAssertEqual(CloudPresence.label(Self.viewer("", active: false), me: ""), "Someone is watching on a Mac")
     }
 
     func testFacesShowActivePeopleFirstAndCountTheRest() {
