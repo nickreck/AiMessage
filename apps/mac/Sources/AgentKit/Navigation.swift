@@ -116,6 +116,11 @@ public enum NavOwnerFilter: String, CaseIterable, Sendable {
     }
 }
 
+extension NavOwnerFilter {
+    /// Whether two logins are the same person: GitHub logins ignore letter case.
+    public static func sameLogin(_ a: String, _ b: String) -> Bool { a.caseInsensitiveCompare(b) == .orderedSame }
+}
+
 /// How the work bar orders its pills.
 public enum NavSort: String, CaseIterable, Sendable {
     /// Needs me first, then the most recently active.
@@ -246,7 +251,7 @@ public struct NavEntry: Identifiable, Equatable, Sendable {
     }
 
     /// Whether it is yours: an item of this Mac, or one synced from another Mac signed in as `me` (any letter case).
-    public func isMine(me: String) -> Bool { owner.isEmpty || owner.caseInsensitiveCompare(me) == .orderedSame }
+    public func isMine(me: String) -> Bool { owner.isEmpty || NavOwnerFilter.sameLogin(owner, me) }
 
     /// Something waits on the owner.
     public var needsAttention: Bool { needsYou > 0 }
@@ -401,11 +406,30 @@ public enum NavList {
         return out
     }
 
-    /// The other people (logins, as first written) with how many entries each has, sorted by login.
+    /// The other people with how many entries each has, sorted by login. Logins that differ only in letter case are one person,
+    /// shown as first written.
     public static func people(_ entries: [NavEntry], me: String) -> [(login: String, count: Int)] {
+        var shown: [String: String] = [:]
         var counts: [String: Int] = [:]
-        for e in entries where !e.isMine(me: me) { counts[e.owner, default: 0] += 1 }
-        return counts.map { ($0.key, $0.value) }.sorted { $0.login.localizedCaseInsensitiveCompare($1.login) == .orderedAscending }
+        for e in entries where !e.isMine(me: me) {
+            let key = e.owner.lowercased()
+            shown[key] = shown[key] ?? e.owner
+            counts[key, default: 0] += 1
+        }
+        return counts.map { (shown[$0.key] ?? $0.key, $0.value) }
+            .sorted { $0.login.localizedCaseInsensitiveCompare($1.login) == .orderedAscending }
+    }
+
+    /// Whether an entry passes the "Whose" filter and the chosen person ("" for anyone).
+    public static func matchesOwner(_ entry: NavEntry, owner: NavOwnerFilter, person: String, me: String) -> Bool {
+        owner.matches(entry, me: me) && (person.isEmpty || NavOwnerFilter.sameLogin(entry.owner, person))
+    }
+
+    /// What the "Whose" controls show, from the entries that pass every other filter: how many each choice lists (whatever
+    /// whose or person is set) and the people to choose from (those the chosen choice lists, whatever person is set).
+    public static func ownerControls(_ entries: [NavEntry], owner: NavOwnerFilter, me: String)
+        -> (counts: [NavOwnerFilter: Int], people: [(login: String, count: Int)]) {
+        (ownerCounts(entries, me: me), people(entries.filter { owner.matches($0, me: me) }, me: me))
     }
 
     /// How many entries each project (repo) has, in the order they first appear.

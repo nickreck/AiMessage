@@ -20,6 +20,7 @@ struct NavControls: View {
                     KindSegments()
                     WhoseSegments()
                     ShowSegments(compact: true)
+                    PeopleChips()
                     HStack(spacing: AppSpacing.xl) {
                         ProjectMenu()
                         SortMenu()
@@ -310,11 +311,10 @@ private struct ActiveFilters: View {
                 if model.kindFilter != .all {
                     removable(model.kindFilter.title) { model.kindFilter = .all }
                 }
-                if model.ownerFilter != .all {
-                    removable(model.ownerFilter.title) { model.ownerFilter = .all }
-                }
                 if !model.personFilter.isEmpty {
-                    removable(model.personFilter) { model.personFilter = "" }
+                    removable(model.personFilter) { model.ownerFilter = .all }
+                } else if model.ownerFilter != .all {
+                    removable(model.ownerFilter.title) { model.ownerFilter = .all }
                 }
                 if model.stateFilter != .all {
                     removable(model.stateFilter.title) { model.stateFilter = .all }

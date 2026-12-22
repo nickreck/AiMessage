@@ -74,11 +74,17 @@ public enum CloudTeammates {
         try await JSONDecoder().decode(CloudMirroredRecords.self, from: daemon.get(CloudSyncPaths.records(repo: repo, kind: kind))).records
     }
 
-    /// The login this Mac is signed in as; empty when signed out, when sync is not running or when the daemon cannot be read.
-    public static func signedInLogin(daemon: DaemonTransport) async -> String {
-        guard let data = try? await daemon.get(CloudSyncPaths.status),
-              let status = try? JSONDecoder().decode(CloudSyncStatus.self, from: data), status.signedIn else { return "" }
-        return status.login
+    /// The login this Mac is signed in as: empty when signed out or sync is not running, nil when the daemon could not be read
+    /// (so the caller keeps what it knew).
+    public static func signedInLogin(daemon: DaemonTransport) async -> String? {
+        do {
+            let status = try JSONDecoder().decode(CloudSyncStatus.self, from: try await daemon.get(CloudSyncPaths.status))
+            return status.signedIn ? status.login : ""
+        } catch let error as DaemonError where error.status == 503 {
+            return ""
+        } catch {
+            return nil
+        }
     }
 
     /// The list after reading the daemon again: the teammates' items when sync runs, none when it is off (not running, no

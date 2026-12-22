@@ -576,8 +576,8 @@ final class AppModel: ObservableObject {
 
     private func refreshMyLogin() {
         Task {
-            let login = await CloudTeammates.signedInLogin(daemon: client)
-            if login != myLogin { myLogin = login }
+            guard let login = await CloudTeammates.signedInLogin(daemon: client), login != myLogin else { return }
+            myLogin = login
         }
     }
 
@@ -608,8 +608,9 @@ final class AppModel: ObservableObject {
                 case "todos":
                     todosRevision += 1
                 case "cloud":
-                    cloudChanged(CloudEvent(ev.obj("data")))
-                    refreshMyLogin()
+                    let event = CloudEvent(ev.obj("data"))
+                    cloudChanged(event)
+                    if event.repo.isEmpty { refreshMyLogin() } // a sign-in or status change, not a record
                 case "quit":
                     if !quitting {
                         daemonQuit = true
