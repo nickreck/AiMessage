@@ -23,6 +23,13 @@ type Options struct {
 	// ExtraRunners are more commands to allow, each a command prefix such as "make lint" or
 	// "./scripts/ci" (words separated by spaces). They are allowed with any further arguments.
 	ExtraRunners []string
+	// ExtraEnv are more variable names a command may be given in front of it, with env or with
+	// export, besides the built-in safe ones (CI, LANG, DEVELOPER_DIR, ...).
+	ExtraEnv []string
+	// TempDir is the session's temp directory ($TMPDIR). Output may be redirected to a file under
+	// it, written $TMPDIR/..., ${TMPDIR}/... or as an absolute path. When it is empty, or not an
+	// absolute directory below the root, nothing counts as temp.
+	TempDir string
 	// Verify is the reviewer's mode: anything may run except what changes git history, branches
 	// or a remote, reaches the guild daemon, or starts something outside the sandbox. The OS
 	// sandbox bounds what it can write. See verify.go.
@@ -50,12 +57,17 @@ func (o Options) check(command string, depth int) string {
 	if strings.TrimSpace(command) == "" {
 		return "empty command"
 	}
-	toks, err := tokenize(command)
+	toks, subs, err := tokenize(command)
 	if err != nil && o.Verify {
 		return verifyUnparsed(command)
 	}
 	if err != nil {
 		return fmt.Sprintf("%v: it is not allowed in a read-only session", err)
+	}
+	for _, body := range subs {
+		if reason := o.check(body, depth+1); reason != "" {
+			return reason
+		}
 	}
 	var cmd []token
 	checked := 0
@@ -79,7 +91,7 @@ func (o Options) check(command string, depth int) string {
 			if i+1 >= len(toks) || toks[i+1].kind != tokWord {
 				return "a redirection with no target"
 			}
-			if reason := redirect(t.text, toks[i+1]); reason != "" && !o.Verify {
+			if reason := o.redirect(t.text, toks[i+1]); reason != "" && !o.Verify {
 				return reason
 			}
 			i++ // the target is not a command word
@@ -96,25 +108,65 @@ func (o Options) check(command string, depth int) string {
 	return ""
 }
 
-// redirect judges one redirection. Reading from a file and duplicating a file descriptor are fine;
-// writing anywhere but /dev/null is not.
-func redirect(op string, target token) string {
+// redirect judges one redirection. Reading, here-documents and duplicating a file descriptor are
+// fine; writing anywhere but /dev/null or the session's temp directory is not.
+func (o Options) redirect(op string, target token) string {
 	op = strings.TrimLeft(op, "0123456789")
 	switch op {
-	case "<":
+	case "<", "<<", "<<-", "<<<":
 		return ""
 	case ">&", "<&":
 		if target.text == "-" || isDigits(target.text) || target.text == "/dev/null" {
 			return ""
 		}
 	case ">", ">>", "&>", "&>>", ">|":
-		if target.text == "/dev/null" {
+		if target.text == "/dev/null" || o.inTemp(target) {
 			return ""
 		}
-	case "<<", "<<<", "<>":
-		return "here-documents and read-write redirections are not allowed in a read-only session"
+	case "<>":
+		return "read-write redirections are not allowed in a read-only session"
 	}
-	return "redirecting output to a file is not allowed in a read-only session"
+	return "redirecting output to a file is not allowed in a read-only session; write scratch files to $TMPDIR/..."
+}
+
+// inTemp reports whether target names a file under the session's temp directory.
+func (o Options) inTemp(target token) bool {
+	dir := path.Clean(o.TempDir)
+	if o.TempDir == "" || !path.IsAbs(dir) || dir == "/" {
+		return false
+	}
+	// A single $, set by an expansion, can only be the one that starts $TMPDIR: plainPath refuses
+	// any other in the rest.
+	expanded := target.dollar && strings.Count(target.text, "$") == 1
+	for _, prefix := range []string{"$TMPDIR/", "${TMPDIR}/"} {
+		if rest, ok := strings.CutPrefix(target.text, prefix); ok && expanded {
+			return plainPath(rest)
+		}
+	}
+	rest, ok := strings.CutPrefix(target.text, dir+"/")
+	return ok && !target.dollar && plainPath(rest)
+}
+
+// plainPathChars are the characters of a path that no shell expands.
+var plainPathChars = regexp.MustCompile(`^[A-Za-z0-9._+@%,=:/-]+$`)
+
+// plainPath reports whether p is a path of plain characters with no .. segment.
+func plainPath(p string) bool {
+	if !plainPathChars.MatchString(p) {
+		return false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// repoPath reports whether t is a relative path inside the repository: no leading /, ~ or $,
+// and no .. segment.
+func repoPath(t token) bool {
+	return !t.dollar && !strings.HasPrefix(t.text, "/") && plainPath(t.text)
 }
 
 func isDigits(s string) bool {
@@ -129,7 +181,17 @@ func isDigits(s string) bool {
 	return true
 }
 
-var assignment = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)=`)
+var (
+	assignment = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)=`)
+	envName    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	// loopVar is the variable a for loop may set: lower case, or one letter, so it cannot be one of
+	// the upper-case variables (PATH, IFS, ...) that change what a later command runs.
+	loopVar = regexp.MustCompile(`^([a-z_][a-z0-9_]*|[A-Za-z])$`)
+)
+
+// zshTied are the lower-case names zsh ties to PATH-like settings or the positional parameters.
+var zshTied = map[string]bool{"path": true, "cdpath": true, "fpath": true, "manpath": true, "module_path": true,
+	"mailpath": true, "argv": true, "histchars": true}
 
 // safeEnv are the variables a command may be given in front of it (`CI=1 go test ./...`).
 // Anything else (PATH, LD_*, GIT_*, GOFLAGS, NODE_OPTIONS, ...) can change what runs.
@@ -137,52 +199,78 @@ var safeEnv = map[string]bool{
 	"CI": true, "NO_COLOR": true, "FORCE_COLOR": true, "TERM": true, "LANG": true, "LC_ALL": true,
 	"TZ": true, "GOOS": true, "GOARCH": true, "CGO_ENABLED": true, "GOMAXPROCS": true,
 	"RUST_BACKTRACE": true, "RUST_LOG": true, "NODE_ENV": true, "PYTHONDONTWRITEBYTECODE": true,
+	"DEVELOPER_DIR": true,
+}
+
+// assignable judges setting the variable name; dollar is set when its value has an expansion.
+func (o Options) assignable(name string, dollar bool) string {
+	// TMPDIR decides where redirects may write, so no setting makes it assignable.
+	if name == "TMPDIR" || (!safeEnv[name] && !contains(o.ExtraEnv, name)) {
+		return fmt.Sprintf("setting %s is not allowed in a read-only session (the owner can allow it with the readonly_allow_env setting)", name)
+	}
+	if dollar {
+		return fmt.Sprintf("setting %s from an expansion is not allowed in a read-only session", name)
+	}
+	return ""
 }
 
 // systemDirs are where a command may be named by path and still count as the tool of that name.
 var systemDirs = []string{"/bin/", "/usr/bin/", "/usr/local/bin/", "/opt/homebrew/bin/", "/sbin/", "/usr/sbin/"}
 
+// openingWords start or continue a compound command; what follows them is the command that runs.
+var openingWords = map[string]bool{"!": true, "{": true, "if": true, "then": true, "elif": true, "else": true,
+	"while": true, "until": true, "do": true}
+
 // simple judges one simple command: its words with the redirections already removed.
 func (o Options) simple(words []token, depth int) string {
-	// Group syntax and negation do not change what runs.
-	for len(words) > 0 && (words[0].text == "!" || words[0].text == "{") && !words[0].dollar {
+	for len(words) > 0 && openingWords[words[0].text] && !words[0].dollar {
 		words = words[1:]
 	}
 	for len(words) > 0 && words[len(words)-1].text == "}" {
 		words = words[:len(words)-1]
 	}
-	if len(words) == 0 {
-		return "" // only group syntax: nothing runs
+	if len(words) == 0 || (len(words) == 1 && (words[0].text == "fi" || words[0].text == "done")) {
+		return "" // only compound-command syntax: nothing runs
 	}
-	// Leading VAR=value words.
+	if words[0].text == "for" && !words[0].dollar {
+		return forLoop(words[1:])
+	}
 	for len(words) > 0 {
 		m := assignment.FindStringSubmatch(words[0].text)
 		if m == nil {
 			break
 		}
-		if !o.Verify && (!safeEnv[m[1]] || words[0].dollar) {
-			return fmt.Sprintf("setting %s in front of a command is not allowed in a read-only session", m[1])
+		if !o.Verify {
+			if reason := o.assignable(m[1], words[0].dollar); reason != "" {
+				return reason
+			}
 		}
 		words = words[1:]
 	}
 	if len(words) == 0 {
-		if o.Verify {
-			return ""
-		}
-		return "a bare variable assignment is not allowed in a read-only session"
+		return ""
 	}
 	return o.command(words, depth)
 }
 
+// forLoop judges the head of `for NAME in WORDS`, which runs nothing: its words were checked with
+// the command line.
+func forLoop(words []token) string {
+	if len(words) == 0 || words[0].dollar || !loopVar.MatchString(words[0].text) || zshTied[words[0].text] {
+		return "a for loop in a read-only session needs a lower-case variable name (for f in ...)"
+	}
+	if len(words) > 1 && words[1].text != "in" {
+		return "only for NAME in WORDS loops can be checked"
+	}
+	return ""
+}
+
 // command judges a command whose first word is the program.
 func (o Options) command(words []token, depth int) string {
-	args := make([]string, len(words))
-	for i, w := range words {
-		args[i] = w.text
-	}
 	if words[0].dollar {
 		return "a command built from a variable cannot be checked"
 	}
+	args := texts(words)
 	for _, a := range args {
 		if mentionsDaemon(a) {
 			return "the guild daemon socket and CLI are off limits in a read-only session"
@@ -198,35 +286,50 @@ func (o Options) command(words []token, depth int) string {
 	if path.Base(name) == "guild" {
 		return "the guild daemon socket and CLI are off limits in a read-only session"
 	}
-	rest := args[1:]
-	if o.Verify {
-		return o.verifyCommand(name, rest, depth)
-	}
-	for _, extra := range o.ExtraRunners {
-		if p := strings.Fields(extra); len(p) > 0 && hasPrefix(append([]string{name}, rest...), p) {
-			return ""
-		}
+	rest := words[1:]
+	if !o.Verify && o.extraRunner(append([]string{name}, args[1:]...)) {
+		return ""
 	}
 	switch name {
 	case "time", "command", "builtin":
 		return o.wrapped(rest, depth, "-p", "-v", "-V", "-l", "-h")
 	case "nice":
-		if len(rest) >= 2 && rest[0] == "-n" {
+		if len(rest) >= 2 && rest[0].text == "-n" {
 			rest = rest[2:]
 		}
 		return o.wrapped(rest, depth)
 	case "timeout":
 		return o.timeout(rest, depth)
-	case "env":
-		return o.env(rest, depth)
 	case "xargs":
 		return o.xargs(rest, depth)
+	case "eval":
+		return o.check(strings.Join(args[1:], " "), depth+1)
+	case "git":
+		return gitCheck(args[1:])
+	case "gh":
+		return ghCheck(args[1:])
+	}
+	if o.Verify {
+		return o.verifyCommand(name, rest, depth)
+	}
+	return o.strictCommand(name, rest, depth)
+}
+
+// strictCommand judges, in a read-only session, a command the wrappers, git and gh did not take.
+func (o Options) strictCommand(name string, rest []token, depth int) string {
+	switch name {
+	case "env":
+		return o.env(rest, depth)
+	case "export":
+		return o.export(rest)
 	case "sh", "bash", "zsh", "dash":
 		return o.shell(rest, depth)
-	case "eval":
-		return o.check(strings.Join(rest, " "), depth+1)
-	case "git":
-		return gitCheck(rest)
+	}
+	if strings.HasPrefix(name, "./") {
+		if repoPath(token{text: name}) {
+			return ""
+		}
+		return "a script may only be run from inside the repository, by a relative path without .."
 	}
 	if reason, ok := deniedWriters[name]; ok {
 		return reason
@@ -235,12 +338,22 @@ func (o Options) command(words []token, depth int) string {
 		if check == nil {
 			return ""
 		}
-		return check(rest)
+		return check(texts(rest))
 	}
-	if reason, ok := runnerCheck(name, rest); ok {
+	if reason, ok := o.runnerCheck(name, rest); ok {
 		return reason
 	}
 	return fmt.Sprintf("%q is not a recognised read-only, test, build or diagnostic command (the owner can allow it with the readonly_allow_commands setting)", name)
+}
+
+// extraRunner reports whether args start with one of the owner's extra runners.
+func (o Options) extraRunner(args []string) bool {
+	for _, extra := range o.ExtraRunners {
+		if p := strings.Fields(extra); len(p) > 0 && hasPrefix(args, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // mentionsDaemon spots the daemon socket and the environment variable that names it.
@@ -251,19 +364,19 @@ func mentionsDaemon(a string) bool {
 }
 
 // wrapped judges a command run by a wrapper such as `time`, after the wrapper's own flags.
-func (o Options) wrapped(rest []string, depth int, flags ...string) string {
-	for len(rest) > 0 && contains(flags, rest[0]) {
+func (o Options) wrapped(rest []token, depth int, flags ...string) string {
+	for len(rest) > 0 && contains(flags, rest[0].text) {
 		rest = rest[1:]
 	}
 	if len(rest) == 0 {
 		return ""
 	}
-	return o.command(toTokens(rest), depth+1)
+	return o.command(rest, depth+1)
 }
 
-func (o Options) timeout(rest []string, depth int) string {
-	for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
-		switch rest[0] {
+func (o Options) timeout(rest []token, depth int) string {
+	for len(rest) > 0 && strings.HasPrefix(rest[0].text, "-") {
+		switch rest[0].text {
 		case "-k", "-s", "--kill-after", "--signal":
 			if len(rest) < 2 {
 				return "timeout needs a duration and a command"
@@ -276,19 +389,19 @@ func (o Options) timeout(rest []string, depth int) string {
 	if len(rest) < 2 {
 		return "timeout needs a duration and a command"
 	}
-	return o.command(toTokens(rest[1:]), depth+1)
+	return o.command(rest[1:], depth+1)
 }
 
-func (o Options) env(rest []string, depth int) string {
+func (o Options) env(rest []token, depth int) string {
 	for len(rest) > 0 {
 		a := rest[0]
-		if a == "-i" || a == "-0" {
+		if a.text == "-i" || a.text == "-0" {
 			rest = rest[1:]
 			continue
 		}
-		if m := assignment.FindStringSubmatch(a); m != nil {
-			if !safeEnv[m[1]] {
-				return fmt.Sprintf("setting %s is not allowed in a read-only session", m[1])
+		if m := assignment.FindStringSubmatch(a.text); m != nil {
+			if reason := o.assignable(m[1], a.dollar); reason != "" {
+				return reason
 			}
 			rest = rest[1:]
 			continue
@@ -298,18 +411,32 @@ func (o Options) env(rest []string, depth int) string {
 	if len(rest) == 0 {
 		return "" // env alone only prints the environment
 	}
-	if strings.HasPrefix(rest[0], "-") {
+	if strings.HasPrefix(rest[0].text, "-") {
 		return "env options are not allowed in a read-only session"
 	}
-	return o.command(toTokens(rest), depth+1)
+	return o.command(rest, depth+1)
+}
+
+// export judges `export NAME[=value]...`: allowed when every name may be set.
+func (o Options) export(rest []token) string {
+	for _, a := range rest {
+		name, _, isAssignment := strings.Cut(a.text, "=")
+		if (a.dollar && !isAssignment) || !envName.MatchString(name) {
+			return "export may only set variables by name (export NAME=value) in a read-only session"
+		}
+		if reason := o.assignable(name, a.dollar); reason != "" {
+			return reason
+		}
+	}
+	return ""
 }
 
 // xargsValueFlags are the xargs options that take a value in the next word.
 var xargsValueFlags = []string{"-n", "-P", "-I", "-L", "-d", "-E", "-s", "-J"}
 
-func (o Options) xargs(rest []string, depth int) string {
-	for len(rest) > 0 && strings.HasPrefix(rest[0], "-") {
-		if contains(xargsValueFlags, rest[0]) && len(rest) >= 2 {
+func (o Options) xargs(rest []token, depth int) string {
+	for len(rest) > 0 && strings.HasPrefix(rest[0].text, "-") {
+		if contains(xargsValueFlags, rest[0].text) && len(rest) >= 2 {
 			rest = rest[2:]
 			continue
 		}
@@ -318,31 +445,58 @@ func (o Options) xargs(rest []string, depth int) string {
 	if len(rest) == 0 {
 		return "xargs without a command runs echo; name the command"
 	}
-	return o.command(toTokens(rest), depth+1)
+	return o.command(rest, depth+1)
 }
 
-// shell judges `sh -c "..."`: allowed when the inner command is. A shell reading a script or its
-// input cannot be checked.
-func (o Options) shell(rest []string, depth int) string {
+// shellLongFlags are the long shell options a script may be run with.
+var shellLongFlags = []string{"--norc", "--noprofile", "--posix"}
+
+const shellNoScript = "a shell reading its input cannot be checked; give the command with -c or run a script in the repository, or the owner can allow it with the readonly_allow_commands setting"
+
+// shell judges `sh -c "..."` (allowed when the inner command is) and `sh [flags] SCRIPT [args]`
+// (allowed when SCRIPT is in the repository). A shell reading its input cannot be checked.
+func (o Options) shell(rest []token, depth int) string {
 	for i := 0; i < len(rest); i++ {
-		a := rest[i]
-		if a == "-c" || (strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a, "c") && !strings.ContainsAny(a, "ilsr")) {
+		a := rest[i].text
+		switch {
+		case a == "--" || a == "-":
+			return shellScript(rest[i+1:])
+		case !strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "+"):
+			return shellScript(rest[i:])
+		case strings.HasPrefix(a, "--"):
+			if !contains(shellLongFlags, a) {
+				return fmt.Sprintf("the shell option %s is not allowed in a read-only session", a)
+			}
+		case strings.ContainsAny(a[1:], "si"):
+			return shellNoScript
+		case strings.Contains(a[1:], "c"):
 			if i+1 >= len(rest) {
 				return "a shell with -c and no command"
 			}
-			return o.check(rest[i+1], depth+1)
-		}
-		if !strings.HasPrefix(a, "-") {
-			break
+			return o.check(rest[i+1].text, depth+1)
+		case strings.ContainsAny(a[1:], "oO"):
+			i++ // the option's name
 		}
 	}
-	return "a shell running a script or its input cannot be checked; give the command directly, or the owner can allow it with the readonly_allow_commands setting"
+	return shellNoScript
 }
 
-func toTokens(words []string) []token {
-	out := make([]token, len(words))
+// shellScript judges the script a shell runs, the first of rest.
+func shellScript(rest []token) string {
+	if len(rest) == 0 {
+		return shellNoScript
+	}
+	if !repoPath(rest[0]) {
+		return "a shell may only run a script inside the repository, named by a relative path without .."
+	}
+	return ""
+}
+
+// texts returns the text of each token.
+func texts(words []token) []string {
+	out := make([]string, len(words))
 	for i, w := range words {
-		out[i] = token{kind: tokWord, text: w, dollar: strings.Contains(w, "$")}
+		out[i] = w.text
 	}
 	return out
 }

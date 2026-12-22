@@ -13,7 +13,7 @@ var gitReadOnly = map[string]bool{
 	"merge-base": true, "name-rev": true, "for-each-ref": true, "show-ref": true, "diff-tree": true,
 	"diff-index": true, "diff-files": true, "count-objects": true, "version": true, "whatchanged": true,
 	"check-ignore": true, "var": true, "show-branch": true, "cherry": true, "range-diff": true,
-	"ls-remote": true, "verify-commit": true, "verify-tag": true, "help": true, "annotate": true,
+	"ls-remote": true, "verify-commit": true, "verify-tag": true, "help": true, "annotate": true, "archive": true,
 }
 
 // gitCheck judges `git ARGS`.
@@ -91,6 +91,9 @@ func gitCommon(sub string, rest []string) string {
 		}
 		if sub == "grep" && strings.HasPrefix(a, "-O") {
 			return "git grep -O runs a pager program"
+		}
+		if sub == "archive" && (strings.HasPrefix(a, "--remote") || strings.HasPrefix(a, "--exec") || strings.HasPrefix(a, "-o")) {
+			return fmt.Sprintf("git archive %s reaches another repository or writes a file", a)
 		}
 	}
 	return ""

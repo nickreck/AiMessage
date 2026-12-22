@@ -23,7 +23,7 @@ var deniedWriters = func() map[string]string {
 	for _, c := range []string{"brew", "pip", "pip3", "pipx", "gem", "apt", "apt-get", "yum", "dnf", "conda", "poetry", "uv", "npx"} {
 		m[c] = "installing packages is not allowed in a read-only session"
 	}
-	for _, c := range []string{"kill", "killall", "pkill", "sudo", "su", "export", "source", ".", "exec", "nohup", "osascript", "launchctl"} {
+	for _, c := range []string{"kill", "killall", "pkill", "sudo", "su", "source", ".", "exec", "nohup", "osascript", "launchctl"} {
 		m[c] = fmt.Sprintf("%s is not allowed in a read-only session", c)
 	}
 	return m
@@ -38,7 +38,7 @@ var readTools = map[string]func([]string) string{
 	"ls": noCheck, "cat": noCheck, "head": noCheck, "tail": noCheck, "wc": noCheck, "nl": noCheck,
 	"cut": noCheck, "tr": noCheck, "diff": noCheck, "diff3": noCheck, "cmp": noCheck, "file": noCheck, "stat": noCheck,
 	"du": noCheck, "df": noCheck, "basename": noCheck, "dirname": noCheck, "realpath": noCheck, "readlink": noCheck,
-	"pwd": noCheck, "echo": noCheck, "printf": noCheck, "true": noCheck, "false": noCheck, "test": noCheck, "[": noCheck,
+	"pwd": noCheck, "echo": noCheck, "true": noCheck, "false": noCheck,
 	"which": noCheck, "type": noCheck, "whoami": noCheck, "uname": noCheck, "date": noCheck, "id": noCheck,
 	"hostname": noCheck, "column": noCheck, "fold": noCheck, "rev": noCheck, "tac": noCheck, "paste": noCheck,
 	"comm": noCheck, "join": noCheck, "expand": noCheck, "unexpand": noCheck, "strings": noCheck, "od": noCheck,
@@ -93,6 +93,120 @@ var readTools = map[string]func([]string) string{
 		return ""
 	},
 	"python": pythonCheck, "python3": pythonCheck,
+	"test": testCheck, "[": testCheck, "[[": doubleBracketCheck,
+	"printf":       printfCheck,
+	"tar":          tarCheck,
+	"sqlite3":      sqliteCheck,
+	"xcode-select": xcodeSelectCheck,
+	"xcrun":        xcrunCheck,
+}
+
+// testCheck refuses -v, which evaluates an array subscript (a[$(cmd)]) in zsh.
+func testCheck(a []string) string {
+	if contains(a, "-v") {
+		return "test -v evaluates a subscript, which can run a command; it is not allowed in a read-only session"
+	}
+	return ""
+}
+
+// arithmeticTests are the [[ ]] operators that evaluate their operands as arithmetic, where a value
+// such as a[$(cmd)] runs a command.
+var arithmeticTests = []string{"-eq", "-ne", "-lt", "-le", "-gt", "-ge"}
+
+func doubleBracketCheck(a []string) string {
+	for _, x := range a {
+		if contains(arithmeticTests, x) {
+			return "[[ ... " + x + " ... ]] evaluates its operands as arithmetic, which can run a command; use [ ... " + x + " ... ]"
+		}
+	}
+	return testCheck(a)
+}
+
+// printfNumeric matches a printf conversion that zsh feeds through arithmetic.
+var printfNumeric = regexp.MustCompile(`%[-+ #0-9.*']*[diouxXcaAeEfFgG]`)
+
+// printfCheck refuses -v (it sets a variable, evaluating a subscript in its name) and a numeric
+// conversion of an expanded argument, which zsh evaluates as arithmetic.
+func printfCheck(a []string) string {
+	if len(a) > 0 && strings.HasPrefix(a[0], "-v") {
+		return "printf -v sets a variable, which is not allowed in a read-only session"
+	}
+	if len(a) > 0 && a[0] == "--" {
+		a = a[1:]
+	}
+	if len(a) < 2 || !printfNumeric.MatchString(a[0]) && !strings.ContainsAny(a[0], "$`") {
+		return ""
+	}
+	for _, x := range a[1:] {
+		if strings.ContainsAny(x, "$`") {
+			return "printf with a number format evaluates an expanded argument as arithmetic, which can run a command; use %s"
+		}
+	}
+	return ""
+}
+
+// tarCheck allows only listing an archive: tar -t or --list, with no option that writes or runs a
+// program.
+func tarCheck(a []string) string {
+	listing := false
+	for i, x := range a {
+		switch {
+		case x == "--list":
+			listing = true
+		case strings.HasPrefix(x, "--"):
+			return "tar may only list an archive (tar -t) in a read-only session"
+		case strings.HasPrefix(x, "-") || i == 0: // the first word may be an old-style cluster (tf)
+			cluster := strings.TrimPrefix(x, "-")
+			if strings.ContainsAny(cluster, "xcruAIF") {
+				return "tar may only list an archive (tar -t) in a read-only session"
+			}
+			listing = listing || strings.Contains(cluster, "t")
+		}
+	}
+	if !listing {
+		return "tar may only list an archive (tar -t) in a read-only session"
+	}
+	return ""
+}
+
+// sqliteCheck allows sqlite3 only in its read-only safe mode (no writes, no .shell, no files
+// outside the database), with no startup commands and no archive mode.
+func sqliteCheck(a []string) string {
+	flag := func(name string) bool { return contains(a, "-"+name) || contains(a, "--"+name) }
+	if !flag("readonly") || !flag("safe") {
+		return "sqlite3 must be run with -readonly and -safe"
+	}
+	for _, x := range a {
+		if contains([]string{"-cmd", "--cmd", "-init", "--init"}, x) {
+			return fmt.Sprintf("sqlite3 %s runs commands before the safe mode applies", x)
+		}
+		if strings.HasPrefix(x, "-A") || x == "-archive" || x == "--archive" {
+			return "sqlite3 -A reads and writes archive files"
+		}
+	}
+	return ""
+}
+
+func xcodeSelectCheck(a []string) string {
+	if len(a) == 1 && contains([]string{"-p", "--print-path", "-v", "--version"}, a[0]) {
+		return ""
+	}
+	return "xcode-select may only print the developer directory or its version (-p, -v) in a read-only session"
+}
+
+// xcrunQueries are the xcrun options that only print where a tool or SDK is.
+var xcrunQueries = []string{"--show-sdk-path", "--show-sdk-version", "--show-sdk-platform-path"}
+
+// xcrunCheck allows only the xcrun queries: [--sdk NAME] --find TOOL or one --show-sdk-* option.
+// Anything else runs a developer tool.
+func xcrunCheck(a []string) string {
+	if len(a) >= 2 && a[0] == "--sdk" {
+		a = a[2:]
+	}
+	if (len(a) == 2 && a[0] == "--find") || (len(a) == 1 && contains(xcrunQueries, a[0])) {
+		return ""
+	}
+	return "xcrun may only find a tool or show the SDK (--find, --show-sdk-path) in a read-only session; it would run the tool"
 }
 
 func findCheck(a []string) string {
@@ -309,6 +423,7 @@ type runner struct {
 
 var runners = []runner{
 	{prefix: "go build", deny: []string{"-toolexec", "-overlay", "-modfile"}},
+	{prefix: "go run", deny: []string{"-exec", "-toolexec", "-overlay", "-modfile"}},
 	{prefix: "go test", deny: []string{"-exec", "-toolexec", "-overlay", "-modfile"}},
 	{prefix: "go vet", deny: []string{"-vettool", "-toolexec"}},
 	{prefix: "go list", deny: []string{"-toolexec"}},
@@ -322,9 +437,7 @@ var runners = []runner{
 	{prefix: "cargo fmt", require: []string{"--check"}}, {prefix: "rustfmt", require: []string{"--check"}},
 	{prefix: "pytest"}, {prefix: "py.test"}, {prefix: "ctest"}, {prefix: "tox"},
 	{prefix: "mvn test"}, {prefix: "mvn verify"}, {prefix: "mvn compile"}, {prefix: "mvn validate"},
-	{prefix: "./mvnw test"}, {prefix: "./mvnw verify"}, {prefix: "./mvnw compile"},
 	{prefix: "gradle test"}, {prefix: "gradle build"}, {prefix: "gradle check"}, {prefix: "gradle tasks"},
-	{prefix: "./gradlew test"}, {prefix: "./gradlew build"}, {prefix: "./gradlew check"}, {prefix: "./gradlew tasks"},
 	{prefix: "bundle exec rspec"}, {prefix: "rspec"}, {prefix: "rake test"}, {prefix: "rake spec"},
 	{prefix: "dotnet test"}, {prefix: "dotnet build"}, {prefix: "dotnet --info"}, {prefix: "dotnet --version"},
 	{prefix: "tsc", require: []string{"--noEmit"}},
@@ -348,27 +461,33 @@ var pkgScript = regexp.MustCompile(`^(test|lint|build|typecheck|check|tsc|vet)([
 
 // runnerCheck reports whether name and rest are a known test, build or diagnostic run. ok is false
 // when the command is not one; reason is then meaningless.
-func runnerCheck(name string, rest []string) (reason string, ok bool) {
-	all := append([]string{name}, rest...)
+func (o Options) runnerCheck(name string, rest []token) (reason string, ok bool) {
+	args := texts(rest)
+	if name == "go" {
+		args = singleDash(args)
+	}
+	all := append([]string{name}, args...)
 	switch name {
 	case "npm", "pnpm", "yarn", "bun":
-		return pkgManager(name, rest), true
+		return pkgManager(name, args), true
 	case "make", "gmake":
-		return makeCheck(rest), true
+		return makeCheck(args), true
 	}
 	for _, r := range runners {
 		p := strings.Fields(r.prefix)
 		if !hasPrefix(all, p) {
 			continue
 		}
-		args := all[len(p):]
-		if hasFlag(args, r.deny...) {
+		after := all[len(p):]
+		if hasFlag(after, r.deny...) {
 			return fmt.Sprintf("%s with %s can write files or run other programs", r.prefix, strings.Join(r.deny, "/")), true
 		}
-		if name == "go" && (r.prefix == "go build") && hasFlag(args, "-o") && !hasOutputNull(args) {
-			return "go build -o writes a file; use -o /dev/null or no -o", true
+		if r.prefix == "go build" {
+			if reason := o.goBuildOutput(after, rest[len(p)-1:]); reason != "" {
+				return reason, true
+			}
 		}
-		if len(r.require) > 0 && !hasFlag(args, r.require...) {
+		if len(r.require) > 0 && !hasFlag(after, r.require...) {
 			return fmt.Sprintf("%s must be run with %s so it does not rewrite files", r.prefix, strings.Join(r.require, " or ")), true
 		}
 		return "", true
@@ -376,13 +495,36 @@ func runnerCheck(name string, rest []string) (reason string, ok bool) {
 	return "", false
 }
 
-func hasOutputNull(args []string) bool {
+// singleDash spells go's --flag options as -flag, which the go command treats the same.
+func singleDash(args []string) []string {
+	out := make([]string, len(args))
 	for i, a := range args {
-		if a == "-o" && i+1 < len(args) && args[i+1] == "/dev/null" {
-			return true
+		if strings.HasPrefix(a, "--") && a != "--" {
+			a = a[1:]
+		}
+		out[i] = a
+	}
+	return out
+}
+
+// goBuildOutput refuses a go build -o that writes anywhere but /dev/null or the session's temp
+// directory. args are the arguments after "go build" spelled with one dash, words the same as tokens.
+func (o Options) goBuildOutput(args []string, words []token) string {
+	for i, a := range args {
+		var target token
+		switch {
+		case a == "-o" && i+1 < len(args):
+			target = words[i+1]
+		case strings.HasPrefix(a, "-o="):
+			target = token{text: strings.TrimPrefix(a, "-o="), dollar: words[i].dollar}
+		default:
+			continue
+		}
+		if target.text != "/dev/null" && !o.inTemp(target) {
+			return "go build -o writes a file; use -o /dev/null, -o $TMPDIR/..., or no -o"
 		}
 	}
-	return false
+	return ""
 }
 
 func pkgManager(name string, rest []string) string {
