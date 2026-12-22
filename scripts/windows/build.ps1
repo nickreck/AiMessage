@@ -70,12 +70,18 @@ if (-not $SkipApp) {
     Write-Host 'Building guild-app.exe ...' -ForegroundColor Cyan
     Push-Location apps\windows
     try {
-        # The app is its own Go module (Wails stays out of the main one); tidy fills in its go.sum.
-        go mod tidy
-        if ($LASTEXITCODE -ne 0) { throw 'go mod tidy failed in apps\windows.' }
+        # The app is its own Go module (Wails stays out of the main one). Its go.mod and go.sum are committed,
+        # so the build leaves them alone; only if they no longer cover what the code needs does tidy run.
         $appExe = Join-Path $dest 'guild-app.exe'
         go build -tags desktop,production -trimpath -ldflags "-s -w -H windowsgui" -o $appExe .
-        if ($LASTEXITCODE -ne 0) { throw 'Building guild-app.exe failed.' }
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host 'Updating the app''s go.mod and go.sum, then building again ...' -ForegroundColor Yellow
+            go mod tidy
+            if ($LASTEXITCODE -ne 0) { throw 'go mod tidy failed in apps\windows.' }
+            go build -tags desktop,production -trimpath -ldflags "-s -w -H windowsgui" -o $appExe .
+            if ($LASTEXITCODE -ne 0) { throw 'Building guild-app.exe failed.' }
+            Write-Host 'apps\windows\go.mod or go.sum changed; commit them so others get the same.' -ForegroundColor Yellow
+        }
         if (-not $SkipTests) {
             go test ./bridge/
             if ($LASTEXITCODE -ne 0) { throw 'The bridge tests failed.' }

@@ -38,7 +38,6 @@ Wails origin may call it from another origin.
 cd apps\windows\frontend
 npm ci; npm test; npm run build
 cd ..
-go mod tidy
 go build -tags desktop,production -ldflags "-H windowsgui" -o guild-app.exe .
 ```
 

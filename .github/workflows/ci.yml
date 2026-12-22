@@ -151,7 +151,6 @@ jobs:
       - name: App
         working-directory: apps/windows
         run: |
-          go mod tidy
           go vet -tags desktop,production . ./bridge/ ./cmd/...
           go test ./bridge/
           go build -tags desktop,production -ldflags "-H windowsgui" -o guild-app.exe .
