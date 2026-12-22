@@ -129,17 +129,69 @@ func TestWorkBodyEmptyListsAndStatus(t *testing.T) {
 	}
 }
 
+// cleaned is a body as a push sends it, cleaned with testScrubber, read back as T.
+func cleaned[T any](t *testing.T, body any) T {
+	t.Helper()
+	resetCleanMemo()
+	t.Cleanup(resetCleanMemo)
+	out, _, err := testScrubber().clean(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v T
+	if err := json.Unmarshal(out, &v); err != nil {
+		t.Fatalf("%s: %v", out, err)
+	}
+	return v
+}
+
 func TestWorkBodyTruncatesLongText(t *testing.T) {
 	in := sampleWork()
-	in.Recent = []store.WorkEntry{{ID: 1, Body: strings.Repeat("é", maxEntryBody+10)}}
-	in.Plan.Body = strings.Repeat("p", maxPlanBody+1)
-	b := NewWorkBody("acme/app", in)
-	if n := len([]rune(b.Entries[0].Body)); n != maxEntryBody+1 || !strings.HasSuffix(b.Entries[0].Body, "…") {
+	in.Recent = []store.WorkEntry{{ID: 1, Body: strings.Repeat("é", entryCut.n+10)}}
+	in.Plan.Body = strings.Repeat("p", planCut.n+1)
+	b := cleaned[WorkBody](t, NewWorkBody("acme/app", in))
+	if n := len([]rune(b.Entries[0].Body)); n != entryCut.n+1 || !strings.HasSuffix(b.Entries[0].Body, "…") {
 		t.Errorf("entry body is %d runes", n)
 	}
-	if n := len([]rune(b.Plan.Body)); n != maxPlanBody+1 {
+	if n := len([]rune(b.Plan.Body)); n != planCut.n+1 {
 		t.Errorf("plan body is %d runes", n)
 	}
+}
+
+// awsKey is a key the redactor knows, and what it puts in its place.
+const (
+	awsKey      = "AKIAIOSFODNN7EXAMPLE"
+	awsRedacted = "[REDACTED:aws_key]"
+)
+
+// keyAtTheCut is a text of which a cut to n runes, after lead, falls inside awsKey, where only
+// its redaction fits before the cut: a text cut before it is cleaned keeps most of the key.
+func keyAtTheCut(lead string, n int) string {
+	at := n - len(awsRedacted) - len([]rune(lead))
+	return strings.Repeat("x", at-1) + " " + awsKey + " and more after it"
+}
+
+// pathAtTheCut is a text of which a cut to n runes, after lead, falls inside path, which is
+// shorter cleaned: a text cut before it is cleaned keeps part of the path.
+func pathAtTheCut(lead, path string, n int) string {
+	return strings.Repeat("x", n-len([]rune(lead))-len(path)/2-1) + " " + path
+}
+
+// wantKeyRedactedAtTheCut checks a text made of keyAtTheCut once it is cleaned and cut.
+func wantKeyRedactedAtTheCut(t *testing.T, what, got string) {
+	t.Helper()
+	if !strings.Contains(got, awsRedacted) || strings.Contains(got, "AKIA") || strings.Contains(got, "IOSFODNN") {
+		t.Errorf("%s %q, want the key redacted and no part of it", what, got)
+	}
+}
+
+func TestWorkBodyTextsAreCleanedBeforeTheyAreCut(t *testing.T) {
+	in := sampleWork()
+	in.Recent = []store.WorkEntry{{ID: 1, Body: keyAtTheCut("", entryCut.n)}}
+	in.Plan.Body = keyAtTheCut("", planCut.n)
+	b := cleaned[WorkBody](t, NewWorkBody("acme/app", in))
+	wantKeyRedactedAtTheCut(t, "entry body", b.Entries[0].Body)
+	wantKeyRedactedAtTheCut(t, "plan", b.Plan.Body)
 }
 
 func TestSessionAndTodoBodyKeys(t *testing.T) {
@@ -221,8 +273,26 @@ func TestSessionBodyPermissionSummaryIsCleaned(t *testing.T) {
 }
 
 func TestSessionBodyPermissionSummaryIsOneShortLine(t *testing.T) {
-	s := NewSessionBody(store.Session{}, []chat.Permission{{ID: "p1", Tool: "Bash", Summary: "echo a\n\techo " + strings.Repeat("b", 2*maxChatSummary)}})
-	if got := s.PendingPermissions[0].Summary; strings.ContainsAny(got, "\n\t") || len([]rune(got)) != maxChatSummary+1 {
+	b := cleaned[SessionBody](t, NewSessionBody(store.Session{}, []chat.Permission{{ID: "p1", Tool: "Bash",
+		Summary: "echo a\n\techo " + strings.Repeat("b", 2*maxChatSummary)}}))
+	if got := b.PendingPermissions[0].Summary; strings.ContainsAny(got, "\n\t") || len([]rune(got)) != maxChatSummary+1 {
 		t.Errorf("summary %q", got)
+	}
+}
+
+// A permission's summary is cleaned before it is cut, so a key or a path at the cut is never
+// sent in part.
+func TestSessionBodyPermissionSummaryIsCleanedBeforeItIsCut(t *testing.T) {
+	for _, c := range []struct{ summary, want string }{
+		{keyAtTheCut("", maxChatSummary), awsRedacted},
+		{pathAtTheCut("", "/Volumes/build/out/deploy.sh", maxChatSummary), " deploy.sh"},
+		{pathAtTheCut("", "/Users/a/src/app/b.c", maxChatSummary), " [repo]/b.c"},
+	} {
+		b := cleaned[SessionBody](t, NewSessionBody(store.Session{}, []chat.Permission{{ID: "p1", Tool: "Bash", Summary: c.summary}}))
+		got := b.PendingPermissions[0].Summary
+		if !strings.Contains(got, c.want) || strings.Contains(got, "AKIA") || strings.Contains(got, "/Volumes") ||
+			strings.Contains(got, "/Users") {
+			t.Errorf("summary %q, want %q in it and nothing of the key or the folder", got, c.want)
+		}
 	}
 }
