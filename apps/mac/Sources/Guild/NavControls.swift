@@ -18,6 +18,7 @@ struct NavControls: View {
             if style == .panel {
                 VStack(alignment: .leading, spacing: AppSpacing.md) {
                     KindSegments()
+                    WhoseSegments()
                     ShowSegments(compact: true)
                     HStack(spacing: AppSpacing.xl) {
                         ProjectMenu()
@@ -28,12 +29,14 @@ struct NavControls: View {
             } else {
                 HStack(spacing: AppSpacing.xl) {
                     KindSegments()
+                    WhoseSegments()
                     ShowSegments(compact: false)
                     Spacer(minLength: 0)
                     GroupMenu()
                     if showsLayout { LayoutToggle() }
                 }
                 ProjectChips()
+                PeopleChips()
             }
             ActiveFilters()
         }
@@ -103,6 +106,19 @@ private struct KindSegments: View {
     }
 }
 
+/// All, Mine, Others: each with how many it would list. Only when teammates' items are listed, or the filter is set.
+private struct WhoseSegments: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let counts = model.ownerCounts
+        if !model.teammates.isEmpty || model.ownerFilter != .all {
+            Segments(label: "Whose", items: NavOwnerFilter.allCases.map { ($0, $0.title, counts[$0], false) },
+                     selection: $model.ownerFilter, compact: true)
+        }
+    }
+}
+
 /// How the bar and its panel order the pills.
 private struct SortMenu: View {
     @EnvironmentObject var model: AppModel
@@ -140,6 +156,33 @@ private struct ProjectChips: View {
                     ForEach(projects, id: \.repo) { p in
                         NavChip(title: model.projectTitle(p.repo), count: p.count, selected: model.projectFilter == p.repo) {
                             model.projectFilter = model.projectFilter == p.repo ? "" : p.repo
+                        }
+                    }
+                }
+                .padding(.vertical, 2).padding(.horizontal, 4)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+}
+
+/// One chip per other person with their count, one line that scrolls; none until there are two to choose from.
+private struct PeopleChips: View {
+    @EnvironmentObject var model: AppModel
+
+    private func selected(_ login: String) -> Bool { model.personFilter.caseInsensitiveCompare(login) == .orderedSame }
+
+    var body: some View {
+        let people = model.people
+        if people.count > 1 || !model.personFilter.isEmpty {
+            ScrollView(.horizontal) {
+                HStack(spacing: AppSpacing.md) {
+                    NavChip(title: "Everyone", count: nil, selected: model.personFilter.isEmpty) {
+                        model.personFilter = ""
+                    }
+                    ForEach(people, id: \.login) { p in
+                        NavChip(title: p.login, count: p.count, selected: selected(p.login)) {
+                            model.personFilter = selected(p.login) ? "" : p.login
                         }
                     }
                 }
@@ -266,6 +309,12 @@ private struct ActiveFilters: View {
                     .font(AppFont.system(size: 12)).foregroundStyle(.secondary)
                 if model.kindFilter != .all {
                     removable(model.kindFilter.title) { model.kindFilter = .all }
+                }
+                if model.ownerFilter != .all {
+                    removable(model.ownerFilter.title) { model.ownerFilter = .all }
+                }
+                if !model.personFilter.isEmpty {
+                    removable(model.personFilter) { model.personFilter = "" }
                 }
                 if model.stateFilter != .all {
                     removable(model.stateFilter.title) { model.stateFilter = .all }
