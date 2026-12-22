@@ -25,7 +25,7 @@ func TestClassifyAllowed(t *testing.T) {
 		"yarn test", "pytest -x tests/", "python -m pytest", "python3 -m unittest discover", "cargo test", "cargo check",
 		"cargo fmt --check", "make test", "make -j4 lint", "make build", "tsc --noEmit", "eslint src", "ruff check .",
 		"golangci-lint run ./...", "dotnet test", "mvn test", "./gradlew test", "bundle exec rspec",
-		"cd internal && go test ./...", "cd /tmp/x; ls", "ls && git status", "ls || true", "false || echo failed",
+		"cd internal && go test ./...", "ls && git status", "ls || true", "false || echo failed",
 		"CI=1 go test ./...", "GOOS=linux GOARCH=amd64 go build ./...", "CGO_ENABLED=0 go build ./...",
 		"time go test ./...", "timeout 60 go test ./...", "timeout -k 5 60 go test ./...", "env CI=1 go test ./...",
 		"nice -n 10 go build ./...", "env", "/usr/bin/grep foo bar", "/opt/homebrew/bin/rg foo",
@@ -99,7 +99,7 @@ func TestClassifyDenied(t *testing.T) {
 		// unknown and unparsable
 		"", "   ", "\n", "ls 'unterminated", "ls \"unterminated", "ls \\", "ls >", "ls <", "foo", "somecmd --flag", "for f in *; do rm $f; done",
 		"if true; then rm x; fi", "while true; do rm x; done", "function f { rm x; }; f", "f() { rm x; }; f", "kill 1", "pkill x", "sudo ls",
-		"export A=1", "osascript -e 'x'", "launchctl list", "xcodebuild", "docker run x", "kubectl delete x", "lsblk", "sleep 1000 && rm x",
+		"export A=1", "cd /tmp/x; ls", "osascript -e 'x'", "launchctl list", "xcodebuild", "docker run x", "kubectl delete x", "lsblk", "sleep 1000 && rm x",
 	}
 	for _, cmd := range denied {
 		if d := Classify(cmd); d.Allow {

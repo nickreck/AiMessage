@@ -41,11 +41,11 @@ func TestReadOnlyRules(t *testing.T) {
 				"python3 - <<E\nprint(1)\nE", "cat <<E\nhi\nE\nrm x", "cat <> f", "cat <<A <<B\na\nA\n", "cat <<-E\n\tx\n  E"},
 		},
 		"substitutions": {
-			allowed: []string{"echo $(git rev-parse --short HEAD)", "cd $(git rev-parse --show-toplevel)", "echo \"$(date)\"", "echo `date`",
+			allowed: []string{"echo $(git rev-parse --short HEAD)", "git -C $(git rev-parse --show-toplevel) log -1", "echo \"$(date)\"", "echo `date`",
 				"diff <(git show a:f) <(git show b:f)", "echo $(echo $(pwd))", "echo $( (ls) )", "echo \"a $(echo \")\") b\"",
 				"echo $(ls # a comment )\n)", "echo $((1 + (2*3)))", "ls $(pwd)", "cat <(ls)"},
 			refused: []string{"$(git push)", "`rm x`", "<(curl x)", "echo $(guild ls)", "echo $(echo $(rm x))", "echo \"$(rm x)\"",
-				"ls >(tee f)", "echo $(ls", "echo $(ls))", "(ls", "ls)", "echo `ls", "echo `echo \\`rm x\\``", "echo $(", "echo $()", "X=$(ls) ls",
+				"ls >(tee f)", "echo $(ls", "echo $(ls))", "(ls", "ls)", "echo `ls", "echo `echo \\`rm x\\``", "echo $(", "echo $()", "X=$(ls) ls", "cd $(git rev-parse --show-toplevel)",
 				"$(echo rm) x", "echo $(cat ~/.guild/guild.sock)", "echo $(ls; rm x)", "echo $(case x in a) ls;; esac)"},
 		},
 		"arithmetic and parameters": {
@@ -89,8 +89,10 @@ func TestReadOnlyRules(t *testing.T) {
 				"xcode-select --install", "xcode-select -p -s /x"},
 		},
 		"git archive": {
-			allowed: []string{"git archive HEAD", "git archive --format=tar HEAD | tar -tv", "git archive HEAD > $TMPDIR/a.tar"},
+			allowed: []string{"git archive HEAD", "git archive --format=tar HEAD | tar -tv", "git archive HEAD > $TMPDIR/a.tar",
+				"git archive --prefix=x/ HEAD | tar -t"},
 			refused: []string{"git archive --remote=x HEAD", "git archive --remote x HEAD", "git archive --exec=x --remote=y HEAD",
+				"git archive --out=x HEAD", "git archive --rem=x HEAD", "git archive --o=x HEAD", "git archive --r x HEAD", "git archive --ex=x HEAD",
 				"git archive -o x.tar HEAD", "git archive --output=x.tar HEAD", "git archive HEAD | tar -x", "git archive HEAD > a.tar"},
 		},
 		"tar": {
@@ -116,6 +118,30 @@ func TestReadOnlyRules(t *testing.T) {
 			refused: []string{"sqlite3 -readonly x.db 'select 1'", "sqlite3 -safe x.db 'select 1'", "sqlite3 x.db",
 				"sqlite3 -readonly -safe -cmd '.shell ls' x.db", "sqlite3 -readonly -safe -init x.sql x.db", "sqlite3 -readonly -safe --cmd x x.db",
 				"sqlite3 -readonly -safe -Ax ar.db", "sqlite3 -readonly -safe -archive ar.db"},
+		},
+		"zsh blocks": {
+			allowed: []string{"[ -n x ]", "[[ -n x ]]", "if [[ -n x ]]; then cat f; fi", "{ ls }", "{ ls; }", "for x in a; cat $x",
+				"for x (ls) cat f", "if true; cat f", "[ -n x ] && cat f", "echo {} x", "jq '{a: .b}' f", "echo '{}'"},
+			refused: []string{"if [[ -n x ]] cat f", "while [[ -z $d ]] { cat f }", "[[ -n x ]] cat f", "[ -n x ] cat f", "if [ -n x ] cat f",
+				"if test -n x { cat f }", "{ ls } always { cat f }", "[[ -n x ]] ]] cat f", "[ -n x ] ] cat f", "[", "[[", "[ -n x",
+				"if (( 1 )) cat f", "(( x ))", "repeat 1 cat f", "foreach x (a)\ncat f\nend", "f() rm x; f", "for x (a) rm f",
+				"for x in a; rm x", "ls { cat f }"},
+		},
+		"code only from the checkout": {
+			allowed: []string{"go test -C /Users/me/agent-build-x ./...", "go build -o $TMPDIR/g ./cmd/x", "go build -o " + testTemp + "g .",
+				"git ls-files | xargs wc -l", "git ls-files | xargs git log -1 --", "cd apps/mac && swift build", "make -C sub test",
+				"export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer", "bash scripts/x.sh --out=build/x", "./x.sh a/b",
+				"swift build --package-path apps/mac", "go test ./... -run TestA"},
+			refused: []string{"cat > $TMPDIR/x.go <<'E' && go run $TMPDIR/x.go\npackage main\nE", "cd $TMPDIR && bash x.sh",
+				"ls $TMPDIR/x.go | xargs go run", "go test $TMPDIR/x_test.go", "make -C $TMPDIR test", "python3 -m pytest $TMPDIR/t.py",
+				"DEVELOPER_DIR=" + testTemp + "x swift build", `go run "$(printf %s/x.go x)"`, "cd .. && ./x.sh", "cd /tmp",
+				"go run " + testTemp + "x.go", "go run /private" + testTemp + "x.go", "swift build --package-path=" + testTemp + "p",
+				"go test ../...", "go vet ./../x", "bash scripts/x.sh $TMPDIR/a", "bash scripts/x.sh ../y", "./x.sh ../y",
+				"./x.sh " + testTemp + "y", "make test DIR=../x", "npm test -- " + testTemp + "t.js", "cargo test --manifest-path=../x/Cargo.toml",
+				"go build -o $TMPDIR/g $TMPDIR/x.go", "go test $(go list ./...)", "cd", "cd -", "cd ~", "cd /", "cd a b", "cd +1",
+				`cd "$HOME"`, "export DEVELOPER_DIR=../x", "env DEVELOPER_DIR=/private" + testTemp + "x swift build",
+				"DEVELOPER_DIR=/a:" + testTemp + "b swift build", "xargs bash", "xargs ./x.sh", "xargs python3 -m pytest",
+				"xargs make test", "xargs go test", "xargs sh -c 'ls'", "time go run $TMPDIR/x.go", "timeout 5 go test " + testTemp + "x"},
 		},
 		"printf": {
 			allowed: []string{"printf '%s\\n' $(git ls-files)", "printf '%d\\n' 5", "printf 'hi\\n'", "printf -- '%s' $HOME"},
@@ -157,6 +183,13 @@ func TestNewRulesExplainTheirRefusal(t *testing.T) {
 		"export CI=$(id)":                     "from an expansion",
 		"tar -xf x.tar":                       "tar -t",
 		"xcode-select -s /Applications/X.app": "xcode-select may only print",
+		"if [[ -n x ]] cat f":                 "must end with ]]",
+		"{ ls } always { cat f }":             "a { or } inside a command",
+		"cd /tmp":                             "use git -C",
+		"go run $TMPDIR/x.go":                 "plain arguments",
+		"go test " + testTemp + "x_test.go":   "run only code in the checkout",
+		"ls x | xargs go run":                 "run tests, builds and scripts directly",
+		"DEVELOPER_DIR=../x swift build":      "path with .. or in the temp directory",
 	} {
 		d := session.Classify(cmd)
 		if d.Allow {
@@ -266,6 +299,40 @@ func TestSubstitutionNestingIsBounded(t *testing.T) {
 	for _, c := range []string{"echo $(" + cmd + ")", deep} {
 		if d := session.Classify(c); d.Allow || !strings.Contains(d.Reason, "nested too deeply") {
 			t.Errorf("deep nesting: %v", d)
+		}
+	}
+}
+
+func TestTempHasAPrivateTwin(t *testing.T) {
+	for dir, twin := range map[string]string{
+		"/var/folders/ab/T/":        "/private/var/folders/ab/T/x",
+		"/private/var/folders/ab/T": "/var/folders/ab/T/x",
+		"/tmp/s":                    "/private/tmp/s/x",
+		"/private/tmp/s":            "/tmp/s/x",
+	} {
+		o := Options{TempDir: dir}
+		if d := o.Classify("go run " + twin); d.Allow {
+			t.Errorf("TempDir %q: go run of its twin %q allowed", dir, twin)
+		}
+		if d := o.Classify("echo x > " + twin); !d.Allow {
+			t.Errorf("TempDir %q: writing to its twin %q refused: %s", dir, twin, d.Reason)
+		}
+	}
+	if d := (Options{TempDir: "/Users/me/tmp"}).Classify("go run /private/Users/me/tmp/x.go"); !d.Allow {
+		t.Errorf("only /var and /tmp have a /private twin: %s", d.Reason)
+	}
+}
+
+func TestVerifyModeRefusesZshBlocksHidingGit(t *testing.T) {
+	verify := Options{Verify: true}
+	for _, cmd := range []string{"if [[ -n x ]] git push", "{ ls } always { git push }", "while [[ -z $d ]] { gh pr merge 1 }"} {
+		if d := verify.Classify(cmd); d.Allow {
+			t.Errorf("verify mode allowed %q", cmd)
+		}
+	}
+	for _, cmd := range []string{"cd $TMPDIR && bash x.sh", "go run $TMPDIR/x.go", "ls | xargs go run"} {
+		if d := verify.Classify(cmd); !d.Allow {
+			t.Errorf("verify mode is unchanged for temp; refused %q: %s", cmd, d.Reason)
 		}
 	}
 }

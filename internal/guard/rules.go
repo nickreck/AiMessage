@@ -43,7 +43,7 @@ var readTools = map[string]func([]string) string{
 	"hostname": noCheck, "column": noCheck, "fold": noCheck, "rev": noCheck, "tac": noCheck, "paste": noCheck,
 	"comm": noCheck, "join": noCheck, "expand": noCheck, "unexpand": noCheck, "strings": noCheck, "od": noCheck,
 	"hexdump": noCheck, "md5sum": noCheck, "md5": noCheck, "shasum": noCheck, "sha1sum": noCheck, "sha256sum": noCheck,
-	"cksum": noCheck, "jq": noCheck, "ps": noCheck, "pgrep": noCheck, "lsof": noCheck, "uptime": noCheck, "cd": noCheck,
+	"cksum": noCheck, "jq": noCheck, "ps": noCheck, "pgrep": noCheck, "lsof": noCheck, "uptime": noCheck,
 	"seq": noCheck, "expr": noCheck, "nproc": noCheck, "arch": noCheck, "sw_vers": noCheck, "groups": noCheck,
 	"nm": noCheck, "otool": noCheck, "size": noCheck, "printenv": noCheck, "mdfind": noCheck, "locale": noCheck,
 	"grep": noCheck, "egrep": noCheck, "fgrep": noCheck, "zgrep": noCheck,
@@ -92,7 +92,6 @@ var readTools = map[string]func([]string) string{
 		}
 		return ""
 	},
-	"python": pythonCheck, "python3": pythonCheck,
 	"test": testCheck, "[": testCheck, "[[": doubleBracketCheck,
 	"printf":       printfCheck,
 	"tar":          tarCheck,
@@ -147,8 +146,6 @@ func printfCheck(a []string) string {
 
 const tarListOnly = "tar may only list an archive (tar -t) in a read-only session"
 
-// tarCheck allows only listing an archive: tar -t or --list, with no option that writes or runs a
-// program.
 func tarCheck(a []string) string {
 	listing := false
 	for i, x := range a {
@@ -199,8 +196,7 @@ func xcodeSelectCheck(a []string) string {
 // xcrunQueries are the xcrun options that only print where a tool or SDK is.
 var xcrunQueries = []string{"--show-sdk-path", "--show-sdk-version", "--show-sdk-platform-path"}
 
-// xcrunCheck allows only the xcrun queries: [--sdk NAME] --find TOOL or one --show-sdk-* option.
-// Anything else runs a developer tool.
+// xcrunCheck refuses anything but the queries: any other xcrun runs a developer tool.
 func xcrunCheck(a []string) string {
 	if len(a) >= 2 && a[0] == "--sdk" {
 		a = a[2:]
@@ -466,15 +462,27 @@ var pkgScript = regexp.MustCompile(`^(test|lint|build|typecheck|check|tsc|vet)([
 func (o Options) runnerCheck(name string, rest []token) (reason string, ok bool) {
 	args := texts(rest)
 	if name == "go" {
-		args = singleDash(args)
+		for i, a := range args {
+			args[i] = singleDash(a)
+		}
 	}
-	all := append([]string{name}, args...)
+	if reason, ok = runnerRule(name, args); !ok || reason != "" {
+		return reason, ok
+	}
+	return o.codeArgs(rest, name == "go" && hasPrefix(args, []string{"build"})), true
+}
+
+// runnerRule judges the subcommand and flags of a run; runnerCheck then judges its arguments.
+func runnerRule(name string, args []string) (reason string, ok bool) {
 	switch name {
 	case "npm", "pnpm", "yarn", "bun":
 		return pkgManager(name, args), true
 	case "make", "gmake":
 		return makeCheck(args), true
+	case "python", "python3":
+		return pythonCheck(args), true
 	}
+	all := append([]string{name}, args...)
 	for _, r := range runners {
 		p := strings.Fields(r.prefix)
 		if !hasPrefix(all, p) {
@@ -484,11 +492,6 @@ func (o Options) runnerCheck(name string, rest []token) (reason string, ok bool)
 		if hasFlag(after, r.deny...) {
 			return fmt.Sprintf("%s with %s can write files or run other programs", r.prefix, strings.Join(r.deny, "/")), true
 		}
-		if r.prefix == "go build" {
-			if reason := o.goBuildOutput(after, rest[len(p)-1:]); reason != "" {
-				return reason, true
-			}
-		}
 		if len(r.require) > 0 && !hasFlag(after, r.require...) {
 			return fmt.Sprintf("%s must be run with %s so it does not rewrite files", r.prefix, strings.Join(r.require, " or ")), true
 		}
@@ -497,36 +500,12 @@ func (o Options) runnerCheck(name string, rest []token) (reason string, ok bool)
 	return "", false
 }
 
-// singleDash spells go's --flag options as -flag, which the go command treats the same.
-func singleDash(args []string) []string {
-	out := make([]string, len(args))
-	for i, a := range args {
-		if strings.HasPrefix(a, "--") && a != "--" {
-			a = a[1:]
-		}
-		out[i] = a
+// singleDash spells a go --flag option as -flag, which the go command treats the same.
+func singleDash(a string) string {
+	if strings.HasPrefix(a, "--") && a != "--" {
+		return a[1:]
 	}
-	return out
-}
-
-// goBuildOutput refuses a go build -o that writes anywhere but /dev/null or the session's temp
-// directory. args are the arguments after "go build" spelled with one dash, words the same as tokens.
-func (o Options) goBuildOutput(args []string, words []token) string {
-	for i, a := range args {
-		var target token
-		switch {
-		case a == "-o" && i+1 < len(args):
-			target = words[i+1]
-		case strings.HasPrefix(a, "-o="):
-			target = token{text: strings.TrimPrefix(a, "-o="), dollar: words[i].dollar}
-		default:
-			continue
-		}
-		if target.text != "/dev/null" && !o.inTemp(target) {
-			return "go build -o writes a file; use -o /dev/null, -o $TMPDIR/..., or no -o"
-		}
-	}
-	return ""
+	return a
 }
 
 func pkgManager(name string, rest []string) string {

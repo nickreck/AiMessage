@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -129,46 +130,6 @@ func (o Options) redirect(op string, target token) string {
 	return "redirecting output to a file is not allowed in a read-only session; write scratch files to $TMPDIR/..."
 }
 
-// inTemp reports whether target names a file under the session's temp directory.
-func (o Options) inTemp(target token) bool {
-	dir := path.Clean(o.TempDir)
-	if o.TempDir == "" || !path.IsAbs(dir) || dir == "/" {
-		return false
-	}
-	// With exactly one $ and an expansion in the word, that $ starts $TMPDIR: plainPath refuses
-	// every other expansion ($, backticks, <( ) in the rest.
-	expanded := target.dollar && strings.Count(target.text, "$") == 1
-	for _, prefix := range []string{"$TMPDIR/", "${TMPDIR}/"} {
-		if rest, ok := strings.CutPrefix(target.text, prefix); ok && expanded {
-			return plainPath(rest)
-		}
-	}
-	rest, ok := strings.CutPrefix(target.text, dir+"/")
-	return ok && !target.dollar && plainPath(rest)
-}
-
-// plainPathChars are the characters of a path that no shell expands.
-var plainPathChars = regexp.MustCompile(`^[A-Za-z0-9._+@%,=:/-]+$`)
-
-// plainPath reports whether p is a path of plain characters with no .. segment.
-func plainPath(p string) bool {
-	if !plainPathChars.MatchString(p) {
-		return false
-	}
-	for _, seg := range strings.Split(p, "/") {
-		if seg == ".." {
-			return false
-		}
-	}
-	return true
-}
-
-// repoPath reports whether t is a relative path inside the repository: no leading /, ~ or $,
-// and no .. segment.
-func repoPath(t token) bool {
-	return !t.dollar && !strings.HasPrefix(t.text, "/") && plainPath(t.text)
-}
-
 func isDigits(s string) bool {
 	if s == "" {
 		return false
@@ -202,14 +163,19 @@ var safeEnv = map[string]bool{
 	"DEVELOPER_DIR": true,
 }
 
-// assignable judges setting the variable name; dollar is set when its value has an expansion.
-func (o Options) assignable(name string, dollar bool) string {
+// assignable judges `NAME` or `NAME=value` set for the commands that follow (in front of them, with
+// env or with export).
+func (o Options) assignable(w token) string {
+	name, value, _ := strings.Cut(w.text, "=")
 	// TMPDIR decides where redirects may write, so no setting makes it assignable.
 	if name == "TMPDIR" || (!safeEnv[name] && !contains(o.ExtraEnv, name)) {
 		return fmt.Sprintf("setting %s is not allowed in a read-only session (the owner can allow it with the readonly_allow_env setting)", name)
 	}
-	if dollar {
+	if w.dollar {
 		return fmt.Sprintf("setting %s from an expansion is not allowed in a read-only session", name)
+	}
+	if hasDotDot(value) || slices.ContainsFunc(strings.Split(value, ":"), o.underTemp) {
+		return fmt.Sprintf("setting %s to a path with .. or in the temp directory is not allowed in a read-only session", name)
 	}
 	return ""
 }
@@ -220,6 +186,9 @@ var systemDirs = []string{"/bin/", "/usr/bin/", "/usr/local/bin/", "/opt/homebre
 // openingWords start or continue a compound command; what follows them is the command that runs.
 var openingWords = map[string]bool{"!": true, "{": true, "if": true, "then": true, "elif": true, "else": true,
 	"while": true, "until": true, "do": true}
+
+// testClosers are the words that must end a test: zsh runs what follows them (if [[ -n x ]] cmd).
+var testClosers = map[string]string{"[": "]", "[[": "]]"}
 
 // simple judges one simple command: its words with the redirections already removed.
 func (o Options) simple(words []token, depth int) string {
@@ -232,16 +201,15 @@ func (o Options) simple(words []token, depth int) string {
 	if len(words) == 0 || (len(words) == 1 && (words[0].text == "fi" || words[0].text == "done")) {
 		return "" // only compound-command syntax: nothing runs
 	}
+	if reason := blockSyntax(words); reason != "" {
+		return reason
+	}
 	if words[0].text == "for" && !words[0].dollar {
 		return forLoop(words[1:])
 	}
-	for len(words) > 0 {
-		m := assignment.FindStringSubmatch(words[0].text)
-		if m == nil {
-			break
-		}
+	for len(words) > 0 && assignment.MatchString(words[0].text) {
 		if !o.Verify {
-			if reason := o.assignable(m[1], words[0].dollar); reason != "" {
+			if reason := o.assignable(words[0]); reason != "" {
 				return reason
 			}
 		}
@@ -251,6 +219,26 @@ func (o Options) simple(words []token, depth int) string {
 		return ""
 	}
 	return o.command(words, depth)
+}
+
+// blockSyntax refuses the zsh forms that run a block from inside what looks like one command: a {
+// or } word in its middle ({ ls } always { cmd }, while [[ ... ]] { cmd }) and words after the
+// closer of a test (if [[ -n x ]] cmd).
+func blockSyntax(words []token) string {
+	for _, w := range words {
+		if (w.text == "{" || w.text == "}") && !w.dollar {
+			return "a { or } inside a command starts a block zsh would run; put each command on its own"
+		}
+	}
+	closer, ok := testClosers[words[0].text]
+	if !ok {
+		return ""
+	}
+	last := len(words) - 1
+	if last == 0 || words[last].text != closer || slices.ContainsFunc(words[1:last], func(w token) bool { return w.text == closer }) {
+		return fmt.Sprintf("a %s test must end with %s and have nothing after it", words[0].text, closer)
+	}
+	return ""
 }
 
 // forLoop judges the head of `for NAME in WORDS`, which runs nothing: its words were checked with
@@ -276,13 +264,7 @@ func (o Options) command(words []token, depth int) string {
 			return "the guild daemon socket and CLI are off limits in a read-only session"
 		}
 	}
-	name := args[0]
-	for _, d := range systemDirs {
-		if strings.HasPrefix(name, d) {
-			name = strings.TrimPrefix(name, d)
-			break
-		}
-	}
+	name := programName(args[0])
 	if path.Base(name) == "guild" {
 		return "the guild daemon socket and CLI are off limits in a read-only session"
 	}
@@ -315,6 +297,15 @@ func (o Options) command(words []token, depth int) string {
 	return o.strictCommand(name, rest, depth)
 }
 
+func programName(word string) string {
+	for _, d := range systemDirs {
+		if name, ok := strings.CutPrefix(word, d); ok {
+			return name
+		}
+	}
+	return word
+}
+
 // strictCommand judges, in a read-only session, a command the wrappers, git and gh did not take.
 func (o Options) strictCommand(name string, rest []token, depth int) string {
 	switch name {
@@ -324,12 +315,14 @@ func (o Options) strictCommand(name string, rest []token, depth int) string {
 		return o.export(rest)
 	case "sh", "bash", "zsh", "dash":
 		return o.shell(rest, depth)
+	case "cd":
+		return cdCheck(rest)
 	}
 	if strings.HasPrefix(name, "./") {
-		if repoPath(token{text: name}) {
-			return ""
+		if !repoPath(token{text: name}) {
+			return "a script may only be run from inside the repository, by a relative path without .."
 		}
-		return "a script may only be run from inside the repository, by a relative path without .."
+		return o.codeArgs(rest, false)
 	}
 	if reason, ok := deniedWriters[name]; ok {
 		return reason
@@ -346,7 +339,6 @@ func (o Options) strictCommand(name string, rest []token, depth int) string {
 	return fmt.Sprintf("%q is not a recognised read-only, test, build or diagnostic command (the owner can allow it with the readonly_allow_commands setting)", name)
 }
 
-// extraRunner reports whether args start with one of the owner's extra runners.
 func (o Options) extraRunner(args []string) bool {
 	for _, extra := range o.ExtraRunners {
 		if p := strings.Fields(extra); len(p) > 0 && hasPrefix(args, p) {
@@ -399,8 +391,8 @@ func (o Options) env(rest []token, depth int) string {
 			rest = rest[1:]
 			continue
 		}
-		if m := assignment.FindStringSubmatch(a.text); m != nil {
-			if reason := o.assignable(m[1], a.dollar); reason != "" {
+		if assignment.MatchString(a.text) {
+			if reason := o.assignable(a); reason != "" {
 				return reason
 			}
 			rest = rest[1:]
@@ -424,7 +416,7 @@ func (o Options) export(rest []token) string {
 		if (a.dollar && !isAssignment) || !envName.MatchString(name) {
 			return "export may only set variables by name (export NAME=value) in a read-only session"
 		}
-		if reason := o.assignable(name, a.dollar); reason != "" {
+		if reason := o.assignable(a); reason != "" {
 			return reason
 		}
 	}
@@ -445,7 +437,17 @@ func (o Options) xargs(rest []token, depth int) string {
 	if len(rest) == 0 {
 		return "xargs without a command runs echo; name the command"
 	}
+	if !o.Verify && !xargsMayRun(programName(rest[0].text)) {
+		return "xargs may only run commands that read (grep, wc, git log, ...) in a read-only session; run tests, builds and scripts directly"
+	}
 	return o.command(rest, depth+1)
+}
+
+// xargsMayRun reports whether xargs may hand its input to the program: only a tool that reads, so
+// a file list cannot point a test, build or script at code.
+func xargsMayRun(name string) bool {
+	_, read := readTools[name]
+	return read || name == "git" || name == "gh"
 }
 
 // shellLongFlags are the long shell options a script may be run with.
@@ -460,9 +462,9 @@ func (o Options) shell(rest []token, depth int) string {
 		a := rest[i].text
 		switch {
 		case a == "--" || a == "-":
-			return shellScript(rest[i+1:])
+			return o.shellScript(rest[i+1:])
 		case !strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "+"):
-			return shellScript(rest[i:])
+			return o.shellScript(rest[i:])
 		case strings.HasPrefix(a, "--"):
 			if !contains(shellLongFlags, a) {
 				return fmt.Sprintf("the shell option %s is not allowed in a read-only session", a)
@@ -481,18 +483,16 @@ func (o Options) shell(rest []token, depth int) string {
 	return shellNoScript
 }
 
-// shellScript judges the script a shell runs, the first of rest.
-func shellScript(rest []token) string {
+func (o Options) shellScript(rest []token) string {
 	if len(rest) == 0 {
 		return shellNoScript
 	}
 	if !repoPath(rest[0]) {
 		return "a shell may only run a script inside the repository, named by a relative path without .."
 	}
-	return ""
+	return o.codeArgs(rest[1:], false)
 }
 
-// texts returns the text of each token.
 func texts(words []token) []string {
 	out := make([]string, len(words))
 	for i, w := range words {

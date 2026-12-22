@@ -32,16 +32,13 @@ var (
 	errNested     = errors.New("substitutions nested too deeply to check")
 )
 
-// heredoc is a here-document whose body starts at the next newline.
 type heredoc struct {
 	delim  string
 	strip  bool // <<- strips leading tabs
 	quoted bool // a quoted delimiter: the body is not expanded
 }
 
-// lexer splits a shell command line into words, separators and redirections, and collects the
-// bodies of its command and process substitutions so they can be judged as commands of their own.
-// It refuses (returns an error) whatever it cannot reason about. The result is meant for
+// lexer refuses (returns an error) whatever it cannot reason about: its result is meant for
 // classification, not execution.
 type lexer struct {
 	r    []rune
@@ -73,7 +70,7 @@ func tokenize(s string) ([]token, []string, error) {
 	return l.toks, l.subs, nil
 }
 
-// run lexes from l.i to the end, or in a nested body to the closing ), where it leaves l.i.
+// run leaves l.i on the ) that closes a nested body.
 func (l *lexer) run() error {
 	for ; l.i < len(l.r); l.i++ {
 		c := l.r[l.i]
@@ -143,7 +140,6 @@ func (l *lexer) flush() {
 	l.reset()
 }
 
-// end finishes the last word; a here-document still waiting for its body is an error.
 func (l *lexer) end() error {
 	l.flush()
 	if l.delimOp != "" || len(l.pending) > 0 {
@@ -161,8 +157,7 @@ func (l *lexer) newline() error {
 	return l.heredocBodies()
 }
 
-// heredocBodies skips the bodies of the pending here-documents, which start after the newline at
-// l.i, and leaves l.i on the newline that ends the last delimiter line.
+// heredocBodies leaves l.i on the newline that ends the last delimiter line.
 func (l *lexer) heredocBodies() error {
 	p := l.i + 1
 	for _, h := range l.pending {
@@ -197,8 +192,7 @@ func (l *lexer) heredocBodies() error {
 	return nil
 }
 
-// expandedBody collects the substitutions of a here-document body the shell expands, which it
-// reads as if it were in double quotes.
+// expandedBody reads a here-document body the way the shell expands it: as if in double quotes.
 func (l *lexer) expandedBody(body []rune) error {
 	b := &lexer{r: body, depth: l.depth, allNum: true}
 	if err := b.double(false); err != nil {
@@ -235,8 +229,8 @@ func (l *lexer) single() error {
 	return nil
 }
 
-// double reads double-quoted text from l.i up to the closing quote (left at l.i), or with closing
-// false (a here-document body) to the end.
+// double leaves l.i on the closing quote; with closing false (a here-document body) it reads to
+// the end.
 func (l *lexer) double(closing bool) error {
 	l.write("")
 	l.quoted = true
@@ -274,10 +268,9 @@ func (l *lexer) double(closing bool) error {
 // such as @P can run a command hidden in a variable's value, so they do not match.
 var braceParameter = regexp.MustCompile(`^#?([A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-])(\}|:[-=+?]|[-=+?#%/^,])`)
 
-// braceWindow bounds how much of the command braceParameter looks at.
+// braceWindow keeps matching braceParameter linear in a command with many ${.
 const braceWindow = 128
 
-// dollarSign handles the $ at l.i: an expansion, a substitution or arithmetic.
 func (l *lexer) dollarSign() error {
 	switch next := l.peek(1); {
 	case next == '(' && l.peek(2) == '(':
@@ -306,8 +299,8 @@ func (l *lexer) dollarSign() error {
 
 func isLetter(c rune) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
 
-// substitution reads the command or process substitution at l.i, whose body starts skip runes on,
-// records the body and keeps the raw text in the word. l.i is left on the closing ).
+// substitution keeps the raw text in the word, so it can never be a command name, and leaves l.i
+// on the closing ).
 func (l *lexer) substitution(skip int) error {
 	if l.depth >= maxDepth {
 		return errNested
@@ -324,8 +317,7 @@ func (l *lexer) substitution(skip int) error {
 	return nil
 }
 
-// backtick reads the `...` substitution at l.i. A backslash in it is refused: inside backticks it
-// changes how the body is read.
+// backtick refuses a backslash in the body: inside backticks it changes how the body is read.
 func (l *lexer) backtick() error {
 	j := l.i + 1
 	for j < len(l.r) && l.r[j] != '`' {
@@ -344,8 +336,8 @@ func (l *lexer) backtick() error {
 	return nil
 }
 
-// arithmetic reads the $((...)) at l.i. Only numbers and operators are allowed: the shell evaluates
-// a name in it as an expression, so a variable could hide a command (a[$(cmd)]).
+// arithmetic allows only numbers and operators: the shell evaluates a name in it as an expression,
+// so a variable could hide a command (a[$(cmd)]).
 func (l *lexer) arithmetic() error {
 	depth := 0
 	for j := l.i + 3; j < len(l.r); j++ {
@@ -393,6 +385,8 @@ func (l *lexer) operator() error {
 		if op == "<<" || op == "<<-" {
 			l.delimOp = op
 		}
+	case op == "(" && l.peek(1) == '(':
+		return errArithmetic // (( ... )) evaluates names as arithmetic
 	case op == "(":
 		l.parens++
 		l.toks = append(l.toks, token{kind: tokSep, text: op})

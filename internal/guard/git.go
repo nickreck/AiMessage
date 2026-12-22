@@ -92,7 +92,7 @@ func gitCommon(sub string, rest []string) string {
 		if sub == "grep" && strings.HasPrefix(a, "-O") {
 			return "git grep -O runs a pager program"
 		}
-		if sub == "archive" && (strings.HasPrefix(a, "--remote") || strings.HasPrefix(a, "--exec") || strings.HasPrefix(a, "-o")) {
+		if sub == "archive" && (strings.HasPrefix(a, "-o") || abbreviates(a, "output", "remote", "exec")) {
 			return fmt.Sprintf("git archive %s reaches another repository or writes a file", a)
 		}
 	}
@@ -141,4 +141,19 @@ func gitTag(rest []string) string {
 		return "git tag NAME would create a tag; use git tag --list"
 	}
 	return ""
+}
+
+// abbreviates reports whether a is --NAME or --NAME=value for one of options or any prefix of it:
+// git expands even --o to --output.
+func abbreviates(a string, options ...string) bool {
+	name, _, _ := strings.Cut(strings.TrimPrefix(a, "--"), "=")
+	if !strings.HasPrefix(a, "--") || name == "" {
+		return false
+	}
+	for _, opt := range options {
+		if strings.HasPrefix(opt, name) {
+			return true
+		}
+	}
+	return false
 }
