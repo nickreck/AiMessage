@@ -509,4 +509,15 @@ var migrations = []string{
 	   sha256 TEXT PRIMARY KEY,
 	   approved_at INTEGER NOT NULL
 	 )`,
+	// What kind of bug it is, how far it reaches and where in the product it is, each with who set it
+	// (haiku or owner) and triage's suggestion; '' until triage or the owner sets one.
+	`ALTER TABLE bugs ADD COLUMN category TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN category_source TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN suggested_category TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN impact TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN impact_source TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN suggested_impact TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN area TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN area_source TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN suggested_area TEXT NOT NULL DEFAULT ''`,
 }

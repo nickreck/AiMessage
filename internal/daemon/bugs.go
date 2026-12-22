@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/events"
@@ -61,6 +62,14 @@ type BugPatchRequest struct {
 	Title *string `json:"title,omitempty"`
 	// Severity is low, medium, high or critical; it becomes the owner's.
 	Severity *string `json:"severity,omitempty"`
+	// Category is user_facing, deployment, data, security, performance or developer; it becomes the
+	// owner's.
+	Category *string `json:"category,omitempty"`
+	// Impact is one, some or everyone; it becomes the owner's.
+	Impact *string `json:"impact,omitempty"`
+	// Area is where in the product the bug is, 1 to 60 characters once its spaces are tidied; it
+	// becomes the owner's.
+	Area *string `json:"area,omitempty"`
 	// Status is wont_fix or duplicate (with DuplicateOf, another bug's id).
 	Status      *string `json:"status,omitempty"`
 	DuplicateOf *string `json:"duplicate_of,omitempty"`
@@ -173,12 +182,24 @@ func (s *Server) workBugs(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) listBugs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	status := q.Get("status")
-	if status != "" && !store.ValidBugStatus(status) {
-		writeErr(w, http.StatusBadRequest, "status must be open, fixing, fixed, wont_fix or duplicate")
+	status, category := q.Get("status"), q.Get("category")
+	switch {
+	case status != "" && !store.ValidBugStatus(status):
+		writeErr(w, http.StatusBadRequest, "status must be "+orList(store.BugStatuses))
+		return
+	case category != "" && !store.ValidCategory(category):
+		writeErr(w, http.StatusBadRequest, "category must be "+orList(store.Categories))
 		return
 	}
-	s.replyBugs(w, store.BugQuery{Repo: q.Get("repo"), Status: status})
+	s.replyBugs(w, store.BugQuery{Repo: q.Get("repo"), Status: status, Category: category})
+}
+
+// orList is the words as a list a sentence can end with: "a, b or c".
+func orList(words []string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " or " + words[len(words)-1]
 }
 
 // fileBug records a bug in a commission (open or closed), points the commission's ledger at it and
@@ -373,10 +394,11 @@ func triageReport(b store.Bug) string {
 	return b.Description
 }
 
-// triageBug asks the cheap model how to fix the bug and how bad it is, and records the suggestion, or
-// that triage failed, with a triaged event; then it tells the app. The owner's severity, a title the
-// owner gave and an issue's title are kept. A triage cut short by ctx (the daemon quits) writes
-// nothing: the bug stays pending and is triaged when the daemon starts again.
+// triageBug asks the cheap model how to fix the bug, how bad it is, what kind of bug it is, how far it
+// reaches and where it is, and records the suggestion, or that triage failed, with a triaged event;
+// then it tells the app. What the owner set (severity, category, impact, area), a title the owner gave
+// and an issue's title are kept. A triage cut short by ctx (the daemon quits) writes nothing: the bug
+// stays pending and is triaged when the daemon starts again.
 func (s *Server) triageBug(ctx context.Context, b store.Bug, objective string) {
 	t, terr := naming.TriageBug(ctx, s.bin("claude"), naming.BugReport{Report: triageReport(b), Feature: objective}, triageTimeout)
 	if ctx.Err() != nil {
@@ -386,7 +408,7 @@ func (s *Server) triageBug(ctx context.Context, b store.Bug, objective string) {
 	if terr != nil {
 		data["failed"], data["error"] = true, terr.Error()
 	} else {
-		data["kind"], data["severity"] = t.Kind, t.Severity
+		data["kind"], data["severity"], data["category"], data["impact"], data["area"] = t.Kind, t.Severity, t.Category, t.Impact, t.Area
 	}
 	triaged := []store.BugNote{{Kind: store.BugEventTriaged, Data: data}}
 	got, err := s.store.UpdateBug(b.ID, func(x *store.Bug) ([]store.BugNote, error) {
@@ -398,9 +420,12 @@ func (s *Server) triageBug(ctx context.Context, b store.Bug, objective string) {
 			x.TriageFailed = true
 			return triaged, nil
 		}
-		x.TriageKind, x.TriageReason, x.SuggestedSeverity = t.Kind, t.Reason, t.Severity
-		if x.SeveritySource != store.SeverityByOwner {
-			x.Severity, x.SeveritySource = t.Severity, store.SeverityByTriage
+		x.TriageKind, x.TriageReason = t.Kind, t.Reason
+		x.SuggestedSeverity, x.SuggestedCategory, x.SuggestedImpact, x.SuggestedArea = t.Severity, t.Category, t.Impact, t.Area
+		for _, f := range triagedFields(x, BugPatchRequest{}) {
+			if *f.source != store.SetByOwner {
+				*f.value, *f.source = f.suggested, store.SetByTriage
+			}
 		}
 		if x.Source == store.BugSourceOwner && x.Title == bugPlaceholder(x.Description) {
 			x.Title = t.Title
@@ -486,8 +511,29 @@ func (b *bgTasks) stop() {
 	b.wg.Wait()
 }
 
-// patchBug renames a bug, sets its severity (the owner's from then on), or ends it as won't fix or a
-// duplicate, all in one change: every field is checked first, and a refusal changes nothing.
+// triagedField is a field of a bug that triage suggests and the owner may set: its value, who set it
+// and triage's suggestion; the value a patch gives it (nil when the patch leaves it), and the event
+// that change writes.
+type triagedField struct {
+	value, source *string
+	suggested     string
+	patched       *string
+	changed       string
+}
+
+// triagedFields are x's severity, category, impact and area, with what req gives them.
+func triagedFields(x *store.Bug, req BugPatchRequest) []triagedField {
+	return []triagedField{
+		{&x.Severity, &x.SeveritySource, x.SuggestedSeverity, req.Severity, store.BugEventSeverityChanged},
+		{&x.Category, &x.CategorySource, x.SuggestedCategory, req.Category, store.BugEventCategoryChanged},
+		{&x.Impact, &x.ImpactSource, x.SuggestedImpact, req.Impact, store.BugEventImpactChanged},
+		{&x.Area, &x.AreaSource, x.SuggestedArea, req.Area, store.BugEventAreaChanged},
+	}
+}
+
+// patchBug renames a bug, sets its severity, category, impact or area (the owner's from then on), or
+// ends it as won't fix or a duplicate, all in one change: every field is checked first, and a
+// refusal changes nothing.
 func (s *Server) patchBug(w http.ResponseWriter, r *http.Request) {
 	b, err := s.store.GetBug(r.PathValue("id"))
 	if err != nil {
@@ -498,6 +544,10 @@ func (s *Server) patchBug(w http.ResponseWriter, r *http.Request) {
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if req.Area != nil {
+		area := cleanBugArea(*req.Area)
+		req.Area = &area
 	}
 	if msg := s.checkBugPatch(b, req); msg != "" {
 		writeErr(w, http.StatusBadRequest, msg)
@@ -512,21 +562,34 @@ func (s *Server) patchBug(w http.ResponseWriter, r *http.Request) {
 	s.replyBug(w, b)
 }
 
-// checkBugPatch says what is wrong with a patch of b, "" when nothing is.
+// checkBugPatch says what is wrong with a patch of b (its area already cleaned), "" when nothing is.
 func (s *Server) checkBugPatch(b store.Bug, req BugPatchRequest) string {
-	if req.Title == nil && req.Severity == nil && req.Status == nil && req.DuplicateOf == nil {
-		return "nothing to change: give a title, severity, status or duplicate_of"
+	if req == (BugPatchRequest{}) {
+		return "nothing to change: give a title, severity, category, impact, area, status or duplicate_of"
 	}
 	if req.Title != nil {
-		switch n := len([]rune(strings.TrimSpace(*req.Title))); {
-		case n == 0:
-			return "title must not be empty"
-		case n > maxBugTitle:
-			return fmt.Sprintf("title is longer than %d characters", maxBugTitle)
+		if msg := textProblem("title", strings.TrimSpace(*req.Title), maxBugTitle); msg != "" {
+			return msg
 		}
 	}
-	if req.Severity != nil && !store.ValidSeverity(*req.Severity) {
-		return "severity must be low, medium, high or critical"
+	if req.Area != nil {
+		if msg := textProblem("area", *req.Area, store.MaxBugArea); msg != "" {
+			return msg
+		}
+	}
+	for _, f := range []struct {
+		name    string
+		value   *string
+		valid   func(string) bool
+		allowed []string
+	}{
+		{"severity", req.Severity, store.ValidSeverity, store.Severities},
+		{"category", req.Category, store.ValidCategory, store.Categories},
+		{"impact", req.Impact, store.ValidImpact, store.Impacts},
+	} {
+		if f.value != nil && !f.valid(*f.value) {
+			return f.name + " must be " + orList(f.allowed)
+		}
 	}
 	dup := req.Status != nil && *req.Status == store.BugDuplicate
 	switch {
@@ -549,9 +612,26 @@ func (s *Server) checkBugPatch(b store.Bug, req BugPatchRequest) string {
 	return ""
 }
 
+// textProblem says what is wrong with a required text field of at most limit characters, "" when
+// nothing is.
+func textProblem(field, text string, limit int) string {
+	switch n := utf8.RuneCountInString(text); {
+	case n == 0:
+		return field + " must not be empty"
+	case n > limit:
+		return fmt.Sprintf("%s is longer than %d characters", field, limit)
+	}
+	return ""
+}
+
+// cleanBugArea is an area as the owner typed it, trimmed with its spaces collapsed, so one area is
+// counted as one in the analytics however it was typed.
+func cleanBugArea(area string) string { return strings.Join(strings.Fields(area), " ") }
+
 // applyBugPatch makes a checked patch's changes to x, the bug as loaded in the change's transaction,
-// and returns its events: a severity change (from x's severity), then the status change. Ending a
-// bug that is no longer open or being fixed is a conflict, and changes nothing.
+// and returns its events: a change each of severity, category, impact and area (from x's value), then
+// the status change. Ending a bug that is no longer open or being fixed is a conflict, and changes
+// nothing.
 func applyBugPatch(x *store.Bug, req BugPatchRequest) ([]store.BugNote, error) {
 	if req.Status != nil && !endable(x.Status) {
 		return nil, bugConflict("the bug is %s; reopen it first", x.Status)
@@ -560,9 +640,12 @@ func applyBugPatch(x *store.Bug, req BugPatchRequest) ([]store.BugNote, error) {
 	if req.Title != nil {
 		x.Title = strings.TrimSpace(*req.Title)
 	}
-	if req.Severity != nil {
-		notes = append(notes, store.BugNote{Kind: store.BugEventSeverityChanged, Data: map[string]any{"from": x.Severity, "to": *req.Severity}})
-		x.Severity, x.SeveritySource = *req.Severity, store.SeverityByOwner
+	for _, f := range triagedFields(x, req) {
+		if f.patched == nil {
+			continue
+		}
+		notes = append(notes, store.BugNote{Kind: f.changed, Data: map[string]any{"from": *f.value, "to": *f.patched}})
+		*f.value, *f.source = *f.patched, store.SetByOwner
 	}
 	if req.Status != nil {
 		now := time.Now()
@@ -728,8 +811,12 @@ func (s *Server) bugFixBrief(b store.Bug, o bugOrigin) string {
 		sb.WriteString("Fix a bug found in the project.")
 	}
 	fmt.Fprintf(&sb, "\n\nThe bug: %s\n", b.Title)
-	if b.Severity != "" {
-		fmt.Fprintf(&sb, "Severity: %s.\n", b.Severity)
+	for _, f := range []struct{ label, value string }{
+		{"Severity", b.Severity}, {"Category", b.Category}, {"Impact (how far it reaches)", b.Impact}, {"Area", b.Area},
+	} {
+		if f.value != "" {
+			fmt.Fprintf(&sb, "%s: %s.\n", f.label, f.value)
+		}
 	}
 	if desc := strings.TrimSpace(b.Description); desc != "" {
 		fmt.Fprintf(&sb, "\n%s\n", desc)
