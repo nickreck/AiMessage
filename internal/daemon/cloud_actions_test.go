@@ -224,3 +224,39 @@ func TestCloudWorkCreateReturnsTheCommission(t *testing.T) {
 		t.Errorf("the commission %+v", wk)
 	}
 }
+
+// A teammate's command reaches the commission's Mac through the cloud and takes effect there; a
+// closed commission stays published, marked closed, and refuses one.
+func TestCloudTeammateControlsACommission(t *testing.T) {
+	w := newCloudWorld(t)
+	a := w.newCloudDaemon("alice")
+	open, _ := a.seedQuestion("app")
+	closed, _ := a.seedQuestion("app")
+	if _, err := a.srv.store.UpdateWork(closed.ID, func(x *store.Work) error { x.Closed = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	b := w.newCloudDaemon("bob")
+	waitFor(t, "alice's closed commission on bob's daemon, marked closed", func() bool {
+		for _, r := range b.records("acme/app", wire.KindWork) {
+			var body cloudsync.WorkBody
+			if r.ID == closed.ID && json.Unmarshal(r.Body, &body) == nil {
+				return body.Status == cloudsync.StatusClosed
+			}
+		}
+		return false
+	})
+
+	budget := CloudCommandRequest{Repo: "acme/app", CommandPost: wire.CommandPost{Kind: wire.KindWork, ID: open.ID, Action: wire.ActionWorkCap,
+		Args: json.RawMessage(`{"usd":12}`)}}
+	if cmd := b.command(budget); cmd.Status != wire.StatusDone || cmd.Login != "bob" {
+		t.Fatalf("work.cap: %+v", cmd)
+	}
+	if wk := getWork(t, a.harness, open.ID); wk.CostCapMicros != 12_000_000 {
+		t.Errorf("alice's commission after bob's work.cap: %+v", wk)
+	}
+
+	pause := CloudCommandRequest{Repo: "acme/app", CommandPost: wire.CommandPost{Kind: wire.KindWork, ID: closed.ID, Action: wire.ActionWorkPause}}
+	if cmd := b.command(pause); cmd.Status != wire.StatusRejected {
+		t.Errorf("work.pause on a closed commission: %+v", cmd)
+	}
+}
