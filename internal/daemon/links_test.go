@@ -52,6 +52,14 @@ func (h *linkHarness) link(from, to, kind string) LinkView {
 	return v
 }
 
+// older makes a link d older, so that order by creation time never depends on the clock's tick.
+func (h *linkHarness) older(linkID string, d time.Duration) {
+	h.t.Helper()
+	if _, err := h.srv.store.DB.Exec(`UPDATE item_links SET created_at = created_at - ? WHERE id = ?`, d.Milliseconds(), linkID); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
 func (h *linkHarness) linksOf(item string) []LinkView {
 	h.t.Helper()
 	var l LinkList
@@ -72,6 +80,7 @@ func TestLinkCreateListConfirmDelete(t *testing.T) {
 	h := newLinkHarness(t)
 	a, b := h.commission("w-a", "Search"), h.errand("e-b", "Faster search")
 	v := h.link(b, a, store.LinkBuildsOn)
+	h.older(v.ID, time.Minute)
 	if v.State != store.LinkConfirmed || v.Source != store.LinkSourceOwner || v.ConfirmedAt == nil || v.From.ID != b || v.From.Kind != "errand" || v.To.ID != a || v.To.Kind != "commission" || v.To.Title != "Search" || v.To.Status != "planning" {
 		t.Fatalf("%+v", v)
 	}
@@ -198,6 +207,7 @@ func TestLinkGraph(t *testing.T) {
 	h.errandIn("e-p", "Elsewhere", "other", other)
 	h.errandIn("e-q", "Elsewhere 2", "other", other)
 	inside := h.link(b, a, store.LinkBuildsOn)
+	h.older(inside.ID, time.Minute)
 	cross := h.link(a, "w-o", store.LinkRelatedTo)
 	h.link("e-p", "e-q", store.LinkRelatedTo) // both ends in another project
 	h.errandIn("e-r", "Elsewhere 3", "other", other)
