@@ -140,6 +140,7 @@ A chat message from something other than the owner carries `source` (`manager`, 
 | Skills | `GET`/`POST /v1/skills`, `POST /v1/skills/import` (`{path}`: a folder or .zip), `GET`/`PATCH`/`DELETE /v1/skills/{id}`, `PUT`/`DELETE /v1/skills/{id}/secrets/{name}` (write-only: `{value}` in, never returned). `GET` shows `secrets: [{name, ref, set}]`. A session create request takes `skills: [id]` and the row reports them. See [Skills](skills.md) |
 | Memory | `POST /v1/memory/` `search`, `ingest`, `explore`, `tidy`, `call`; `GET /v1/memory/` `sources`, `status`, `review`; `POST /v1/hooks/{event}` |
 | Bugs | `GET`/`POST /v1/bugs` (`?repo=`, `?status=`), `PATCH /v1/bugs/{id}`, `GET`/`POST /v1/work/{id}/bugs` (bugs found in a commission, with their audit trail) |
+| Links | `GET /v1/links?item=ID` (the links of a commission or errand), `GET /v1/links/graph?repo=REPO` (a project's work map), `POST /v1/links` (`{from, to, kind}`), `POST /v1/links/{id}/confirm`, `DELETE /v1/links/{id}`. See [Linked work](links.md) |
 | Other | `GET /v1/doctor`, `GET /v1/update`, `POST /v1/issues`, `POST /v1/terminals`, `GET /v1/terminals/{id}/attach` |
 
 Creating a session answers `409` with `budget_warning` when a limit is at 80 percent; send the request again with `confirm_budget: true`. Changing the model across tools answers `409` with a `summary`; send again with `confirm: true` and the (possibly edited) `summary`.
