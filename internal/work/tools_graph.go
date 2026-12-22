@@ -45,8 +45,8 @@ func graphSchema(r factory.GradingRubric, skills []SkillInfo) props {
 		"depends_on":     strList("Ids of pieces that must be merged before this one starts. Must form a DAG."),
 		"facts":          factsSchema(r),
 		"review":         strList("Requirements for the reviewer of this piece: what to check beyond the acceptance criteria. Optional."),
-		"model":          tEnum("Optional: the builder model you think fits this piece best (haiku for mechanical or small edits, sonnet for ordinary work, opus or fable for hard, subtle or risky work). Code uses it when that model is available and affordable and not more than one tier from what the grade calls for; otherwise it picks as usual. Leave it out when unsure.", factory.PlannerModels...),
-		"reviewer_model": tEnum("Optional: the model of this piece's reviewer (a cheaper one for simple pieces, a stronger one for subtle or risky ones). Code uses it when that model is installed and priced; otherwise, and when you leave it out, the reviewer setting is used.", factory.PlannerModels...),
+		"model":          tEnum("Optional: the builder model you think fits this piece best (haiku for mechanical or small edits, sonnet for ordinary work, opus or fable for hard, subtle or risky work). It is used when none of the owner's routing scripts chose a builder, and then as it is: if that model is not installed or is over budget, or you leave it out and nothing else chooses, the piece waits for the owner. Follow the owner's written rules for choosing models, if there are any.", factory.PlannerModels...),
+		"reviewer_model": tEnum("Optional: the model of this piece's reviewer (a cheaper one for simple pieces, a stronger one for subtle or risky ones). It is used when that model is installed and priced; otherwise, and when you leave it out, the built-in reviewer (sonnet, medium effort) is used.", factory.PlannerModels...),
 		"rationale":      tStr("One line note for the owner. It never changes a grade."),
 	}
 	if len(skills) > 0 {

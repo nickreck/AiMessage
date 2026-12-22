@@ -72,7 +72,7 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/skills"), ("POST", "/v1/skills"), ("POST", "/v1/skills/import"), ("PATCH", "/v1/skills/{id}"), ("DELETE", "/v1/skills/{id}"),
         ("PUT", "/v1/skills/{id}/secrets/{name}"), ("DELETE", "/v1/skills/{id}/secrets/{name}"),
         ("GET", "/v1/skills/{id}/docs"), ("PUT", "/v1/skills/{id}/docs/{name}"), ("DELETE", "/v1/skills/{id}/docs/{name}"),
-        ("GET", "/v1/rubrics"), ("POST", "/v1/rubrics/{use}"), ("PUT", "/v1/rubrics/{use}/{file}"), ("DELETE", "/v1/rubrics/{use}/{file}"),
+        ("GET", "/v1/rubrics"), ("POST", "/v1/rubrics/{use}"), ("PUT", "/v1/rubrics/{use}/{file}"), ("DELETE", "/v1/rubrics/{use}/{file}"), ("PUT", "/v1/rubrics/{use}/{file}/enabled"),
         ("GET", "/v1/analytics/business"),
         ("GET", "/v1/analytics/delivery"),
         ("GET", "/v1/work/{id}/pr"), ("POST", "/v1/work/{id}/pr/ready"), ("POST", "/v1/work/{id}/pr/merge"),
@@ -186,7 +186,7 @@ final class ContractDriftTests: XCTestCase {
     static let responseKeys: [(String, String, [String])] = [
         ("GET", "/v1/health", ["version", "quit_pending"]),
         ("GET", "/v1/rubrics", ["uses[].id", "uses[].title", "uses[].files[].file", "uses[].files[].name", "uses[].files[].kind",
-                                "uses[].files[].content", "migration_error"]),
+                                "uses[].files[].content", "uses[].files[].default", "uses[].files[].disabled", "migration_error"]),
         ("POST", "/v1/rubrics/{use}", ["file", "name", "kind", "content"]),
         ("PUT", "/v1/rubrics/{use}/{file}", ["file", "name", "kind", "content"]),
         ("GET", "/v1/skills/{id}/docs", ["docs[].name", "docs[].markdown"]),
@@ -303,8 +303,8 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/cloud/commands", cloudCommandKeys),
         ("GET", "/v1/cloud/commands/octo/app/c1", cloudCommandKeys),
         ("POST", "/v1/work/routing/simulate", ["grade.final", "grade.risk", "grade.categories[].id", "grade.categories[].score", "tier", "tier_steps", "status", "model", "effort", "reason", "est_low_usd", "est_high_usd",
-                                               "candidates[].model", "candidates[].effort", "candidates[].eligible",
-                                               "candidates[].rejected", "candidates[].chosen"]),
+                                               "script", "scripts_ran", "script_problems[].script", "script_problems[].reason",
+                                               "reviewer.model", "reviewer.effort", "reviewer.reason"]),
     ]
 
     /// What Settings > Cloud sync reads from the state of sync.
@@ -375,17 +375,10 @@ final class ContractDriftTests: XCTestCase {
                                "summary.answered_and_told", "summary.sent_to_owner", "summary.waiting", "summary.median_wait_seconds"]
 
     /// What the routing editor reads from GET and POST /v1/work/routing.
-    static let routingKeys = ["table", "weights.ambiguity", "weights.blast_radius", "weights.security", "weights.external_impact",
-                              "weights.cost", "weights.latency", "weights.novelty", "weights.verifiability", "rubric[].id", "rubric[].facts[].id", "rubric[].facts[].question", "rubric[].facts[].level",
-                              "review_rubric[].id", "review_rubric[].question", "review_rubric[].required", "review_rubric[].when",
-                              "review_rubric_default[].id", "sensitive_paths", "estimates.grade", "estimates.kind_scale", "estimates.effort_scale",
-                              "estimates.context_scale", "estimates.low_factor", "estimates.high_factor",
+    static let routingKeys = ["rubric[].id", "rubric[].facts[].id", "rubric[].facts[].question", "rubric[].facts[].level", "sensitive_paths",
                               // `defaults` is the factory's own Config, which the generated spec names Config like the
-                              // daemon settings, so its fields are not described there; the app reads table, weights, estimates.
-                              "defaults",
-                              "customized.table", "customized.weights", "customized.estimates", "customized.sensitive_paths", "customized.review_rubric",
-                              "models[].model", "models[].tool", "models[].installed", "models[].rate_limited",
-                              "models[].input_per_mtok", "kinds", "risks", "contexts", "efforts"]
+                              // daemon settings, so its fields are not described there; the app reads its sensitive paths.
+                              "defaults", "customized.sensitive_paths", "kinds"]
 
     /// What the pieces board and the Deliverable card read from a WorkDetail, beyond the work itself.
     static let pieceKeys = ["plan_grade", "piece_counts", "deliverables[].url", "deliverables[].number", "deliverables[].title",
@@ -430,6 +423,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/issues", ["kind", "title", "body", "images"]),
         ("POST", "/v1/rubrics/{use}", ["file", "content"]),
         ("PUT", "/v1/rubrics/{use}/{file}", ["file", "content"]),
+        ("PUT", "/v1/rubrics/{use}/{file}/enabled", ["enabled"]),
         ("PUT", "/v1/skills/{id}/docs/{name}", ["markdown", "description"]),
         ("POST", "/v1/memory/search", ["query"]),
         ("POST", "/v1/tools/{tool}/set", ["field", "value"]),
@@ -451,8 +445,8 @@ final class ContractDriftTests: XCTestCase {
         ("PATCH", "/v1/bugs/{id}", ["title", "severity", "status", "duplicate_of", "category", "impact", "area"]),
         ("PATCH", "/v1/repos/{name}/deploy", ["workflow"]),
         ("POST", "/v1/bugs/{id}/start", ["as", "model", "confirm_budget"]),
-        ("POST", "/v1/work/routing", ["table", "weights", "estimates", "sensitive_paths", "reset"]),
-        ("POST", "/v1/work/routing/simulate", ["kind", "grade", "risk", "context", "facts", "budget_usd"]),
+        ("POST", "/v1/work/routing", ["sensitive_paths", "reset"]),
+        ("POST", "/v1/work/routing/simulate", ["kind", "facts", "scope", "budget_usd"]),
         ("POST", "/v1/cloud/repos", ["repo", "on"]),
         ("POST", "/v1/viewing", ["ids", "work_ids", "cloud"]),
         ("POST", "/v1/cloud/commands", ["repo", "kind", "id", "action", "args", "idem_key"]),

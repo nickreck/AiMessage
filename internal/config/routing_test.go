@@ -10,35 +10,30 @@ import (
 
 func TestRoutingConfigDefaultsAndOverrides(t *testing.T) {
 	var c Config
-	if got := c.RoutingConfig(); len(got.Table) != 5 || !reflect.DeepEqual(got.Grading.Weights(), factory.DefaultWeights()) || len(got.Estimates.Grade) != 5 {
+	if got := c.RoutingConfig(); !reflect.DeepEqual(got.Grading.Weights(), factory.DefaultWeights()) || len(got.Estimates.Grade) != 5 {
 		t.Fatalf("defaults: %+v", got)
-	}
-	if err := SetKey(&c, "work_routing", `{"1":[{"model":"sonnet","effort":"low"}],"2":[{"model":"haiku"}],"3":[{"model":"haiku"}],"4":[{"model":"opus"}],"5":[{"model":"opus"}]}`); err != nil {
-		t.Fatal(err)
 	}
 	if err := SetKey(&c, "work_routing_weights", `{"ambiguity":0,"blast_radius":1,"security":0,"external_impact":0,"cost":0,"latency":0,"novelty":0,"verifiability":0}`); err != nil {
 		t.Fatal(err)
 	}
 	got := c.RoutingConfig()
-	if got.Table[1][0].Model != "sonnet" || got.Grading.Weights()["blast_radius"] != 1 || got.Grading.Weights()["ambiguity"] != 0 {
+	if got.Grading.Weights()["blast_radius"] != 1 || got.Grading.Weights()["ambiguity"] != 0 {
 		t.Fatalf("overrides: %+v", got)
 	}
 	if v, _ := GetKey(c, "work_routing_weights"); !strings.Contains(v, `"blast_radius":1`) {
 		t.Fatalf("%s", v)
 	}
 	// null clears an override.
-	if err := SetKey(&c, "work_routing", "null"); err != nil || c.WorkRouting != nil {
-		t.Fatalf("%v %v", err, c.WorkRouting)
+	if err := SetKey(&c, "work_routing_weights", "null"); err != nil || c.WorkRoutingWeights != nil {
+		t.Fatalf("%v %v", err, c.WorkRoutingWeights)
 	}
 }
 
 func TestRoutingSettingsAreValidated(t *testing.T) {
 	var c Config
 	for key, value := range map[string]string{
-		"work_routing":         `{"1":[{"model":"no-such-model"}]}`,
 		"work_routing_weights": `{"blast_radius":-1}`,
 		"work_sensitive_paths": `{"":"cross_cutting"}`,
-		"work_token_estimates": `{"grade":{"1":{"input":1,"output":1,"requests":1}}}`,
 		"work_planner_effort":  "extreme",
 	} {
 		if err := SetKey(&c, key, value); err == nil {
@@ -47,9 +42,6 @@ func TestRoutingSettingsAreValidated(t *testing.T) {
 	}
 	if err := SetKey(&c, "work_sensitive_paths", `{"a/**":"no_such_fact"}`); err == nil || !strings.Contains(err.Error(), "no_such_fact") {
 		t.Fatalf("an unknown fact: %v", err)
-	}
-	if err := SetKey(&c, "work_routing", `{"7":[{"model":"haiku"}]}`); err == nil || !strings.Contains(err.Error(), "tier 7") {
-		t.Fatalf("an unknown tier: %v", err)
 	}
 }
 

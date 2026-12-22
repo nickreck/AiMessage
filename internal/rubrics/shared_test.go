@@ -73,3 +73,26 @@ func TestNewSharedChecksTheFile(t *testing.T) {
 		t.Fatalf("shared %+v", sh)
 	}
 }
+
+// The rubrics that ship with Guild and the switches stay in force when a repo's shared files are added.
+func TestAddSharedKeepsTheShippedRubricsAndTheSwitches(t *testing.T) {
+	shipped(t)
+	if err := SetEnabled(CodeReview, "gofmt.py", false); err != nil {
+		t.Fatal(err)
+	}
+	r := factory.DefaultRubrics()
+	err := AddShared(&r, []Shared{shared(t, CodeReview, "lint.py", "print(1)"), shared(t, CodeReview, "go vet.py", "print(2)")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, c := range r.ReviewScripts {
+		names[c.Name] = true
+	}
+	if !names["lint"] || names["gofmt"] || !names["openapi-in-step"] || len(r.ReviewScripts) != 5 {
+		t.Fatalf("the shipped scripts must stay, the one switched off must not: %+v", r.ReviewScripts)
+	}
+	if len(r.Library) != 6 || len(r.EstimatingScripts) != 2 || len(r.RoutingScripts) != 1 {
+		t.Fatalf("the shipped documents must stay: %d %d %d", len(r.Library), len(r.EstimatingScripts), len(r.RoutingScripts))
+	}
+}

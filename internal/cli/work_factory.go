@@ -18,9 +18,9 @@ import (
 	"github.com/nickreck/guild/internal/work"
 )
 
-const routeUsage = "work route simulate [--kind K] (--grade 1-5 | --facts FACT,FACT,...) [--risk low|medium|high] [--context small|medium|large] [--budget USD] [--json]|work route show [--json]|work route WORK PIECE MODEL [EFFORT]"
+const routeUsage = "work route simulate [--kind K] (--grade 1-5 | --facts FACT,FACT,...) [--scope PATH,PATH,...] [--risk low|medium|high] [--context small|medium|large] [--budget USD] [--json]|work route show [--json]|work route WORK PIECE MODEL [EFFORT]"
 
-// workRouteCmd is `work route ...`: the routing table, the simulator and the per-piece override.
+// workRouteCmd is `work route ...`: the routing settings, the simulator and the per-piece override.
 func workRouteCmd(args []string) error {
 	if len(args) == 0 {
 		return usageErr(routeUsage)
@@ -97,6 +97,14 @@ func routeSimulate(args []string) error {
 					}
 				}
 			}
+		case "--scope":
+			if v, err = next(); err == nil {
+				for _, p := range strings.Split(v, ",") {
+					if p = strings.TrimSpace(p); p != "" {
+						req.Scope = append(req.Scope, p)
+					}
+				}
+			}
 		case "--json":
 			asJSON = true
 		default:
@@ -133,6 +141,11 @@ func routeSimulate(args []string) error {
 		}
 		fmt.Printf("  %s %s/%s  %s\n", mark, c.Model, orDash(c.Effort), note)
 	}
+	fmt.Printf("  %d routing script(s) ran\n", out.ScriptsRan)
+	for _, p := range out.ScriptProblems {
+		fmt.Printf("  script %s was left out: %s\n", p.Script, p.Reason)
+	}
+	fmt.Printf("  reviewer %s%s (%s)\n", out.Reviewer.Model, effortSuffix(out.Reviewer.Effort), out.Reviewer.Reason)
 	if out.Status == factory.StatusBlocked {
 		fmt.Printf("  blocked: %s\n", out.Reason)
 		return nil
@@ -149,24 +162,10 @@ func routeShow(args []string) error {
 	if hasFlag(args, "--json") {
 		return dumpJSON(r)
 	}
-	for tier := 1; tier <= 5; tier++ {
-		var parts []string
-		for _, c := range r.Table[tier] {
-			p := c.Model + effortSuffix(c.Effort)
-			if len(c.Kinds) > 0 {
-				ks := make([]string, len(c.Kinds))
-				for i, k := range c.Kinds {
-					ks[i] = string(k)
-				}
-				p += " [" + strings.Join(ks, ",") + "]"
-			}
-			parts = append(parts, p)
-		}
-		fmt.Printf("tier %d  %s\n", tier, strings.Join(parts, ", "))
-	}
+	fmt.Println("builders and reviewers are chosen by the routing rubrics (Settings, Rubrics)")
 	custom := "defaults"
-	if r.Customized.Table || r.Customized.Weights || r.Customized.Estimates || r.Customized.SensitivePaths {
-		custom = "customized (guild config get work_routing | work_routing_weights | work_token_estimates | work_sensitive_paths)"
+	if r.Customized.Weights || r.Customized.SensitivePaths {
+		custom = "customized (guild config get work_routing_weights | work_sensitive_paths)"
 	}
 	var wts []string
 	for _, c := range r.GradingRubric.Categories {

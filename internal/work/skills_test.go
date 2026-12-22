@@ -418,7 +418,7 @@ func TestABuilderNeverGetsASkillItsPieceDidNotListOrTheProjectDoesNotAllow(t *te
 	}
 }
 
-func TestEscalatedBuilderKeepsThePiecesSkills(t *testing.T) {
+func TestABuilderChosenAfterAFailureKeepsThePiecesSkills(t *testing.T) {
 	f := skilledOrch(t, map[string][]string{"a": {"db-read", "aws-write"}})
 	f.orch.o.ReviewRounds = func() int { return 2 }
 	f.orch.Reconcile("w1")
@@ -429,9 +429,16 @@ func TestEscalatedBuilderKeepsThePiecesSkills(t *testing.T) {
 		f.manager(t, "instruct_worker", map[string]any{"piece": "a", "message": fmt.Sprintf("not yet, round %d", i)})
 	}
 	f.orch.Reconcile("w1")
+	if p := f.piece(t, "a"); p.Status != store.PieceStatusFailed {
+		t.Fatalf("it failed for the owner to decide: %+v", p)
+	}
+	if _, err := f.svc.RoutePiece("w1", "a", "opus", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.orch.Reconcile("w1")
 	p := f.piece(t, "a")
-	if p.Escalations != 1 || p.SessionID == old.SessionID {
-		t.Fatalf("it was escalated: %+v", p)
+	if p.Status != store.PieceStatusBuilding || p.SessionID == old.SessionID || p.Model != "opus" {
+		t.Fatalf("the owner's builder took over: %+v", p)
 	}
 	spec, _ := f.agents.specFor("a")
 	if spec.SessionID != p.SessionID || !reflect.DeepEqual(spec.Skills, []string{"db-read", "aws-write"}) {

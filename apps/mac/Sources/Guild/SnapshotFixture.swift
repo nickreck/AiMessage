@@ -98,18 +98,23 @@ enum SnapshotFixture {
 
     /// GET /v1/rubrics for the Rubrics pane: a review rubric and check, estimating guidance, and no routing files.
     static var rubricFiles: JSON {
-        func file(_ name: String, _ kind: String, _ content: String) -> JSON {
-            ["file": name + (kind == "python" ? ".py" : ".md"), "name": name, "kind": kind, "content": content, "modified_at": "2026-12-18T09:40:00Z"]
+        func file(_ name: String, _ kind: String, _ content: String, shipped: Bool = false, off: Bool = false) -> JSON {
+            ["file": name + (kind == "python" ? ".py" : ".md"), "name": name, "kind": kind, "content": content, "modified_at": "2026-12-18T09:40:00Z",
+             "default": shipped, "disabled": off]
         }
         return ["uses": [
             ["id": "code-review", "title": "Code review", "files": [
                 file("House style", "markdown", "# House style\n\n- Keep functions short and **name them for what they do**.\n- Every change comes with a test.\n- Use `slog` for logging, never `fmt.Println`.\n"),
                 file("No debug prints", "python", "import subprocess, sys\n\nsys.exit(0)\n"),
+                file("Go hygiene", "markdown", "- Wrap errors with %w.\n- Keep gofmt clean.\n", shipped: true),
+                file("gofmt", "python", "import sys\n\nsys.exit(0)\n", shipped: true, off: true),
             ] as [JSON]],
             ["id": "estimating", "title": "Estimating cost and time", "files": [
                 file("Billing is risky", "markdown", "Anything that touches billing or invoices handles money: treat it as security sensitive.\n"),
             ] as [JSON]],
-            ["id": "routing", "title": "Picking builders and reviewers", "files": [] as [JSON]],
+            ["id": "routing", "title": "Picking builders and reviewers", "files": [
+                file("balanced routing", "python", "import json, sys\n\nprint(json.dumps({}))\n", shipped: true),
+            ] as [JSON]],
         ] as [JSON]]
     }
 
@@ -129,38 +134,23 @@ enum SnapshotFixture {
         ] as [JSON]]
     }
 
-    /// The routing reply, as GET /v1/work/routing sends it, with a customized table and sensitive paths.
+    /// The routing reply, as GET /v1/work/routing sends it, with sensitive paths and the grading rubric.
     static var routing: JSON {
-        let table: JSON = [
-            "1": [["model": "claude-haiku-4-5", "effort": "low"]],
-            "2": [["model": "claude-haiku-4-5", "effort": "medium"], ["model": "claude-sonnet-4-5", "effort": "low"]],
-            "3": [["model": "claude-sonnet-4-5", "effort": "medium", "kinds": ["ui", "backend"]], ["model": "claude-sonnet-4-5", "effort": "high"]],
-            "4": [["model": "claude-opus-4-5", "effort": "medium"]],
-            "5": [["model": "claude-opus-4-5", "effort": "high"]],
-        ]
         let weights: JSON = ["ambiguity": 0.2, "blast_radius": 0.15, "security": 0.15, "external_impact": 0.1, "cost": 0.05, "latency": 0.05, "novelty": 0.15, "verifiability": 0.15]
-        var grade: JSON = [:]
-        for g in 1...5 { grade[String(g)] = ["input": 40_000 * g, "output": 8_000 * g, "cache_read": 200_000 * g, "requests": 6 * g] as JSON }
-        let estimates: JSON = ["grade": grade, "kind_scale": ["docs": 0.5, "ui": 1, "backend": 1.1, "test": 0.8], "effort_scale": ["low": 0.7, "medium": 1, "high": 1.4],
-                               "context_scale": ["small": 0.6, "medium": 1, "large": 1.6], "low_factor": 0.6, "high_factor": 2.0]
         let sensitive: JSON = ["**/auth/**": "touches_auth_or_permissions", ".github/workflows/**": "irreversible_or_publishes_outside",
                                "migrations/**": "changes_stored_data_or_schema", "**/*.env": "handles_secrets"]
         let facts = { (cat: String, rows: [(String, String, Int)]) -> JSON in
             ["id": cat, "facts": rows.map { ["id": $0.0, "question": $0.1, "level": $0.2] as JSON }]
         }
-        return ["table": table, "weights": weights, "estimates": estimates, "sensitive_paths": sensitive,
-                "defaults": ["table": table, "weights": weights, "estimates": estimates, "sensitive_paths": ["**/auth/**": "touches_auth_or_permissions"]] as JSON,
-                "customized": ["table": true, "weights": false, "estimates": false, "sensitive_paths": true, "review_rubric": true, "grading_rubric": true] as JSON,
+        return ["weights": weights, "sensitive_paths": sensitive,
+                "defaults": ["weights": weights, "sensitive_paths": ["**/auth/**": "touches_auth_or_permissions"]] as JSON,
+                "customized": ["weights": false, "sensitive_paths": true, "review_rubric": true, "grading_rubric": true] as JSON,
                 "rubric": [facts("ambiguity", [("small_choices_only", "Only small choices are left open", 2), ("design_choice_open", "A real design choice is still open", 4)]),
                            facts("security", [("touches_auth_or_permissions", "Changes who may sign in or what they may do", 4), ("handles_secrets", "Handles secrets or keys", 5)]),
                            facts("external_impact", [("changes_public_api_or_cli", "Changes a public API or command", 3), ("irreversible_or_publishes_outside", "Publishes something or cannot be undone", 5)])] as [JSON],
-                "review_rubric": [["id": "tests_pass", "question": "The tests pass", "required": true],
-                                  ["id": "matches_plan", "question": "The change does what the plan says and nothing more", "required": true],
-                                  ["id": "security", "question": "No secrets or unchecked input", "required": true, "when": "security >= 3"]] as [JSON],
-                "review_rubric_default": [["id": "tests_pass", "question": "The tests pass", "required": true]] as [JSON],
-                "models": [["model": "claude-haiku-4-5", "tool": "claude", "installed": true, "rate_limited": false, "input_per_mtok": 1.0],
-                           ["model": "claude-sonnet-4-5", "tool": "claude", "installed": true, "rate_limited": false, "input_per_mtok": 3.0],
-                           ["model": "claude-opus-4-5", "tool": "claude", "installed": true, "rate_limited": false, "input_per_mtok": 5.0]] as [JSON],
+                "models": [["model": "haiku", "tool": "claude", "installed": true, "rate_limited": false, "input_per_mtok": 1.0],
+                           ["model": "sonnet", "tool": "claude", "installed": true, "rate_limited": false, "input_per_mtok": 3.0],
+                           ["model": "opus", "tool": "claude", "installed": true, "rate_limited": false, "input_per_mtok": 5.0]] as [JSON],
                 "kinds": ["ui", "backend", "refactor", "test", "docs", "investigation", "infra", "other"], "risks": ["low", "medium", "high"],
                 "contexts": ["small", "medium", "large"], "efforts": ["low", "medium", "high", "xhigh", "max"],
                 "grading_rubric": gradingRubric]
@@ -185,14 +175,14 @@ enum SnapshotFixture {
         ] as [JSON]]
     }
 
-    /// What POST /v1/work/routing/simulate answers for two true facts.
+    /// What POST /v1/work/routing/simulate answers for two true facts, with one routing script on.
     static var simulation: JSON {
-        ["status": "ok", "model": "claude-opus-4-5", "effort": "medium", "tier": 4, "tier_steps": ["Level 4 from the grade"],
-         "reason": "Level 4: Opus 4.5 is the cheapest builder at this level that can run.", "est_low_usd": 0.4, "est_high_usd": 1.3,
+        ["status": "assigned", "model": "opus", "effort": "high", "tier": 4, "tier_steps": ["grade 4"], "script": "balanced routing",
+         "reason": "tier 4 (grade 4): the routing script balanced routing chose opus/high.", "est_low_usd": 0.4, "est_high_usd": 1.3,
          "grade": ["final": 4, "risk": "high", "categories": [["id": "security", "score": 4, "yes": ["touches_auth_or_permissions"], "code": []],
                                                              ["id": "external_impact", "score": 3, "yes": ["changes_public_api_or_cli"], "code": []]] as [JSON]] as JSON,
-         "candidates": [["model": "claude-opus-4-5", "effort": "medium", "eligible": true, "chosen": true],
-                        ["model": "claude-sonnet-4-5", "effort": "high", "eligible": false, "rejected": "below the level"]] as [JSON]]
+         "reviewer": ["model": "opus", "effort": "medium", "by": "script", "script": "balanced routing", "reason": "your routing script balanced routing chose it"] as JSON,
+         "scripts_ran": 1, "script_problems": [] as [JSON]]
     }
 
     static func load(into c: WorkController) {

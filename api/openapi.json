@@ -938,26 +938,6 @@
         ],
         "type": "object"
       },
-      "Candidate": {
-        "properties": {
-          "effort": {
-            "type": "string"
-          },
-          "kinds": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "model": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "model"
-        ],
-        "type": "object"
-      },
       "Category": {
         "properties": {
           "description": {
@@ -1714,29 +1694,11 @@
           "work_question_rubric": {
             "$ref": "#/components/schemas/QuestionRubric"
           },
-          "work_review_rounds": {
-            "type": "integer"
-          },
           "work_review_rubric": {
             "items": {
               "$ref": "#/components/schemas/ReviewItem"
             },
             "type": "array"
-          },
-          "work_reviewer_effort": {
-            "type": "string"
-          },
-          "work_reviewer_model": {
-            "type": "string"
-          },
-          "work_routing": {
-            "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/Candidate"
-              },
-              "type": "array"
-            },
-            "type": "object"
           },
           "work_routing_guide": {
             "type": "string"
@@ -1752,9 +1714,6 @@
               "type": "string"
             },
             "type": "object"
-          },
-          "work_token_estimates": {
-            "$ref": "#/components/schemas/Estimates"
           },
           "work_worker_effort": {
             "type": "string"
@@ -1822,11 +1781,7 @@
           "work_max_builders",
           "work_planner_effort",
           "work_planner_model",
-          "work_review_rounds",
           "work_review_rubric",
-          "work_reviewer_effort",
-          "work_reviewer_model",
-          "work_routing",
           "work_routing_guide",
           "work_sensitive_paths",
           "work_worker_effort",
@@ -2683,49 +2638,6 @@
           "from_tier",
           "reason",
           "to_tier"
-        ],
-        "type": "object"
-      },
-      "Estimates": {
-        "properties": {
-          "context_scale": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "type": "object"
-          },
-          "effort_scale": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "type": "object"
-          },
-          "grade": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Tokens"
-            },
-            "type": "object"
-          },
-          "high_factor": {
-            "type": "number"
-          },
-          "kind_scale": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "type": "object"
-          },
-          "low_factor": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "context_scale",
-          "effort_scale",
-          "grade",
-          "high_factor",
-          "kind_scale",
-          "low_factor"
         ],
         "type": "object"
       },
@@ -6060,6 +5972,9 @@
           "by": {
             "type": "string"
           },
+          "effort": {
+            "type": "string"
+          },
           "model": {
             "type": "string"
           },
@@ -6100,9 +6015,6 @@
       },
       "RoutingCustomized": {
         "properties": {
-          "estimates": {
-            "type": "boolean"
-          },
           "grading_rubric": {
             "type": "boolean"
           },
@@ -6115,44 +6027,27 @@
           "sensitive_paths": {
             "type": "boolean"
           },
-          "table": {
-            "type": "boolean"
-          },
           "weights": {
             "type": "boolean"
           }
         },
         "required": [
-          "estimates",
           "grading_rubric",
           "question_rubric",
           "review_rubric",
           "sensitive_paths",
-          "table",
           "weights"
         ],
         "type": "object"
       },
       "RoutingDefaults": {
         "properties": {
-          "estimates": {
-            "$ref": "#/components/schemas/Estimates"
-          },
           "grading_rubric": {
             "$ref": "#/components/schemas/GradingRubric"
           },
           "sensitive_paths": {
             "additionalProperties": {
               "type": "string"
-            },
-            "type": "object"
-          },
-          "table": {
-            "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/Candidate"
-              },
-              "type": "array"
             },
             "type": "object"
           },
@@ -6164,10 +6059,8 @@
           }
         },
         "required": [
-          "estimates",
           "grading_rubric",
           "sensitive_paths",
-          "table",
           "weights"
         ],
         "type": "object"
@@ -6248,9 +6141,6 @@
             },
             "type": "array"
           },
-          "estimates": {
-            "$ref": "#/components/schemas/Estimates"
-          },
           "grading_rubric": {
             "$ref": "#/components/schemas/GradingRubric"
           },
@@ -6311,15 +6201,6 @@
             },
             "type": "object"
           },
-          "table": {
-            "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/Candidate"
-              },
-              "type": "array"
-            },
-            "type": "object"
-          },
           "weights": {
             "additionalProperties": {
               "type": "number"
@@ -6333,7 +6214,6 @@
           "decision_classes",
           "defaults",
           "efforts",
-          "estimates",
           "grading_rubric",
           "grading_rubric_default",
           "kinds",
@@ -6347,16 +6227,12 @@
           "rubric",
           "rubric_version",
           "sensitive_paths",
-          "table",
           "weights"
         ],
         "type": "object"
       },
       "RoutingSaveRequest": {
         "properties": {
-          "estimates": {
-            "$ref": "#/components/schemas/Estimates"
-          },
           "grading_rubric": {
             "$ref": "#/components/schemas/GradingRubric"
           },
@@ -6378,15 +6254,6 @@
           "sensitive_paths": {
             "additionalProperties": {
               "type": "string"
-            },
-            "type": "object"
-          },
-          "table": {
-            "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/Candidate"
-              },
-              "type": "array"
             },
             "type": "object"
           },
@@ -6431,6 +6298,21 @@
           "request": {
             "$ref": "#/components/schemas/FactoryRequest"
           },
+          "reviewer": {
+            "$ref": "#/components/schemas/RoutingSimulateReviewer"
+          },
+          "script": {
+            "type": "string"
+          },
+          "script_problems": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptProblem"
+            },
+            "type": "array"
+          },
+          "scripts_ran": {
+            "type": "integer"
+          },
           "status": {
             "type": "string"
           },
@@ -6454,6 +6336,9 @@
           "est_low_usd",
           "reason",
           "request",
+          "reviewer",
+          "script_problems",
+          "scripts_ran",
           "status",
           "tier",
           "tier_steps"
@@ -6482,8 +6367,51 @@
           },
           "risk": {
             "type": "string"
+          },
+          "scope": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
+        "type": "object"
+      },
+      "RoutingSimulateReviewer": {
+        "properties": {
+          "by": {
+            "type": "string"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "effort",
+          "model",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "RubricEnabled": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
         "type": "object"
       },
       "RubricEntry": {
@@ -6590,6 +6518,12 @@
           "content": {
             "type": "string"
           },
+          "default": {
+            "type": "boolean"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
           "file": {
             "type": "string"
           },
@@ -6606,6 +6540,8 @@
         },
         "required": [
           "content",
+          "default",
+          "disabled",
           "file",
           "kind",
           "modified_at",
@@ -6698,6 +6634,21 @@
           "merge_conflicts",
           "plan_revisions",
           "tasks_added_after_approval"
+        ],
+        "type": "object"
+      },
+      "ScriptProblem": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "script"
         ],
         "type": "object"
       },
@@ -8324,29 +8275,6 @@
             "type": "string"
           }
         },
-        "type": "object"
-      },
-      "Tokens": {
-        "properties": {
-          "cache_read": {
-            "type": "integer"
-          },
-          "input": {
-            "type": "integer"
-          },
-          "output": {
-            "type": "integer"
-          },
-          "requests": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "cache_read",
-          "input",
-          "output",
-          "requests"
-        ],
         "type": "object"
       },
       "ToolInfo": {
@@ -11852,7 +11780,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The owner's rubric files by use (code-review, estimating, routing): markdown (.md) and Python scripts (.py) in $GUILD_HOME/rubrics/USE, sorted by name. Every file applies to every project. Empty by default. migration_error, when present, says why moving the old rubric settings into files failed at the daemon's start (they are unchanged and the next start tries again)."
+        "summary": "The rubrics by use (code-review, estimating, routing): the owner's markdown (.md) and Python scripts (.py) in $GUILD_HOME/rubrics/USE and the ones that ship with Guild (default true; a file of the same name of the owner's replaces it), sorted by name, each with disabled true when switched off. Every rubric that is on applies to every project. migration_error, when present, says why moving the old rubric settings into files failed at the daemon's start (they are unchanged and the next start tries again)."
       }
     },
     "/v1/rubrics/{use}": {
@@ -11899,7 +11827,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Add a rubric file to a use. file is the name with .md (or .markdown) or .py; the file is stored with .md or .py. A taken name gets \" 2\", \" 3\" and so on. 400 for an invalid name or content, 404 for an unknown use. New work items use the files; work in progress keeps the rubrics it started with."
+        "summary": "Add a rubric file to a use. file is the name with .md (or .markdown) or .py; the file is stored with .md or .py. A taken name gets \" 2\", \" 3\" and so on; a name that ships with Guild replaces the shipped one. 400 for an invalid name or content, 404 for an unknown use. New work items use the files; work in progress keeps the rubrics it started with."
       }
     },
     "/v1/rubrics/{use}/{file}": {
@@ -11937,7 +11865,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Remove a rubric file. Work in progress keeps its copy. 404 when the file is missing."
+        "summary": "Remove a rubric file. Work in progress keeps its copy. 404 when the file is missing; 400 for a rubric that ships with Guild (switch it off instead)."
       },
       "put": {
         "parameters": [
@@ -11990,7 +11918,62 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Replace a rubric file's content, and rename it when file is set and differs. A rename cannot change between markdown and Python. 404 when the file is missing, 409 when the new name is taken."
+        "summary": "Replace a rubric file's content, and rename it when file is set and differs. A rename cannot change between markdown and Python. 404 when the file is missing, 409 when the new name is taken, 400 for a rubric that ships with Guild."
+      }
+    },
+    "/v1/rubrics/{use}/{file}/enabled": {
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "use",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RubricEnabled"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RubricEnabled"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Switch a rubric on or off, one of your files or one that ships with Guild. A rubric that is off is left out of new work items; work in progress keeps its copy. 404 when there is no such rubric."
       }
     },
     "/v1/schemes": {

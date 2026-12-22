@@ -12,7 +12,7 @@ import (
 func multiGraphArgs(specs ...pieceSpec) map[string]any {
 	var ps []any
 	for _, s := range specs {
-		ps = append(ps, map[string]any{"id": s.id, "title": "Piece " + s.id, "kind": "backend", "scope": []any{"pkg/" + s.id + "/**"},
+		ps = append(ps, map[string]any{"id": s.id, "title": "Piece " + s.id, "kind": "backend", "model": "sonnet", "scope": []any{"pkg/" + s.id + "/**"},
 			"acceptance": []any{"tests for " + s.id + " pass"}, "depends_on": toAny(s.deps), "facts": answers(factory.DefaultGrading().FactIDs())})
 	}
 	return map[string]any{"graph": map[string]any{"pieces": ps}}

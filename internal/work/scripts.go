@@ -87,13 +87,52 @@ func (s *Service) runGraphScripts(w store.Work, g *factory.Graph) []scriptFailur
 	}
 	if len(rub.RoutingScripts) > 0 {
 		grades, _ := factory.GradeGraphWith(*g, rub.Grading, rub.Sensitive, skillRiskOf(s.allowedSkills(w)))
-		failed = append(failed, runScripts(s, scriptUseRouting, rub.RoutingScripts, factory.NewRoutingInput(repo, *g, grades),
+		failed = append(failed, runScripts(s, scriptUseRouting, rub.RoutingScripts, factory.NewRoutingInput(repo, *g, grades, s.runnableModels(w)),
 			func(out []byte) (map[string]factory.ScriptModels, error) { return factory.ParseRoutingOutput(out, *g) },
 			func(script string, routes map[string]factory.ScriptModels) {
 				factory.AddScriptRoutes(g, script, routes)
 			})...)
 	}
 	return failed
+}
+
+// ScriptProblem is a routing script that was left out of a simulation, and why.
+type ScriptProblem struct {
+	Script string `json:"script"`
+	Reason string `json:"reason"`
+}
+
+// RunRoutingScripts runs routing scripts on a graph the way a submitted plan's are, without a work
+// item, and stores what they chose on its pieces. A script that fails is left out and returned.
+func (s *Service) RunRoutingScripts(scripts []factory.RubricCheck, g *factory.Graph, grades []factory.Grade, models []string) []ScriptProblem {
+	factory.ClearScriptResults(g)
+	failed := runScripts(s, scriptUseRouting, scripts, factory.NewRoutingInput("", *g, grades, models),
+		func(out []byte) (map[string]factory.ScriptModels, error) { return factory.ParseRoutingOutput(out, *g) },
+		func(script string, routes map[string]factory.ScriptModels) {
+			factory.AddScriptRoutes(g, script, routes)
+		})
+	problems := []ScriptProblem{}
+	for _, f := range failed {
+		problems = append(problems, ScriptProblem{Script: f.script, Reason: f.reason})
+	}
+	return problems
+}
+
+// runnableModels are the planner models whose tool is installed and not rate limited now, which a
+// routing script is told so it picks something that can run. nil (every model) when what runs is
+// not known.
+func (s *Service) runnableModels(w store.Work) []string {
+	env, err := s.routingEnv(w)
+	if err != nil {
+		return nil
+	}
+	out := []string{}
+	for _, m := range factory.PlannerModels {
+		if env.Avail.Installed(m) && !env.Avail.RateLimited(m) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // runScripts runs the scripts of one use in order, each with input as JSON on stdin. parse checks

@@ -41,6 +41,39 @@ final class RubricLibraryTests: XCTestCase {
         XCTAssertTrue(RubricLibrary([:]).uses.isEmpty)
     }
 
+    func testGuildsOwnRubricsAreHiddenUntilShownButCountedAsOff() {
+        let lib = RubricLibrary(["uses": [
+            ["id": "code-review", "title": "Code review", "files": [
+                ["file": "Mine.md", "kind": "markdown", "content": "x"],
+                ["file": "gofmt.py", "kind": "python", "content": "y", "default": true],
+                ["file": "Go hygiene.md", "kind": "markdown", "content": "z", "default": true, "disabled": true],
+            ] as [JSON]],
+        ] as [JSON]])
+        let use = lib.uses[0]
+        XCTAssertEqual(use.shown(showDefaults: false).map(\.name), ["Mine"])
+        XCTAssertEqual(use.shown(showDefaults: true).map(\.name), ["Mine", "gofmt", "Go hygiene"])
+        XCTAssertEqual(use.files.map(\.disabled), [false, false, true])
+        XCTAssertEqual(use.files.map(\.isDefault), [false, true, true])
+        XCTAssertEqual(lib.fileCount, 1, "the setup summary counts only your own files")
+        XCTAssertEqual(lib.defaultCount, 2)
+        XCTAssertEqual(lib.defaultsOff, 1)
+    }
+
+    func testSwitchingARubricOnOrOffIsAPutToItsEnabledPath() {
+        XCTAssertEqual(RubricFiles.enabledPath("code-review", file: "go vet.py"), "/v1/rubrics/code-review/go%20vet.py/enabled")
+        XCTAssertEqual(RubricFiles.enabledBody(false)["enabled"] as? Bool, false)
+    }
+
+    func testACopyOfAGuildRubricIsANewFileOfTheSameNameThatCanBeSavedAsItIs() {
+        let shipped = RubricFile(["file": "Go hygiene.md", "name": "Go hygiene", "kind": "markdown", "content": "z", "default": true])!
+        let draft = RubricFileDraft(use: "code-review", copyOf: shipped)
+        XCTAssertTrue(draft.isNew)
+        XCTAssertTrue(draft.canSave)
+        XCTAssertEqual(draft.request.method, "POST")
+        XCTAssertEqual(draft.request.body["file"] as? String, "Go hygiene.md")
+        XCTAssertEqual(draft.request.body["content"] as? String, "z")
+    }
+
     func testListReadsTheMigrationError() {
         XCTAssertEqual(RubricLibrary(listJSON(migrationError: "Your old rubrics could not be moved: disk full.")).migrationError,
                        "Your old rubrics could not be moved: disk full.")

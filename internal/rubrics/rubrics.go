@@ -94,6 +94,11 @@ type File struct {
 	Kind       Kind      `json:"kind"`
 	Content    string    `json:"content"`
 	ModifiedAt time.Time `json:"modified_at"`
+	// Default is true for a rubric that ships with Guild (it cannot be changed or removed) and
+	// Disabled for one the owner switched off, so no new work item uses it. Both are only set by
+	// Effective.
+	Default  bool `json:"default"`
+	Disabled bool `json:"disabled"`
 }
 
 // Errors the API turns into a status.
@@ -211,6 +216,12 @@ func List(use string) ([]File, error) {
 		}
 		out = append(out, f)
 	}
+	sortFiles(out)
+	return out, nil
+}
+
+// sortFiles orders files by name ignoring case, then markdown before Python.
+func sortFiles(out []File) {
 	sort.Slice(out, func(i, j int) bool {
 		a, b := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name)
 		if a != b {
@@ -221,7 +232,6 @@ func List(use string) ([]File, error) {
 		}
 		return out[i].File < out[j].File
 	})
-	return out, nil
 }
 
 func readFile(dir, file, name string, kind Kind) (File, error) {
@@ -319,6 +329,9 @@ func Save(use, file, newFile, content string) (File, error) {
 	}
 	old, ok := find(files, file)
 	if !ok {
+		if isDefault(use, file) {
+			return File{}, ErrDefault
+		}
 		return File{}, ErrNotFound
 	}
 	if err := validContent(old.Kind, content); err != nil {
@@ -346,7 +359,12 @@ func Save(use, file, newFile, content string) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	return readFile(dir, target, name, old.Kind)
+	if target != old.File {
+		moveDisabled(use, old.File, target)
+	}
+	f, err := readFile(dir, target, name, old.Kind)
+	f.Disabled = disabledSet()[key(use, target)]
+	return f, err
 }
 
 // Remove deletes a use's file named exactly file.
@@ -360,9 +378,16 @@ func Remove(use, file string) error {
 		return err
 	}
 	if _, ok := find(files, file); !ok {
+		if isDefault(use, file) {
+			return ErrDefault
+		}
 		return ErrNotFound
 	}
-	return os.Remove(filepath.Join(dir, file))
+	if err := os.Remove(filepath.Join(dir, file)); err != nil {
+		return err
+	}
+	moveDisabled(use, file, "")
+	return nil
 }
 
 // rename is os.Rename; a test replaces it to make a rename fail.

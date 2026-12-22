@@ -155,7 +155,7 @@ public struct RouteChoice: Identifiable, Equatable, Sendable {
 }
 
 /// The model a piece's reviewer runs on and who chose it: the owner's routing script, the master, the
-/// reviewer setting, or the setting because the chosen model could not run.
+/// built-in reviewer, or the built-in reviewer because the chosen model could not run.
 public struct PieceReviewer: Equatable, Sendable {
     public let model: String
     /// script, master, setting or fallback; empty for a reviewer from before the choice was recorded.
@@ -170,10 +170,10 @@ public struct PieceReviewer: Equatable, Sendable {
         reason = j.str("reason")
     }
 
-    /// "Reviewer: Opus. The master chose it." / "Reviewer: Sonnet, from your settings."
+    /// "Reviewer: Opus. The master chose it." / "Reviewer: Sonnet, the built-in reviewer."
     public var text: String {
         let name = "Reviewer: " + ModelNames.friendly(model)
-        if by == "setting" || reason.isEmpty { return name + (by == "setting" ? ", from your settings." : ".") }
+        if by == "setting" || reason.isEmpty { return name + (by == "setting" ? ", the built-in reviewer." : ".") }
         return name + ". " + reason.prefix(1).uppercased() + reason.dropFirst() + "."
     }
 }

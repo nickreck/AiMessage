@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -28,9 +29,12 @@ var gradeFacts = map[int][]string{
 
 // testPiece is a valid piece that grades to the given grade (1 to 5).
 func testPiece(id string, grade int, scope string, deps ...string) factory.Piece {
+	// Nothing routes a piece without a choice, so the master's choice stands in for a routing rubric's:
+	// haiku for the easy grades, sonnet for the middle ones and opus for the hardest.
+	models := map[int]string{1: "haiku", 2: "haiku", 3: "sonnet", 4: "sonnet", 5: "opus"}
 	p := factory.Piece{
 		ID: id, Title: "Piece " + id, Kind: factory.KindBackend, Scope: []string{scope}, Acceptance: []string{"go test ./... passes"},
-		DependsOn: deps, Facts: factory.NoFacts(),
+		DependsOn: deps, Facts: factory.NoFacts(), Model: models[grade],
 	}
 	for _, f := range gradeFacts[grade] {
 		p.Facts[f] = factory.FactAnswer{Yes: true, Evidence: "seen in the test"}
@@ -84,7 +88,7 @@ func TestSubmitPlanGraphRoutesPiecesAndShowsTheEstimateBeforeApproval(t *testing
 		t.Fatalf("pieces: %v", res)
 	}
 	a, b := pieces[0].(map[string]any), pieces[1].(map[string]any)
-	if a["model"] != "haiku" || a["effort"] != "low" || a["tier"] != float64(1) || b["model"] != "sonnet" || b["effort"] != "high" || b["tier"] != float64(4) {
+	if a["model"] != "haiku" || a["effort"] != "" || a["tier"] != float64(1) || b["model"] != "sonnet" || b["tier"] != float64(4) {
 		t.Fatalf("routes: %v", pieces)
 	}
 
@@ -282,7 +286,7 @@ func TestEachBuilderRunsOnTheRoutedModelOfItsPiece(t *testing.T) {
 	w.want(200, "POST", "/v1/work/"+id+"/approve", WorkApproveRequest{Version: 1}, nil)
 	hard := w.waitPiece(id, "hard", "building")
 	easy := w.waitPiece(id, "easy", "building")
-	if hard.Model != "sonnet" || hard.Effort != "high" || easy.Model != "haiku" || easy.Effort != "low" {
+	if hard.Model != "sonnet" || easy.Model != "haiku" {
 		t.Fatalf("each piece uses its own route, not work_worker_model: %+v %+v", easy, hard)
 	}
 	waitFor(t, "both builders launched", func() bool { return len(w.builderLaunches()) >= 2 })
@@ -292,7 +296,7 @@ func TestEachBuilderRunsOnTheRoutedModelOfItsPiece(t *testing.T) {
 			hardArgv = l
 		}
 	}
-	if !strings.Contains(hardArgv, "--model sonnet") || !strings.Contains(hardArgv, "--effort high") || strings.Contains(hardArgv, "--model haiku") {
+	if !strings.Contains(hardArgv, "--model sonnet") || strings.Contains(hardArgv, "--model haiku") {
 		t.Fatalf("builder argv: %s", hardArgv)
 	}
 }
@@ -400,9 +404,11 @@ func TestRoutingSettingsAPI(t *testing.T) {
 	var r RoutingReply
 	w.want(200, "GET", "/v1/work/routing", nil, &r)
 	def := factory.DefaultConfig()
-	if r.Customized.Table || len(r.Table[2]) != 2 || r.Table[2][0].Model != "haiku" || !reflect.DeepEqual(r.Weights, def.Grading.Weights()) || r.Estimates.Grade["3"] != def.Estimates.Grade["3"] ||
-		len(r.Defaults.Table) != 5 || len(r.Models) < 4 || len(r.Kinds) != 8 {
+	if r.Customized.Weights || !reflect.DeepEqual(r.Weights, def.Grading.Weights()) || len(r.Models) < 4 || len(r.Kinds) != 8 || len(r.SensitivePaths) == 0 {
 		t.Fatalf("defaults: %+v", r)
+	}
+	if strings.Contains(w.lastBody, `"table"`) || strings.Contains(w.lastBody, `"estimates"`) {
+		t.Fatalf("the routing table and the cost numbers are not settings any more: %s", w.lastBody)
 	}
 	var haiku RoutingModel
 	for _, m := range r.Models {
@@ -414,36 +420,19 @@ func TestRoutingSettingsAPI(t *testing.T) {
 		t.Fatalf("haiku: %+v", haiku)
 	}
 
-	// Unknown models, tiers, efforts and kinds are rejected, all at once.
-	bad := factory.DefaultTable()
-	bad[9] = []factory.Candidate{{Model: "haiku"}}
-	bad[3] = []factory.Candidate{{Model: "mystery-9", Effort: "extreme"}}
-	var errBody map[string]any
-	w.want(400, "POST", "/v1/work/routing", RoutingSaveRequest{Table: bad}, &errBody)
-	msg, _ := errBody["error"].(string)
-	for _, want := range []string{"tier 9", "mystery-9", "extreme"} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("error lacks %q: %s", want, msg)
-		}
-	}
+	// Unknown parts to reset, and bad weights, are rejected and change nothing.
 	w.want(400, "POST", "/v1/work/routing", RoutingSaveRequest{Reset: []string{"bogus"}}, nil)
+	w.want(400, "POST", "/v1/work/routing", RoutingSaveRequest{Reset: []string{"table"}}, nil)
 	w.want(400, "POST", "/v1/work/routing", RoutingSaveRequest{Weights: &factory.Weights{}}, nil)
 	w.want(200, "GET", "/v1/work/routing", nil, &r)
-	if r.Customized.Table || r.Customized.Weights {
+	if r.Customized.Weights {
 		t.Fatal("a rejected save must change nothing")
 	}
 
-	// A valid table takes effect for the next routing, and survives in the settings.
-	good := factory.DefaultTable()
-	good[3] = []factory.Candidate{{Model: "opus", Effort: "low"}}
-	w.want(200, "POST", "/v1/work/routing", RoutingSaveRequest{Table: good, Weights: &factory.Weights{"blast_radius": 1}}, &r)
-	if !r.Customized.Table || !r.Customized.Weights || r.Table[3][0].Model != "opus" {
+	r = RoutingReply{} // a reply decoded into an old one would merge the maps
+	w.want(200, "POST", "/v1/work/routing", RoutingSaveRequest{Weights: &factory.Weights{"blast_radius": 1}, SensitivePaths: map[string]string{"docs/**": "changes_public_api_or_cli"}}, &r)
+	if !r.Customized.Weights || !r.Customized.SensitivePaths || len(r.SensitivePaths) != 1 {
 		t.Fatalf("%+v", r.Customized)
-	}
-	var sim RoutingSimulateReply
-	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Kind: "backend", Grade: 3, Risk: "low", Context: "medium"}, &sim)
-	if sim.Model != "opus" || sim.Effort != "low" || sim.Tier != 3 {
-		t.Fatalf("custom table: %+v", sim)
 	}
 	// The review rubric is shown with its shipped default, and tells when it is customised.
 	if r.Customized.ReviewRubric || len(r.ReviewRubric) == 0 || len(r.ReviewRubric) != len(r.ReviewRubricDefault) {
@@ -456,45 +445,75 @@ func TestRoutingSettingsAPI(t *testing.T) {
 	}
 	w.want(200, "POST", "/v1/settings", SettingRequest{Key: "work_review_rubric", Value: "null"}, nil)
 	w.want(200, "POST", "/v1/work/routing", RoutingSaveRequest{Reset: []string{"all"}}, &r)
-	if r.Customized.Table || r.Customized.Weights || r.Table[3][0].Model != "sonnet" {
+	if r.Customized.Weights || r.Customized.SensitivePaths {
 		t.Fatalf("reset: %+v", r.Customized)
 	}
 }
 
+// pickScript adds a routing script that prints stdout for the one piece the simulation is about.
+func (w *workHarness) pickScript(name, stdout string) {
+	w.t.Helper()
+	w.want(200, "POST", "/v1/rubrics/routing", RubricFileCreate{File: name + ".py", Content: "cat > /dev/null\necho '" + stdout + "'\n"}, nil)
+}
+
+// The routing scripts that are on choose the builder of a simulated piece, and nothing else does.
 func TestRoutingSimulate(t *testing.T) {
 	w := newWorkHarness(t)
+	fakePython(t, filepath.Join(w.home, "bin"))
 	var sim RoutingSimulateReply
 	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Kind: "infra", Grade: 3, Risk: "high", Context: "small"}, &sim)
-	if sim.Tier != 5 || sim.Status != "assigned" || sim.Model != "opus" || sim.Effort != "high" || len(sim.Candidates) != 2 || sim.EstHighUSD <= sim.EstLowUSD || sim.Reason == "" {
-		t.Fatalf("%+v", sim)
+	if sim.Status != "blocked" || sim.Model != "" || sim.ScriptsRan != 0 || !strings.Contains(sim.Reason, "no routing rubric chose a builder") || sim.Tier != 5 || len(sim.TierSteps) != 3 {
+		t.Fatalf("with no routing script nobody chose: %+v", sim)
 	}
-	chosen := 0
-	for _, c := range sim.Candidates {
-		if c.Chosen {
-			chosen++
-		}
+	if sim.Reviewer.Model != "sonnet" || sim.Reviewer.Effort != "medium" || sim.Reviewer.By != factory.ReviewerBySetting {
+		t.Fatalf("the built-in reviewer: %+v", sim.Reviewer)
 	}
-	if chosen != 1 || len(sim.TierSteps) != 3 {
-		t.Fatalf("%+v", sim)
-	}
-	// Facts instead of a grade: a secret raises the floor to 4, and risk and context are derived.
+
+	w.pickScript("Pick", `{"piece": {"builder": "opus", "effort": "high", "reviewer": "haiku", "reviewer_effort": "low"}}`)
 	sim = RoutingSimulateReply{}
-	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Facts: map[string]bool{"handles_secrets_or_credentials": true, "needs_new_tests": false}}, &sim)
-	if sim.Grade == nil || sim.Grade.Computed != 2 || sim.Grade.Floor != 4 || sim.Grade.Final != 4 || sim.Request.Kind != "backend" ||
-		sim.Request.Risk != "high" || sim.Request.Context != "small" || sim.Tier != 5 {
+	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Kind: "infra", Grade: 3, Risk: "high", Context: "small"}, &sim)
+	if sim.Status != "assigned" || sim.Model != "opus" || sim.Effort != "high" || sim.Script != "pick" || sim.ScriptsRan != 1 || len(sim.ScriptProblems) != 0 ||
+		len(sim.Candidates) != 1 || !sim.Candidates[0].Chosen || sim.EstHighUSD <= sim.EstLowUSD || sim.Reason == "" {
 		t.Fatalf("%+v", sim)
 	}
-	// Budget exhaustion blocks, with the reason per candidate.
+	if sim.Reviewer.Model != "haiku" || sim.Reviewer.Effort != "low" || sim.Reviewer.By != factory.ReviewerByScript || sim.Reviewer.Script != "pick" {
+		t.Fatalf("the script's reviewer: %+v", sim.Reviewer)
+	}
+
+	// A script that is off is not run, and a script that fails is left out and reported.
+	w.want(200, "PUT", rubricPath("routing", "Pick.py")+"/enabled", RubricEnabled{Enabled: false}, nil)
+	sim = RoutingSimulateReply{}
+	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Grade: 2}, &sim)
+	if sim.Status != "blocked" || sim.ScriptsRan != 0 {
+		t.Fatalf("a script that is off must not run: %+v", sim)
+	}
+	w.want(200, "POST", "/v1/rubrics/routing", RubricFileCreate{File: "Broken.py", Content: "exit 3\n"}, nil)
+	sim = RoutingSimulateReply{}
+	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Grade: 2}, &sim)
+	if sim.ScriptsRan != 1 || len(sim.ScriptProblems) != 1 || sim.ScriptProblems[0].Script != "broken" || !strings.Contains(sim.ScriptProblems[0].Reason, "status 3") {
+		t.Fatalf("%+v", sim)
+	}
+	w.want(200, "PUT", rubricPath("routing", "Pick.py")+"/enabled", RubricEnabled{Enabled: true}, nil)
+
+	// Facts instead of a grade: a secret raises the floor to 4, and risk and context are derived.
+	// The script is given the files the piece touches and the models that can run.
+	sim = RoutingSimulateReply{}
+	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Facts: map[string]bool{"handles_secrets_or_credentials": true, "needs_new_tests": false}, Scope: []string{"docs/a.md"}}, &sim)
+	if sim.Grade == nil || sim.Grade.Computed != 2 || sim.Grade.Floor != 4 || sim.Grade.Final != 4 || sim.Request.Kind != "backend" ||
+		sim.Request.Risk != "high" || sim.Request.Context != "small" || sim.Tier != 5 || sim.Model != "opus" {
+		t.Fatalf("%+v", sim)
+	}
+	// Budget exhaustion blocks, with the reason for the chosen model.
 	sim = RoutingSimulateReply{}
 	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Grade: 5, BudgetUSD: 0.0001}, &sim)
-	if sim.Status != "blocked" || sim.Model != "" || len(sim.Candidates) != 2 || !strings.Contains(sim.Candidates[0].Rejected, "budget") {
+	if sim.Status != "blocked" || sim.Model != "" || len(sim.Candidates) != 1 || !strings.Contains(sim.Candidates[0].Rejected, "budget") {
 		t.Fatalf("%+v", sim)
 	}
-	// An uninstalled or rate limited agent is skipped, with the reason.
+	// A rate limited agent blocks, with the reason.
 	w.srv.limits.set("claude", usage.Limits{"claude/week": {UsedPercent: 100, ResetsAt: time.Now().Add(time.Hour), At: time.Now()}})
 	sim = RoutingSimulateReply{}
 	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Grade: 2}, &sim)
-	if sim.Status != "blocked" || !strings.Contains(sim.Candidates[0].Rejected, "rate limited") {
+	if sim.Status != "blocked" || len(sim.Candidates) != 1 || !strings.Contains(sim.Candidates[0].Rejected, "rate limited") {
 		t.Fatalf("%+v", sim)
 	}
 	for _, bad := range []RoutingSimulateRequest{{}, {Grade: 6}, {Grade: 2, Kind: "nope"}, {Grade: 2, Risk: "nope"}, {Grade: 2, Context: "nope"},

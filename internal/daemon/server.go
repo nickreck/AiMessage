@@ -295,6 +295,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/rubrics/{use}", s.createRubricFile},
 		{"PUT /v1/rubrics/{use}/{file}", s.saveRubricFile},
 		{"DELETE /v1/rubrics/{use}/{file}", s.deleteRubricFile},
+		{"PUT /v1/rubrics/{use}/{file}/enabled", s.enableRubricFile},
 		{"POST /v1/viewing", s.viewing},
 		{"GET /v1/sessions", s.listSessions},
 		{"POST /v1/sessions", s.createSession},

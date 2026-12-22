@@ -37,9 +37,15 @@ type RubricFileSave struct {
 	Content string `json:"content"`
 }
 
-// rubricsFor are the rubrics a new work item records: the settings' rubrics, every rubric file and
-// the shared files of its repo this Mac uses (Shared.Rubrics), read now. Every file of the owner's
-// applies to every project. A use that cannot be read is left out.
+// RubricEnabled switches a rubric on or off (PUT /v1/rubrics/{use}/{file}/enabled).
+type RubricEnabled struct {
+	Enabled bool `json:"enabled"`
+}
+
+// rubricsFor are the rubrics a new work item records: the settings' rubrics, every rubric that is on
+// (the owner's files and the ones that ship) and the shared files of its repo this Mac uses
+// (Shared.Rubrics), read now. Every rubric of the owner's applies to every project. A use that
+// cannot be read is left out.
 func rubricsFor(cfg config.Config, shared []rubrics.Shared) factory.Rubrics {
 	r := cfg.Rubrics()
 	if err := rubrics.AddShared(&r, shared); err != nil {
@@ -68,7 +74,7 @@ func (s *Server) listRubricFiles(w http.ResponseWriter, r *http.Request) {
 	defer s.rubricsMu.Unlock()
 	out := RubricUseList{Uses: []RubricUseView{}, MigrationError: s.rubricsMigrationErr}
 	for _, u := range rubrics.Uses() {
-		files, err := rubrics.List(u.ID)
+		files, err := rubrics.Effective(u.ID)
 		if err != nil {
 			writeRubricErr(w, err)
 			return
@@ -118,4 +124,20 @@ func (s *Server) deleteRubricFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) enableRubricFile(w http.ResponseWriter, r *http.Request) {
+	var body RubricEnabled
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.rubricsMu.Lock()
+	defer s.rubricsMu.Unlock()
+	use, file := r.PathValue("use"), r.PathValue("file")
+	if err := rubrics.SetEnabled(use, file, body.Enabled); err != nil {
+		writeRubricErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, body)
 }
