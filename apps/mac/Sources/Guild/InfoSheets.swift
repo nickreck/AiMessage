@@ -933,6 +933,10 @@ struct PaletteSheet: View {
                  subtitle: "Describe a bug; an assistant looks for the commission or errand it came from", hint: "") { m.sheet = nil; m.openAttachBug() },
             Item(id: "bugs", group: "Start", icon: "list.bullet.rectangle", title: "Bugs",
                  subtitle: "Every bug, grouped by where it was found", hint: "") { m.present(.bugs) },
+            Item(id: "work_map", group: "Start", icon: "point.3.connected.trianglepath.dotted", title: "Work map",
+                 subtitle: "How the work in a project builds on itself", hint: "") {
+                m.present(.workMap(m.selected?.repo ?? m.selectedWork?.repo ?? m.projectNames.first ?? ""))
+            },
             Item(id: "compare", group: "Start", icon: "square.split.2x1", title: "Compare Claude and Grok", hint: m.keys("compare")) { m.present(.newSession(background: false, compare: true)) },
             Item(id: "history", group: "Start", icon: "clock.arrow.circlepath", title: "History", hint: m.keys("history")) { m.present(.history) },
             Item(id: "todos", group: "Start", icon: "checklist", title: "To-dos", hint: m.keys("todos")) { m.present(.todos) },

@@ -62,3 +62,14 @@ A commission's overview and an errand's overview have a **Related work** section
 - **Link to…** opens a small sheet: pick another commission or errand of the project, then "Builds on" (this item builds on the other) or "Related to". A refusal, such as "these two are already linked", shows in the sheet in the daemon's words; a refused Keep, Not related or Remove link shows under the section.
 
 The section reloads when a `links` event arrives. A commission's own manager, worker and reviewer sessions have no section, and neither has a commission that is closed and read-only.
+
+### The Work map
+
+**Show work map** (in the Related work section) and **Work map** in the palette open a sheet that draws one project. The palette opens it for the selected item's project, or the first project.
+
+- A project picker at the top changes the project.
+- Each commission or errand is a card with its title, whether it is a commission or an errand, and its status. Click a card to open that item; the sheet closes.
+- A solid arrow points from an item to the item it builds on. What is built on sits to the left, so a chain reads left to right from the oldest foundation to the newest work. A dashed line joins two related items. A faint line is a suggestion you have not kept yet.
+- "Nothing in this project is linked yet." shows when the project has no links.
+
+The map reloads when a `links` event arrives. It reads `GET /v1/links/graph?repo=`.

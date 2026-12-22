@@ -40,6 +40,8 @@ public struct ItemLink: Identifiable, Equatable, Sendable {
     public let suggested: Bool
     /// Why the assistant suggested it; empty for a link the owner made.
     public let reason: String
+    /// When the link was made; nil when the daemon sent no readable time.
+    public let created: Date?
 
     public init?(_ j: JSON) {
         guard !j.str("id").isEmpty, ["builds_on", "related_to"].contains(j.str("kind")) else { return nil }
@@ -49,6 +51,7 @@ public struct ItemLink: Identifiable, Equatable, Sendable {
         to = LinkItem(j.obj("to"))
         suggested = j.str("state") == "suggested"
         reason = j.str("reason")
+        created = SessionOrder.date(j.str("created_at"))
     }
 
     /// The other end of the link as seen from `itemID`; nil when `itemID` is neither end.
@@ -110,6 +113,11 @@ public enum LinkRequests {
     /// The links of one commission or errand.
     public static func list(item: String) -> String {
         "/v1/links?item=" + (item.addingPercentEncoding(withAllowedCharacters: queryValueAllowed) ?? item)
+    }
+
+    /// Every link with an end in one project, and the items at their ends.
+    public static func graph(repo: String) -> String {
+        "/v1/links/graph?repo=" + (repo.addingPercentEncoding(withAllowedCharacters: queryValueAllowed) ?? repo)
     }
 
     /// Makes a confirmed link: POST this path with `create`.
