@@ -27,9 +27,10 @@ import (
 	"github.com/nickreck/guild/internal/store"
 )
 
-// EventType is the bus event the agent publishes when the mirror, a command or the sign-in
-// changes. Its data says what: {"repo","kind","id"} for a record, {"repo","command","status"} for
-// a command result, {"status":"changed"} for the sign-in and the repos synced.
+// EventType is the bus event the agent publishes when the mirror, a command, who is looking or the
+// sign-in changes. Its data says what: {"repo","kind","id"} for a record, {"repo","command","status"}
+// for a command result, {"repo","presence":"changed"} for who is looking at the repo's items (read
+// it with Viewers), {"status":"changed"} for the sign-in and the repos synced.
 const EventType = "cloud"
 
 // Repo is a local repo that syncs: its name in the settings, its folder and its sync key.
@@ -60,6 +61,10 @@ type Local interface {
 	// An error made by Reject is the item refusing (a question already answered); any other
 	// error is a failure.
 	Run(r Repo, c wire.Command) (workID string, err error)
+	// Presence is what this Mac shows of the repo now: its own pushed items and teammates' items
+	// on screen, each active when the owner typed or sent in it within the last minute. It is
+	// sorted by kind and id, and holds at most wire.MaxPresenceItems.
+	Presence(r Repo) []wire.PresenceItem
 }
 
 // rejection is an item refusing a command.
@@ -102,8 +107,11 @@ type Options struct {
 	// FeedIdle is how long a feed may be silent (the cloud pings every 15s) before it is taken for
 	// lost; zero means 45 seconds.
 	FeedIdle time.Duration
-	// After is the timer of every wait between passes and before a feed reconnects; nil means
-	// time.After.
+	// PresenceEvery is how often a connected feed reads Local.Presence and tells the cloud when it
+	// changed; zero means five seconds.
+	PresenceEvery time.Duration
+	// After is the timer of every wait between passes, before a feed reconnects and between
+	// presence reads; nil means time.After.
 	After func(time.Duration) <-chan time.Time
 }
 
@@ -119,11 +127,12 @@ type Agent struct {
 	feeds   map[string]*feed // slug → its running feed
 
 	stateMu  sync.Mutex
-	bound    string            // the machine binding last sent, "" to send it again
-	repoErr  map[string]string // slug → why its last pass or feed failed
-	lastErr  string            // why the last pass failed as a whole
-	signIn   *DeviceCode       // a device flow in progress
-	nextPoll time.Time         // when GitHub may be asked about it again
+	bound    string                   // the machine binding last sent, "" to send it again
+	repoErr  map[string]string        // slug → why its last pass or feed failed
+	lastErr  string                   // why the last pass failed as a whole
+	signIn   *DeviceCode              // a device flow in progress
+	nextPoll time.Time                // when GitHub may be asked about it again
+	presence map[string][]wire.Viewer // slug → who else is looking at its items
 
 	wake      chan struct{} // Wake: a local change
 	kick      chan struct{} // Kick: the owner's change
@@ -162,10 +171,13 @@ func New(o Options) *Agent {
 	if o.FeedIdle <= 0 {
 		o.FeedIdle = 45 * time.Second
 	}
+	if o.PresenceEvery <= 0 {
+		o.PresenceEvery = 5 * time.Second
+	}
 	if o.After == nil {
 		o.After = time.After
 	}
-	return &Agent{o: o, feeds: map[string]*feed{}, repoErr: map[string]string{},
+	return &Agent{o: o, feeds: map[string]*feed{}, repoErr: map[string]string{}, presence: map[string][]wire.Viewer{},
 		wake: make(chan struct{}, 1), kick: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{})}
 }
 

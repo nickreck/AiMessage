@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,6 +81,7 @@ func (a *Agent) follow(ctx context.Context, f *feed, c *client, r Repo) {
 	for {
 		err := a.read(ctx, f, c, r)
 		a.setConnected(f, false)
+		a.setPresence(r.Slug, nil) // what the feed said may be stale by now
 		if ctx.Err() != nil {
 			return
 		}
@@ -129,6 +131,7 @@ func (a *Agent) read(ctx context.Context, f *feed, c *client, r Repo) error {
 	defer body.Close()
 	a.setConnected(f, true)
 	a.setRepoErr(r.Slug, nil)
+	defer a.heartbeat(ctx, c, f.machine, r)()
 	evs := make(chan sseEvent)
 	lines := make(chan struct{}, 1) // any line, a ping too, shows the stream is alive
 	ended := make(chan error, 1)
@@ -206,7 +209,7 @@ func scanEvents(rd io.Reader, evs chan<- sseEvent, lines chan<- struct{}, stop <
 	}
 }
 
-// handle acts on one event: a record is mirrored, a command run, a result announced. An error
+// handle acts on one event: a record is mirrored, a command run, a result or presence announced. An error
 // here is the store failing, which ends the feed so the event is read again.
 func (a *Agent) handle(ctx context.Context, c *client, machine string, r Repo, ev sseEvent) error {
 	switch ev.name {
@@ -230,6 +233,13 @@ func (a *Agent) handle(ctx context.Context, c *client, machine string, r Repo, e
 			return nil
 		}
 		return a.answer(ctx, c, machine, r, cmd)
+	case wire.EventPresence:
+		var p wire.Presence
+		if err := json.Unmarshal([]byte(ev.data), &p); err != nil {
+			slog.Warn("cloud sent an unreadable presence", "repo", r.Slug, "err", err)
+			return nil
+		}
+		a.setPresence(r.Slug, slices.DeleteFunc(p.Viewers, func(v wire.Viewer) bool { return v.MachineID == machine }))
 	case wire.EventCommandResult:
 		var cmd wire.Command
 		if err := json.Unmarshal([]byte(ev.data), &cmd); err == nil {

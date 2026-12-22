@@ -300,7 +300,7 @@ func TestCloudReconcilePushesAChangeWithNoEvent(t *testing.T) {
 
 func TestCloudRoutesWithNoAgent(t *testing.T) {
 	h := newHarness(t)
-	for _, route := range [][2]string{{"GET", "/v1/cloud"}, {"POST", "/v1/cloud/signin"}, {"GET", "/v1/cloud/records"}} {
+	for _, route := range [][2]string{{"GET", "/v1/cloud"}, {"POST", "/v1/cloud/signin"}, {"GET", "/v1/cloud/records"}, {"GET", "/v1/cloud/presence"}} {
 		if code := h.call(route[0], route[1], nil, nil); code != http.StatusServiceUnavailable {
 			t.Errorf("%s %s with no agent: %d", route[0], route[1], code)
 		}
