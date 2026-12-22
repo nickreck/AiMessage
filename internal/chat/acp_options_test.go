@@ -138,6 +138,10 @@ func TestACPModelIsSwitchedBeforeTheFirstPrompt(t *testing.T) {
 	waitFor(t, "the turn", func() bool { s := ch.Snapshot(); return len(s.Messages) == 2 && s.Status == StatusIdle })
 	lines := sentLines(log)
 	set, prompt := indexOf(lines, `"method":"session/set_model"`), indexOf(lines, `"method":"session/prompt"`)
+	created := indexOf(lines, `"method":"session/new"`)
+	if created < 0 || created > set {
+		t.Fatalf("session/new must come before set_model: %q", lines)
+	}
 	if set < 0 || prompt < 0 || set > prompt {
 		t.Fatalf("set_model must come before the prompt: %q", lines)
 	}
@@ -236,5 +240,110 @@ func TestRetryNeedsAnACPAgent(t *testing.T) {
 	t.Cleanup(func() { _ = ch.Kill(); <-ch.Done() })
 	if err := ch.Retry("again"); err == nil {
 		t.Error("Claude has no way to take a retry without a new message")
+	}
+}
+
+func TestACPSuccessfulPromptDoesNotReportAnError(t *testing.T) {
+	called := make(chan string, 1)
+	w := newACPWire(t.TempDir(), "", nil)
+	w.onPromptError = func(errText, prompt string) { called <- errText }
+	c := newConvo()
+	w.ready, w.sessionID = true, "s1"
+	if _, send := w.prompt(c, "hello"); len(send) != 1 {
+		t.Fatalf("want the prompt sent, got %v", send)
+	}
+	if _, ok := w.prompts[1]; !ok {
+		t.Fatal("the prompt is not waiting for an answer under id 1")
+	}
+	w.apply(c, []byte(`{"jsonrpc":"2.0","id":1,"result":{"stopReason":"end_turn"}}`))
+	// asserting that nothing happens, so a short window is the test
+	select {
+	case errText := <-called:
+		t.Errorf("a successful prompt reported an error: %q", errText)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
+func TestACPAuthRequiredOnPromptReportsTheSignInMessage(t *testing.T) {
+	type refusal struct{ errText, prompt string }
+	got := make(chan refusal, 1)
+	w := newACPWire(t.TempDir(), "", nil)
+	w.onPromptError = func(errText, prompt string) { got <- refusal{errText, prompt} }
+	c := newConvo()
+	w.ready, w.sessionID = true, "s1"
+	w.prompt(c, "hello")
+	w.apply(c, []byte(`{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"auth_required"}}`))
+	select {
+	case r := <-got:
+		if want := (refusal{grokSignedOut, "hello"}); r != want {
+			t.Errorf("got %+v, want %+v", r, want)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the sign-in error was not reported")
+	}
+}
+
+func TestACPModelIsSetOnTheLoadedSessionBeforeQueuedPrompts(t *testing.T) {
+	w := newACPWire(t.TempDir(), "old-sess", nil)
+	w.model = "m1"
+	c := newConvo()
+	w.hello()                                                  // initialize is request 1
+	w.apply(c, []byte(`{"jsonrpc":"2.0","id":1,"result":{}}`)) // session/load is request 2
+	w.prompt(c, "hi")                                          // held until the session exists
+	_, send := w.apply(c, []byte(`{"jsonrpc":"2.0","id":2,"result":{}}`))
+	if len(send) != 2 {
+		t.Fatalf("want set_model then the prompt, got %v", send)
+	}
+	set := fmtJSON(send[0])
+	if !strings.Contains(set, `"method":"session/set_model"`) || !strings.Contains(set, `"sessionId":"old-sess"`) || !strings.Contains(set, `"modelId":"m1"`) {
+		t.Errorf("first send %s, want set_model for old-sess", set)
+	}
+	if !strings.Contains(fmtJSON(send[1]), `"method":"session/prompt"`) {
+		t.Errorf("second send %s, want the queued prompt", fmtJSON(send[1]))
+	}
+}
+
+func TestACPModelIsSetOnceAfterAFailedLoadStartsANewSession(t *testing.T) {
+	w := newACPWire(t.TempDir(), "gone", nil)
+	w.model = "m1"
+	c := newConvo()
+	w.hello()
+	w.apply(c, []byte(`{"jsonrpc":"2.0","id":1,"result":{}}`)) // session/load is request 2
+	_, send := w.apply(c, []byte(`{"jsonrpc":"2.0","id":2,"error":{"code":-32602,"message":"session not found"}}`))
+	if len(send) != 1 || !strings.Contains(fmtJSON(send[0]), `"method":"session/new"`) {
+		t.Fatalf("want a new session after the failed load, got %v", send)
+	}
+	_, send = w.apply(c, []byte(`{"jsonrpc":"2.0","id":3,"result":{"sessionId":"s2"}}`)) // session/new is request 3
+	sets := 0
+	for _, s := range send {
+		if line := fmtJSON(s); strings.Contains(line, `"method":"session/set_model"`) {
+			sets++
+			if !strings.Contains(line, `"sessionId":"s2"`) || !strings.Contains(line, `"modelId":"m1"`) {
+				t.Errorf("set_model %s, want the new session s2", line)
+			}
+		}
+	}
+	if sets != 1 {
+		t.Errorf("set_model sent %d times, want once: %v", sets, send)
+	}
+}
+
+func TestRetryAfterTheAgentExitedReturnsErrExited(t *testing.T) {
+	ch, err := Start(fakeAgent(t, "exit 0"), t.TempDir(), os.Environ(), Options{Protocol: "acp"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ch.Kill(); <-ch.Done() })
+	select {
+	case <-ch.Done():
+	case <-time.After(15 * time.Second):
+		t.Fatal("the agent did not exit")
+	}
+	sendErr := ch.Send("hello")
+	if sendErr != ErrExited {
+		t.Fatalf("Send after exit: %v, want ErrExited", sendErr)
+	}
+	if err := ch.Retry("again"); err != sendErr {
+		t.Errorf("Retry after exit: %v, want the same error Send gives: %v", err, sendErr)
 	}
 }
