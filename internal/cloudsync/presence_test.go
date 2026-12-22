@@ -17,8 +17,9 @@ import (
 
 // presencePuts records the presence PUTs an agent sends, on their way to the cloud.
 type presencePuts struct {
-	mu   sync.Mutex
-	puts [][]wire.PresenceItem
+	mu      sync.Mutex
+	puts    [][]wire.PresenceItem
+	devices []string
 }
 
 func (p *presencePuts) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -34,9 +35,17 @@ func (p *presencePuts) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 		p.mu.Lock()
 		p.puts = append(p.puts, put.Items)
+		p.devices = append(p.devices, put.Device)
 		p.mu.Unlock()
 	}
 	return http.DefaultTransport.RoundTrip(req)
+}
+
+// sentAs is the device each PUT named.
+func (p *presencePuts) sentAs() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.devices)
 }
 
 func (p *presencePuts) sent() [][]wire.PresenceItem {
@@ -101,6 +110,11 @@ func TestPresenceIsPutOnChangeRepeatedAndEmptiedOnce(t *testing.T) {
 
 	a.local.show(appSlug, s1)
 	waitUntil(t, "the item back on screen is PUT", func() bool { return len(puts.sent()) == 5 })
+	for i, device := range puts.sentAs() {
+		if device != wire.DeviceMac {
+			t.Errorf("PUT %d says device %q, want %q", i, device, wire.DeviceMac)
+		}
+	}
 	a.Stop()
 	stopped := len(puts.sent())
 	a.local.show(appSlug, active)
@@ -141,8 +155,8 @@ func TestPresenceReachesTheOtherMacsWithoutTheirOwn(t *testing.T) {
 	}
 	alice.local.show(appSlug, wire.PresenceItem{Kind: wire.KindSession, ID: "s1"})
 	bob.local.show(appSlug, wire.PresenceItem{Kind: wire.KindWork, ID: "w1", Active: true})
-	aliceSees := Viewer{Repo: appSlug, Viewer: wire.Viewer{Login: "alice", MachineID: machineOf(alice), Kind: wire.KindSession, ID: "s1"}}
-	bobSees := Viewer{Repo: appSlug, Viewer: wire.Viewer{Login: "bob", MachineID: machineOf(bob), Kind: wire.KindWork, ID: "w1", Active: true}}
+	aliceSees := Viewer{Repo: appSlug, Viewer: wire.Viewer{Login: "alice", MachineID: machineOf(alice), Device: wire.DeviceMac, Kind: wire.KindSession, ID: "s1"}}
+	bobSees := Viewer{Repo: appSlug, Viewer: wire.Viewer{Login: "bob", MachineID: machineOf(bob), Device: wire.DeviceMac, Kind: wire.KindWork, ID: "w1", Active: true}}
 
 	waitUntil(t, "bob's Mac sees alice, not itself", func() bool { return slices.Equal(viewersOf(bob), []Viewer{aliceSees}) })
 	waitUntil(t, "alice's Mac sees bob, not itself", func() bool { return slices.Equal(viewersOf(alice), []Viewer{bobSees}) })
@@ -218,6 +232,16 @@ func TestAPresenceEventPublishesOnlyWhatChanged(t *testing.T) {
 	if n := published(); n != 0 || len(a.Viewers()) != 0 {
 		t.Fatalf("this Mac's own entry published %d, kept %v", n, a.Viewers())
 	}
+	phone := own
+	phone.Device = wire.DevicePhone
+	send(own, phone)
+	if got := a.Viewers(); published() != 1 || len(got) != 1 || got[0].Device != wire.DevicePhone {
+		t.Fatalf("a phone with this Mac's id is another viewer: %v", got)
+	}
+	send(own)
+	if n := published(); n != 1 || len(a.Viewers()) != 0 {
+		t.Fatalf("the phone leaving published %d, kept %v", n, a.Viewers())
+	}
 	send(own, bob)
 	if got := a.Viewers(); published() != 1 || len(got) != 1 || got[0].Repo != appSlug || got[0].Login != "bob" {
 		t.Fatalf("bob arriving: %v", got)
@@ -237,6 +261,11 @@ func TestAPresenceEventPublishesOnlyWhatChanged(t *testing.T) {
 	send(own, bob)
 	if got := a.Viewers(); published() != 1 || len(got) != 1 || !got[0].Active {
 		t.Fatalf("bob turning active: %v", got)
+	}
+	bob.Device = wire.DevicePhone
+	send(own, bob)
+	if got := a.Viewers(); published() != 1 || len(got) != 1 || got[0].Device != wire.DevicePhone {
+		t.Fatalf("bob's entry now from a phone: %v", got)
 	}
 
 	a.setPresence(appSlug, nil)

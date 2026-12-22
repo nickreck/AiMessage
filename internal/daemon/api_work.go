@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/gitx"
 	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/naming"
 	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/usage"
@@ -288,6 +290,7 @@ func (s *Server) listWork(w http.ResponseWriter, r *http.Request) {
 		items = items[:limit]
 	}
 	events, _ := s.store.ListUsage("", time.Time{})
+	spent := groupUsage(events)
 	out := make([]WorkSummary, 0, len(items))
 	for _, it := range items {
 		open, _ := s.store.OwnerItems(it.ID)
@@ -299,12 +302,11 @@ func (s *Server) listWork(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		rows := s.workSessions(it.ID)
-		if c := workCostFrom(events, rows); c.CostMicros != nil {
+		if c := workCostFrom(spent, rows); c.CostMicros != nil {
 			sum.CostMicros, sum.CostUSD = *c.CostMicros, float64(*c.CostMicros)/1e6
 		}
 		if pr, err := s.workSvc().PieceRows(it); err == nil {
-			sum.PieceCounts = work.CountPieces(pr)
-			sum.PiecesTotal, sum.PiecesDone = len(pr), sum.PieceCounts.Merged+sum.PieceCounts.Skipped
+			sum.PieceCounts, sum.PiecesDone, sum.PiecesTotal = piecesProgress(pr)
 		}
 		if g, ok, err := s.store.LatestGraph(it.ID, 0); err == nil && ok && g.PlanGrade > 0 {
 			sum.PlanGrade = g.PlanGrade
@@ -324,21 +326,17 @@ func (s *Server) workPolicy(w http.ResponseWriter, r *http.Request) {
 		Dispositions: []string{string(work.Decide), string(work.Inform), string(work.Ask)}, Presets: work.Presets(), Dials: work.DialInfos()})
 }
 
-// workSessions are a work item's sessions, open or closed.
+// workSessions are a work item's sessions, the open ones first.
 func (s *Server) workSessions(workID string) []sessions.Row {
 	out := []sessions.Row{}
-	for _, closed := range []bool{false, true} {
-		recs, err := s.store.ListSessions(closed)
-		if err != nil {
-			continue
-		}
-		for _, rec := range recs {
-			if rec.WorkID != workID {
-				continue
-			}
-			if row, err := s.sess.Get(rec.ID); err == nil {
-				out = append(out, row)
-			}
+	recs, err := s.store.SessionsOfWork(workID)
+	if err != nil {
+		slog.Warn("a work item's sessions are left out: they cannot be read", "work", workID, "err", err)
+		return out
+	}
+	for _, rec := range recs {
+		if row, err := s.sess.Get(rec.ID); err == nil {
+			out = append(out, row)
 		}
 	}
 	return out
@@ -349,15 +347,32 @@ func (s *Server) workCost(rows []sessions.Row) WorkCost {
 	if err != nil {
 		return WorkCost{Cost: "unavailable"}
 	}
-	return workCostFrom(events, rows)
+	return workCostFrom(groupUsage(events), rows)
+}
+
+// usageBySession is the usage events grouped by session, so a session's cost reads only its own.
+type usageBySession map[string][]store.Usage
+
+// groupUsage groups the events by session, each session's in the order they came.
+func groupUsage(events []store.Usage) usageBySession {
+	out := usageBySession{}
+	for _, e := range events {
+		out[e.SessionID] = append(out[e.SessionID], e)
+	}
+	return out
+}
+
+// of is what the session cost, from its own events.
+func (u usageBySession) of(sessionID string) usage.SessionCost {
+	return usage.Session(sessionID, u[sessionID])
 }
 
 // workCostFrom is workCost over usage events that are already loaded.
-func workCostFrom(events []store.Usage, rows []sessions.Row) WorkCost {
+func workCostFrom(spent usageBySession, rows []sessions.Row) WorkCost {
 	var total int64
 	priced, lower := false, false
 	for _, row := range rows {
-		c := usage.Session(row.ID, events)
+		c := spent.of(row.ID)
 		if c.CostMicros != nil {
 			total += *c.CostMicros
 			priced = true
@@ -383,30 +398,20 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 	d.OpenItems, _ = s.store.OwnerItems(wk.ID)
 	d.NeedsYou = len(d.OpenItems)
 	d.ChatUnread = s.workSvc().ChatUnread(wk.ID)
-	d.OpenConsults, _ = s.store.OpenConsults(wk.ID)
-	d.Sessions = s.workSessions(wk.ID)
-	d.Cost = s.workCost(d.Sessions)
-	if limit := work.EffectiveCap(wk, work.MicrosOfUSD(configOf(s.store).WorkCostCapUSD)); limit > 0 {
-		d.Cost.CapMicros, d.Cost.Cap = limit, work.USDText(limit)
-		if d.Cost.CostMicros != nil {
-			d.Cost.Percent = int(*d.Cost.CostMicros * 100 / limit)
-		}
+	events, err := s.store.ListUsage("", time.Time{})
+	if err != nil {
+		slog.Warn("a commission's cost is unavailable: its usage cannot be read", "work", wk.ID, "err", err)
 	}
-	if o := s.orch.Load(); o != nil {
-		d.Health = o.Health(wk.ID)
-	}
-	d.Health.Rounds = work.ParseLoopState(wk.LoopState).Rounds
+	ov := s.workOverview(wk, groupUsage(events))
+	d.OpenConsults, d.Sessions, d.Cost, d.Health, d.PieceCounts = ov.OpenConsults, ov.Sessions, ov.Cost, ov.Health, ov.PieceCounts
+	d.Deliverables, d.Overlaps = ov.Deliverables, ov.Overlaps
 	if rec, err := s.store.GetSession(wk.ManagerSession); err == nil {
 		d.PlannerModel, d.PlannerEffort = rec.Model, rec.Effort
 	}
-	if g, err := s.workSvc().Graph(wk.ID); err == nil && g != nil {
-		s.decorateGraph(wk.ID, g)
-		d.Graph, d.PlanGrade = g, g.PlanGrade
+	if ov.Graph != nil {
+		d.Graph, d.PlanGrade = ov.Graph, ov.Graph.PlanGrade
 	}
 	d.PlanningEstimate = s.workSvc().PlanningEstimateOf(wk.ID)
-	if rows, err := s.workSvc().PieceRows(wk); err == nil {
-		d.PieceCounts = work.CountPieces(rows)
-	}
 	if wk.IntegrationBranch != "" {
 		in := &work.Integration{Branch: wk.IntegrationBranch, Worktree: wk.IntegrationWorktree}
 		if repo, err := s.workRepoPath(wk); err == nil {
@@ -414,17 +419,88 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 		}
 		d.Integration = in
 	}
-	d.Deliverables = s.workDeliverables(wk, d.Sessions)
 	d.Rubrics = WorkRubrics{Hash: work.RubricHashOf(wk), CurrentHash: s.workRubrics(configOf(s.store), wk.Repo).Hash()}
 	d.Rubrics.Differs = d.Rubrics.Hash != d.Rubrics.CurrentHash
 	d.Rubrics.Shipped = d.Rubrics.Hash == factory.DefaultRubrics().Hash()
-	d.Overlaps = s.overlaps.get(wk.ID)
 	return d
+}
+
+// workOverview is what a commission's page shows of how it is going, read once for both
+// GET /v1/work/{id} and the commission's cloud record.
+type workOverview struct {
+	// OpenConsults are the builders' questions the master has not answered.
+	OpenConsults []store.WorkEntry
+	// Sessions are every session of the commission, open or closed.
+	Sessions []sessions.Row
+	// Cost is what the sessions cost, with the cap in force.
+	Cost   WorkCost
+	Health work.Health
+	// Graph is the newest plan graph with what each piece cost; nil before the first.
+	Graph *work.GraphView
+	// PieceCounts, PiecesDone and PiecesTotal count the pieces being built.
+	PieceCounts             work.PieceCounts
+	PiecesDone, PiecesTotal int
+	Deliverables            []work.Deliverable
+	Overlaps                []work.Overlap
+}
+
+// workOverview reads a commission's overview, its costs summed from the usage events (none when
+// they could not be read, which leaves the cost unavailable).
+func (s *Server) workOverview(wk store.Work, spent usageBySession) workOverview {
+	ov := workOverview{Sessions: s.workSessions(wk.ID), Health: s.workHealth(wk), Overlaps: s.overlaps.get(wk.ID)}
+	var err error
+	if ov.OpenConsults, err = s.store.OpenConsults(wk.ID); err != nil {
+		slog.Warn("a commission's open consults are left out: they cannot be read", "work", wk.ID, "err", err)
+	}
+	ov.Cost = s.cappedCost(wk, workCostFrom(spent, ov.Sessions))
+	if g, err := s.workSvc().Graph(wk.ID); err == nil && g != nil {
+		fillPieceCosts(g, s.pieceCostsFrom(wk.ID, spent))
+		ov.Graph = g
+	}
+	if rows, err := s.workSvc().PieceRows(wk); err == nil {
+		ov.PieceCounts, ov.PiecesDone, ov.PiecesTotal = piecesProgress(rows)
+	}
+	ov.Deliverables = s.workDeliverables(wk, ov.Sessions)
+	return ov
+}
+
+// piecesProgress counts the pieces being built by status, and how many of them are done (merged
+// or skipped).
+func piecesProgress(rows []store.WorkPiece) (counts work.PieceCounts, done, total int) {
+	counts = work.CountPieces(rows)
+	return counts, counts.Merged + counts.Skipped, len(rows)
+}
+
+// cappedCost is the cost with the cap in force: the item's own, else the work_cost_cap_usd setting.
+func (s *Server) cappedCost(wk store.Work, c WorkCost) WorkCost {
+	limit := work.EffectiveCap(wk, work.MicrosOfUSD(configOf(s.store).WorkCostCapUSD))
+	if limit <= 0 {
+		return c
+	}
+	c.CapMicros, c.Cap = limit, work.USDText(limit)
+	if c.CostMicros != nil {
+		c.Percent = int(*c.CostMicros * 100 / limit)
+	}
+	return c
+}
+
+// workHealth is what the orchestrator counts of how the item is going, with the loop guard's rounds.
+func (s *Server) workHealth(wk store.Work) work.Health {
+	var h work.Health
+	if o := s.orch.Load(); o != nil {
+		h = o.Health(wk.ID)
+	}
+	h.Rounds = work.ParseLoopState(wk.LoopState).Rounds
+	return h
 }
 
 // decorateGraph fills in what each piece's builders have cost.
 func (s *Server) decorateGraph(workID string, g *work.GraphView) {
-	costs := s.pieceCosts(workID)
+	fillPieceCosts(g, s.pieceCosts(workID))
+}
+
+// fillPieceCosts sets the cost of each piece of the graph from costs, by piece id.
+func fillPieceCosts(g *work.GraphView, costs map[string]int64) {
 	for i := range g.Pieces {
 		c := costs[g.Pieces[i].ID]
 		g.Pieces[i].CostMicros, g.Pieces[i].CostUSD = c, float64(c)/1e6
@@ -625,6 +701,7 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 	if s.sizer != nil {
 		s.triages.run(func(ctx context.Context) { s.estimatePlanning(ctx, workID, title, objective) })
 	}
+	s.suggestLinksSoon(LinkItem{Kind: naming.LinkCommission, ID: workID, Title: title, Repo: wk.Repo}, s.workRepoKey(wk), title+"\n\n"+objective)
 	return out, err
 }
 

@@ -273,7 +273,17 @@ func (s *Store) ListSessions(closed bool) ([]Session, error) {
 	if closed {
 		flag = 1
 	}
-	rows, err := s.DB.Query(`SELECT `+sessionCols+` FROM sessions WHERE closed = ? ORDER BY started_at DESC`, flag)
+	return s.querySessions(`SELECT `+sessionCols+` FROM sessions WHERE closed = ? ORDER BY started_at DESC`, flag)
+}
+
+// SessionsOfWork returns a work item's sessions, the open ones first, each newest first.
+func (s *Store) SessionsOfWork(workID string) ([]Session, error) {
+	return s.querySessions(`SELECT `+sessionCols+` FROM sessions WHERE work_id = ? ORDER BY closed, started_at DESC`, workID)
+}
+
+// querySessions runs a query of sessions; no match is an empty list.
+func (s *Store) querySessions(q string, args ...any) ([]Session, error) {
+	rows, err := s.DB.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}

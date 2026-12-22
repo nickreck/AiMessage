@@ -59,6 +59,10 @@ Work (a read-only manager plans, you steer with an autonomy slider)
   guild work rubric show [grading|review|question]   the rubrics new requests are created with (JSON)
   guild work rubric set FILE    replace rubrics from a JSON file (grading_rubric, review_rubric, question_rubric; - reads stdin)
   guild work rubric reset [grading|review|question|all]   back to the shipped rubric
+  guild link ls ITEM [--json]   the work ITEM (a commission or an errand id) builds on, is built on by, or relates to
+  guild link add ITEM builds-on|related-to OTHER   link two items (builds-on has a direction, related-to does not)
+  guild link keep LINK          keep a suggested link
+  guild link rm LINK            remove a link, or decline a suggestion
 
 Setup
   guild repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
@@ -170,6 +174,8 @@ A first word that is not a command runs the prompt once in this terminal, in the
 ## Insight
 
 `usage` and its alias `budget` print the month. `analytics` and `timesheet` are in [Analytics](analytics.md). Every analytics command (`analytics`, `explore`, `report`, `delivery`) takes the window `--day`, `--week`, `--month` (the default), `--quarter` or `--year`, and `-p N` goes N windows back; `--csv` prints the raw Hours CSV. `memory` is in [Memory](memory.md); `memory unwire` removes only Guild's hooks. `prompts` keeps saved prompts (`add NAME TEXT`), and `todos` (alias `todo`) keeps to-dos for the current repo (`--repo NAME` picks another, `--all` lists every repo's, and linking a session to a to-do with no repo adopts the session's): open ones sort by priority (`pri ID 0-3`), finished ones sink to the bottom. `todos issue ID` creates a GitHub issue for the to-do and links it; finishing the to-do closes the issue. `todos run ID` starts a session on the to-do's prompt (or its title and notes) and links it; `ls` then shows that session's status, last commit and pull request, and the to-do finishes itself when the pull request merges. `link` attaches an existing session. Tags categorize to-dos like PR labels: `add --tag NAME TEXT`, `tag ID NAME` (or `-NAME` to remove), `tags` lists the ones in use, and `--tag NAME ls` filters. `ls` lists pinned sessions first (`pin`/`unpin`), then sessions needing you (approval, waiting, working), each newest prompt first.
+
+`link` charts how work relates (see [Linked work](links.md)). `ITEM` and `OTHER` are a commission's or an errand's id, and `LINK` is a link's id (`link ls` prints it last on each line). `link ls ITEM` lists the links of `ITEM`, one line each: whether it is suggested or confirmed, how `ITEM` stands to the other item (builds on, built on by, related to), that item's kind, title and id, then the link's id. `link add ITEM builds-on OTHER` says `ITEM` extends or continues `OTHER`; `related-to` has no direction. `link keep` keeps a suggested link, and `link rm` removes a link or declines a suggestion. A pair of items has at most one link, and a loop of builds-on links is refused.
 
 `skill` keeps the [skill library](skills.md): `list`, `add ID NAME`, `import PATH` (a skill folder, a folder of skills, a plugin folder or a .zip), `rm ID`, `secret set ID NAME` (the value is read from standard input, never from an argument) and `secret rm ID NAME`.
 

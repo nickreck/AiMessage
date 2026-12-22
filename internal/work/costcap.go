@@ -26,6 +26,17 @@ type CostReading struct {
 // CostCapKind is the data.cost_cap marker of the budget approval request the cap raises.
 const costCapMarker = "cost_cap"
 
+// IsBudgetRequest reports whether e is an approval request about the budget (the worker starting
+// over the budget warning, or the cost cap reached) rather than about a plan.
+func IsBudgetRequest(e store.WorkEntry) bool {
+	return e.Kind == KindApprovalRequest && e.Data["kind"] == "budget"
+}
+
+// IsCostCapRequest reports whether e is the budget approval request the cost cap raised.
+func IsCostCapRequest(e store.WorkEntry) bool {
+	return IsBudgetRequest(e) && e.Data[costCapMarker] == true
+}
+
 // MicrosOfUSD converts dollars to micro-dollars, rounding to the nearest micro.
 func MicrosOfUSD(usd float64) int64 { return int64(math.Round(usd * 1e6)) }
 
@@ -144,7 +155,7 @@ func (s *Service) SetCap(workID string, usd float64) (store.Work, error) {
 func (s *Service) openCapRequest(workID string) *store.WorkEntry {
 	items, _ := s.Store.OwnerItems(workID)
 	for i := range items {
-		if items[i].Kind == KindApprovalRequest && items[i].Data[costCapMarker] == true {
+		if IsCostCapRequest(items[i]) {
 			return &items[i]
 		}
 	}

@@ -67,7 +67,8 @@ func sampleWork() WorkWith {
 func TestWorkBodyKeys(t *testing.T) {
 	b := NewWorkBody("acme/app", sampleWork())
 	wantKeys(t, "work", keysOf(t, b), "id", "title", "objective", "repo_slug", "kind", "phase", "status", "spend_usd", "autonomy",
-		"plan", "questions", "entries", "updated_at")
+		"plan", "questions", "entries", "updated_at", "paused", "pieces", "pieces_done", "pieces_total", "cap_usd", "pull_request",
+		"overlaps", "consults", "health", "plan_waiting", "budget_waiting", "final_report", "agents")
 	wantKeys(t, "plan", keysOf(t, b.Plan), "version", "body")
 	wantKeys(t, "question", keysOf(t, b.Questions[0]), "entry", "text", "context", "options", "class")
 	wantKeys(t, "entry", keysOf(t, b.Entries[0]), "id", "at", "kind", "from_role", "to_role", "title", "class", "body")
@@ -194,10 +195,16 @@ func TestWorkBodyTextsAreCleanedBeforeTheyAreCut(t *testing.T) {
 	wantKeyRedactedAtTheCut(t, "plan", b.Plan.Body)
 }
 
+// sessionBody is the body of a session whose chat waits on the permissions, and says nothing else.
+func sessionBody(s store.Session, waiting []chat.Permission) SessionBody {
+	return NewSessionBody(SessionWith{Session: s, Chat: chat.Snapshot{Permissions: waiting}})
+}
+
 func TestSessionAndTodoBodyKeys(t *testing.T) {
-	s := NewSessionBody(store.Session{ID: "s1", Name: "Fix it", Status: "working", Tool: "claude", Model: "opus", WorkID: "w1",
+	s := sessionBody(store.Session{ID: "s1", Name: "Fix it", Status: "working", Tool: "claude", Model: "opus", WorkID: "w1",
 		RepoPath: "/Users/a/src/app", Worktree: "/Users/a/.guild/worktrees/x", Prompt: "secret plans", StateAt: at}, nil)
-	wantKeys(t, "session", keysOf(t, s), "id", "name", "status", "agent", "model", "work_id", "updated_at", "pending_permissions")
+	wantKeys(t, "session", keysOf(t, s), "id", "name", "status", "agent", "model", "work_id", "updated_at", "pending_permissions",
+		"cost_usd", "context_left_pct", "branch", "pr_url", "pr_state", "closed", "permission_mode")
 	if s.Agent != "claude" || s.UpdatedAt != at {
 		t.Errorf("session %+v", s)
 	}
@@ -214,7 +221,7 @@ func TestSessionAndTodoBodyKeys(t *testing.T) {
 }
 
 func TestSessionBodyPendingPermissions(t *testing.T) {
-	s := NewSessionBody(store.Session{ID: "s1"}, []chat.Permission{
+	s := sessionBody(store.Session{ID: "s1"}, []chat.Permission{
 		{ID: "p1", Tool: "Bash", Summary: "ls", Input: `{"command":"ls","token":"hunter2"}`},
 		{ID: "q1", Tool: "AskUserQuestion", Input: `{"questions":[]}`, Questions: []chat.Question{{Question: "Which color?",
 			Options: []chat.Option{{Label: "Red"}}}}},
@@ -241,7 +248,7 @@ func TestSessionBodyPendingPermissions(t *testing.T) {
 
 func TestSessionBodyWaitingOnNothingIsAnEmptyList(t *testing.T) {
 	for _, waiting := range [][]chat.Permission{nil, {}, {{ID: "q1", Tool: "AskUserQuestion", Questions: []chat.Question{{Question: "Why?"}}}}} {
-		raw, _ := json.Marshal(NewSessionBody(store.Session{ID: "s1"}, waiting))
+		raw, _ := json.Marshal(sessionBody(store.Session{ID: "s1"}, waiting))
 		if !strings.Contains(string(raw), `"pending_permissions":[]`) {
 			t.Errorf("waiting on %+v: %s", waiting, raw)
 		}
@@ -254,7 +261,7 @@ func TestSessionBodyPermissionSummaryIsCleaned(t *testing.T) {
 	resetCleanMemo()
 	t.Cleanup(resetCleanMemo)
 	summary := "cp /Volumes/build/out/deploy.sh /Users/a/src/app/bin with AKIAIOSFODNN7EXAMPLE"
-	out, _, err := testScrubber().clean(NewSessionBody(store.Session{ID: "s1", Name: "in /opt/tools/x"},
+	out, _, err := testScrubber().clean(sessionBody(store.Session{ID: "s1", Name: "in /opt/tools/x"},
 		[]chat.Permission{{ID: "p1", Tool: "Bash", Summary: summary}}))
 	if err != nil {
 		t.Fatal(err)
@@ -273,7 +280,7 @@ func TestSessionBodyPermissionSummaryIsCleaned(t *testing.T) {
 }
 
 func TestSessionBodyPermissionSummaryIsOneShortLine(t *testing.T) {
-	b := cleaned[SessionBody](t, NewSessionBody(store.Session{}, []chat.Permission{{ID: "p1", Tool: "Bash",
+	b := cleaned[SessionBody](t, sessionBody(store.Session{}, []chat.Permission{{ID: "p1", Tool: "Bash",
 		Summary: "echo a\n\techo " + strings.Repeat("b", 2*maxChatSummary)}}))
 	if got := b.PendingPermissions[0].Summary; strings.ContainsAny(got, "\n\t") || len([]rune(got)) != maxChatSummary+1 {
 		t.Errorf("summary %q", got)
@@ -288,7 +295,7 @@ func TestSessionBodyPermissionSummaryIsCleanedBeforeItIsCut(t *testing.T) {
 		{pathAtTheCut("", "/Volumes/build/out/deploy.sh", maxChatSummary), " deploy.sh"},
 		{pathAtTheCut("", "/Users/a/src/app/b.c", maxChatSummary), " [repo]/b.c"},
 	} {
-		b := cleaned[SessionBody](t, NewSessionBody(store.Session{}, []chat.Permission{{ID: "p1", Tool: "Bash", Summary: c.summary}}))
+		b := cleaned[SessionBody](t, sessionBody(store.Session{}, []chat.Permission{{ID: "p1", Tool: "Bash", Summary: c.summary}}))
 		got := b.PendingPermissions[0].Summary
 		if !strings.Contains(got, c.want) || strings.Contains(got, "AKIA") || strings.Contains(got, "/Volumes") ||
 			strings.Contains(got, "/Users") {

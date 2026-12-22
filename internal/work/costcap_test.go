@@ -254,3 +254,25 @@ func TestCostCapBeforeHandoffNamesVersionZero(t *testing.T) {
 		t.Fatalf("approving a request before any plan exists: %v", err)
 	}
 }
+
+func TestBudgetAndCostCapRequests(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		e             store.WorkEntry
+		budget, capOf bool
+	}{
+		{"a plan", store.WorkEntry{Kind: KindApprovalRequest, Data: map[string]any{"kind": "handoff", "version": 1.0}}, false, false},
+		{"a start over the warning", store.WorkEntry{Kind: KindApprovalRequest, Data: map[string]any{"kind": "budget"}}, true, false},
+		{"the cost cap", store.WorkEntry{Kind: KindApprovalRequest, Data: map[string]any{"kind": "budget", costCapMarker: true}}, true, true},
+		{"a cap marker on a plan", store.WorkEntry{Kind: KindApprovalRequest, Data: map[string]any{"kind": "handoff", costCapMarker: true}}, false, false},
+		{"the cap's answer", store.WorkEntry{Kind: KindApproval, Data: map[string]any{"kind": "budget", costCapMarker: true}}, false, false},
+		{"no data", store.WorkEntry{Kind: KindApprovalRequest}, false, false},
+	} {
+		if got := IsBudgetRequest(c.e); got != c.budget {
+			t.Errorf("%s: IsBudgetRequest %v", c.name, got)
+		}
+		if got := IsCostCapRequest(c.e); got != c.capOf {
+			t.Errorf("%s: IsCostCapRequest %v", c.name, got)
+		}
+	}
+}

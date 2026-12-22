@@ -377,35 +377,6 @@ func TestCloudSignInNeedsACloudURL(t *testing.T) {
 	}
 }
 
-func TestCloudRouteOfEachAction(t *testing.T) {
-	r := cloudsync.Repo{Name: "app", Slug: "acme/app"}
-	for _, c := range []struct {
-		action, kind, args, path, body string
-	}{
-		{wire.ActionWorkAnswer, wire.KindWork, `{"entry":3,"you_decide":true}`, "/v1/work/T/answer", `{"entry":3,"you_decide":true}`},
-		{wire.ActionWorkApprove, wire.KindWork, `{"version":2}`, "/v1/work/T/approve", `{"version":2}`},
-		{wire.ActionWorkReject, wire.KindWork, `{"version":2,"reason":"no"}`, "/v1/work/T/reject", `{"version":2,"reason":"no"}`},
-		{wire.ActionWorkMessage, wire.KindWork, `{"text":"hi"}`, "/v1/work/T/message", `{"text":"hi"}`},
-		{wire.ActionChatSend, wire.KindSession, `{"text":"hi"}`, "/v1/sessions/T/chat/send", `{"text":"hi"}`},
-		{wire.ActionChatPermission, wire.KindSession, `{"id":"p1","allow":true}`, "/v1/sessions/T/chat/permission", `{"id":"p1","allow":true}`},
-		{wire.ActionTodoUpdate, wire.KindTodo, `{"notes":"n"}`, "/v1/todos/T", `{"notes":"n"}`},
-		{wire.ActionWorkCreate, wire.KindMachine, `{"kind":"commission","objective":"o","title":"t"}`, "/v1/work", `"client_key":"cloud:C"`},
-		{wire.ActionWorkCreate, wire.KindMachine, `{"kind":"errand","objective":"o"}`, "/v1/sessions", `"prompt":"o"`},
-	} {
-		method, path, body, err := cloudRoute(r, wire.Command{ID: "C", Kind: c.kind, TargetID: "T", Action: c.action, Args: json.RawMessage(c.args)})
-		raw, _ := json.Marshal(body)
-		if err != nil || method != http.MethodPost || path != c.path || !strings.Contains(string(raw), c.body) {
-			t.Errorf("%s: %s %s %s %v", c.action, method, path, raw, err)
-		}
-		if c.action == wire.ActionWorkCreate && !strings.Contains(string(raw), `"repo":"app"`) {
-			t.Errorf("%s does not go to the local repo: %s", c.action, raw)
-		}
-	}
-	if _, _, _, err := cloudRoute(r, wire.Command{Action: "work.delete"}); err == nil {
-		t.Error("an unknown action has a route")
-	}
-}
-
 // downCloud is a cloud that fails every request, counting them.
 func downCloud(t *testing.T) (*httptest.Server, *atomic.Int64) {
 	t.Helper()
