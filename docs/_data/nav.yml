@@ -10,13 +10,6 @@
       page: getting-started.md
     - title: Tour of the app
       page: tour.md
-    - title: Troubleshooting
-      page: troubleshooting.md
-    - title: Upgrading
-      page: upgrading.md
-
-- title: Tutorials
-  pages:
     - title: Your first commission
       page: tutorials/first-job.md
     - title: Your first errand
@@ -24,7 +17,7 @@
     - title: Choosing how involved to be
       page: tutorials/choosing-autonomy.md
 
-- title: How-to guides
+- title: Guides
   pages:
     - title: Add a skill
       page: how-to/add-a-skill.md
@@ -38,6 +31,10 @@
       page: shipping.md
     - title: Keep a to-do list
       page: todos.md
+    - title: Troubleshooting
+      page: troubleshooting.md
+    - title: Upgrading
+      page: upgrading.md
 
 - title: Concepts
   pages:
