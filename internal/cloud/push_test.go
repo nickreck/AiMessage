@@ -381,6 +381,10 @@ func TestFirstPushForgetsAfterAWeek(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.close() })
 	ctx, at := context.Background(), time.Unix(1_700_000_000, 0)
+	if _, _, _, err := st.putRecord(ctx, repo, wire.Record{Kind: wire.KindWork, ID: "w1", MachineID: "m1", Login: "Alice",
+		Version: 1, Body: []byte(`{}`)}, at); err != nil {
+		t.Fatal(err) // a lifelong push lasts as long as its record
+	}
 	keys := map[string]pushKey{}
 	for _, event := range []string{eventPlan, eventQuestion, eventPermission, eventDelivered} {
 		keys[event] = pushKey{repo, wire.KindWork, "w1", event, "1"}
@@ -420,6 +424,44 @@ func TestFirstPushForgetsAfterAWeek(t *testing.T) {
 	}
 	if got, err := st.firstPush(ctx, pushKey{repo, wire.KindWork, "w1", eventDelivered, "x"}, at); err != nil || !got {
 		t.Errorf("another ref: %v, %v", got, err)
+	}
+}
+
+// A delivery stays remembered while its record lives, and is forgotten once the record is
+// deleted.
+func TestALifelongPushGoesWithItsRecord(t *testing.T) {
+	e := newEnv(t)
+	e.bind(alice, "m1", repo)
+	ctx := context.Background()
+	e.mustPut(alice, "m1", wire.KindWork, "w1", 1, `{"phase":"done"}`)
+	delivered := pushKey{repo, wire.KindWork, "w1", eventDelivered, ""}
+	orphan := pushKey{repo, wire.KindWork, "never-written", eventDelivered, ""}
+	for _, k := range []pushKey{delivered, orphan} {
+		if first, err := e.srv.store.firstPush(ctx, k, e.clock.Now()); err != nil || !first {
+			t.Fatalf("%v: %v, %v", k, first, err)
+		}
+	}
+	firstAgain := func(k pushKey) bool {
+		t.Helper()
+		if err := e.srv.store.pruneStale(ctx, e.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		first, err := e.srv.store.firstPush(ctx, k, e.clock.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return first
+	}
+	if firstAgain(delivered) {
+		t.Error("the delivery was forgotten while its record lives")
+	}
+	if !firstAgain(orphan) {
+		t.Error("a delivery whose record does not exist was kept")
+	}
+	e.do(http.MethodPut, recordPath(repo, wire.KindWork, "w1"), alice, wire.RecordPut{MachineID: "m1", Version: 2, Deleted: true}).
+		ok(t, http.StatusOK, nil)
+	if !firstAgain(delivered) {
+		t.Error("the delivery was kept after its record was deleted")
 	}
 }
 

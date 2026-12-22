@@ -96,18 +96,25 @@ type pushKey struct {
 	repo, kind, recordID, event, ref string
 }
 
-// pruneStale forgets what is too old to keep as of now: the events pushed more than pushMemory
-// before, except the lifelong ones, and the phones not registered again within pushDeviceLife. A
-// phone registers again whenever its app starts, which needs read access, so a teammate who lost
-// access stops being told once their registration ages out.
+// pruneStale forgets what is no longer worth keeping as of now: the events pushed more than
+// pushMemory before, except the lifelong ones, which go once their record is gone or deleted, and
+// the phones not registered again within pushDeviceLife. A phone registers again whenever its app
+// comes to the foreground, which needs read access, so a teammate who lost access stops being told
+// once their registration ages out.
 func (s *store) pruneStale(ctx context.Context, now time.Time) error {
-	args := []any{nanos(now.Add(-pushMemory))}
-	for _, e := range lifelongEvents {
-		args = append(args, e)
-	}
 	lifelong := strings.TrimSuffix(strings.Repeat("?, ", len(lifelongEvents)), ", ")
+	args := []any{nanos(now.Add(-pushMemory))}
+	for range 2 {
+		for _, e := range lifelongEvents {
+			args = append(args, e)
+		}
+	}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM push_sent WHERE sent_at < ? AND event NOT IN (`+lifelong+`)`, args...); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM push_sent
+			WHERE (sent_at < ? AND event NOT IN (`+lifelong+`))
+				OR (event IN (`+lifelong+`) AND NOT EXISTS (SELECT 1 FROM records r
+					WHERE r.repo = push_sent.repo AND r.kind = push_sent.kind AND r.id = push_sent.record_id AND NOT r.deleted))`,
+			args...); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM push_devices WHERE updated_at < ?`, nanos(now.Add(-pushDeviceLife)))
