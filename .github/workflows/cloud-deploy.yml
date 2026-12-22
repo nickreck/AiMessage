@@ -7,7 +7,9 @@
 #
 # Needs the repository secrets AWS_ACCESS_KEY and AWS_ACCESS_KEY_SECRET, or the repository
 # variable AWS_ROLE_ARN for a role GitHub's OIDC token can assume instead, and the variable
-# GUILD_CLOUD_ALERT_EMAIL for the budget alarm.
+# GUILD_CLOUD_ALERT_EMAIL for the budget alarm. The secrets GUILD_CLOUD_APNS_KEY (the .p8 file's
+# contents), GUILD_CLOUD_APNS_KEY_ID and GUILD_CLOUD_APNS_TEAM_ID turn push notifications on; only
+# the deploy jobs get them, and without them push is off.
 name: Cloud deploy
 
 on:
@@ -193,6 +195,9 @@ jobs:
       - name: Deploy
         env:
           GUILD_CLOUD_ALERT_EMAIL: ${{ vars.GUILD_CLOUD_ALERT_EMAIL }}
+          GUILD_CLOUD_APNS_KEY: ${{ secrets.GUILD_CLOUD_APNS_KEY }}
+          GUILD_CLOUD_APNS_KEY_ID: ${{ secrets.GUILD_CLOUD_APNS_KEY_ID }}
+          GUILD_CLOUD_APNS_TEAM_ID: ${{ secrets.GUILD_CLOUD_APNS_TEAM_ID }}
           SHA: ${{ needs.build.outputs.sha }}
         run: deploy/cloud/aws/deploy.sh "$SHA" dist/guild-cloud
 
@@ -223,5 +228,8 @@ jobs:
       - name: Deploy
         env:
           GUILD_CLOUD_ALERT_EMAIL: ${{ vars.GUILD_CLOUD_ALERT_EMAIL }}
+          GUILD_CLOUD_APNS_KEY: ${{ secrets.GUILD_CLOUD_APNS_KEY }}
+          GUILD_CLOUD_APNS_KEY_ID: ${{ secrets.GUILD_CLOUD_APNS_KEY_ID }}
+          GUILD_CLOUD_APNS_TEAM_ID: ${{ secrets.GUILD_CLOUD_APNS_TEAM_ID }}
           SHA: ${{ needs.build.outputs.sha }}
         run: deploy/cloud/aws/deploy.sh "$SHA" dist/guild-cloud
