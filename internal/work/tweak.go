@@ -87,37 +87,38 @@ func (s *Service) tweakRefusal(w store.Work, version int) error {
 	if !ok {
 		return errors.New("slice the tweak with submit_plan_graph first: keep the merged pieces under their ids and add new pieces for the change")
 	}
-	newPieces, err := s.unbuiltPieces(w, g)
+	unbuilt, err := s.hasUnbuiltPiece(w, g)
 	if err != nil {
 		return err
 	}
-	if len(newPieces) == 0 {
+	if !unbuilt {
 		return errors.New("there is nothing new to build: revise the plan with update_plan (add a tweak round section), slice the change into new pieces with submit_plan_graph, then submit_plan")
 	}
 	return nil
 }
 
-// unbuiltPieces are the pieces of graph g that the executing graph has not merged or skipped.
-func (s *Service) unbuiltPieces(w store.Work, g store.WorkGraph) ([]string, error) {
+// hasUnbuiltPiece reports whether graph g has a piece the executing graph has not merged or skipped.
+func (s *Service) hasUnbuiltPiece(w store.Work, g store.WorkGraph) (bool, error) {
 	var graph factory.Graph
 	if err := json.Unmarshal([]byte(g.GraphJSON), &graph); err != nil {
-		return nil, fmt.Errorf("stored graph of %s is damaged: %w", w.ID, err)
+		return false, fmt.Errorf("stored graph of %s is damaged: %w", w.ID, err)
+	}
+	gx, err := s.ExecGraph(w)
+	if err != nil {
+		return false, err
 	}
 	done := map[string]bool{}
-	if gx, err := s.ExecGraph(w); err != nil {
-		return nil, err
-	} else if gx != nil {
+	if gx != nil {
 		for _, r := range gx.Rows {
 			done[r.ID] = factory.Done(r.Status)
 		}
 	}
-	var out []string
 	for _, p := range graph.Pieces {
 		if !done[p.ID] {
-			out = append(out, p.ID)
+			return true, nil
 		}
 	}
-	return out, nil
+	return false, nil
 }
 
 // startTweak is handoff for a work item whose pull request is open: the plan version is approved
@@ -142,34 +143,21 @@ func (s *Service) startTweak(w *store.Work, version int, note string) error {
 	return err
 }
 
-// TweakSynced records that the integration branch is up to date with origin for the open round, at
+// tweakSynced records that the integration branch is up to date with origin for the open round, at
 // sha: the round's builders may start.
-func (s *Service) TweakSynced(workID string, round int, sha string) error {
+func (s *Service) tweakSynced(workID string, round int, sha string) error {
 	_, _, err := s.Record(workID, store.WorkEntry{Kind: KindTweakSynced, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The pull request's branch is up to date",
 		Body: fmt.Sprintf("Tweak round %d builds on %s, the pull request's branch as GitHub has it.", round, shortSHA(sha)),
 		Data: map[string]any{"round": round, "sha": sha}, IdemKey: tweakKey(KindTweakSynced, workID, round)})
 	return err
 }
 
-// TweakFinished records that the open round was pushed to pull request n at sha.
-func (s *Service) TweakFinished(workID string, r tweakRound, n int, sha string) error {
+// tweakFinished records that the open round was pushed to pull request n at sha.
+func (s *Service) tweakFinished(workID string, r tweakRound, n int, sha string) error {
 	_, _, err := s.Record(workID, store.WorkEntry{Kind: KindTweakFinished, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("Tweak round %d pushed to pull request #%d", r.Number, n),
 		Body: fmt.Sprintf("The changes of tweak round %d are on pull request #%d (at %s). CI runs again.", r.Number, n, shortSHA(sha)),
 		Data: map[string]any{"round": r.Number, "version": r.Version, "number": n, "sha": sha}, IdemKey: tweakKey(KindTweakFinished, workID, r.Number)})
 	return err
-}
-
-// observeRoundPR is ObservePR for an open pull request while a tweak round builds on it: pushes, CI
-// and comments are recorded and reach the master, but the phase stays and no Mend run or merge is
-// asked for.
-func (s *Service) observeRoundPR(w store.Work, snap PRSnapshot) error {
-	if err := s.notePush(w, snap); err != nil {
-		return err
-	}
-	if err := s.noteCI(w, snap); err != nil {
-		return err
-	}
-	return s.noteComments(w, snap)
 }
 
 // syncRound brings the integration branch up to date with origin before the open round's first
@@ -191,13 +179,13 @@ func (o *Orchestrator) syncRound(w *store.Work, st *runState) bool {
 		st.syncFails++
 		st.syncNext = o.o.Now().Add(o.backoff(st.syncFails))
 		_, _, _ = svc.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The tweak round cannot start",
-			Body: fmt.Sprintf("Before tweak round %d, the branch %s could not be brought up to date with GitHub: %s. Nothing was reset or forced, and no builder started. Fix the branch (for example merge or rebase it by hand so it contains GitHub's commits); the daemon keeps trying.",
+			Body: fmt.Sprintf("Before tweak round %d, the branch %s could not be brought up to date with GitHub: %s. Nothing was reset or forced, and no builder started. Fix the branch (for example merge GitHub's commits into it by hand); the daemon keeps trying.",
 				r.Number, w.IntegrationBranch, err.Error()),
 			Data: map[string]any{"cause": "tweak_sync", "round": r.Number}, IdemKey: tweakKey("stalled:tweaksync", w.ID, r.Number)})
 		return false
 	}
 	st.syncFails = 0
-	if err := svc.TweakSynced(w.ID, r.Number, sha); err != nil {
+	if err := svc.tweakSynced(w.ID, r.Number, sha); err != nil {
 		slog.Warn("work: recording the tweak round's sync", "work", w.ID, "err", err)
 		return false
 	}
@@ -211,9 +199,11 @@ func (o *Orchestrator) prepareAndSync(w *store.Work) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("preparing the integration worktree: %w", err)
 	}
-	if nw, _, err := o.o.Store.SetIntegration(w.ID, "", wt); err == nil {
-		*w = nw
+	nw, _, err := o.o.Store.SetIntegration(w.ID, "", wt)
+	if err != nil {
+		return "", fmt.Errorf("recording the integration worktree: %w", err)
 	}
+	*w = nw
 	return o.o.Agents.SyncIntegration(*w)
 }
 
@@ -222,6 +212,9 @@ func (o *Orchestrator) prepareAndSync(w *store.Work) (string, error) {
 // and retried with a growing delay.
 func (o *Orchestrator) shipRound(w store.Work, st *runState) bool {
 	svc := o.o.Service
+	if svc == nil {
+		return true
+	}
 	r, open := svc.openRound(w.ID)
 	if !open {
 		return true
@@ -230,18 +223,17 @@ func (o *Orchestrator) shipRound(w store.Work, st *runState) bool {
 		return false
 	}
 	n := svc.prNumber(w.ID)
-	err := o.pushRound(w, n)
-	if err != nil {
+	if err := o.pushRound(w, n); err != nil {
 		slog.Warn("work: pushing a tweak round to the pull request", "work", w.ID, "err", err)
 		st.pushFails++
 		st.pushNext = o.o.Now().Add(o.backoff(st.pushFails))
 		_, _, _ = svc.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The tweak round could not be pushed",
-			Body: fmt.Sprintf("Pushing tweak round %d to pull request #%d failed: %s. The branch is safe: nothing was lost, rewritten or forced. The daemon keeps trying.", r.Number, n, store.Excerpt(err.Error(), 400)),
+			Body: fmt.Sprintf("Pushing tweak round %d to pull request #%d failed: %s. The branch is safe: nothing was lost, rewritten or forced. The daemon keeps trying; if GitHub's copy of the branch has commits this one lacks, bring them together by hand first.", r.Number, n, store.Excerpt(err.Error(), 400)),
 			Data: map[string]any{"cause": "tweak_push", "round": r.Number}, IdemKey: tweakKey("stalled:tweakpush", w.ID, r.Number)})
 		return false
 	}
 	st.pushFails = 0
-	if err := svc.TweakFinished(w.ID, r, n, svc.IntegrationTip(w.ID)); err != nil {
+	if err := svc.tweakFinished(w.ID, r, n, svc.IntegrationTip(w.ID)); err != nil {
 		slog.Warn("work: recording a pushed tweak round", "work", w.ID, "err", err)
 		return false
 	}
