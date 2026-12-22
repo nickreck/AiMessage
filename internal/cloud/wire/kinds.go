@@ -2,6 +2,7 @@ package wire
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,6 +51,22 @@ const (
 	ActionChatPermission = "chat.permission"
 	ActionTodoUpdate     = "todo.update"
 	ActionWorkCreate     = "work.create"
+	ActionWorkPause      = "work.pause"
+	ActionWorkResume     = "work.resume"
+	ActionWorkCancel     = "work.cancel"
+	ActionWorkClose      = "work.close"
+	ActionWorkCap        = "work.cap"
+	ActionWorkAutonomy   = "work.autonomy"
+	ActionChatInterrupt  = "chat.interrupt"
+	ActionSessionClose   = "session.close"
+	ActionTodoCreate     = "todo.create"
+	ActionTodoRun        = "todo.run"
+)
+
+// Autonomy levels a work.autonomy may set, the range of the Mac's involvement slider.
+const (
+	MinAutonomyLevel = 1
+	MaxAutonomyLevel = 9
 )
 
 // WorkAnswerArgs answers an open question of a work item: answers keyed by question, free
@@ -90,6 +107,27 @@ type WorkCreateArgs struct {
 	Kind      string `json:"kind"`
 	Objective string `json:"objective"`
 	Title     string `json:"title,omitempty"`
+}
+
+// WorkCapArgs sets a work item's budget in US dollars.
+type WorkCapArgs struct {
+	USD float64 `json:"usd"`
+}
+
+// WorkAutonomyArgs resets a work item's involvement to a preset level.
+type WorkAutonomyArgs struct {
+	Level int `json:"level"`
+}
+
+// TodoCreateArgs adds a todo to the target machine's list for the repo.
+type TodoCreateArgs struct {
+	Title string `json:"title"`
+	Notes string `json:"notes,omitempty"`
+}
+
+// TodoRunArgs starts work on a todo, as an errand or as a commission.
+type TodoRunArgs struct {
+	As string `json:"as"`
 }
 
 // actionSpec is the target kind of an action and the check of its arguments.
@@ -135,7 +173,35 @@ var actions = map[string]actionSpec{
 		}
 		return requireText("objective", a.Objective)
 	})},
+	ActionWorkPause:     {KindWork, noArgs},
+	ActionWorkResume:    {KindWork, noArgs},
+	ActionWorkCancel:    {KindWork, noArgs},
+	ActionWorkClose:     {KindWork, noArgs},
+	ActionChatInterrupt: {KindSession, noArgs},
+	ActionSessionClose:  {KindSession, noArgs},
+	ActionWorkCap: {KindWork, argsCheck(func(a WorkCapArgs) error {
+		if a.USD <= 0 {
+			return errors.New("usd must be above 0")
+		}
+		return nil
+	})},
+	ActionWorkAutonomy: {KindWork, argsCheck(func(a WorkAutonomyArgs) error {
+		if a.Level < MinAutonomyLevel || a.Level > MaxAutonomyLevel {
+			return fmt.Errorf("level must be %d to %d", MinAutonomyLevel, MaxAutonomyLevel)
+		}
+		return nil
+	})},
+	ActionTodoCreate: {KindMachine, argsCheck(func(a TodoCreateArgs) error { return requireText("title", a.Title) })},
+	ActionTodoRun: {KindTodo, argsCheck(func(a TodoRunArgs) error {
+		if a.As != "errand" && a.As != "commission" {
+			return fmt.Errorf("as must be errand or commission, not %q", a.As)
+		}
+		return nil
+	})},
 }
+
+// noArgs checks the arguments of an action that takes none: only an empty object passes.
+var noArgs = argsCheck(func(struct{}) error { return nil })
 
 // CheckCommand checks that action is a known action on kind and that args fit it. Absent args
 // count as an empty object.
@@ -246,11 +312,14 @@ func CheckMachineID(id string) error {
 	return nil
 }
 
-// CheckPresence checks a presence PUT: a machine id, at most MaxPresenceItems items, each a work
-// item or session with a good id, and no item twice.
+// CheckPresence checks a presence PUT: a machine id, no device or a known one, at most
+// MaxPresenceItems items, each a work item or session with a good id, and no item twice.
 func CheckPresence(p PresencePut) error {
 	if err := CheckMachineID(p.MachineID); err != nil {
 		return err
+	}
+	if p.Device != "" && p.Device != DeviceMac && p.Device != DevicePhone {
+		return fmt.Errorf("device must be %s or %s, not %q", DeviceMac, DevicePhone, p.Device)
 	}
 	if len(p.Items) > MaxPresenceItems {
 		return fmt.Errorf("%d items, at most %d", len(p.Items), MaxPresenceItems)
@@ -268,6 +337,27 @@ func CheckPresence(p PresencePut) error {
 			return fmt.Errorf("%s %q is listed twice", it.Kind, it.ID)
 		}
 		seen[key] = true
+	}
+	return nil
+}
+
+// Push token lengths, in hex characters.
+const (
+	minPushToken = 64
+	maxPushToken = 200
+)
+
+// CheckPushDevice checks a push registration: a device id like a machine id, an APNs token of
+// 64 to 200 hex characters (whole bytes) and a known environment.
+func CheckPushDevice(d PushDevice) error {
+	if err := CheckMachineID(d.DeviceID); err != nil {
+		return fmt.Errorf("bad device id: %w", err)
+	}
+	if _, err := hex.DecodeString(d.Token); err != nil || len(d.Token) < minPushToken || len(d.Token) > maxPushToken {
+		return fmt.Errorf("token must be %d to %d hex characters", minPushToken, maxPushToken)
+	}
+	if d.Environment != PushSandbox && d.Environment != PushProduction {
+		return fmt.Errorf("environment must be %s or %s, not %q", PushSandbox, PushProduction, d.Environment)
 	}
 	return nil
 }

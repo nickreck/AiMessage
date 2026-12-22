@@ -33,6 +33,9 @@ const (
 	CodeNotFound = "not_found"
 	// CodeAnswered: the command already has its result (409).
 	CodeAnswered = "answered"
+	// CodeTooManyDevices: the account already has MaxPhones phones live in the repo's presence
+	// (429).
+	CodeTooManyDevices = "too_many_devices"
 	// CodeInternal: the service failed (500).
 	CodeInternal = "internal"
 )
@@ -156,10 +159,21 @@ const EventPresence = "presence"
 // MaxPresenceItems is the most items one machine may say it is looking at in one repo.
 const MaxPresenceItems = 16
 
+// Presence devices. A Mac reports with the id of a machine bound to the account; a phone with its
+// own id, which binds to nothing. An empty device means a Mac.
+const (
+	DeviceMac   = "mac"
+	DevicePhone = "phone"
+)
+
+// MaxPhones is the most phones one account may have live in one repo's presence.
+const MaxPhones = 8
+
 // PresencePut is the body of PUT /v1/repos/{o}/{r}/presence: everything the machine shows of
 // the repo now. It replaces what the machine said before; an empty Items means nothing.
 type PresencePut struct {
 	MachineID string         `json:"machine_id"`
+	Device    string         `json:"device,omitempty"`
 	Items     []PresenceItem `json:"items"`
 }
 
@@ -177,13 +191,31 @@ type Presence struct {
 	Viewers []Viewer `json:"viewers"`
 }
 
-// Viewer is one account's machine looking at one item. Since is when that machine started
-// looking at it, kept across heartbeats while the item stays on its screen.
+// Viewer is one account's machine looking at one item. Device is DeviceMac or DevicePhone. Since
+// is when that machine started looking at it, kept across heartbeats while the item stays on its
+// screen.
 type Viewer struct {
 	Login     string    `json:"login"`
 	MachineID string    `json:"machine_id"`
+	Device    string    `json:"device,omitempty"`
 	Kind      string    `json:"kind"`
 	ID        string    `json:"id"`
 	Active    bool      `json:"active"`
 	Since     time.Time `json:"since"`
+}
+
+// Push environments: the APNs server a device token belongs to.
+const (
+	PushSandbox    = "sandbox"
+	PushProduction = "production"
+)
+
+// PushDevice is the body of PUT /v1/repos/{o}/{r}/push/{device}: a phone's APNs token for the
+// repo. Teammates asks for notifications about other accounts' items too. DELETE of the same path
+// unregisters the device. Read access is enough for both.
+type PushDevice struct {
+	DeviceID    string `json:"device_id"`
+	Token       string `json:"token"`
+	Environment string `json:"environment"`
+	Teammates   bool   `json:"teammates"`
 }
