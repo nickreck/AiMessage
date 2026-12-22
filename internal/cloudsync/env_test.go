@@ -29,6 +29,7 @@ type fakeLocal struct {
 	snaps  map[string][]Snapshot // slug → records
 	runs   []wire.Command
 	result func(wire.Command) (string, error)
+	shown  map[string][]wire.PresenceItem // slug → what is on screen
 }
 
 func (f *fakeLocal) Snapshots(r Repo) ([]Snapshot, error) {
@@ -46,6 +47,22 @@ func (f *fakeLocal) Run(r Repo, c wire.Command) (string, error) {
 		return "", nil
 	}
 	return result(c)
+}
+
+func (f *fakeLocal) Presence(r Repo) []wire.PresenceItem {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]wire.PresenceItem(nil), f.shown[r.Slug]...)
+}
+
+// show sets what is on screen of the repo.
+func (f *fakeLocal) show(slug string, items ...wire.PresenceItem) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.shown == nil {
+		f.shown = map[string][]wire.PresenceItem{}
+	}
+	f.shown[slug] = items
 }
 
 func (f *fakeLocal) set(slug string, snaps ...Snapshot) {

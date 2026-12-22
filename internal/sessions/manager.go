@@ -1127,12 +1127,7 @@ func WorkViewSession(workID string) string { return "work:" + workID }
 // recordWorkViewing adds a viewed second for every work item still on screen.
 func (m *Manager) recordWorkViewing(now time.Time, bucket int64) {
 	m.mu.Lock()
-	var ids []string
-	for id, t := range m.viewingWork {
-		if now.Sub(t) < 4*time.Second {
-			ids = append(ids, id)
-		}
-	}
+	ids := shownSince(m.viewingWork, now)
 	m.mu.Unlock()
 	for _, id := range ids {
 		repo := ""
@@ -1146,7 +1141,47 @@ func (m *Manager) recordWorkViewing(now time.Time, bucket int64) {
 // isViewed reports whether a client showed the session recently. Callers hold mu.
 func (m *Manager) isViewed(id string, now time.Time) bool {
 	t, ok := m.viewing[id]
-	return ok && now.Sub(t) < 4*time.Second
+	return ok && now.Sub(t) < ShownFor
+}
+
+// ShownFor is how long a client's report of what is on screen holds. Clients repeat it every
+// two seconds while visible, so a crashed one stops counting soon.
+const ShownFor = 4 * time.Second
+
+// OnScreen is what a client showed within the last few seconds: the sessions on screen and the
+// work items whose request page is, each sorted.
+func (m *Manager) OnScreen() (ids, workIDs []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	return shownSince(m.viewing, now), shownSince(m.viewingWork, now)
+}
+
+// shownSince is the sorted ids of shown that a client reported within ShownFor of now.
+func shownSince(shown map[string]time.Time, now time.Time) []string {
+	var ids []string
+	for id, t := range shown {
+		if now.Sub(t) < ShownFor {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// TypedWithin reports whether the user typed in the session (NoteInput) within d.
+func (m *Manager) TypedWithin(id string, d time.Duration) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.typed[id]
+	return ok && m.now().Sub(t) < d
+}
+
+// Now reads the manager's clock: SetClock's, else time.Now.
+func (m *Manager) Now() time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.now()
 }
 
 // Tick refreshes status fallbacks, git summaries, and activity.

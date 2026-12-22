@@ -63,6 +63,17 @@ Text people type is shared as written, apart from secret redaction and the folde
 
 Turning sync off for a project removes that project's items from the cloud, and the Mac forgets its copy of the mirror.
 
+## Who's looking
+
+When someone opens one of a synced project's commissions, errands or sessions, the people who can see that project see who is there: "alice is watching", or "alice is active now" while they type or send something in it (for a minute after the last time they did). It works like the faces at the top of a shared document. Your own other Macs show too, under your own name.
+
+- **What is shared:** your GitHub login, which synced item you have open (its kind and id), and whether you typed or sent something in it in the last minute. Nothing about what you type, and nothing about items in projects that do not sync.
+- **When:** while the Mac app's window shows the item. Your Mac tells the cloud within about 5 seconds of a change, and again every 15 seconds while something is open. Closing the item, hiding the window or quitting stops it within about 10 seconds; a Mac that vanishes drops out after 45 seconds.
+- **Always on** for the projects that sync. There is no switch: turning sync off for a project stops it there.
+- **Private sessions are never shared**, and neither are helper terminals: only items your Mac has synced are announced.
+- **In memory only on the service.** Presence is never written to its database and has no history; a restart of the service forgets it until the next report.
+- **The iPhone does not take part yet:** it neither shows who is looking nor says that you are.
+
 ## Security model
 
 - **Write access means control.** A teammate with write access to a synced repo **can chat with your sessions in that repo, and can Allow or Deny their permission prompts on your Mac.** Anyone you give write access to on GitHub can do this. To keep a session to yourself, mark it private before it runs.
@@ -123,4 +134,5 @@ This part is for whoever deploys the service.
 - An agent's "ask the user" question (AskUserQuestion) is answered only on the Mac that runs it. The phone and teammates see that it is waiting, but cannot answer it.
 - Only public repos can sync, because the sign-in asks for no scopes. Private repos need a sign-in that can see them, which is not built yet.
 - The iPhone has no to-dos and no Stop button.
+- Presence ("Who's looking") is kept in the service's memory, so it is right only while the service runs as a single instance, as the AWS deploy does. Running several instances behind a load balancer would split it.
 - "Forget shared secrets" when sync is turned off is not available yet. Shared secrets stay in the Keychain until you remove them.

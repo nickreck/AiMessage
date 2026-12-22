@@ -345,6 +345,9 @@ func (s *Server) cloudSendCommand(w http.ResponseWriter, r *http.Request) {
 		cloudErr(w, err)
 		return
 	}
+	if it, err := checkCloudViewItem(CloudViewItem{Repo: req.Repo, Kind: req.Kind, ID: req.ID}); err == nil {
+		s.cloudViews.noteSent(it, s.sess.Now())
+	}
 	writeJSON(w, http.StatusOK, cmd)
 }
 

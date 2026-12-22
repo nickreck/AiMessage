@@ -1385,6 +1385,20 @@
         ],
         "type": "object"
       },
+      "CloudPresence": {
+        "properties": {
+          "viewers": {
+            "items": {
+              "$ref": "#/components/schemas/Viewer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "viewers"
+        ],
+        "type": "object"
+      },
       "CloudRecords": {
         "properties": {
           "records": {
@@ -1410,6 +1424,25 @@
         },
         "required": [
           "on",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "CloudViewItem": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
           "repo"
         ],
         "type": "object"
@@ -8616,6 +8649,70 @@
         ],
         "type": "object"
       },
+      "Viewer": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "machine_id": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "active",
+          "id",
+          "kind",
+          "login",
+          "machine_id",
+          "repo",
+          "since"
+        ],
+        "type": "object"
+      },
+      "ViewingRequest": {
+        "properties": {
+          "cloud": {
+            "items": {
+              "$ref": "#/components/schemas/CloudViewItem"
+            },
+            "type": "array"
+          },
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "work_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cloud",
+          "ids",
+          "work_ids"
+        ],
+        "type": "object"
+      },
       "WIPDay": {
         "properties": {
           "building": {
@@ -10799,6 +10896,33 @@
           }
         },
         "summary": "A command sent in the synced repo owner/name, with its status (pending, done, rejected or failed) and message once the owning machine has run it."
+      }
+    },
+    "/v1/cloud/presence": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudPresence"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Who else is looking at the synced repos' commissions and sessions now, as each repo's open feed last said: every account's other machines, this Mac left out. repo is the slug, kind and id the item, active whether that person typed or sent in it within the last minute, since when they started looking. The bus announces a change as a cloud event with presence changed. 503 when cloud sync is not running."
       }
     },
     "/v1/cloud/records": {
@@ -14003,7 +14127,32 @@
     },
     "/v1/viewing": {
       "post": {
-        "summary": "POST /v1/viewing"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ViewingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Say what this client shows now; repeat it every two seconds while visible, since each report expires after 4 seconds. ids are the sessions on screen and work_ids the work items whose request page is (each second one is, a viewed second counts against it). cloud are other machines' synced items on screen, {repo (owner/repo), kind (work or session), id}. The cloud is told of the sessions and commission pages this Mac pushed (never a private session) and of the cloud items, in the repos that sync. 400 for a cloud item with a bad repo, kind or id."
       }
     },
     "/v1/work": {
