@@ -106,7 +106,14 @@ export function WorkPage() {
         {!s.loaded ? (
           <div className="empty-state"><span className="spinner" /></div>
         ) : n.groups.every((g) => !g.entries.length) ? (
-          n.total === 0 ? (
+          n.total === 0 && s.repos.length === 0 ? (
+            <div className="empty-state">
+              <Icon name="folder" size={40} />
+              <h3>Add your first project</h3>
+              <p className="muted">Guild works in your git repositories. Add one, then start a commission or an errand in it.</p>
+              <Button kind="primary" icon="plus" onClick={() => present({ kind: "settings", tab: "projects" })}>Add a project</Button>
+            </div>
+          ) : n.total === 0 ? (
             <div className="empty-state">
               <Icon name="clipboard" size={40} />
               <h3>Nothing here yet</h3>

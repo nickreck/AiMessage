@@ -11,7 +11,15 @@ interface Connection {
 
 declare global {
   interface Window {
-    go?: { main?: { App?: { Connection(): Promise<{ url: string; token: string }>; SetTitle(t: string): Promise<void> } } };
+    go?: {
+      main?: {
+        App?: {
+          Connection(): Promise<{ url: string; token: string }>;
+          SetTitle(t: string): Promise<void>;
+          ChooseFolder(title: string, start: string): Promise<string>;
+        };
+      };
+    };
   }
 }
 
@@ -154,6 +162,16 @@ export async function notify(title: string, body: string) {
 export async function openURL(url: string) {
   const c = await connection();
   await fetch(`${c.base}/app/open`, { method: "POST", headers: { "X-Guild-Token": c.token }, body: new URLSearchParams({ url }) }).catch(() => {});
+}
+
+/** Whether the window can show Windows' folder picker (the Wails app can; a browser cannot). */
+export const canChooseFolder = () => !!window.go?.main?.App?.ChooseFolder;
+
+/** Opens the folder picker. Resolves to the folder chosen, or "" when cancelled. */
+export async function chooseFolder(title: string, start = ""): Promise<string> {
+  const app = window.go?.main?.App;
+  if (!app?.ChooseFolder) return "";
+  return (await app.ChooseFolder(title, start)) ?? "";
 }
 
 export function setWindowTitle(title: string) {

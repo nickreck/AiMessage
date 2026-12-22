@@ -1,6 +1,6 @@
 // Settings (SettingsView.swift), the parts this first Windows version covers: General, Appearance and Projects.
 import { useState } from "react";
-import { del, patch, post } from "../api/client";
+import { canChooseFolder, chooseFolder, del, patch, post } from "../api/client";
 import { Button, ErrorLine, Field, Segmented } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { reloadRepos, reloadSettings, setSetting, showError, useStore } from "../store";
@@ -48,8 +48,26 @@ function General() {
       </Field>
       <label className="check"><input type="checkbox" checked={s?.notify !== false} onChange={(e) => setSetting("notify", String(e.target.checked))} /> Notify me when something needs me and Guild is in the background</label>
       <Field label="Folder for your projects" hint="Where projects added from a web address are copied.">
-        <input defaultValue={s?.repos_dir ?? ""} onBlur={(e) => e.target.value !== (s?.repos_dir ?? "") && setSetting("repos_dir", e.target.value)} placeholder="C:\Users\you\Projects" />
+        <ReposDir value={s?.repos_dir ?? ""} />
       </Field>
+    </div>
+  );
+}
+
+function ReposDir({ value }: { value: string }) {
+  const [draft, setDraft] = useState(value);
+  const save = (v: string) => v !== value && setSetting("repos_dir", v);
+  return (
+    <div className="input-with-button">
+      <input value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={() => save(draft)} placeholder="C:\Users\you\Projects" />
+      {canChooseFolder() && (
+        <Button icon="folder" onClick={async () => {
+          try {
+            const dir = await chooseFolder("Folder for your projects", draft);
+            if (dir) { setDraft(dir); save(dir); }
+          } catch (e) { showError(e); }
+        }}>Browse…</Button>
+      )}
     </div>
   );
 }
@@ -127,10 +145,21 @@ function Projects() {
         ))}
       </div>
       <h3>Add a project</h3>
-      <div className="grid-2">
-        <Field label="Folder or web address"><input value={path} onChange={(e) => setPath(e.target.value)} placeholder="C:\code\my-app or https://github.com/owner/repo" /></Field>
-        <Field label="Call it"><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Optional" /></Field>
-      </div>
+      <Field label="Folder or web address" hint={canChooseFolder() ? "Browse picks a folder on this PC; paste a web address to copy a project from GitHub." : undefined}>
+        <div className="input-with-button">
+          <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="C:\code\my-app or https://github.com/owner/repo"
+            onKeyDown={(e) => { if (e.key === "Enter") add(); }} />
+          {canChooseFolder() && (
+            <Button icon="folder" onClick={async () => {
+              try {
+                const dir = await chooseFolder("Choose a project folder", /^[a-z]:\\/i.test(path) ? path : "");
+                if (dir) { setPath(dir); setError(""); }
+              } catch (e) { showError(e); }
+            }}>Browse…</Button>
+          )}
+        </div>
+      </Field>
+      <Field label="Call it"><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Optional" /></Field>
       <ErrorLine text={error} />
       <div className="row end"><Button kind="primary" disabled={!path.trim() || busy} onClick={add}>Add project</Button></div>
       <p className="muted small">Removing a project only takes it off the list. The folder and its work stay where they are.</p>

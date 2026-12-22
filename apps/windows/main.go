@@ -7,7 +7,9 @@ package main
 import (
 	"context"
 	"embed"
+	"errors"
 	"log"
+	"os"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -30,6 +32,18 @@ type App struct {
 // Connection tells the page where the bridge listens and its token.
 func (a *App) Connection() map[string]string {
 	return map[string]string{"url": a.bridge.URL, "token": a.bridge.Token}
+}
+
+// ChooseFolder opens Windows' folder picker and returns the folder chosen, or "" when the person cancels.
+// start is where it opens; it is ignored when it does not exist.
+func (a *App) ChooseFolder(title, start string) (string, error) {
+	if a.ctx == nil {
+		return "", errors.New("the window is not ready yet")
+	}
+	if st, err := os.Stat(start); err != nil || !st.IsDir() {
+		start = ""
+	}
+	return wruntime.OpenDirectoryDialog(a.ctx, wruntime.OpenDialogOptions{Title: title, DefaultDirectory: start, CanCreateDirectories: true})
 }
 
 // SetTitle changes the window title (the open commission or errand).
