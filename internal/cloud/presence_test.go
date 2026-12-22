@@ -15,6 +15,13 @@ func (e *testEnv) putPresence(token, slug, machineID string, items ...wire.Prese
 	return e.do(http.MethodPut, "/v1/repos/"+slug+"/presence", token, wire.PresencePut{MachineID: machineID, Items: items})
 }
 
+// putPhonePresence says what the phone shows of the repo.
+func (e *testEnv) putPhonePresence(token, phoneID string, items ...wire.PresenceItem) response {
+	e.t.Helper()
+	return e.do(http.MethodPut, "/v1/repos/"+repo+"/presence", token,
+		wire.PresencePut{MachineID: phoneID, Device: wire.DevicePhone, Items: items})
+}
+
 // mustPutPresence says what the machine shows of repo and returns the repo's presence.
 func (e *testEnv) mustPutPresence(token, machineID string, items ...wire.PresenceItem) wire.Presence {
 	e.t.Helper()
@@ -33,9 +40,16 @@ func (e *testEnv) bookRepos() int {
 
 func session(id string) wire.PresenceItem { return wire.PresenceItem{Kind: wire.KindSession, ID: id} }
 
-// viewer is the Viewer the service makes of an item, seen since at.
+// viewer is the Viewer the service makes of a Mac's item, seen since at.
 func viewer(login, machineID string, it wire.PresenceItem, at time.Time) wire.Viewer {
-	return wire.Viewer{Login: login, MachineID: machineID, Kind: it.Kind, ID: it.ID, Active: it.Active, Since: at}
+	return wire.Viewer{Login: login, MachineID: machineID, Device: wire.DeviceMac, Kind: it.Kind, ID: it.ID, Active: it.Active, Since: at}
+}
+
+// phoneViewer is the Viewer the service makes of a phone's item, seen since at.
+func phoneViewer(login, phoneID string, it wire.PresenceItem, at time.Time) wire.Viewer {
+	v := viewer(login, phoneID, it, at)
+	v.Device = wire.DevicePhone
+	return v
 }
 
 func wantViewers(t *testing.T, what string, got wire.Presence, want ...wire.Viewer) {
@@ -193,6 +207,16 @@ func TestPresenceRefusals(t *testing.T) {
 			e.putPresence(alice, repo, "m1", items...).refused(t, http.StatusBadRequest, wire.CodeBadRequest)
 		})
 	}
+	for _, device := range []string{"ipad", "Phone", " mac"} {
+		e.do(http.MethodPut, "/v1/repos/"+repo+"/presence", alice,
+			wire.PresencePut{MachineID: "m1", Device: device, Items: []wire.PresenceItem{session("s1")}}).
+			refused(t, http.StatusBadRequest, wire.CodeBadRequest)
+	}
+	e.do(http.MethodPut, "/v1/repos/"+repo+"/presence", alice,
+		wire.PresencePut{MachineID: "nobody", Device: wire.DeviceMac, Items: []wire.PresenceItem{session("s1")}}).
+		refused(t, http.StatusForbidden, wire.CodeMachine)
+	e.putPhonePresence(alice, "a b", session("s1")).refused(t, http.StatusBadRequest, wire.CodeBadRequest)
+	e.putPhonePresence(dave, "p1", session("s1")).refused(t, http.StatusForbidden, wire.CodeRepo)
 	e.do(http.MethodPut, "/v1/repos/"+repo+"/presence", alice, []byte(`{"machine_id":`)).
 		refused(t, http.StatusBadRequest, wire.CodeBadRequest)
 	if n := e.bookRepos(); n != 0 {
@@ -214,4 +238,89 @@ func TestAPutThatCoincidesWithAnExpiryWakesTheFeed(t *testing.T) {
 	// Bob's entry expired; Alice's heartbeat says so at once, without waiting for a ping.
 	e.mustPutPresence(alice, "m1", session("s1"))
 	wantViewers(t, "the feed", f.nextPresence(), viewer("Alice", "m1", session("s1"), at))
+}
+
+func TestPhonePresenceNeedsNoMachine(t *testing.T) {
+	e := newEnv(t)
+	f := e.openFeed(carol, "", "")
+	at := stamp(e.clock.Now())
+	work := wire.PresenceItem{Kind: wire.KindWork, ID: "w1", Active: true}
+	var p wire.Presence
+	e.putPhonePresence(alice, "phone-1", work).ok(t, http.StatusOK, &p)
+	want := phoneViewer("Alice", "phone-1", work, at)
+	wantViewers(t, "the PUT's answer", p, want)
+	wantViewers(t, "the feed", f.nextPresence(), want)
+	if p.Viewers[0].Device != wire.DevicePhone {
+		t.Fatalf("device %q, want %q", p.Viewers[0].Device, wire.DevicePhone)
+	}
+
+	e.putPhonePresence(alice, "phone-1").ok(t, http.StatusOK, &p)
+	wantViewers(t, "after leaving", p)
+	wantViewers(t, "the feed after leaving", f.nextPresence())
+}
+
+func TestAMacWithoutADeviceIsAMac(t *testing.T) {
+	e := newEnv(t)
+	e.bind(alice, "m1", repo)
+	at := stamp(e.clock.Now())
+	var p wire.Presence
+	e.do(http.MethodPut, "/v1/repos/"+repo+"/presence", alice,
+		[]byte(`{"machine_id":"m1","items":[{"kind":"session","id":"s1","active":false}]}`)).ok(t, http.StatusOK, &p)
+	wantViewers(t, "an old Mac body", p, viewer("Alice", "m1", session("s1"), at))
+	if p.Viewers[0].Device != wire.DeviceMac {
+		t.Fatalf("device %q, want %q", p.Viewers[0].Device, wire.DeviceMac)
+	}
+	// Saying so changes nothing: the same machine, the same viewer.
+	e.do(http.MethodPut, "/v1/repos/"+repo+"/presence", alice,
+		wire.PresencePut{MachineID: "m1", Device: wire.DeviceMac, Items: []wire.PresenceItem{session("s1")}}).ok(t, http.StatusOK, &p)
+	wantViewers(t, "the same Mac with its device", p, viewer("Alice", "m1", session("s1"), at))
+}
+
+func TestAPhoneDoesNotReplaceAMacOfTheSameID(t *testing.T) {
+	e := newEnv(t)
+	e.bind(alice, "m1", repo)
+	at := stamp(e.clock.Now())
+	e.mustPutPresence(alice, "m1", session("s1"))
+	var p wire.Presence
+	e.putPhonePresence(alice, "m1", session("s1")).ok(t, http.StatusOK, &p)
+	wantViewers(t, "both", p, viewer("Alice", "m1", session("s1"), at), phoneViewer("Alice", "m1", session("s1"), at))
+}
+
+func TestTheNinthPhoneIsRefused(t *testing.T) {
+	e := newEnv(t)
+	for i := range wire.MaxPhones {
+		e.putPhonePresence(alice, fmt.Sprint("p", i), session("s1")).ok(t, http.StatusOK, nil)
+	}
+	ninth := fmt.Sprint("p", wire.MaxPhones)
+	e.putPhonePresence(alice, ninth, session("s1")).refused(t, http.StatusTooManyRequests, wire.CodeTooManyDevices)
+	if p := e.srv.presence.current(repo, stamp(e.clock.Now())); len(p.Viewers) != wire.MaxPhones {
+		t.Fatalf("after the refusal %d viewers, want %d", len(p.Viewers), wire.MaxPhones)
+	}
+
+	// A live phone still beats, leaving needs no room, and other accounts and Macs have their own.
+	e.putPhonePresence(alice, "p0", session("s2")).ok(t, http.StatusOK, nil)
+	e.putPhonePresence(alice, ninth).ok(t, http.StatusOK, nil)
+	e.putPhonePresence(bob, ninth, session("s1")).ok(t, http.StatusOK, nil)
+	e.bind(alice, "m1", repo)
+	e.mustPutPresence(alice, "m1", session("s1"))
+	e.do(http.MethodPut, "/v1/repos/acme/other/presence", alice,
+		wire.PresencePut{MachineID: ninth, Device: wire.DevicePhone, Items: []wire.PresenceItem{session("s1")}}).ok(t, http.StatusOK, nil)
+
+	// Once a phone leaves there is room again.
+	e.putPhonePresence(alice, "p0").ok(t, http.StatusOK, nil)
+	e.putPhonePresence(alice, ninth, session("s1")).ok(t, http.StatusOK, nil)
+}
+
+func TestAnExpiredPhoneMakesRoom(t *testing.T) {
+	e := newEnv(t)
+	for i := range wire.MaxPhones {
+		e.putPhonePresence(alice, fmt.Sprint("p", i), session("s1")).ok(t, http.StatusOK, nil)
+	}
+	e.clock.Add(PresenceTTL - time.Second)
+	for i := 1; i < wire.MaxPhones; i++ {
+		e.putPhonePresence(alice, fmt.Sprint("p", i), session("s1")).ok(t, http.StatusOK, nil)
+	}
+	e.putPhonePresence(alice, "new", session("s1")).refused(t, http.StatusTooManyRequests, wire.CodeTooManyDevices)
+	e.clock.Add(time.Second)
+	e.putPhonePresence(alice, "new", session("s1")).ok(t, http.StatusOK, nil)
 }
