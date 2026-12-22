@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"encoding/json"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -37,17 +36,20 @@ func TestCloudRouteOfEachAction(t *testing.T) {
 		{wire.ActionWorkCreate, wire.KindMachine, `{"kind":"commission","objective":"o","title":"t"}`, "/v1/work", `"client_key":"cloud:C"`},
 		{wire.ActionWorkCreate, wire.KindMachine, `{"kind":"errand","objective":"o"}`, "/v1/sessions", `"prompt":"o"`},
 	} {
-		method, path, body, err := cloudLocal{}.cloudRoute(r, wire.Command{ID: "C", Kind: c.kind, TargetID: "T", Action: c.action, Args: json.RawMessage(c.args)})
-		raw, _ := json.Marshal(body)
-		if err != nil || method != http.MethodPost || path != c.path || !strings.Contains(string(raw), c.body) {
-			t.Errorf("%s %s: %s %s %s %v", c.action, c.args, method, path, raw, err)
+		call, err := cloudLocal{}.cloudRoute(r, wire.Command{ID: "C", Kind: c.kind, TargetID: "T", Action: c.action, Args: json.RawMessage(c.args)})
+		raw, _ := json.Marshal(call.body)
+		if err != nil || call.path != c.path || !strings.Contains(string(raw), c.body) || call.linkTodo != "" {
+			t.Errorf("%s %s: %+v %s %v", c.action, c.args, call, raw, err)
 		}
 		if (c.action == wire.ActionWorkCreate || c.action == wire.ActionTodoCreate) && !strings.Contains(string(raw), `"repo":"app"`) {
 			t.Errorf("%s does not go to the local repo: %s", c.action, raw)
 		}
 	}
-	if _, _, _, err := (cloudLocal{}).cloudRoute(r, wire.Command{Action: "work.delete"}); err == nil {
+	if _, err := (cloudLocal{}).cloudRoute(r, wire.Command{Action: "work.delete"}); err == nil {
 		t.Error("an unknown action has a route")
+	}
+	if _, err := (cloudLocal{}).cloudRoute(r, wire.Command{Action: wire.ActionWorkCap, Args: json.RawMessage(`{"usd":"lots"}`)}); err == nil {
+		t.Error("arguments that do not decode have a route")
 	}
 }
 
@@ -189,6 +191,17 @@ func TestCloudTodoRunAsACommission(t *testing.T) {
 	after, _ := w.srv.store.ListWork(true)
 	if err != nil || again != made || len(after) != len(before) {
 		t.Errorf("the command run again: %q %v, %d commissions then %d", again, err, len(before), len(after))
+	}
+}
+
+// Planning a to-do that is not here fails, and makes no commission.
+func TestCloudTodoRunAsACommissionOfAMissingTodo(t *testing.T) {
+	w := newWorkHarness(t)
+	before, _ := w.srv.store.ListWork(true)
+	made, err := cloudRun(w.harness, w.repo, wire.KindTodo, "ghost", wire.ActionTodoRun, `{"as":"commission"}`)
+	after, _ := w.srv.store.ListWork(true)
+	if err == nil || cloudsync.IsRejected(err) || made != "" || len(after) != len(before) {
+		t.Errorf("planning a missing to-do: %q %v, %d commissions then %d", made, err, len(before), len(after))
 	}
 }
 

@@ -43,24 +43,25 @@ func (l cloudLocal) Snapshots(r cloudsync.Repo) ([]cloudsync.Snapshot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading usage: %w", err)
 	}
+	spent := groupUsage(events)
 	items, err := st.ListWork(true)
 	if err != nil {
 		return nil, fmt.Errorf("listing commissions: %w", err)
 	}
 	var out []cloudsync.Snapshot
 	for _, wk := range publishedWork(r, items) {
-		snap, err := l.workSnapshot(r, wk, events)
+		snap, err := l.workSnapshot(r, wk, spent)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, snap)
 	}
-	sess, err := l.publishedSessions(r)
+	rows, err := l.publishedSessions(r)
 	if err != nil {
 		return nil, err
 	}
-	for _, s := range sess {
-		out = append(out, l.sessionSnapshots(s, events)...)
+	for _, row := range rows {
+		out = append(out, l.sessionSnapshots(row, spent)...)
 	}
 	todos, err := st.ListTodos(r.Name)
 	if err != nil {
@@ -87,10 +88,11 @@ func publishedWork(r cloudsync.Repo, items []store.Work) []store.Work {
 	return append(open, newestKept(closed, func(wk store.Work) time.Time { return wk.UpdatedAt })...)
 }
 
-// publishedSessions is the repo's open sessions that sync and its newest closed errands that do.
-// A closed session of a commission is not sent: the commission's record names it.
-func (l cloudLocal) publishedSessions(r cloudsync.Repo) ([]store.Session, error) {
-	open, err := l.s.store.ListSessions(false)
+// publishedSessions is the repo's open sessions that sync, each with its git status while it runs,
+// and its newest closed errands that sync. A closed session of a commission is not sent: the
+// commission's record names it.
+func (l cloudLocal) publishedSessions(r cloudsync.Repo) ([]sessions.Row, error) {
+	open, err := l.s.sess.List()
 	if err != nil {
 		return nil, fmt.Errorf("listing open sessions: %w", err)
 	}
@@ -98,9 +100,12 @@ func (l cloudLocal) publishedSessions(r cloudsync.Repo) ([]store.Session, error)
 	if err != nil {
 		return nil, fmt.Errorf("listing closed sessions: %w", err)
 	}
-	open = slices.DeleteFunc(open, func(s store.Session) bool { return !syncsSession(r, s) })
+	open = slices.DeleteFunc(open, func(row sessions.Row) bool { return !syncsSession(r, row.Session) })
 	closed = slices.DeleteFunc(closed, func(s store.Session) bool { return !syncsSession(r, s) || s.WorkID != "" })
-	return append(open, newestKept(closed, func(s store.Session) time.Time { return s.StateAt })...), nil
+	for _, s := range newestKept(closed, func(s store.Session) time.Time { return s.StateAt }) {
+		open = append(open, sessions.Row{Session: s})
+	}
+	return open, nil
 }
 
 // newestKept is the cloudClosedKept items that changed last, by at, newest first.
@@ -111,9 +116,9 @@ func newestKept[T any](items []T, at func(T) time.Time) []T {
 
 // workSnapshot is the record of a commission: what its page on the Mac shows, read from the same
 // overview as GET /v1/work/{id}, its costs summed from the usage events.
-func (l cloudLocal) workSnapshot(r cloudsync.Repo, wk store.Work, events []store.Usage) (cloudsync.Snapshot, error) {
+func (l cloudLocal) workSnapshot(r cloudsync.Repo, wk store.Work, spent usageBySession) (cloudsync.Snapshot, error) {
 	st, svc := l.s.store, l.s.workSvc()
-	ov := l.s.workOverview(wk, events)
+	ov := l.s.workOverview(wk, spent)
 	in := cloudsync.WorkWith{Work: wk, CapUSD: float64(ov.Cost.CapMicros) / 1e6, PiecesDone: ov.PiecesDone, PiecesTotal: ov.PiecesTotal,
 		Deliverables: ov.Deliverables, CI: l.s.prChecks(wk.ID), Overlaps: ov.Overlaps, Consults: ov.OpenConsults, Health: ov.Health,
 		Report: svc.CompletionReport(wk.ID)}
@@ -159,34 +164,40 @@ func syncsSession(r cloudsync.Repo, sess store.Session) bool {
 // is a failure. A work.create or todo.run returns the id of the commission or session it started;
 // a to-do planned as a commission is then linked to it, as the Mac's "Plan as commission…" does.
 func (l cloudLocal) Run(r cloudsync.Repo, c wire.Command) (string, error) {
-	method, path, body, err := l.cloudRoute(r, c)
+	call, err := l.cloudRoute(r, c)
 	if err != nil {
 		return "", err
 	}
-	made, err := l.serve(method, path, body)
-	if err != nil {
-		return "", err
-	}
+	made, err := l.serve(call)
 	switch {
-	case plansCommission(c):
-		l.linkTodo(c.TargetID, made)
-		return made, nil
-	case c.Action == wire.ActionWorkCreate, c.Action == wire.ActionTodoRun:
-		return made, nil
+	case err != nil:
+		return "", err
+	case call.linkTodo != "":
+		l.linkTodo(call.linkTodo, made)
+	case c.Action != wire.ActionWorkCreate && c.Action != wire.ActionTodoRun:
+		return "", nil
 	}
-	return "", nil
+	return made, nil
 }
 
-// serve calls a daemon route in process and returns the id of what it made: a session's, or a
+// cloudCall is the daemon route a command runs through and its request body, with the to-do to
+// link to the commission it makes when it plans one (empty for any other command).
+type cloudCall struct {
+	path     string
+	body     any
+	linkTodo string
+}
+
+// serve calls the route in process and returns the id of what it made: a session's, or a
 // commission's (which the route's reply holds under work).
-func (l cloudLocal) serve(method, path string, body any) (string, error) {
-	raw, err := json.Marshal(body)
+func (l cloudLocal) serve(call cloudCall) (string, error) {
+	raw, err := json.Marshal(call.body)
 	if err != nil {
-		return "", fmt.Errorf("encoding the request to %s: %w", path, err)
+		return "", fmt.Errorf("encoding the request to %s: %w", call.path, err)
 	}
-	req, err := http.NewRequest(method, path, bytes.NewReader(raw))
+	req, err := http.NewRequest(http.MethodPost, call.path, bytes.NewReader(raw))
 	if err != nil {
-		return "", fmt.Errorf("making the request to %s: %w", path, err)
+		return "", fmt.Errorf("making the request to %s: %w", call.path, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	rec := &recorder{header: http.Header{}, status: http.StatusOK}
@@ -210,16 +221,10 @@ func (l cloudLocal) serve(method, path string, body any) (string, error) {
 	return cmp.Or(reply.ID, reply.Work.ID), nil
 }
 
-// plansCommission reports whether the command is a todo.run that plans its to-do as a commission.
-func plansCommission(c wire.Command) bool {
-	var a wire.TodoRunArgs
-	return c.Action == wire.ActionTodoRun && json.Unmarshal(c.Args, &a) == nil && a.As == todoAsCommission
-}
-
 // linkTodo links the to-do to the commission planned from it. The commission is made either way, so
 // a link that fails leaves the command done and is only logged.
 func (l cloudLocal) linkTodo(todo, workID string) {
-	if _, err := l.serve(http.MethodPost, "/v1/todos/"+todo, TodoChange{WorkID: &workID}); err != nil {
+	if _, err := l.serve(cloudCall{path: "/v1/todos/" + todo, body: TodoChange{WorkID: &workID}}); err != nil {
 		slog.Warn("a to-do planned as a commission from the cloud could not be linked to it", "todo", todo, "work", workID, "err", err)
 	}
 }
@@ -227,91 +232,92 @@ func (l cloudLocal) linkTodo(todo, workID string) {
 // todoAsCommission is the todo.run that plans the to-do as a commission, not an errand.
 const todoAsCommission = "commission"
 
-// cloudRoute is the daemon route that carries out a command, and its request body.
-func (l cloudLocal) cloudRoute(r cloudsync.Repo, c wire.Command) (method, path string, body any, err error) {
+// cloudRoute is the daemon route (always a POST) that carries out a command, and its request body.
+func (l cloudLocal) cloudRoute(r cloudsync.Repo, c wire.Command) (cloudCall, error) {
 	target := c.TargetID
+	var call cloudCall
+	var err error
 	switch c.Action {
 	case wire.ActionWorkAnswer:
 		var a wire.WorkAnswerArgs
 		err = json.Unmarshal(c.Args, &a)
-		body = WorkAnswerRequest{Entry: a.Entry, Answers: a.Answers, Text: a.Text, YouDecide: a.YouDecide}
-		path = "/v1/work/" + target + "/answer"
+		call = cloudCall{path: "/v1/work/" + target + "/answer", body: WorkAnswerRequest{Entry: a.Entry, Answers: a.Answers, Text: a.Text, YouDecide: a.YouDecide}}
 	case wire.ActionWorkApprove, wire.ActionWorkReject:
 		var a wire.PlanDecisionArgs
 		err = json.Unmarshal(c.Args, &a)
-		body = WorkApproveRequest{Version: a.Version, Reason: a.Reason}
-		path = "/v1/work/" + target + "/approve"
-		if c.Action == wire.ActionWorkReject {
-			path = "/v1/work/" + target + "/reject"
-		}
+		call = cloudCall{path: "/v1/work/" + target + "/" + strings.TrimPrefix(c.Action, "work."), body: WorkApproveRequest{Version: a.Version, Reason: a.Reason}}
 	case wire.ActionWorkMessage:
 		var a wire.TextArgs
 		err = json.Unmarshal(c.Args, &a)
-		body, path = WorkMessageRequest{Text: a.Text}, "/v1/work/"+target+"/message"
+		call = cloudCall{path: "/v1/work/" + target + "/message", body: WorkMessageRequest{Text: a.Text}}
 	case wire.ActionWorkPause, wire.ActionWorkResume, wire.ActionWorkCancel, wire.ActionWorkClose:
-		body, path = struct{}{}, "/v1/work/"+target+"/"+strings.TrimPrefix(c.Action, "work.")
+		call = cloudCall{path: "/v1/work/" + target + "/" + strings.TrimPrefix(c.Action, "work."), body: struct{}{}}
 	case wire.ActionWorkCap:
 		var a wire.WorkCapArgs
 		err = json.Unmarshal(c.Args, &a)
-		body, path = WorkCapRequest{USD: a.USD}, "/v1/work/"+target+"/cap"
+		call = cloudCall{path: "/v1/work/" + target + "/cap", body: WorkCapRequest{USD: a.USD}}
 	case wire.ActionWorkAutonomy:
 		var a wire.WorkAutonomyArgs
 		err = json.Unmarshal(c.Args, &a)
-		body, path = WorkAutonomyRequest{Level: a.Level}, "/v1/work/"+target+"/autonomy"
+		call = cloudCall{path: "/v1/work/" + target + "/autonomy", body: WorkAutonomyRequest{Level: a.Level}}
 	case wire.ActionChatSend:
 		var a wire.TextArgs
 		err = json.Unmarshal(c.Args, &a)
-		body, path = ChatSendRequest{Text: a.Text}, "/v1/sessions/"+target+"/chat/send"
+		call = cloudCall{path: "/v1/sessions/" + target + "/chat/send", body: ChatSendRequest{Text: a.Text}}
 	case wire.ActionChatPermission:
 		var a wire.ChatPermissionArgs
 		err = json.Unmarshal(c.Args, &a)
-		body, path = ChatPermissionRequest{ID: a.ID, Allow: a.Allow}, "/v1/sessions/"+target+"/chat/permission"
+		call = cloudCall{path: "/v1/sessions/" + target + "/chat/permission", body: ChatPermissionRequest{ID: a.ID, Allow: a.Allow}}
 	case wire.ActionChatInterrupt:
-		body, path = struct{}{}, "/v1/sessions/"+target+"/chat/interrupt"
+		call = cloudCall{path: "/v1/sessions/" + target + "/chat/interrupt", body: struct{}{}}
 	case wire.ActionSessionClose:
-		body, path = struct{}{}, "/v1/sessions/"+target+"/close"
+		call = cloudCall{path: "/v1/sessions/" + target + "/close", body: struct{}{}}
 	case wire.ActionTodoUpdate:
 		var a wire.TodoUpdateArgs
 		err = json.Unmarshal(c.Args, &a)
-		body, path = TodoChange{Title: a.Title, Notes: a.Notes, Done: a.Done}, "/v1/todos/"+target
+		call = cloudCall{path: "/v1/todos/" + target, body: TodoChange{Title: a.Title, Notes: a.Notes, Done: a.Done}}
 	case wire.ActionTodoCreate:
 		var a wire.TodoCreateArgs
 		err = json.Unmarshal(c.Args, &a)
-		body, path = store.Todo{Repo: r.Name, Title: a.Title, Notes: a.Notes}, "/v1/todos"
+		call = cloudCall{path: "/v1/todos", body: store.Todo{Repo: r.Name, Title: a.Title, Notes: a.Notes}}
 	case wire.ActionTodoRun:
 		return l.todoRunRoute(r, c)
 	case wire.ActionWorkCreate:
 		var a wire.WorkCreateArgs
 		err = json.Unmarshal(c.Args, &a)
+		call = cloudCall{path: "/v1/work", body: WorkCreateRequest{Repo: r.Name, Title: a.Title, Objective: a.Objective, ClientKey: cloudClientKey(c)}}
 		if a.Kind == "errand" {
-			body, path = sessions.CreateRequest{Repo: r.Name, Name: a.Title, Prompt: a.Objective, NewBranch: true}, "/v1/sessions"
-		} else {
-			body, path = WorkCreateRequest{Repo: r.Name, Title: a.Title, Objective: a.Objective, ClientKey: cloudClientKey(c)}, "/v1/work"
+			call = cloudCall{path: "/v1/sessions", body: sessions.CreateRequest{Repo: r.Name, Name: a.Title, Prompt: a.Objective, NewBranch: true}}
 		}
 	default:
-		return "", "", nil, fmt.Errorf("this Mac cannot run %s", c.Action)
+		return cloudCall{}, fmt.Errorf("this Mac cannot run %s", c.Action)
 	}
-	return http.MethodPost, path, body, err
+	if err != nil {
+		return cloudCall{}, fmt.Errorf("reading the arguments of %s: %w", c.Action, err)
+	}
+	return call, nil
 }
 
 // todoRunRoute is the route of a todo.run: the to-do's own run for an errand, and for a commission
-// a new commission made from the to-do, as the Mac's "Plan as commission…" makes it.
-func (l cloudLocal) todoRunRoute(r cloudsync.Repo, c wire.Command) (method, path string, body any, err error) {
+// a new commission made from the to-do, as the Mac's "Plan as commission…" makes it, which the
+// to-do is then linked to.
+func (l cloudLocal) todoRunRoute(r cloudsync.Repo, c wire.Command) (cloudCall, error) {
 	var a wire.TodoRunArgs
 	if err := json.Unmarshal(c.Args, &a); err != nil {
-		return "", "", nil, fmt.Errorf("reading the arguments of %s: %w", c.Action, err)
+		return cloudCall{}, fmt.Errorf("reading the arguments of %s: %w", c.Action, err)
 	}
 	if a.As != todoAsCommission {
-		return http.MethodPost, "/v1/todos/" + c.TargetID + "/run", TodoRunRequest{}, nil
+		return cloudCall{path: "/v1/todos/" + c.TargetID + "/run", body: TodoRunRequest{}}, nil
 	}
 	td, ok, err := l.s.findTodo(c.TargetID)
 	switch {
 	case err != nil:
-		return "", "", nil, fmt.Errorf("reading to-do %s: %w", c.TargetID, err)
+		return cloudCall{}, fmt.Errorf("reading to-do %s: %w", c.TargetID, err)
 	case !ok:
-		return "", "", nil, fmt.Errorf("no to-do %s", c.TargetID)
+		return cloudCall{}, fmt.Errorf("no to-do %s", c.TargetID)
 	}
-	return http.MethodPost, "/v1/work", WorkCreateRequest{Repo: r.Name, Title: td.Title, Objective: todoPrompt(td), ClientKey: cloudClientKey(c)}, nil
+	return cloudCall{path: "/v1/work", body: WorkCreateRequest{Repo: r.Name, Title: td.Title, Objective: todoPrompt(td), ClientKey: cloudClientKey(c)},
+		linkTodo: td.ID}, nil
 }
 
 // cloudClientKey makes a command that creates a commission safe to run again: the same command

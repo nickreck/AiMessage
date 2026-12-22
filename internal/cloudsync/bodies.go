@@ -315,12 +315,12 @@ func firstListed[T any](list []T) []T {
 // over the budget warning, or the cost cap reached) or a plan version.
 func (b *WorkBody) notePendingApproval(e store.WorkEntry) {
 	version, _ := e.Data["version"].(float64)
-	if kind, _ := e.Data["kind"].(string); kind != "budget" {
+	if !work.IsBudgetRequest(e) {
 		b.PlanWaiting = int(version)
 		return
 	}
 	budget := &BudgetBody{Version: int(version), Kind: BudgetStart}
-	if e.Data["cost_cap"] == true { // the marker internal/work sets on a cost cap request
+	if work.IsCostCapRequest(e) {
 		budget.Kind = BudgetCap
 		budget.CapUSD, _ = e.Data["cap_usd"].(float64)
 	}

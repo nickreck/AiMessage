@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -14,7 +15,9 @@ import (
 	"github.com/nickreck/guild/internal/cloudsync"
 	"github.com/nickreck/guild/internal/github"
 	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
 	"github.com/nickreck/guild/internal/work"
 )
 
@@ -166,12 +169,45 @@ func TestPieceCostsFromAgreesWithPieceCosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loaded, from := h.srv.pieceCosts(wk.ID), h.srv.pieceCostsFrom(wk.ID, events)
+	loaded, from := h.srv.pieceCosts(wk.ID), h.srv.pieceCostsFrom(wk.ID, groupUsage(events))
 	if !maps.Equal(loaded, from) || from["p1"] != 1_500_000 {
 		t.Errorf("pieceCosts %v, pieceCostsFrom %v", loaded, from)
 	}
-	if none := h.srv.pieceCostsFrom("nope", events); len(none) != 0 {
+	if none := h.srv.pieceCostsFrom("nope", groupUsage(events)); len(none) != 0 {
 		t.Errorf("a commission with no pieces started: %v", none)
+	}
+}
+
+// Each session's cost read from its own group of events is what it is read from all of them.
+func TestGroupedUsageCostsWhatTheWholeListCosts(t *testing.T) {
+	at := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	price := func(m int64) *int64 { return &m }
+	var events []store.Usage
+	for i, e := range []struct {
+		session, model string
+		cost           *int64
+	}{
+		{"a", "opus", price(100)}, {"b", "sonnet", price(40)}, {"a", "sonnet", price(250)}, {"c", "mystery", nil},
+		{"b", "sonnet", price(60)}, {"c", "opus", price(5)}, {"a", "opus", nil},
+	} {
+		events = append(events, store.Usage{SessionID: e.session, Tool: "claude", Model: e.model, CostMicros: e.cost,
+			At: at.Add(time.Duration(len(events)-i) * time.Minute), DedupeKey: fmt.Sprint(i)})
+	}
+	spent := groupUsage(events)
+	var rows []sessions.Row
+	var total int64
+	for _, id := range []string{"a", "b", "c", "none"} {
+		whole := usage.Session(id, events)
+		if got := spent.of(id); !reflect.DeepEqual(got, whole) {
+			t.Errorf("session %s: grouped %+v, from every event %+v", id, got, whole)
+		}
+		if whole.CostMicros != nil {
+			total += *whole.CostMicros
+		}
+		rows = append(rows, sessions.Row{Session: store.Session{ID: id}})
+	}
+	if c := workCostFrom(spent, rows); c.CostMicros == nil || *c.CostMicros != total || total != 455 {
+		t.Errorf("the commission's cost %+v, want %d", c, total)
 	}
 }
 
@@ -288,5 +324,24 @@ func TestCloudSessionRecordOfAStoppedSession(t *testing.T) {
 	}
 	if reply := snaps[2].Body.(cloudsync.ChatBody); reply.Parts[0].Text != "hi there" {
 		t.Errorf("the saved reply: %+v", reply)
+	}
+}
+
+// A running session's record names the branch its git status says, which may have moved since
+// the session stored its own.
+func TestCloudSessionRecordNamesTheLiveBranch(t *testing.T) {
+	h := newHarness(t)
+	repo := gitRepo(t)
+	row := h.create(sessions.CreateRequest{Repo: repo, NoWorktree: true, Tool: "claude", Model: "opus", Prompt: "hi", Name: "live"})
+	git(t, repo, "checkout", "-q", "-b", "moved")
+	l := cloudLocal{s: h.srv, conversation: func(string) chat.Snapshot { return chat.Snapshot{} }}
+	r := cloudsync.Repo{Name: row.Repo, Slug: "acme/app"}
+	waitFor(t, "the record to name the branch the session's checkout is on", func() bool {
+		h.srv.sess.Tick()
+		snaps, err := l.Snapshots(r)
+		return err == nil && len(snaps) > 0 && snaps[0].Body.(cloudsync.SessionBody).Branch == "moved"
+	})
+	if stored, err := h.srv.store.GetSession(row.ID); err != nil || stored.Branch == "moved" {
+		t.Fatalf("the stored session already names the new branch, so this proves nothing: %+v %v", stored, err)
 	}
 }

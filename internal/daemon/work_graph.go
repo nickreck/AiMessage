@@ -17,7 +17,6 @@ import (
 	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/ship"
 	"github.com/nickreck/guild/internal/store"
-	"github.com/nickreck/guild/internal/usage"
 	"github.com/nickreck/guild/internal/work"
 )
 
@@ -290,11 +289,11 @@ func (s *Server) pieceCosts(workID string) map[string]int64 {
 		slog.Warn("the pieces' costs are unavailable: usage cannot be read", "work", workID, "err", err)
 		return map[string]int64{}
 	}
-	return s.pieceCostsFrom(workID, events)
+	return s.pieceCostsFrom(workID, groupUsage(events))
 }
 
 // pieceCostsFrom is pieceCosts over usage events that are already loaded.
-func (s *Server) pieceCostsFrom(workID string, events []store.Usage) map[string]int64 {
+func (s *Server) pieceCostsFrom(workID string, spent usageBySession) map[string]int64 {
 	out := map[string]int64{}
 	byPiece, err := s.store.PieceSessionMap(workID)
 	if err != nil || len(byPiece) == 0 {
@@ -311,7 +310,7 @@ func (s *Server) pieceCostsFrom(workID string, events []store.Usage) map[string]
 	for piece, sess := range byPiece {
 		var total int64
 		for _, sid := range sess {
-			if c := usage.Session(sid, events); c.CostMicros != nil {
+			if c := spent.of(sid); c.CostMicros != nil {
 				total += *c.CostMicros
 			}
 		}

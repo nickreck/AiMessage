@@ -305,7 +305,7 @@ func (s *Service) settle(workID string, version int, approve bool, reason string
 		return w, conflict("plan version %d is not waiting for approval", version)
 	}
 	kind, _ := req.Data["kind"].(string)
-	if kind == "budget" && req.Data[costCapMarker] == true {
+	if IsCostCapRequest(*req) {
 		if !approve {
 			// The cap stays; the work stays paused until the owner raises it, resumes or cancels.
 			if _, err := s.Store.ResolveEntry(req.ID, s.now()); err != nil {
