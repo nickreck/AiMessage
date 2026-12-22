@@ -4,12 +4,13 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // The session's temp directory is the one place a read-only session can write (redirects and
-// go build -o). Writing there is allowed; pointing anything that runs code at it is not, nor at
-// anything else outside the checkout an argument could reach through .. or an expansion.
+// go build -o), so code must not run from there or from anywhere else outside the checkout: a
+// test, build or script takes no expansion, no .., and an absolute path only inside CodeRoots.
 
 // tempDirs returns the session's temp directory and, for /var and /tmp, its /private twin (macOS
 // links one to the other), or nothing when TempDir is empty, relative or the root.
@@ -51,16 +52,30 @@ func (o Options) inTemp(target token) bool {
 }
 
 func (o Options) underTemp(p string) bool {
-	if !strings.HasPrefix(p, "/") {
+	return strings.HasPrefix(p, "/") && slices.ContainsFunc(o.tempDirs(), func(dir string) bool { return within(p, dir) })
+}
+
+// inCodeRoot ignores a root that is not an absolute folder below /, so a bad setting allows nothing.
+func (o Options) inCodeRoot(p string) bool {
+	return slices.ContainsFunc(o.CodeRoots, func(root string) bool {
+		root = path.Clean(root)
+		return path.IsAbs(root) && root != "/" && within(p, root)
+	})
+}
+
+// within compares segment by segment and ignores case, as macOS file systems do, so /VAR/x is in
+// /var.
+func within(p, dir string) bool {
+	ps, ds := strings.Split(path.Clean(p), "/"), strings.Split(path.Clean(dir), "/")
+	if len(ps) < len(ds) {
 		return false
 	}
-	p = path.Clean(p)
-	for _, dir := range o.tempDirs() {
-		if p == dir || strings.HasPrefix(p, dir+"/") {
-			return true
+	for i, d := range ds {
+		if !strings.EqualFold(ps[i], d) {
+			return false
 		}
 	}
-	return false
+	return true
 }
 
 // plainPathChars are the characters of a path that no shell expands.
@@ -68,15 +83,11 @@ var plainPathChars = regexp.MustCompile(`^[A-Za-z0-9._+@%,=:/-]+$`)
 
 func plainPath(p string) bool { return plainPathChars.MatchString(p) && !hasDotDot(p) }
 
-// hasDotDot also splits on : so a PATH-like list counts.
-func hasDotDot(p string) bool {
-	for _, seg := range strings.FieldsFunc(p, func(r rune) bool { return r == '/' || r == ':' }) {
-		if seg == ".." {
-			return true
-		}
-	}
-	return false
-}
+// dotDot finds a .. that climbs a directory wherever a path can start or end in a word: after =,
+// glued to an option (-C../x), or in a :- or ,-list. ./... (every Go package) is not one.
+var dotDot = regexp.MustCompile(`(^|[^.])\.\.($|[/:,])`)
+
+func hasDotDot(p string) bool { return dotDot.MatchString(p) }
 
 func repoPath(t token) bool {
 	return !t.dollar && !strings.HasPrefix(t.text, "/") && plainPath(t.text)
@@ -119,22 +130,48 @@ func (o Options) codeArgs(words []token, output bool) string {
 	return ""
 }
 
-// codeArg refuses an argument (or the value of an option=value) that could point a test, build or
-// script at code outside the checkout: an expansion, a .. segment, or the temp directory.
+// codeArg refuses an argument that could point a test, build or script at code outside the
+// checkout.
 func (o Options) codeArg(w token) string {
 	if w.dollar {
 		return fmt.Sprintf("%s is an expansion; tests, builds and scripts in a read-only session take only plain arguments", w.text)
 	}
-	values := []string{w.text}
-	if _, value, ok := strings.Cut(w.text, "="); ok {
-		values = append(values, value)
+	if hasDotDot(w.text) {
+		return fmt.Sprintf("%s climbs out of the checkout with ..; tests, builds and scripts in a read-only session run only code in the checkout", w.text)
 	}
-	for _, v := range values {
-		if hasDotDot(v) || o.underTemp(v) {
-			return fmt.Sprintf("%s points outside the checkout or into temp; tests, builds and scripts in a read-only session run only code in the checkout", w.text)
+	for _, p := range absolutePaths(w.text) {
+		if p != "/dev/null" && !o.inCodeRoot(p) {
+			return fmt.Sprintf("%s: absolute paths to code must be inside Guild's worktrees in a read-only session", w.text)
 		}
 	}
 	return ""
+}
+
+// gluedOption matches a short option with a path glued to it (-C/x).
+var gluedOption = regexp.MustCompile(`^-[A-Za-z0-9]+/`)
+
+// absolutePaths returns the absolute paths an argument can name: the word itself, the value after
+// its first =, or the value glued to a short option, each split at , and :.
+func absolutePaths(text string) []string {
+	starts := []string{text}
+	if _, value, ok := strings.Cut(text, "="); ok {
+		starts = append(starts, value)
+	}
+	if gluedOption.MatchString(text) {
+		starts = append(starts, text[strings.IndexByte(text, '/'):])
+	}
+	var paths []string
+	for _, start := range starts {
+		for _, item := range strings.Split(start, ",") {
+			for i, p := range strings.Split(item, ":") {
+				// After a :, // starts the host of a URL (http://localhost), not a path.
+				if strings.HasPrefix(p, "/") && (i == 0 || !strings.HasPrefix(p, "//")) {
+					paths = append(paths, p)
+				}
+			}
+		}
+	}
+	return paths
 }
 
 func (o Options) buildOutput(target token) string {

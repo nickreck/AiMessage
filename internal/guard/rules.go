@@ -417,11 +417,13 @@ type runner struct {
 	prefix  string
 	deny    []string
 	require []string
+	// local refuses pkg@version, which fetches code from outside the checkout and runs it.
+	local bool
 }
 
 var runners = []runner{
 	{prefix: "go build", deny: []string{"-toolexec", "-overlay", "-modfile"}},
-	{prefix: "go run", deny: []string{"-exec", "-toolexec", "-overlay", "-modfile"}},
+	{prefix: "go run", deny: []string{"-exec", "-toolexec", "-overlay", "-modfile"}, local: true},
 	{prefix: "go test", deny: []string{"-exec", "-toolexec", "-overlay", "-modfile"}},
 	{prefix: "go vet", deny: []string{"-vettool", "-toolexec"}},
 	{prefix: "go list", deny: []string{"-toolexec"}},
@@ -492,12 +494,27 @@ func runnerRule(name string, args []string) (reason string, ok bool) {
 		if hasFlag(after, r.deny...) {
 			return fmt.Sprintf("%s with %s can write files or run other programs", r.prefix, strings.Join(r.deny, "/")), true
 		}
+		if r.local && versioned(after) {
+			return fmt.Sprintf("%s pkg@version fetches and runs code from outside the checkout", r.prefix), true
+		}
 		if len(r.require) > 0 && !hasFlag(after, r.require...) {
 			return fmt.Sprintf("%s must be run with %s so it does not rewrite files", r.prefix, strings.Join(r.require, " or ")), true
 		}
 		return "", true
 	}
 	return "", false
+}
+
+func versioned(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		if strings.Contains(a, "@") {
+			return true
+		}
+	}
+	return false
 }
 
 // singleDash spells a go --flag option as -flag, which the go command treats the same.

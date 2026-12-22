@@ -8,8 +8,11 @@ import (
 // testTemp stands in for the session's $TMPDIR; macOS spells it with a trailing slash.
 const testTemp = "/var/folders/ab/xyz/T/"
 
+// testRoot stands in for Guild's worktrees folder, the code root the hook passes.
+const testRoot = "/Users/me/.guild/worktrees"
+
 // session is a read-only session's options as the hook builds them.
-var session = Options{TempDir: testTemp}
+var session = Options{TempDir: testTemp, CodeRoots: []string{testRoot}}
 
 // TestEvidenceCommandsAreAllowed holds the commands masters were refused while doing their job.
 func TestEvidenceCommandsAreAllowed(t *testing.T) {
@@ -120,15 +123,17 @@ func TestReadOnlyRules(t *testing.T) {
 				"sqlite3 -readonly -safe -Ax ar.db", "sqlite3 -readonly -safe -archive ar.db"},
 		},
 		"zsh blocks": {
-			allowed: []string{"[ -n x ]", "[[ -n x ]]", "if [[ -n x ]]; then cat f; fi", "{ ls }", "{ ls; }", "for x in a; cat $x",
+			allowed: []string{"grep '{' f", "grep \"}\" f", "echo '}'", "echo \\{ x", "[ -n x ]", "[[ -n x ]]", "if [[ -n x ]]; then cat f; fi", "{ ls }", "{ ls; }", "for x in a; cat $x",
 				"for x (ls) cat f", "if true; cat f", "[ -n x ] && cat f", "echo {} x", "jq '{a: .b}' f", "echo '{}'"},
 			refused: []string{"if [[ -n x ]] cat f", "while [[ -z $d ]] { cat f }", "[[ -n x ]] cat f", "[ -n x ] cat f", "if [ -n x ] cat f",
 				"if test -n x { cat f }", "{ ls } always { cat f }", "[[ -n x ]] ]] cat f", "[ -n x ] ] cat f", "[", "[[", "[ -n x",
 				"if (( 1 )) cat f", "(( x ))", "repeat 1 cat f", "foreach x (a)\ncat f\nend", "f() rm x; f", "for x (a) rm f",
-				"for x in a; rm x", "ls { cat f }"},
+				"for x in a; rm x", "ls { cat f }", "ls { rm x }"},
 		},
 		"code only from the checkout": {
-			allowed: []string{"go test -C /Users/me/agent-build-x ./...", "go build -o $TMPDIR/g ./cmd/x", "go build -o " + testTemp + "g .",
+			allowed: []string{"go test -C " + testRoot + "/agent-build-x ./...", "go test -C " + strings.ToUpper(testRoot) + "/agent-build-x ./...",
+				"go test -C" + testRoot + "/x ./...", "make -C apps test", "go test -run=Foo/Bar ./...", "go test ./... -coverprofile=/dev/null",
+				"npm test -- --url=http://localhost:3000", "go run ./cmd/x -- user@host", "./x.sh main..HEAD", "go build -o $TMPDIR/g ./cmd/x", "go build -o " + testTemp + "g .",
 				"git ls-files | xargs wc -l", "git ls-files | xargs git log -1 --", "cd apps/mac && swift build", "make -C sub test",
 				"export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer", "bash scripts/x.sh --out=build/x", "./x.sh a/b",
 				"swift build --package-path apps/mac", "go test ./... -run TestA"},
@@ -141,7 +146,13 @@ func TestReadOnlyRules(t *testing.T) {
 				"go build -o $TMPDIR/g $TMPDIR/x.go", "go test $(go list ./...)", "cd", "cd -", "cd ~", "cd /", "cd a b", "cd +1",
 				`cd "$HOME"`, "export DEVELOPER_DIR=../x", "env DEVELOPER_DIR=/private" + testTemp + "x swift build",
 				"DEVELOPER_DIR=/a:" + testTemp + "b swift build", "xargs bash", "xargs ./x.sh", "xargs python3 -m pytest",
-				"xargs make test", "xargs go test", "xargs sh -c 'ls'", "time go run $TMPDIR/x.go", "timeout 5 go test " + testTemp + "x"},
+				"xargs make test", "xargs go test", "xargs sh -c 'ls'",
+				"go run " + strings.ToUpper(testTemp) + "x.go", "go run /PRIVATE" + testTemp + "x.go", "make -C" + testTemp + " test",
+				"python3 -m pytest -c" + testTemp + "p.ini", "go test -C /Users/someone/elsewhere ./...",
+				"DEVELOPER_DIR=" + strings.ToUpper(testTemp) + " swift build", "go test -C " + testRoot + "x/y ./...", "go run /etc/x.go",
+				"go test -C " + testRoot + "/../x ./...", "./x.sh -C../y", "make test DIR=a:../b", "go test --flag=/etc/x ./...",
+				"cargo build -I/etc", "npm test -- --dirs=apps,/etc", "go test ./... -coverprofile=/etc/c.out", "bash x.sh /etc/passwd",
+				"go run golang.org/x/tools/cmd/stringer@latest", "go run x@v1 .", "go run -mod=mod x@latest", "time go run $TMPDIR/x.go", "timeout 5 go test " + testTemp + "x"},
 		},
 		"printf": {
 			allowed: []string{"printf '%s\\n' $(git ls-files)", "printf '%d\\n' 5", "printf 'hi\\n'", "printf -- '%s' $HOME"},
@@ -187,7 +198,9 @@ func TestNewRulesExplainTheirRefusal(t *testing.T) {
 		"{ ls } always { cat f }":             "a { or } inside a command",
 		"cd /tmp":                             "use git -C",
 		"go run $TMPDIR/x.go":                 "plain arguments",
-		"go test " + testTemp + "x_test.go":   "run only code in the checkout",
+		"go test " + testTemp + "x_test.go":   "absolute paths to code must be inside Guild's worktrees",
+		"go test ../x":                        "climbs out of the checkout",
+		"go run x@latest":                     "fetches and runs code",
 		"ls x | xargs go run":                 "run tests, builds and scripts directly",
 		"DEVELOPER_DIR=../x swift build":      "path with .. or in the temp directory",
 	} {
@@ -311,15 +324,49 @@ func TestTempHasAPrivateTwin(t *testing.T) {
 		"/private/tmp/s":            "/tmp/s/x",
 	} {
 		o := Options{TempDir: dir}
-		if d := o.Classify("go run " + twin); d.Allow {
-			t.Errorf("TempDir %q: go run of its twin %q allowed", dir, twin)
+		if d := o.Classify("DEVELOPER_DIR=" + twin + " swift build"); d.Allow {
+			t.Errorf("TempDir %q: DEVELOPER_DIR in its twin %q allowed", dir, twin)
 		}
 		if d := o.Classify("echo x > " + twin); !d.Allow {
 			t.Errorf("TempDir %q: writing to its twin %q refused: %s", dir, twin, d.Reason)
 		}
 	}
-	if d := (Options{TempDir: "/Users/me/tmp"}).Classify("go run /private/Users/me/tmp/x.go"); !d.Allow {
+	if d := (Options{TempDir: "/Users/me/tmp"}).Classify("DEVELOPER_DIR=/private/Users/me/tmp/x swift build"); !d.Allow {
 		t.Errorf("only /var and /tmp have a /private twin: %s", d.Reason)
+	}
+}
+
+func TestCodeRootsAreTheOnlyAbsolutePlacesForCode(t *testing.T) {
+	inRoot := "go test -C " + testRoot + "/agent-build-x ./..."
+	for _, roots := range [][]string{nil, {"/"}, {"relative/wt"}, {""}} {
+		if d := (Options{TempDir: testTemp, CodeRoots: roots}).Classify(inRoot); d.Allow {
+			t.Errorf("CodeRoots %q allowed %q", roots, inRoot)
+		}
+	}
+	o := Options{CodeRoots: []string{"/elsewhere", testRoot + "/"}}
+	if d := o.Classify(inRoot); !d.Allow {
+		t.Errorf("a root with a trailing slash: %s", d.Reason)
+	}
+	if d := o.Classify("go test " + testRoot + "/x_test.go"); !d.Allow {
+		t.Errorf("a file in a root: %s", d.Reason)
+	}
+	if d := o.Classify("cat /etc/hosts && grep -r x /usr/include"); !d.Allow {
+		t.Errorf("tools that read are not limited to the roots: %s", d.Reason)
+	}
+}
+
+func TestXargsRunsOnlyPlainReaders(t *testing.T) {
+	for _, cmd := range []string{"xargs cat", "xargs grep -n x", "ls | xargs wc -l", "xargs git log -1 --", "xargs /usr/bin/head -1"} {
+		if d := session.Classify(cmd); !d.Allow {
+			t.Errorf("%q refused: %s", cmd, d.Reason)
+		}
+	}
+	for _, cmd := range []string{"xargs git", "printf push | xargs git", "xargs git log", "xargs git push --", "xargs git --",
+		"xargs find", "xargs awk", "xargs rg", "xargs sort", "xargs gh", "xargs sed", "xargs uniq", "xargs tree", "xargs yq", "xargs tar",
+		"xargs printf", "xargs test"} {
+		if d := session.Classify(cmd); d.Allow {
+			t.Errorf("%q allowed", cmd)
+		}
 	}
 }
 

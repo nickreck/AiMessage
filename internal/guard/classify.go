@@ -31,6 +31,10 @@ type Options struct {
 	// it, written $TMPDIR/..., ${TMPDIR}/... or as an absolute path. When it is empty, or not an
 	// absolute directory below the root, nothing counts as temp.
 	TempDir string
+	// CodeRoots are the absolute folders (Guild's worktrees) a test, build or script may be given an
+	// absolute path into. Any other absolute path to code is refused; relative paths stay in the
+	// checkout, which cd cannot leave.
+	CodeRoots []string
 	// Verify is the reviewer's mode: anything may run except what changes git history, branches
 	// or a remote, reaches the guild daemon, or starts something outside the sandbox. The OS
 	// sandbox bounds what it can write. See verify.go.
@@ -195,7 +199,7 @@ func (o Options) simple(words []token, depth int) string {
 	for len(words) > 0 && openingWords[words[0].text] && !words[0].dollar {
 		words = words[1:]
 	}
-	for len(words) > 0 && words[len(words)-1].text == "}" {
+	for len(words) > 0 && words[len(words)-1].text == "}" && !words[len(words)-1].quoted {
 		words = words[:len(words)-1]
 	}
 	if len(words) == 0 || (len(words) == 1 && (words[0].text == "fi" || words[0].text == "done")) {
@@ -226,7 +230,7 @@ func (o Options) simple(words []token, depth int) string {
 // closer of a test (if [[ -n x ]] cmd).
 func blockSyntax(words []token) string {
 	for _, w := range words {
-		if (w.text == "{" || w.text == "}") && !w.dollar {
+		if (w.text == "{" || w.text == "}") && !w.dollar && !w.quoted {
 			return "a { or } inside a command starts a block zsh would run; put each command on its own"
 		}
 	}
@@ -437,17 +441,21 @@ func (o Options) xargs(rest []token, depth int) string {
 	if len(rest) == 0 {
 		return "xargs without a command runs echo; name the command"
 	}
-	if !o.Verify && !xargsMayRun(programName(rest[0].text)) {
-		return "xargs may only run commands that read (grep, wc, git log, ...) in a read-only session; run tests, builds and scripts directly"
+	if !o.Verify && !xargsMayRun(rest) {
+		return "xargs may only run plain readers (cat, grep, wc, or git log ... --) in a read-only session; run tests, builds and scripts directly"
 	}
 	return o.command(rest, depth+1)
 }
 
-// xargsMayRun reports whether xargs may hand its input to the program: only a tool that reads, so
-// a file list cannot point a test, build or script at code.
-func xargsMayRun(name string) bool {
-	_, read := readTools[name]
-	return read || name == "git" || name == "gh"
+// xargsMayRun reports whether xargs may hand its input to the command in rest: only a tool that
+// reads with any arguments, or a read-only git subcommand ending in -- so the input stays paths.
+func xargsMayRun(rest []token) bool {
+	name := programName(rest[0].text)
+	if check, ok := readTools[name]; ok {
+		return check == nil
+	}
+	args := texts(rest[1:])
+	return name == "git" && len(args) >= 2 && gitReadOnly[args[0]] && args[len(args)-1] == "--"
 }
 
 // shellLongFlags are the long shell options a script may be run with.

@@ -21,6 +21,7 @@ type token struct {
 	// dollar is set on a word that contains an expansion: a $ (unquoted or in double quotes), or a
 	// command or process substitution, whose raw text stays in the word.
 	dollar bool
+	quoted bool // part of it was quoted or escaped, so it is never shell syntax such as {
 }
 
 var (
@@ -131,7 +132,7 @@ func (l *lexer) reset() {
 
 func (l *lexer) flush() {
 	if l.started {
-		l.toks = append(l.toks, token{kind: tokWord, text: l.cur.String(), dollar: l.dollar})
+		l.toks = append(l.toks, token{kind: tokWord, text: l.cur.String(), dollar: l.dollar, quoted: l.quoted})
 		if l.delimOp != "" {
 			l.pending = append(l.pending, heredoc{delim: l.cur.String(), strip: l.delimOp == "<<-", quoted: l.quoted})
 			l.delimOp = ""
