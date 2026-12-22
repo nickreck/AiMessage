@@ -326,21 +326,17 @@ func (s *Server) workPolicy(w http.ResponseWriter, r *http.Request) {
 		Dispositions: []string{string(work.Decide), string(work.Inform), string(work.Ask)}, Presets: work.Presets(), Dials: work.DialInfos()})
 }
 
-// workSessions are a work item's sessions, open or closed.
+// workSessions are a work item's sessions, the open ones first.
 func (s *Server) workSessions(workID string) []sessions.Row {
 	out := []sessions.Row{}
-	for _, closed := range []bool{false, true} {
-		recs, err := s.store.ListSessions(closed)
-		if err != nil {
-			continue
-		}
-		for _, rec := range recs {
-			if rec.WorkID != workID {
-				continue
-			}
-			if row, err := s.sess.Get(rec.ID); err == nil {
-				out = append(out, row)
-			}
+	recs, err := s.store.SessionsOfWork(workID)
+	if err != nil {
+		slog.Warn("a work item's sessions are left out: they cannot be read", "work", workID, "err", err)
+		return out
+	}
+	for _, rec := range recs {
+		if row, err := s.sess.Get(rec.ID); err == nil {
+			out = append(out, row)
 		}
 	}
 	return out

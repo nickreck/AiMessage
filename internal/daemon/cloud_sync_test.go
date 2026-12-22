@@ -345,3 +345,27 @@ func TestCloudSessionRecordNamesTheLiveBranch(t *testing.T) {
 		t.Fatalf("the stored session already names the new branch, so this proves nothing: %+v %v", stored, err)
 	}
 }
+
+// A commission's sessions are its own, open ones first, each newest first, as the session manager
+// shows them.
+func TestWorkSessionsAreTheCommissionsOwn(t *testing.T) {
+	h := newHarness(t)
+	base := time.Now().Add(-time.Hour)
+	for i, s := range []store.Session{
+		{ID: "old-open", WorkID: "w1"}, {ID: "new-open", WorkID: "w1"}, {ID: "old-closed", WorkID: "w1", Closed: true},
+		{ID: "new-closed", WorkID: "w1", Closed: true}, {ID: "other", WorkID: "w2"}, {ID: "errand"},
+	} {
+		s.StartedAt = base.Add(time.Duration(i%2) * time.Minute)
+		saveSession(t, h, s)
+	}
+	var ids []string
+	for _, row := range h.srv.workSessions("w1") {
+		ids = append(ids, row.ID)
+	}
+	if want := []string{"new-open", "old-open", "new-closed", "old-closed"}; !slices.Equal(ids, want) {
+		t.Errorf("the commission's sessions %v, want %v", ids, want)
+	}
+	if none := h.srv.workSessions("nope"); none == nil || len(none) != 0 {
+		t.Errorf("a commission with no sessions: %v", none)
+	}
+}

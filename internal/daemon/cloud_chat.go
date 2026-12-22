@@ -10,10 +10,11 @@ import (
 )
 
 // sessionSnapshots are the records of a session that syncs: the session, with what it costs (from
-// its usage events), the branch it works on (as its git status says while it runs) and what its chat says of the permissions it waits on,
-// its context and its permission mode, and one chat record per message of its thread as it is now,
-// a message still being written included. Snapshots leaves private sessions out before this is
-// called, so a private thread is never read for the cloud.
+// its usage events), the branch it works on (as its git status says while it runs) and what its
+// chat says of the permissions it waits on, its context and its permission mode, and one chat
+// record per message of its thread as it is now, a message still being written included.
+// Snapshots leaves private sessions out before this is called, so a private thread is never read
+// for the cloud.
 func (l cloudLocal) sessionSnapshots(row sessions.Row, spent usageBySession) []cloudsync.Snapshot {
 	read := l.conversation
 	if read == nil {

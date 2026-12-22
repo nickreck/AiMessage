@@ -2,6 +2,7 @@ package store
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -233,5 +234,34 @@ func TestLoadConfigConvertsTheOldAutonomyScale(t *testing.T) {
 	again, err := s.LoadConfig()
 	if err != nil || again.WorkAutonomy != 7 {
 		t.Fatalf("a saved, converted config is not converted again: %+v %v", again, err)
+	}
+}
+
+func TestSessionsOfWork(t *testing.T) {
+	s := openTest(t)
+	base := time.Now().Truncate(time.Second)
+	for i, sess := range []Session{
+		{ID: "old-open", WorkID: "w1"}, {ID: "new-open", WorkID: "w1"}, {ID: "old-closed", WorkID: "w1", Closed: true},
+		{ID: "new-closed", WorkID: "w1", Closed: true}, {ID: "other", WorkID: "w2"}, {ID: "errand"},
+	} {
+		sess.StartedAt = base.Add(time.Duration(i%2) * time.Minute)
+		sess.StateAt = sess.StartedAt
+		if err := s.SaveSession(sess); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.SessionsOfWork("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, sess := range got {
+		ids = append(ids, sess.ID)
+	}
+	if want := []string{"new-open", "old-open", "new-closed", "old-closed"}; !slices.Equal(ids, want) {
+		t.Errorf("sessions of w1: %v, want %v", ids, want)
+	}
+	if none, err := s.SessionsOfWork("nope"); err != nil || none == nil || len(none) != 0 {
+		t.Errorf("sessions of a work item with none: %v %v", none, err)
 	}
 }
