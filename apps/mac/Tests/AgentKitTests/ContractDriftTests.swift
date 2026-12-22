@@ -52,7 +52,7 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/analytics"), ("GET", "/v1/analytics/explore"), ("GET", "/v1/analytics/schema"), ("GET", "/v1/memory/status"), ("GET", "/v1/memory/review"),
         ("POST", "/v1/memory/search"), ("POST", "/v1/memory/ingest"),
         ("GET", "/v1/todos"), ("POST", "/v1/todos"), ("DELETE", "/v1/todos/{id}"),
-        ("POST", "/v1/todos/{id}"), ("POST", "/v1/todos/{id}/run"), ("GET", "/v1/todos/tags"), ("POST", "/v1/sessions/{id}/pin"),
+        ("POST", "/v1/todos/{id}"), ("POST", "/v1/todos/{id}/run"), ("POST", "/v1/todos/{id}/issue"), ("GET", "/v1/todos/tags"), ("POST", "/v1/sessions/{id}/pin"),
         ("GET", "/v1/schemes"), ("POST", "/v1/schemes"), ("DELETE", "/v1/schemes/{name}"),
         ("POST", "/v1/schemes/check"), ("POST", "/v1/schemes/describe"), ("POST", "/v1/schemes/use"),
         ("GET", "/v1/setup"), ("POST", "/v1/setup/jobs"), ("GET", "/v1/setup/jobs/{id}"), ("POST", "/v1/setup/finish"),
@@ -72,14 +72,20 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/skills"), ("POST", "/v1/skills"), ("POST", "/v1/skills/import"), ("PATCH", "/v1/skills/{id}"), ("DELETE", "/v1/skills/{id}"),
         ("PUT", "/v1/skills/{id}/secrets/{name}"), ("DELETE", "/v1/skills/{id}/secrets/{name}"),
         ("GET", "/v1/skills/{id}/docs"), ("PUT", "/v1/skills/{id}/docs/{name}"), ("DELETE", "/v1/skills/{id}/docs/{name}"),
-        ("GET", "/v1/rubrics"), ("POST", "/v1/rubrics"), ("PUT", "/v1/rubrics/{id}"), ("DELETE", "/v1/rubrics/{id}"),
+        ("GET", "/v1/rubrics"), ("POST", "/v1/rubrics/{use}"), ("PUT", "/v1/rubrics/{use}/{file}"), ("DELETE", "/v1/rubrics/{use}/{file}"),
         ("GET", "/v1/analytics/business"),
         ("GET", "/v1/analytics/delivery"),
         ("GET", "/v1/work/{id}/pr"), ("POST", "/v1/work/{id}/pr/ready"), ("POST", "/v1/work/{id}/pr/merge"),
         ("POST", "/v1/work/{id}/pr/merge/cancel"), ("POST", "/v1/work/{id}/mend"), ("POST", "/v1/mend"),
         ("GET", "/v1/work/{id}/bugs"), ("POST", "/v1/work/{id}/bugs"), ("PATCH", "/v1/bugs/{id}"),
-        ("POST", "/v1/bugs/{id}/start"), ("POST", "/v1/bugs/{id}/reopen"), ("GET", "/v1/analytics/quality"),
+        ("POST", "/v1/bugs/{id}/start"), ("POST", "/v1/bugs/{id}/reopen"), ("POST", "/v1/bugs/{id}/deployed"),
+        ("PATCH", "/v1/repos/{x}/deploy"), ("GET", "/v1/analytics/quality"),
         ("GET", "/v1/bugs"), ("POST", "/v1/bugs"),
+        // Cloud sync (CloudSync.swift, CloudTeammates.swift): the daemon talks to the cloud for the app.
+        ("GET", "/v1/cloud"), ("POST", "/v1/cloud/signin"), ("POST", "/v1/cloud/signin/poll"), ("POST", "/v1/cloud/signout"),
+        ("POST", "/v1/cloud/repos"), ("GET", "/v1/cloud/records"), ("POST", "/v1/cloud/commands"),
+        ("GET", "/v1/cloud/commands/{o}/{r}/{cid}"), ("GET", "/v1/cloud/approvals"), ("POST", "/v1/cloud/approvals"),
+        ("POST", "/v1/cloud/share"), ("POST", "/v1/sessions/{id}/private"), ("GET", "/v1/cloud/presence"),
     ]
 
     /// Calls whose daemon side is being built on another branch and is not in api/openapi.json yet. Move them into `calls`
@@ -92,28 +98,79 @@ final class ContractDriftTests: XCTestCase {
         }
     }
 
-    /// Greps the app sources for /v1 literals so a new call cannot dodge the table above.
+    /// Greps the app sources for /v1 literals so a new call cannot dodge the table above. The
+    /// cloud client's files talk to the Guild cloud, not the daemon, and are checked below.
     func testSourcesDoNotUseUnlistedPaths() throws {
+        let known = Set((Self.calls + Self.pendingSpec).map(\.1))
+        let found = try Self.pathLiterals(in: Self.sources().filter { !Self.cloudSources.contains($0.lastPathComponent) })
+        for (file, p) in found {
+            let covered = known.contains { specMatches($0, p) }
+            XCTAssertTrue(covered, "\(file) uses \(p), which is not in ContractDriftTests.calls")
+        }
+        XCTAssertGreaterThan(found.count, 20)
+    }
+
+    private static func sources() -> [URL] {
         let dir = DaemonFixture.repoRoot().appendingPathComponent("apps/mac/Sources")
-        let files = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)!
+        return FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)!
             .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+    }
+
+    /// The /v1 path literals in files, with "\(repo.slug)" written {o}/{r} and every other
+    /// "\(id)" hole {x}, and "/v1/todos/" + x style suffixes trimmed.
+    private static func pathLiterals(in files: [URL]) throws -> [(file: String, path: String)] {
         XCTAssertFalse(files.isEmpty)
         let regex = try NSRegularExpression(pattern: #""(/v1/[^"?]*)"#)
-        let known = Set((Self.calls + Self.pendingSpec).map(\.1))
-        var seen = 0
+        var found: [(String, String)] = []
         for file in files {
             let text = try String(contentsOf: file, encoding: .utf8)
             for m in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
                 var p = String(text[Range(m.range(at: 1), in: text)!])
-                // "\(id)" holes become {x}, and "/v1/todos/" + x style suffixes are trimmed.
+                p = p.replacingOccurrences(of: #"\(repo.slug)"#, with: "{o}/{r}")
                 p = p.replacingOccurrences(of: #"\\\([^)]*\)"#, with: "{x}", options: .regularExpression)
                 if p.hasSuffix("/") { p.removeLast() }
-                seen += 1
-                let covered = known.contains { specMatches($0, p) }
-                XCTAssertTrue(covered, "\(file.lastPathComponent) uses \(p), which is not in ContractDriftTests.calls")
+                found.append((file.lastPathComponent, p))
             }
         }
-        XCTAssertGreaterThan(seen, 20)
+        return found
+    }
+
+    // MARK: Calls to the Guild cloud
+
+    /// The files that talk to the Guild cloud instead of the daemon.
+    static let cloudSources: Set<String> = ["CloudClient.swift"]
+
+    /// (method, path) pairs CloudClient sends. The cloud service has no openapi.json, so they are
+    /// checked against its route table in internal/cloud/server.go.
+    static let cloudCalls: [(String, String)] = [
+        ("GET", "/v1/me"), ("GET", "/v1/machines"), ("GET", "/v1/repos/{o}/{r}/records"), ("GET", "/v1/repos/{o}/{r}/feed"),
+        ("POST", "/v1/repos/{o}/{r}/commands"), ("GET", "/v1/repos/{o}/{r}/commands/{cid}"),
+    ]
+
+    func testEveryCloudCallIsARouteOfTheCloudService() throws {
+        let url = DaemonFixture.repoRoot().appendingPathComponent("internal/cloud/server.go")
+        let text = try String(contentsOf: url, encoding: .utf8)
+        let regex = try NSRegularExpression(pattern: #""(GET|POST|PUT|PATCH|DELETE) (/v1/[^"]*)""#)
+        let routes = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { m in
+            (String(text[Range(m.range(at: 1), in: text)!]),
+             String(text[Range(m.range(at: 2), in: text)!]).replacingOccurrences(of: "...}", with: "}"))
+        }
+        XCTAssertGreaterThan(routes.count, 5, "the route table moved; update this test")
+        for (method, path) in Self.cloudCalls {
+            XCTAssertTrue(routes.contains { $0.0 == method && specMatches($0.1, path) },
+                          "\(method) \(path) is not a route in internal/cloud/server.go")
+        }
+    }
+
+    func testCloudSourcesUseOnlyListedCloudPaths() throws {
+        let files = Self.sources().filter { Self.cloudSources.contains($0.lastPathComponent) }
+        XCTAssertEqual(files.count, Self.cloudSources.count)
+        let found = try Self.pathLiterals(in: files)
+        let known = Self.cloudCalls.map(\.1)
+        for (file, p) in found {
+            XCTAssertTrue(known.contains { specMatches($0, p) }, "\(file) uses \(p), which is not in ContractDriftTests.cloudCalls")
+        }
+        XCTAssertEqual(Set(found.map(\.path)).count, known.count, "every listed cloud call is made")
     }
 
     private func specMatches(_ template: String, _ concrete: String) -> Bool {
@@ -128,15 +185,18 @@ final class ContractDriftTests: XCTestCase {
     /// 200 response has a schema are checked; the rest are untyped maps in the spec.
     static let responseKeys: [(String, String, [String])] = [
         ("GET", "/v1/health", ["version", "quit_pending"]),
-        ("GET", "/v1/rubrics", ["rubrics[].id", "rubrics[].name", "rubrics[].description", "rubrics[].projects", "rubrics[].markdown",
-                                "rubrics[].checks[].name", "rubrics[].checks[].script"]),
+        ("GET", "/v1/rubrics", ["uses[].id", "uses[].title", "uses[].files[].file", "uses[].files[].name", "uses[].files[].kind",
+                                "uses[].files[].content", "migration_error"]),
+        ("POST", "/v1/rubrics/{use}", ["file", "name", "kind", "content"]),
+        ("PUT", "/v1/rubrics/{use}/{file}", ["file", "name", "kind", "content"]),
         ("GET", "/v1/skills/{id}/docs", ["docs[].name", "docs[].markdown"]),
         ("GET", "/v1/sessions", ["sessions[].id", "sessions[].name", "sessions[].repo", "sessions[].repo_path",
                                  "sessions[].branch", "sessions[].base_branch", "sessions[].tool", "sessions[].model",
                                  "sessions[].status", "sessions[].activity", "sessions[].worktree", "sessions[].prompt",
                                  "sessions[].pr_number", "sessions[].pr_url", "sessions[].pr_state",
                                  "sessions[].git.summary", "sessions[].git.tone", "sessions[].exited",
-                                 "sessions[].exit_code", "sessions[].actions", "sessions[].started_at", "sessions[].mode"]),
+                                 "sessions[].exit_code", "sessions[].actions", "sessions[].started_at", "sessions[].mode",
+                                 "sessions[].private"]),
         ("GET", "/v1/sessions/{id}/chat", ["seq", "epoch", "status", "cost_usd", "model", "exited", "code",
                                            "messages[].id", "messages[].role", "messages[].parts", "messages[].streaming",
                                            "messages[].delivered", "messages[].at", "usage", "context", "context_window", "permission_mode",
@@ -155,7 +215,7 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/models", ["models[].id", "models[].name", "models[].tool", "models[].default"]),
         ("GET", "/v1/repos/{x}/branches", ["branches", "default"]),
         ("GET", "/v1/repos/{x}/prs", ["prs"]),
-        ("GET", "/v1/repos", ["repos[].name", "repos[].path", "active"]),
+        ("GET", "/v1/repos", ["repos[].name", "repos[].path", "repos[].deploy_workflow", "active"]),
         ("POST", "/v1/repos", ["name", "path"]),
         ("GET", "/v1/analytics", ["from", "to", "hours_csv", "overview.typed_sec", "overview.viewed_sec",
                                   "overview.agent_sec", "overview.meeting_sec",
@@ -221,16 +281,45 @@ final class ContractDriftTests: XCTestCase {
         ("PATCH", "/v1/bugs/b1", bugKeys),
         ("POST", "/v1/bugs/b1/start", bugKeys),
         ("POST", "/v1/bugs/b1/reopen", bugKeys),
+        ("POST", "/v1/bugs/b1/deployed", bugKeys),
         ("GET", "/v1/analytics/quality", qualityKeys),
         ("GET", "/v1/work/w1/pieces/p1/reviews", ["piece", "reviews[].entry", "reviews[].round", "reviews[].verdict", "reviews[].items[].id",
                                                   "reviews[].items[].result", "reviews[].findings[].severity", "reviews[].findings[].file",
                                                   "reviews[].findings[].line", "reviews[].findings[].what", "reviews[].findings[].fix", "reviews[].summary"]),
         ("GET", "/v1/work/w1/questions", questionKeys),
         ("GET", "/v1/work/questions", questionKeys),
+        ("GET", "/v1/cloud", cloudStatusKeys),
+        ("POST", "/v1/cloud/repos", cloudStatusKeys),
+        ("POST", "/v1/cloud/signout", cloudStatusKeys),
+        ("POST", "/v1/cloud/signin", ["user_code", "verification_uri", "expires_at", "interval"]),
+        ("POST", "/v1/cloud/signin/poll", ["status", "login", "interval"]),
+        ("GET", "/v1/cloud/presence", ["viewers[].repo", "viewers[].login", "viewers[].machine_id", "viewers[].kind", "viewers[].id",
+                                       "viewers[].active", "viewers[].since"]),
+        ("GET", "/v1/cloud/approvals", cloudSharedKeys),
+        ("POST", "/v1/cloud/approvals", cloudSharedKeys),
+        ("GET", "/v1/cloud/records", ["records[].repo", "records[].mine", "records[].kind", "records[].id", "records[].machine_id",
+                                      "records[].login", "records[].version", "records[].deleted", "records[].seq",
+                                      "records[].updated_at", "records[].body"]),
+        ("POST", "/v1/cloud/commands", cloudCommandKeys),
+        ("GET", "/v1/cloud/commands/octo/app/c1", cloudCommandKeys),
         ("POST", "/v1/work/routing/simulate", ["grade.final", "grade.risk", "grade.categories[].id", "grade.categories[].score", "tier", "tier_steps", "status", "model", "effort", "reason", "est_low_usd", "est_high_usd",
                                                "candidates[].model", "candidates[].effort", "candidates[].eligible",
                                                "candidates[].rejected", "candidates[].chosen"]),
     ]
+
+    /// What Settings > Cloud sync reads from the state of sync.
+    static let cloudStatusKeys = ["url", "signed_in", "login", "machine_name", "error",
+                                  "sign_in.user_code", "sign_in.verification_uri", "sign_in.expires_at", "sign_in.interval",
+                                  "repos[].name", "repos[].slug", "repos[].syncable", "repos[].reason", "repos[].on",
+                                  "repos[].connected", "repos[].error"]
+
+    /// What a teammate page reads from a command it sent (CloudCommand).
+    static let cloudCommandKeys = ["id", "kind", "target_id", "action", "args", "login", "status", "message", "work_id",
+                                   "created_at", "updated_at"]
+
+    /// What the pane reads from each shared item.
+    static let cloudSharedKeys = ["repo", "slug", "kind", "use", "file", "id", "name", "content", "sha256", "needs_approval",
+                                  "approved", "state", "reason", "login"].map { "items[]." + $0 }
 
     /// What the pull request page reads from GET /v1/work/{id}/pr and from the actions that answer with it.
     static let pullRequestKeys = ["number", "url", "title", "body", "state", "draft", "ci", "review", "phase", "labels",
@@ -241,9 +330,11 @@ final class ContractDriftTests: XCTestCase {
 
     /// What the Bugs page reads from a bug.
     static let bugKeys = ["id", "work_id", "title", "description", "status", "severity", "severity_source", "suggested_severity",
+                          "category", "category_source", "suggested_category", "impact", "impact_source", "suggested_impact",
+                          "area", "area_source", "suggested_area",
                           "issue_number", "issue_url", "reopen_count", "duplicate_of", "triage_state", "triage_kind", "triage_reason",
-                          "fix_kind", "fix_session_id", "fix_work_id", "fix_pr_number", "fix_pr_url", "found_at", "feature_pr_number",
-                          "session_id", "link_state", "link_reason"]
+                          "fix_kind", "fix_session_id", "fix_work_id", "fix_pr_number", "fix_pr_url", "deploy_failures", "deploy_run_url",
+                          "found_at", "feature_pr_number", "session_id", "link_state", "link_reason"]
 
     static let bugListKeys = bugKeys.map { "bugs[]." + $0 }
 
@@ -251,17 +342,22 @@ final class ContractDriftTests: XCTestCase {
     static let qualityKeys = ["period", "from", "to", "notes",
                               "counts.found", "counts.fixed", "counts.fixing", "counts.open", "counts.wont_fix", "counts.duplicate",
                               "counts.reopens", "counts.reopened_bugs", "counts.merged_commissions", "counts.commissions_with_bugs",
-                              "counts.fix_rate_pct", "counts.reopen_rate_pct", "counts.escape_rate_pct",
+                              "counts.awaiting_deploy", "counts.fix_rate_pct", "counts.reopen_rate_pct", "counts.escape_rate_pct",
                               "counts.bugs_per_merged_commission", "counts.bugs_per_thousand_lines",
                               "times.merge_to_found.count", "times.merge_to_found.median_sec", "times.merge_to_found.p90_sec",
                               "times.found_to_fix_started.median_sec", "times.found_to_fixed.median_sec", "times.found_to_fixed.p90_sec",
                               "times.in_status[].status", "times.in_status[].label", "times.in_status[].count",
-                              "times.in_status[].median_sec", "times.in_status[].p90_sec",
+                              "times.in_status[].median_sec", "times.in_status[].p90_sec", "times.merge_to_deployed.count",
+                              "times.merge_to_deployed.median_sec", "times.merge_to_deployed.p90_sec",
                               "cost.total_usd", "cost.median_usd", "cost.bugs_with_fix", "cost.feature_cost_usd", "cost.fix_share_pct",
                               "triage.triaged", "triage.failed", "triage.kind_compared", "triage.kind_agreement_pct",
                               "triage.severity_compared", "triage.severity_agreement_pct",
+                              "triage.category_compared", "triage.category_agreement_pct", "triage.impact_compared", "triage.impact_agreement_pct",
                               "breakdowns[].key", "breakdowns[].label", "breakdowns[].groups[].value", "breakdowns[].groups[].bugs",
                               "breakdowns[].groups[].fixed", "breakdowns[].groups[].fix_cost_usd",
+                              "by_category[].category", "by_category[].label", "by_category[].found", "by_category[].fixed",
+                              "by_category[].open", "by_category[].found_to_fixed.median_sec", "by_category[].severities[].value",
+                              "by_category[].severities[].bugs",
                               "weekly[].week_start", "weekly[].found", "weekly[].fixed",
                               "top_commissions[].work_id", "top_commissions[].title", "top_commissions[].project", "top_commissions[].bugs",
                               "top_commissions[].open", "top_commissions[].fix_cost_usd",
@@ -332,8 +428,8 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/settings", ["key", "value"]),
         ("POST", "/v1/setup/finish", ["tools", "repos_dir", "memory", "model", "usage_mode", "audience", "chrome", "clear_repos_dir"]),
         ("POST", "/v1/issues", ["kind", "title", "body", "images"]),
-        ("POST", "/v1/rubrics", ["name", "description", "projects", "markdown", "checks"]),
-        ("PUT", "/v1/rubrics/{id}", ["name", "description", "projects", "markdown", "checks"]),
+        ("POST", "/v1/rubrics/{use}", ["file", "content"]),
+        ("PUT", "/v1/rubrics/{use}/{file}", ["file", "content"]),
         ("PUT", "/v1/skills/{id}/docs/{name}", ["markdown", "description"]),
         ("POST", "/v1/memory/search", ["query"]),
         ("POST", "/v1/tools/{tool}/set", ["field", "value"]),
@@ -352,10 +448,18 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/mend", ["repo", "pr", "model", "fix", "note", "confirm_budget"]),
         ("POST", "/v1/work/{id}/bugs", ["description", "issue_number"]),
         ("POST", "/v1/bugs", ["description", "repo"]),
-        ("PATCH", "/v1/bugs/{id}", ["title", "severity", "status", "duplicate_of"]),
+        ("PATCH", "/v1/bugs/{id}", ["title", "severity", "status", "duplicate_of", "category", "impact", "area"]),
+        ("PATCH", "/v1/repos/{name}/deploy", ["workflow"]),
         ("POST", "/v1/bugs/{id}/start", ["as", "model", "confirm_budget"]),
         ("POST", "/v1/work/routing", ["table", "weights", "estimates", "sensitive_paths", "reset"]),
         ("POST", "/v1/work/routing/simulate", ["kind", "grade", "risk", "context", "facts", "budget_usd"]),
+        ("POST", "/v1/cloud/repos", ["repo", "on"]),
+        ("POST", "/v1/viewing", ["ids", "work_ids", "cloud"]),
+        ("POST", "/v1/cloud/commands", ["repo", "kind", "id", "action", "args", "idem_key"]),
+        ("POST", "/v1/cloud/approvals", ["sha256", "approved"]),
+        ("POST", "/v1/cloud/share", ["repo", "kind", "use", "file", "id", "remove"]),
+        ("POST", "/v1/sessions/{id}/private", ["private"]),
+        ("PUT", "/v1/skills/{id}/secrets/{name}", ["value"]),
     ]
 
     func testResponseKeysTheAppReadsExist() {

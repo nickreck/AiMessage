@@ -143,6 +143,18 @@ final class WorkTests: XCTestCase {
         XCTAssertEqual(WorkPhase.label("cancelled"), "Cancelled")
     }
 
+    func testTweakingIsMakingChangesOnThePullRequestStep() {
+        XCTAssertEqual(WorkPhase.label("tweaking"), "Making changes")
+        XCTAssertEqual(WorkPhase.tweaking.label, "Making changes")
+        XCTAssertEqual(WorkPhase.stepIndex(of: "tweaking"), WorkPhase.stepIndex(of: "pr_open"))
+        XCTAssertEqual(WorkPhase.stepIndex(of: "tweaking"), 5)
+        XCTAssertTrue(WorkPhase.tweaking.masterFinished, "the master completed the work once, before the round")
+        let s = WorkStepper(phase: "tweaking")
+        XCTAssertEqual(s.steps.firstIndex { $0.state == .current }, 5)
+        XCTAssertEqual(s.caption, "Making changes")
+        XCTAssertFalse(WorkPhase.isEnded("tweaking", closed: false))
+    }
+
     func testDoneIsOpeningUntilItCloses() {
         XCTAssertEqual(WorkPhase.label("done"), "Opening PR")
         XCTAssertEqual(WorkPhase.label("done", closed: false), "Opening PR")

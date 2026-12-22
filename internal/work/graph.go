@@ -1,6 +1,7 @@
 package work
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/pricing"
 	"github.com/nickreck/guild/internal/store"
@@ -80,12 +82,15 @@ type PieceView struct {
 	ReviewRound     int          `json:"review_round"`
 	ReviewerSession string       `json:"reviewer_session,omitempty"`
 	Review          *ReviewBrief `json:"review,omitempty"`
-	CostMicros      int64        `json:"cost_micros"`
-	CostUSD         float64      `json:"cost_usd"`
-	MergedSHA       string       `json:"merged_sha,omitempty"`
-	FailReason      string       `json:"fail_reason,omitempty"`
-	StartedAt       *time.Time   `json:"started_at,omitempty"`
-	FinishedAt      *time.Time   `json:"finished_at,omitempty"`
+	// Reviewer is the model the piece's reviewer runs on, who chose it and why, from when it
+	// started; nil before then. A reviewer from before the choice was recorded has only the model.
+	Reviewer   *factory.ReviewerChoice `json:"reviewer,omitempty"`
+	CostMicros int64                   `json:"cost_micros"`
+	CostUSD    float64                 `json:"cost_usd"`
+	MergedSHA  string                  `json:"merged_sha,omitempty"`
+	FailReason string                  `json:"fail_reason,omitempty"`
+	StartedAt  *time.Time              `json:"started_at,omitempty"`
+	FinishedAt *time.Time              `json:"finished_at,omitempty"`
 }
 
 // ReviewBrief is a piece's newest review: GET /v1/work/{id}/pieces/{piece}/reviews has them all.
@@ -108,17 +113,32 @@ type GraphView struct {
 	RubricVersion int    `json:"rubric_version"`
 	RubricHash    string `json:"rubric_hash,omitempty"`
 	// Stale is true when the plan has been revised since the graph was submitted.
-	Stale            bool        `json:"stale,omitempty"`
-	PlanGrade        int         `json:"plan_grade"`
-	PlanGradeReasons []string    `json:"plan_grade_reasons,omitempty"`
-	MaxPieceGrade    int         `json:"max_piece_grade"`
-	EstLowMicros     int64       `json:"est_low_micros"`
-	EstHighMicros    int64       `json:"est_high_micros"`
-	EstLowUSD        float64     `json:"est_low_usd"`
-	EstHighUSD       float64     `json:"est_high_usd"`
-	Blocked          int         `json:"blocked"`
-	CreatedAt        time.Time   `json:"created_at"`
-	Pieces           []PieceView `json:"pieces"`
+	Stale            bool     `json:"stale,omitempty"`
+	PlanGrade        int      `json:"plan_grade"`
+	PlanGradeReasons []string `json:"plan_grade_reasons,omitempty"`
+	MaxPieceGrade    int      `json:"max_piece_grade"`
+	// EstLowMicros and EstHighMicros are the range of what building the graph costs: its builders,
+	// their reviewers and the master after planning (Forecast). Without a forecast (a model with no
+	// price) they are the sums of the pieces' routing estimates, which count builders only.
+	EstLowMicros  int64   `json:"est_low_micros"`
+	EstHighMicros int64   `json:"est_high_micros"`
+	EstLowUSD     float64 `json:"est_low_usd"`
+	EstHighUSD    float64 `json:"est_high_usd"`
+	// EstUSD is the likely cost (p50) of the forecast; 0 without one.
+	EstUSD float64 `json:"est_usd,omitempty"`
+	// Forecast is the cost forecast with its split and the plan's specificity; absent without one.
+	Forecast *factory.CostForecast `json:"forecast,omitempty"`
+	// EstP50Sec and EstP85Sec are how long building and reviewing what is left of the graph is
+	// likely (p50) and at the latest expected (p85) to take, in seconds, counting from approval
+	// (or from now once building has started); EstTimeBasis is "history" (fitted on this Mac's
+	// past pieces) or "defaults" (the shipped first cut). All are zero or empty once every piece
+	// is finished.
+	EstP50Sec    int64       `json:"estimate_p50_sec"`
+	EstP85Sec    int64       `json:"estimate_p85_sec"`
+	EstTimeBasis string      `json:"estimate_time_basis,omitempty"`
+	Blocked      int         `json:"blocked"`
+	CreatedAt    time.Time   `json:"created_at"`
+	Pieces       []PieceView `json:"pieces"`
 }
 
 // pricingProbe is the usage a model is priced with to find out whether it has a price at all.
@@ -156,7 +176,10 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 	}
 	v := &GraphView{RubricVersion: graph.RubricVersion, RubricHash: graph.RubricHash, Version: g.Version, PlanVersion: w.PlanVersion, Stale: g.Version < w.PlanVersion, PlanGrade: g.PlanGrade, CreatedAt: g.CreatedAt, Pieces: []PieceView{}}
 	final := make([]int, 0, len(graph.Pieces))
+	unfinished := false
+	finished := map[string]bool{}
 	latest := s.latestReviews(w.ID)
+	reviewers := s.reviewerChoices(w.ID)
 	for _, p := range graph.Pieces {
 		row := byID[p.ID]
 		pv := PieceView{ID: p.ID, Title: p.Title, Kind: string(p.Kind), Scope: nonNil(p.Scope), Acceptance: nonNil(p.Acceptance), DependsOn: nonNil(p.DependsOn), Skills: nonNil(p.Skills),
@@ -167,6 +190,9 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 			Rejections: row.Rejections, MergeAttempts: row.MergeAttempts, MergedSHA: row.MergedSHA, FailReason: row.FailReason, StartedAt: row.StartedAt, FinishedAt: row.FinishedAt}
 		_ = json.Unmarshal([]byte(row.GradeJSON), &pv.GradeDetail)
 		pv.ReviewRound, pv.ReviewerSession = row.ReviewRound, row.ReviewerSession
+		if c, ok := reviewers[row.ReviewerSession]; ok && row.ReviewerSession != "" {
+			pv.Reviewer = &c
+		}
 		if rv, ok := latest[p.ID]; ok {
 			pv.Review = &ReviewBrief{Round: rv.Round, Verdict: rv.Verdict, Findings: rv.Findings, Summary: rv.Summary}
 		}
@@ -182,12 +208,60 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 		if row.Status == store.PieceStatusBlocked {
 			v.Blocked++
 		}
+		unfinished = unfinished || !factory.Done(row.Status) && row.Status != store.PieceStatusFailed
+		finished[p.ID] = factory.Done(row.Status)
 		v.Pieces = append(v.Pieces, pv)
 	}
 	plan := factory.GradePlan(graph, final)
 	v.PlanGradeReasons, v.MaxPieceGrade = plan.Reasons, plan.Max
+	if unfinished { // reading the history costs a pass over the ledger, so a finished graph skips it
+		s.forecast(w, graph, byID, final, finished, v)
+	}
 	v.EstLowUSD, v.EstHighUSD = usdOf(v.EstLowMicros), usdOf(v.EstHighMicros)
 	return v, nil
+}
+
+// forecast puts the cost and time forecast of a graph into its view: the cost of building all its
+// pieces, and the time what is left of it takes.
+func (s *Service) forecast(w store.Work, graph factory.Graph, rows map[string]store.WorkPiece, final []int, finished map[string]bool, v *GraphView) {
+	models, ratio := s.forecastModels()
+	reviewer, master := config.DefaultReviewerModel, ""
+	if cfg, err := s.Store.LoadConfig(); err == nil {
+		reviewer, master = cfg.ReviewerModel(), cfg.PlannerModel()
+	}
+	if mgrs, err := s.Store.WorkSessionsOfRole(w.ID, "manager"); err == nil && len(mgrs) > 0 && mgrs[0].Model != "" {
+		master = mgrs[0].Model
+	}
+	traits := make([]factory.PieceTraits, len(graph.Pieces))
+	planned := make([]factory.PlannedPiece, len(graph.Pieces))
+	for i, p := range graph.Pieces {
+		row := rows[p.ID]
+		traits[i] = traitsOf(p, row)
+		planned[i] = factory.PlannedPiece{PieceTraits: traits[i], Builder: row.Model, Reviewer: cmp.Or(p.ReviewerModel, reviewer)}
+	}
+	if fc, ok := factory.ForecastCost(models, planned, master, ratio); ok {
+		v.Forecast = &fc
+		v.EstLowMicros, v.EstHighMicros, v.EstUSD = fc.LowMicros, fc.HighMicros, usdOf(fc.P50Micros)
+	}
+	p50, p85 := factory.PieceTimes(models.Duration, traits)
+	d := factory.EstimateDuration(graph, final, finished, p50, p85, models.Duration.Basis, s.maxBuilders())
+	v.EstP50Sec, v.EstP85Sec, v.EstTimeBasis = int64(d.P50/time.Second), int64(d.P85/time.Second), d.Basis
+}
+
+// reviewerChoices are the models the work item's reviewers run on, by reviewer session, from their
+// review_started entries.
+func (s *Service) reviewerChoices(workID string) map[string]factory.ReviewerChoice {
+	es, _ := s.Store.EntriesOfKind(workID, KindReviewStarted)
+	out := map[string]factory.ReviewerChoice{}
+	for _, e := range es {
+		sess, _ := e.Data["session"].(string)
+		c := factory.ReviewerChoice{}
+		c.Model, _ = e.Data["model"].(string)
+		c.By, _ = e.Data["model_by"].(string)
+		c.Reason, _ = e.Data["model_reason"].(string)
+		out[sess] = c
+	}
+	return out
 }
 
 func nonNil(s []string) []string {
@@ -201,7 +275,8 @@ func nonNil(s []string) []string {
 func estimateData(v *GraphView) map[string]any {
 	return map[string]any{
 		"estimate_low_usd": v.EstLowUSD, "estimate_high_usd": v.EstHighUSD,
-		"estimate_low_micros": v.EstLowMicros, "estimate_high_micros": v.EstHighMicros,
+		"estimate_low_micros": v.EstLowMicros, "estimate_high_micros": v.EstHighMicros, "estimate_usd": v.EstUSD,
+		"estimate_p50_sec": v.EstP50Sec, "estimate_p85_sec": v.EstP85Sec, "estimate_time_basis": v.EstTimeBasis,
 		"plan_grade": v.PlanGrade, "pieces": len(v.Pieces), "blocked_pieces": v.Blocked,
 	}
 }
@@ -303,7 +378,7 @@ func (s *Service) routePieces(w store.Work, g *factory.Graph, env RoutingEnv) ([
 			out[i] = factory.Override(req, o.Model, o.Effort, env.Config, env.Avail, env.Prices)
 			continue
 		}
-		out[i] = factory.RoutePreferred(req, p.Model, env.Config, env.Avail, env.Prices, env.Budget)
+		out[i] = factory.RoutePreferred(req, factory.PreferenceOf(p), env.Config, env.Avail, env.Prices, env.Budget)
 	}
 	return grades, plan, out, nil
 }
@@ -353,15 +428,34 @@ func orDefault(s, def string) string {
 	return s
 }
 
-// submitPlanGraph validates, grades and routes a graph and stores it against the plan version.
-func (s *Service) submitPlanGraph(workID string, args map[string]any, idem string) (any, error) {
-	w, err := s.open(workID)
+// submitPlanGraph validates, grades and routes a graph and stores it against the plan version. The
+// owner's estimating and routing scripts run first, without the work item's lock (they may take
+// minutes); the graph is then graded, routed and stored under the lock.
+func (s *Service) submitPlanGraph(workID string, args map[string]any) (any, error) {
+	if err := s.prPhaseGuard(workID, "submit_plan_graph"); err != nil {
+		return nil, err
+	}
+	graph, w, err := s.parseGraphArgs(workID, args)
 	if err != nil {
 		return nil, err
 	}
-	env, err := s.routingEnv(w)
-	if err != nil {
+	failed := s.runGraphScripts(w, &graph)
+	defer s.lock(workID)()
+	if err := s.prPhaseGuard(workID, "submit_plan_graph"); err != nil { // the work moved on while they ran
 		return nil, err
+	}
+	return s.storePlanGraph(workID, graph, failed)
+}
+
+// parseGraphArgs reads the graph of a submit_plan_graph call and validates it against the work
+// item's rubrics and skills. It changes nothing.
+func (s *Service) parseGraphArgs(workID string, args map[string]any) (factory.Graph, store.Work, error) {
+	w, err := s.open(workID)
+	if err != nil {
+		return factory.Graph{}, w, err
+	}
+	if _, err := s.routingEnv(w); err != nil { // without routing nothing can be stored: say so first
+		return factory.Graph{}, w, err
 	}
 	raw := args["graph"]
 	if raw == nil {
@@ -370,7 +464,7 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 		}
 	}
 	if raw == nil {
-		return nil, errors.New("graph is required: {\"pieces\": [...]}")
+		return factory.Graph{}, w, errors.New("graph is required: {\"pieces\": [...]}")
 	}
 	if text, ok := raw.(string); ok { // some clients send the object as a JSON string
 		var decoded any
@@ -380,17 +474,31 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 	}
 	rawJSON, err := json.Marshal(raw)
 	if err != nil {
-		return nil, fmt.Errorf("graph is not valid JSON: %w", err)
+		return factory.Graph{}, w, fmt.Errorf("graph is not valid JSON: %w", err)
 	}
 	graph, errs := factory.ParseGraph(rawJSON)
-	allowed := s.allowedSkills(w)
 	if len(errs) == 0 {
 		errs = factory.Validate(graph, RubricsOf(w).Grading)
-		errs = append(errs, factory.ValidateSkills(graph, skillIDs(allowed))...)
+		errs = append(errs, factory.ValidateSkills(graph, skillIDs(s.allowedSkills(w)))...)
 	}
 	if len(errs) > 0 {
-		return nil, fmt.Errorf("the graph was not stored; fix these %d problem(s) and submit it again:\n- %s", len(errs), strings.Join(errs, "\n- "))
+		return factory.Graph{}, w, fmt.Errorf("the graph was not stored; fix these %d problem(s) and submit it again:\n- %s", len(errs), strings.Join(errs, "\n- "))
 	}
+	return graph, w, nil
+}
+
+// storePlanGraph grades, routes and stores a valid graph whose scripts ran (failed are those that
+// failed). The caller holds the work item's lock.
+func (s *Service) storePlanGraph(workID string, graph factory.Graph, failed []scriptFailure) (any, error) {
+	w, err := s.open(workID)
+	if err != nil {
+		return nil, err
+	}
+	env, err := s.routingEnv(w)
+	if err != nil {
+		return nil, err
+	}
+	allowed := s.allowedSkills(w)
 	version, err := s.graphPlanVersion(workID)
 	if err != nil {
 		return nil, err
@@ -498,6 +606,7 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 		}
 		created = created || c
 	}
+	s.recordScriptFailures(w, version, hash, failed)
 	s.syncBlockedQuestions(w, version, graph, assignments)
 	s.refreshApprovalEstimate(w, version)
 	if !same {
@@ -505,7 +614,8 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 		s.overlapScanSoon(workID)
 	}
 	reply := map[string]any{"status": "stored", "version": version, "plan_grade": plan.Grade, "max_piece_grade": plan.Max,
-		"estimate_low_usd": view.EstLowUSD, "estimate_high_usd": view.EstHighUSD, "blocked": view.Blocked, "unchanged": same}
+		"estimate_low_usd": view.EstLowUSD, "estimate_high_usd": view.EstHighUSD, "estimate_usd": view.EstUSD,
+		"estimate_p50_sec": view.EstP50Sec, "estimate_p85_sec": view.EstP85Sec, "estimate_time_basis": view.EstTimeBasis, "blocked": view.Blocked, "unchanged": same}
 	if len(plan.Reasons) > 0 {
 		reply["plan_grade_reasons"] = plan.Reasons
 	}
@@ -521,7 +631,15 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 	case same:
 		reply["note"] = "This graph was already stored; nothing changed."
 	default:
-		reply["note"] = "Stored and routed. If the plan is ready, call submit_plan: the owner sees the estimated cost when they approve."
+		reply["note"] = "Stored and routed. If the plan is ready, call submit_plan: the owner sees the estimated cost and time when they approve."
+	}
+	if len(failed) > 0 {
+		reply["note"] = reply["note"].(string) + scriptFailureNote(failed)
+		names := make([]string, len(failed))
+		for i, f := range failed {
+			names[i] = f.use + "/" + f.script
+		}
+		reply["failed_scripts"] = names
 	}
 	return reply, nil
 }

@@ -138,6 +138,9 @@ type Manager struct {
 	// retry, fallback and every other relaunch carry the same settings. Nil changes nothing.
 	// Set it before sessions start.
 	Profile func(store.Session) agents.Profile
+	// SharedSkills are the skills a synced repo's teammates shared that this Mac may use in the repo
+	// (by name), which a session there may be given as well as the owner's own. Nil adds none.
+	SharedSkills func(repo string) []config.Skill
 }
 
 // Session roles. A session without a role is an ordinary one.
@@ -445,6 +448,9 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		}
 		sess.Repo, sess.RepoPath = repo.Name, repo.Path
 		dir = repo.Path
+		if m.SharedSkills != nil && len(req.Skills) > 0 {
+			cfg = cfg.WithSkills(m.SharedSkills(repo.Name))
+		}
 		if err := cfg.CheckSessionSkills(req.Skills, repo.Name, ReadOnlySession(sess)); err != nil {
 			return Row{}, err
 		}
@@ -888,6 +894,15 @@ func (m *Manager) SetPinned(id string, pinned bool) error {
 	return m.update(id, func(r *store.Session) { r.Pinned = pinned })
 }
 
+// SetPrivate marks a session private or shared. Cloud sync never sends a private session or its
+// chat; one that was sent before is deleted from the cloud on the next pass.
+func (m *Manager) SetPrivate(id string, private bool) (Row, error) {
+	if err := m.update(id, func(r *store.Session) { r.Private = private }); err != nil {
+		return Row{}, err
+	}
+	return m.Get(id)
+}
+
 // NotePrompt records that a prompt was just sent to a session.
 func (m *Manager) NotePrompt(id string) error {
 	m.mu.Lock()
@@ -1060,6 +1075,15 @@ func (m *Manager) Chat(id string) (*chat.Chat, error) {
 	return lv.chat, nil
 }
 
+// Thread is a session's conversation as it is now: the running chat's, with a message still being
+// written, or else the one saved when its last turn ended. A terminal session has none.
+func (m *Manager) Thread(id string) []chat.Message {
+	if ch, err := m.Chat(id); err == nil {
+		return ch.Snapshot().Messages
+	}
+	return chat.LoadThread(chatHistoryPath(id))
+}
+
 // NoteInput records that the user typed in a session, for the timesheet.
 func (m *Manager) NoteInput(id string) {
 	m.mu.Lock()
@@ -1103,12 +1127,7 @@ func WorkViewSession(workID string) string { return "work:" + workID }
 // recordWorkViewing adds a viewed second for every work item still on screen.
 func (m *Manager) recordWorkViewing(now time.Time, bucket int64) {
 	m.mu.Lock()
-	var ids []string
-	for id, t := range m.viewingWork {
-		if now.Sub(t) < 4*time.Second {
-			ids = append(ids, id)
-		}
-	}
+	ids := shownSince(m.viewingWork, now)
 	m.mu.Unlock()
 	for _, id := range ids {
 		repo := ""
@@ -1122,7 +1141,47 @@ func (m *Manager) recordWorkViewing(now time.Time, bucket int64) {
 // isViewed reports whether a client showed the session recently. Callers hold mu.
 func (m *Manager) isViewed(id string, now time.Time) bool {
 	t, ok := m.viewing[id]
-	return ok && now.Sub(t) < 4*time.Second
+	return ok && now.Sub(t) < ShownFor
+}
+
+// ShownFor is how long a client's report of what is on screen holds. Clients repeat it every
+// two seconds while visible, so a crashed one stops counting soon.
+const ShownFor = 4 * time.Second
+
+// OnScreen is what a client showed within the last few seconds: the sessions on screen and the
+// work items whose request page is, each sorted.
+func (m *Manager) OnScreen() (ids, workIDs []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	return shownSince(m.viewing, now), shownSince(m.viewingWork, now)
+}
+
+// shownSince is the sorted ids of shown that a client reported within ShownFor of now.
+func shownSince(shown map[string]time.Time, now time.Time) []string {
+	var ids []string
+	for id, t := range shown {
+		if now.Sub(t) < ShownFor {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// TypedWithin reports whether the user typed in the session (NoteInput) within d.
+func (m *Manager) TypedWithin(id string, d time.Duration) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.typed[id]
+	return ok && m.now().Sub(t) < d
+}
+
+// Now reads the manager's clock: SetClock's, else time.Now.
+func (m *Manager) Now() time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.now()
 }
 
 // Tick refreshes status fallbacks, git summaries, and activity.

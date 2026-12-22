@@ -459,4 +459,72 @@ var migrations = []string{
 	 ALTER TABLE bugs ADD COLUMN link_reason TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE bugs ADD COLUMN link_model TEXT NOT NULL DEFAULT '';
 	 CREATE INDEX bugs_session ON bugs(session_id) WHERE session_id != ''`,
+	// Phones paired for remote access: the GitHub account each signed in with and the SHA-256 of
+	// its device token (the token itself is never stored). A revoked device keeps its row.
+	`CREATE TABLE remote_devices (
+	   id TEXT PRIMARY KEY,
+	   name TEXT NOT NULL,
+	   github_login TEXT NOT NULL,
+	   token_hash TEXT NOT NULL UNIQUE,
+	   created_at INTEGER NOT NULL,
+	   last_seen_at INTEGER,
+	   revoked_at INTEGER
+	 )`,
+	// Remote access to paired phones is gone (the cloud replaced it), so its device table goes.
+	// The entry above stays: migrations are numbered by position, so a database that ran it must
+	// still skip it.
+	`DROP TABLE IF EXISTS remote_devices`,
+	// Cloud sync. cloud_records mirrors the synced repos' records as the cloud holds them (every
+	// machine's, this one's too), keyed by repo slug; cloud_pushed is what this machine last pushed
+	// of each of its own records: the version and the hash of the body, so a record is pushed again
+	// only when it changed. The feed cursor and the machine id live in kv.
+	`CREATE TABLE cloud_records (
+	   repo TEXT NOT NULL,
+	   kind TEXT NOT NULL,
+	   id TEXT NOT NULL,
+	   machine_id TEXT NOT NULL,
+	   login TEXT NOT NULL,
+	   version INTEGER NOT NULL,
+	   deleted INTEGER NOT NULL DEFAULT 0,
+	   seq INTEGER NOT NULL,
+	   updated_at INTEGER NOT NULL,
+	   body TEXT NOT NULL DEFAULT 'null',
+	   PRIMARY KEY (repo, kind, id)
+	 );
+	 CREATE INDEX cloud_records_seq ON cloud_records(repo, seq);
+	 CREATE TABLE cloud_pushed (
+	   repo TEXT NOT NULL,
+	   kind TEXT NOT NULL,
+	   id TEXT NOT NULL,
+	   version INTEGER NOT NULL,
+	   hash TEXT NOT NULL,
+	   deleted INTEGER NOT NULL DEFAULT 0,
+	   PRIMARY KEY (repo, kind, id)
+	 )`,
+	// A private session is never sent to the cloud.
+	`ALTER TABLE sessions ADD COLUMN private INTEGER NOT NULL DEFAULT 0`,
+	// The owner's approvals of shared items that run code on this Mac (Python rubrics, skills that
+	// start a command), each for one exact content, by its sha256.
+	`CREATE TABLE cloud_approvals (
+	   sha256 TEXT PRIMARY KEY,
+	   approved_at INTEGER NOT NULL
+	 )`,
+	// What kind of bug it is, how far it reaches and where in the product it is, each with who set it
+	// (haiku or owner) and triage's suggestion; '' until triage or the owner sets one.
+	`ALTER TABLE bugs ADD COLUMN category TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN category_source TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN suggested_category TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN impact TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN impact_source TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN suggested_impact TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN area TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN area_source TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN suggested_area TEXT NOT NULL DEFAULT ''`,
+	// A deployment bug's wait for its fix to deploy: the fix's merge commit, when it merged and when it
+	// deployed (unix ms), the last deploy run seen with the fix, and how many such runs failed.
+	`ALTER TABLE bugs ADD COLUMN deploy_sha TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN deploy_waiting_at INTEGER;
+	 ALTER TABLE bugs ADD COLUMN deployed_at INTEGER;
+	 ALTER TABLE bugs ADD COLUMN deploy_run_url TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN deploy_failures INTEGER NOT NULL DEFAULT 0`,
 }

@@ -26,6 +26,7 @@ Commissions come first here, because a commission is the careful way to work. An
 | [Memory](memory.md) | What is remembered and how agents use it |
 | [Skills](skills.md) | Give sessions database or cloud access: instructions, tools and credentials kept in the Keychain |
 | [Sessions](sessions.md) | Errands: worktrees, statuses, compare, retry, model changes, history |
+| [Bugs](bugs.md) | Bugs found after delivery: filing, triage, severity, category, impact, area, fixing |
 | [Models and budget](models-and-budget.md) | Choosing models, monthly spend and token limits |
 | [Analytics](analytics.md) | Hours, tokens, spend, tools, pull requests |
 | [Settings](settings.md) | Every setting, color schemes, the keymap |

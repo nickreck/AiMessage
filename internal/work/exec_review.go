@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/id"
 	"github.com/nickreck/guild/internal/store"
 )
@@ -67,7 +68,7 @@ func (o *Orchestrator) reviewerSessions(w store.Work) []string {
 	return out
 }
 
-// reviewerRoute is the model and effort of reviewer sessions.
+// reviewerRoute is the model and effort of the reviewer settings.
 func (o *Orchestrator) reviewerRoute() (model, effort string) {
 	if o.o.Reviewer != nil {
 		model, effort = o.o.Reviewer()
@@ -79,6 +80,44 @@ func (o *Orchestrator) reviewerRoute() (model, effort string) {
 		effort = "medium"
 	}
 	return model, effort
+}
+
+// reviewerChoice is the model and effort a reviewer of t runs on. A piece's reviewer runs on the
+// model its routing script or its planner chose when that can run (factory.ChooseReviewer), else on
+// the setting; the whole change's reviewer always runs on the setting. When the piece or what is
+// available cannot be read, a choice cannot be checked: the setting is used and the reason says so.
+// The effort is the setting's.
+func (o *Orchestrator) reviewerChoice(w store.Work, gx *ExecGraph, t reviewTarget) (factory.ReviewerChoice, string) {
+	model, effort := o.reviewerRoute()
+	if t.integration {
+		return factory.ReviewerSetting(model), effort
+	}
+	var p factory.Piece
+	found := false
+	if gx != nil {
+		p, found = gx.Graph.Piece(t.piece)
+	}
+	if !found {
+		slog.Warn("work: a reviewer's piece is not in the graph that runs; it gets the reviewer setting", "work", w.ID, "piece", t.piece)
+		return factory.ReviewerUnchecked(model), effort
+	}
+	env, err := o.o.Service.routingEnv(w)
+	if err != nil {
+		slog.Warn("work: a reviewer's model cannot be checked; a chosen one gives way to the reviewer setting", "work", w.ID, "piece", t.piece, "err", err)
+		return factory.ChooseReviewer(p, model, nil, nil), effort
+	}
+	return factory.ChooseReviewer(p, model, env.Avail, env.Prices), effort
+}
+
+// recoveredReviewer is what a reviewer session that was created, but not recorded before the
+// daemon stopped, runs on. The session's own model is the truth; the choice made now keeps its
+// reason only when it names that model (availability may have changed since the launch).
+func (o *Orchestrator) recoveredReviewer(w store.Work, gx *ExecGraph, t reviewTarget) (factory.ReviewerChoice, string) {
+	choice, effort := o.reviewerChoice(w, gx, t)
+	if running := o.o.Agents.SessionModel(t.session); running != "" && running != choice.Model {
+		return factory.ReviewerRecovered(running), effort
+	}
+	return choice, effort
 }
 
 // driveReviewer looks after the reviewer of a piece that is under review.
@@ -95,7 +134,7 @@ func (o *Orchestrator) driveReviewer(w store.Work, gx *ExecGraph, row store.Work
 		row = got
 	}
 	piece, _ := gx.Graph.Piece(row.ID)
-	o.driveReviewSession(w, st, reviewTarget{piece: row.ID, session: row.ReviewerSession, ref: row.Branch, builder: row.SessionID, title: piece.Title})
+	o.driveReviewSession(w, gx, st, reviewTarget{piece: row.ID, session: row.ReviewerSession, ref: row.Branch, builder: row.SessionID, title: piece.Title})
 }
 
 // driveIntegrationReviewer looks after the review of the whole integrated change, once every piece
@@ -122,12 +161,12 @@ func (o *Orchestrator) driveIntegrationReviewer(w store.Work, gx *ExecGraph, st 
 		slog.Warn("work: requesting the review of the whole change", "work", w.ID, "err", err)
 		return
 	}
-	o.driveReviewSession(w, st, reviewTarget{integration: true, session: w.IntegrationReviewer, ref: w.IntegrationBranch, title: w.Title})
+	o.driveReviewSession(w, gx, st, reviewTarget{integration: true, session: w.IntegrationReviewer, ref: w.IntegrationBranch, title: w.Title})
 }
 
 // driveReviewSession is the common part: make sure the session exists, is alive, has its checkout at
 // the tip and gets what is addressed to it.
-func (o *Orchestrator) driveReviewSession(w store.Work, st *runState, t reviewTarget) {
+func (o *Orchestrator) driveReviewSession(w store.Work, gx *ExecGraph, st *runState, t reviewTarget) {
 	pr := st.piece(t.key())
 	sid := t.session
 	info := o.o.Agents.Info(sid)
@@ -136,7 +175,7 @@ func (o *Orchestrator) driveReviewSession(w store.Work, st *runState, t reviewTa
 			o.sessionClosed(w, RoleReviewer, sid) // it ran and was removed: not ours to recreate
 			return
 		}
-		o.startReviewer(w, st, pr, t)
+		o.startReviewer(w, gx, st, pr, t)
 		return
 	}
 	if info.Closed {
@@ -145,8 +184,8 @@ func (o *Orchestrator) driveReviewSession(w store.Work, st *runState, t reviewTa
 	}
 	if _, started, _ := o.o.Store.EntryByIdem("reviewstarted:" + sid); !started {
 		// Created, then the daemon stopped before it was recorded.
-		model, effort := o.reviewerRoute()
-		_ = o.o.Service.ReviewerStarted(w.ID, t.piece, sid, "", model, effort)
+		choice, effort := o.recoveredReviewer(w, gx, t)
+		_ = o.o.Service.ReviewerStarted(w.ID, t.piece, sid, "", choice, effort)
 	}
 	if info.Exited {
 		o.handleExit(w, RoleReviewer, sid, &pr.rv)
@@ -240,7 +279,7 @@ func (o *Orchestrator) salvageForReview(w store.Work, t reviewTarget, req store.
 // startReviewer creates the session a piece (or the whole change) claimed. The first review request
 // is its first message. It is retried each reconcile and, after maxFailures in a row, reported to
 // the owner.
-func (o *Orchestrator) startReviewer(w store.Work, st *runState, pr *pieceRun, t reviewTarget) {
+func (o *Orchestrator) startReviewer(w store.Work, gx *ExecGraph, st *runState, pr *pieceRun, t reviewTarget) {
 	if pr.rvStartGaveUp || o.o.Now().Before(pr.rvStartNext) || !o.runnableNow(w.ID) {
 		return
 	}
@@ -250,16 +289,16 @@ func (o *Orchestrator) startReviewer(w store.Work, st *runState, pr *pieceRun, t
 	}
 	req := reqs[len(reqs)-1]
 	o.salvageForReview(w, t, req)
-	model, effort := o.reviewerRoute()
+	choice, effort := o.reviewerChoice(w, gx, t)
 	name := "Review " + t.piece + ": " + t.title
 	if t.integration {
 		name = "Review the whole change: " + t.title
 	}
 	var rvSkills []string // the read-only subset of the piece's skills, never more
-	if gx, _ := o.o.Service.ExecGraph(w); gx != nil && !t.integration {
+	if gx != nil && !t.integration {
 		rvSkills = o.o.Service.ReviewerSkills(w, gx, t.piece)
 	}
-	worktree, err := o.o.Agents.StartReviewer(w, ReviewerSpec{Piece: t.piece, SessionID: t.session, Name: name, Model: model, Effort: effort, Kickoff: EntryText(req), Ref: t.ref, Skills: rvSkills})
+	worktree, err := o.o.Agents.StartReviewer(w, ReviewerSpec{Piece: t.piece, SessionID: t.session, Name: name, Model: choice.Model, Effort: effort, Kickoff: EntryText(req), Ref: t.ref, Skills: rvSkills})
 	if err != nil {
 		slog.Warn("work: starting a reviewer", "work", w.ID, "piece", t.piece, "err", err)
 		pr.rvStartFails++
@@ -275,7 +314,7 @@ func (o *Orchestrator) startReviewer(w store.Work, st *runState, pr *pieceRun, t
 	pr.rvStartFails = 0
 	pr.rv.skipResumed = true // its first message is the request
 	pr.rv.sent = map[int64]sentMsg{}
-	if err := o.o.Service.ReviewerStarted(w.ID, t.piece, t.session, worktree, model, effort); errors.Is(err, ErrClosed) {
+	if err := o.o.Service.ReviewerStarted(w.ID, t.piece, t.session, worktree, choice, effort); errors.Is(err, ErrClosed) {
 		o.closeSpawned(w, t.session)
 		return
 	}
@@ -339,7 +378,7 @@ func (o *Orchestrator) reviewOpen(w store.Work, t reviewTarget) bool {
 	if t.integration {
 		tip := svc.IntegrationTip(w.ID)
 		_, done := svc.integrationReviewOf(w.ID, tip)
-		return !done && w.Phase == PhaseVerifying
+		return !done && (w.Phase == PhaseVerifying || w.Phase == PhaseTweaking)
 	}
 	row, ok, _ := o.o.Store.PieceByReviewer(w.ID, t.session)
 	return ok && row.Status == store.PieceStatusReviewing

@@ -4,8 +4,11 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -20,6 +23,23 @@ type Repo struct {
 	// Title is the display name shown in the apps; empty means show Name.
 	// Name stays the identifier that work items, sessions and rows refer to.
 	Title string `json:"title,omitempty"`
+	// DeployWorkflow is the GitHub Actions workflow (its file name, like cloud-deploy.yml, or its
+	// name) that deploys the repo; empty when none does. A deployment bug's fix counts as fixed once
+	// a run of it succeeds on the fix's merge commit or a later commit of the default branch.
+	DeployWorkflow string `json:"deploy_workflow,omitempty"`
+}
+
+// MaxDeployWorkflow is the longest deploy workflow name a repo can have, in characters.
+const MaxDeployWorkflow = 200
+
+// CleanDeployWorkflow trims a deploy workflow's name and checks its length. An empty result is valid
+// and means the repo has no deploy workflow.
+func CleanDeployWorkflow(workflow string) (string, error) {
+	workflow = strings.TrimSpace(workflow)
+	if n := utf8.RuneCountInString(workflow); n > MaxDeployWorkflow {
+		return "", fmt.Errorf("a deploy workflow can be at most %d characters (this one is %d)", MaxDeployWorkflow, n)
+	}
+	return workflow, nil
 }
 
 // MaxRepoTitle is the longest display name a repo can have, in characters.
@@ -107,7 +127,9 @@ type Config struct {
 	ReadonlyAllowCommands []string `json:"readonly_allow_commands"`
 	// Skills is the skill library: plugin folders, MCP servers and secret references a session can be given.
 	Skills []Skill `json:"skills"`
-	// RubricLibrary lists the owner's written rubrics (markdown and Python checks under $GUILD_HOME/rubrics/<id>). Empty means none.
+	// RubricLibrary lists the owner's old written rubrics (markdown and Python checks under
+	// $GUILD_HOME/rubrics/<id>). Migrated: the daemon moves them into rubric files once at start
+	// and clears the setting (internal/daemon/rubrics_migrate.go). Empty means none.
 	RubricLibrary []RubricEntry `json:"rubric_library"`
 	// WorkAutonomy is the autonomy slider a new work item starts at, 1 (free rein) to 9 (strict); 5 is balanced. Configs before version 2 used
 	// 1 to 5 and are converted once (see Upgrade).
@@ -164,9 +186,116 @@ type Config struct {
 	// rubrics in force when it is created. See docs/factory.md.
 	WorkGradingRubric  *factory.GradingRubric  `json:"work_grading_rubric"`
 	WorkQuestionRubric *factory.QuestionRubric `json:"work_question_rubric"`
-	// WorkRoutingGuide is the owner's routing rubric: markdown the planner reads when it names a
-	// builder model for each piece (up to 64 KB). Empty means none. A work item records it.
+	// WorkRoutingGuide is the owner's old routing guide (up to 64 KB). Migrated: the daemon moves it
+	// into the rubric file routing/Routing guide.md once at start and clears the setting; it is not
+	// read otherwise. Empty means none.
 	WorkRoutingGuide string `json:"work_routing_guide"`
+	// CloudURL is a Guild cloud service to sync through instead of the one shipped with Guild
+	// (DefaultCloudURL), such as https://d111111abcdef8.cloudfront.net or a service run locally.
+	// Empty means the shipped one. Nothing connects until the person signs in and switches a repo on.
+	CloudURL string `json:"cloud_url"`
+	// CloudGitHubClientID is the client id of the GitHub OAuth app the daemon signs in to the cloud with;
+	// empty means DefaultCloudGitHubClientID.
+	CloudGitHubClientID string `json:"cloud_github_client_id"`
+	// CloudRepos are the names of the repos synced with the cloud. Sync is off for every other repo.
+	CloudRepos []string `json:"cloud_repos"`
+}
+
+// DefaultCloudGitHubClientID is the client id of Guild's GitHub OAuth app. It is public: the device flow
+// needs no client secret. It asks for no scopes, so only public repos can sync. It is not the release
+// automation app of the workflows.
+const DefaultCloudGitHubClientID = "Ov23liOfjQH7D9QrL8J9"
+
+// DefaultCloudURL is the address of the Guild cloud service that ships with Guild, so nobody has to
+// enter it. It is public. It is the address the first deploy printed in its job summary; set the same
+// address in GuildMobile's Info.plist (a test keeps the two equal). cloud_url overrides it.
+const DefaultCloudURL = "https://dfqo02a99dqm8.cloudfront.net"
+
+// CloudAddress is the cloud service to use: cloud_url when it is set, else DefaultCloudURL. Empty
+// means there is none, so nothing connects.
+func (c Config) CloudAddress() string { return c.CloudAddressWith(DefaultCloudURL) }
+
+// CloudAddressWith is CloudAddress for a given shipped default, which tests use.
+func (c Config) CloudAddressWith(def string) string {
+	if c.CloudURL != "" {
+		return c.CloudURL
+	}
+	return def
+}
+
+// CloudClientID is cloud_github_client_id with its default applied.
+func (c Config) CloudClientID() string {
+	if c.CloudGitHubClientID == "" {
+		return DefaultCloudGitHubClientID
+	}
+	return c.CloudGitHubClientID
+}
+
+// CloudSyncs reports whether the repo named repo is synced with the cloud.
+func (c Config) CloudSyncs(repo string) bool { return c.CloudSyncsWith(DefaultCloudURL, repo) }
+
+// CloudSyncsWith is CloudSyncs for a given shipped default address.
+func (c Config) CloudSyncsWith(def, repo string) bool {
+	return c.CloudAddressWith(def) != "" && slices.Contains(c.CloudRepos, repo)
+}
+
+// CleanCloudURL checks a cloud service address and returns it without a trailing slash. It must be
+// https, or http to this computer (a service run locally); it has no path, query or credentials, so
+// the sign-in token goes to that host and nowhere else. Empty is valid and means sync is off.
+func CleanCloudURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Hostname() == "" {
+		return "", fmt.Errorf("cloud_url %q is not an address such as https://d111111abcdef8.cloudfront.net", raw)
+	}
+	switch {
+	case u.Scheme == "https":
+	case u.Scheme == "http" && isLoopback(u.Hostname()):
+	default:
+		return "", fmt.Errorf("cloud_url must start with https:// (http:// only for this computer), not %q", raw)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery || strings.Trim(u.Path, "/") != "" {
+		return "", fmt.Errorf("cloud_url %q must be just the service address, with no path, query or password", raw)
+	}
+	return u.Scheme + "://" + u.Host, nil
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// maxClientIDLen is the longest cloud_github_client_id.
+const maxClientIDLen = 100
+
+func validateCloud(c *Config) error {
+	u, err := CleanCloudURL(c.CloudURL)
+	if err != nil {
+		return err
+	}
+	c.CloudURL = u
+	if len(c.CloudGitHubClientID) > maxClientIDLen || strings.IndexFunc(c.CloudGitHubClientID, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '_' || r == '-')
+	}) >= 0 {
+		return fmt.Errorf("cloud_github_client_id must be up to %d letters, digits, '.', '_' or '-'", maxClientIDLen)
+	}
+	seen := map[string]bool{}
+	for _, name := range c.CloudRepos {
+		switch {
+		case strings.TrimSpace(name) == "":
+			return fmt.Errorf("cloud_repos must not contain an empty name")
+		case seen[name]:
+			return fmt.Errorf("cloud_repos lists %q twice", name)
+		}
+		seen[name] = true
+	}
+	return nil
 }
 
 // Defaults of the builder settings.
@@ -241,9 +370,10 @@ func (c Config) SensitivePaths() map[string]string {
 	return factory.SensitiveFor(c.GradingRubric())
 }
 
-// Rubrics are all the rubrics in force: what a work item records when it is created.
+// Rubrics are the rubrics of the settings in force. A new work item records them with the owner's
+// rubric files added (internal/rubrics.AddTo).
 func (c Config) Rubrics() factory.Rubrics {
-	return factory.Rubrics{Grading: c.GradingRubric(), Review: c.ReviewItems(), Question: c.QuestionRubric(), Sensitive: c.SensitivePaths(), Routing: strings.TrimSpace(c.WorkRoutingGuide)}
+	return factory.Rubrics{Grading: c.GradingRubric(), Review: c.ReviewItems(), Question: c.QuestionRubric(), Sensitive: c.SensitivePaths()}
 }
 
 // MaxBuilders is work_max_builders with its default applied.
@@ -340,6 +470,8 @@ func Default() Config {
 		TimesheetIdleMin:    5,
 		TimesheetCategories: map[string]string{},
 		IssueRepo:           "nickreck/Guild",
+		CloudGitHubClientID: DefaultCloudGitHubClientID,
+		CloudRepos:          []string{},
 		MemoryEnabled:       true,
 		Embedder:            "auto",
 		Repos:               []Repo{},
@@ -501,7 +633,7 @@ func SetKey(c *Config, key, value string) error {
 
 func parseValue(key, value string) (any, error) {
 	switch key {
-	case "tools", "worktree_copy", "claude_args", "grok_args", "readonly_write_paths", "readonly_allow_commands":
+	case "tools", "worktree_copy", "claude_args", "grok_args", "readonly_write_paths", "readonly_allow_commands", "cloud_repos":
 		if strings.HasPrefix(strings.TrimSpace(value), "[") {
 			break
 		}
@@ -532,7 +664,7 @@ func expandHome(p string) string {
 }
 
 // Validate checks fields that have a closed set of values. It also tidies two fields in place:
-// repo titles are trimmed and keymap keeps only the entries that differ from the key_style preset.
+// repo titles and deploy workflows are trimmed and keymap keeps only the entries that differ from the key_style preset.
 func Validate(c *Config) error {
 	for i := range c.Repos {
 		t, err := CleanRepoTitle(c.Repos[i].Title)
@@ -540,6 +672,11 @@ func Validate(c *Config) error {
 			return fmt.Errorf("repos[%d].title: %w", i, err)
 		}
 		c.Repos[i].Title = t
+		wf, err := CleanDeployWorkflow(c.Repos[i].DeployWorkflow)
+		if err != nil {
+			return fmt.Errorf("repos[%d].deploy_workflow: %w", i, err)
+		}
+		c.Repos[i].DeployWorkflow = wf
 	}
 	switch c.UsageMode {
 	case "", "cost", "tokens":
@@ -643,6 +780,9 @@ func Validate(c *Config) error {
 		return err
 	}
 	if err := ValidateRubricLibrary(c.RubricLibrary); err != nil {
+		return err
+	}
+	if err := validateCloud(c); err != nil {
 		return err
 	}
 	if c.TimesheetIdleMin < 0 {

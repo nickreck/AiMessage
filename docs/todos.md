@@ -25,7 +25,9 @@ Open it with `gd` or `shift+cmd+d`. Each row shows a priority (`!!!` high, `!!` 
 | Delete | `d` |
 | Change priority | `p` |
 
-Finished to-dos sink into a **Completed** group at the bottom. To-dos are local. GitHub issues are pulled in only when you click **Pull GitHub issues**.
+Finished to-dos sink into a **Completed** group at the bottom. To-dos are local until you link them to GitHub. Click **Pull GitHub issues** to fetch open issues as to-dos, or the **Create GitHub issue** button (also in the context menu) on an open to-do with a repo and no issue: the issue takes the to-do's title and notes, and the row then shows its `#N`.
+
+Finishing a to-do, by any route, closes its issue, and reopening it reopens the issue. Deleting a to-do leaves the issue alone. A commission or errand started from a to-do with an issue names it as `Closes #N` in its pull request description.
 
 ## The new to-do wizard
 
@@ -47,7 +49,7 @@ Run as errand starts a [quick session](sessions.md#quick-mode) in a fresh worktr
 
 For a to-do that needs a plan first, press `w` on its row (or **Plan as commission…**). The New commission start box opens with the to-do's prompt (or notes) as the request and its repo as the project filled in, so you only pick how involved you want to be, the master and the budget. When the commission is created the to-do links to it and its row shows a "Commission: title, stage" line. Click it to open the commission's page.
 
-Closing the work item, or the manager completing it, finishes the to-do. Cancelling the work leaves the to-do open, because nothing was done. As everywhere in to-dos, nothing is synced anywhere: the link lives only on this machine. See [Structured work](work.md).
+Closing the work item, or the manager completing it, finishes the to-do. Cancelling the work leaves the to-do open, because nothing was done. The link to the commission lives only on this machine; if the to-do has a GitHub issue, finishing it closes that issue (see above). See [Structured work](work.md).
 
 ## From the command line
 

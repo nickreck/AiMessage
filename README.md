@@ -144,4 +144,5 @@ Start at the [docs index](docs/README.md). The short version:
 | Ship work | [Shipping](docs/shipping.md) |
 | Understand a feature | [Sessions](docs/sessions.md), [Models and budget](docs/models-and-budget.md), [Analytics](docs/analytics.md), [Memory](docs/memory.md), [Settings](docs/settings.md) |
 | Look something up | [Command line](docs/command-line.md), [Troubleshooting](docs/troubleshooting.md) |
+| Share work with your team and use it from your phone | [Cloud sync](docs/cloud-sync.md) |
 | Build on it | [Daemon API](docs/api.md), [Events](docs/events.md), [Development](docs/development.md), [Releasing](docs/releasing.md) |

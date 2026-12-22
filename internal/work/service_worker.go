@@ -101,7 +101,7 @@ func (s *Service) consultManager(workID string, args map[string]any, idem string
 	if err != nil {
 		return nil, err
 	}
-	if w.Phase != PhaseImplementing && w.Phase != PhaseVerifying {
+	if !buildPhase(w.Phase) {
 		return nil, errors.New("there is nothing to consult about: the implementation is not running")
 	}
 	kind, question, context := str(args, "kind"), str(args, "question"), str(args, "context")
@@ -364,6 +364,13 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 	if err != nil {
 		return nil, err
 	}
+	round, inRound, err := s.openRound(workID)
+	if err != nil {
+		return nil, err
+	}
+	if inRound && w.Phase == PhaseDone {
+		return nil, fmt.Errorf("tweak round %d is being pushed to pull request #%d, so its report cannot change now; you are told when it is on the pull request", round.Number, s.prNumber(workID))
+	}
 	waive, waived := str(args, "waive"), false
 	var unverified []string
 	unverifiedNote := str(args, "unverified_note")
@@ -411,12 +418,19 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 	if err := s.setPhase(&w, PhaseDone, "completed by the manager"); err != nil {
 		return nil, err
 	}
+	completeKey := key(workID, idem, "") + "complete:" + workID
+	if inRound {
+		completeKey += fmt.Sprintf(":round:%d", round.Number)
+	}
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindCheckpoint, FromRole: RoleManager, ToRole: RoleOwner, Title: "Work complete: " + w.Title, Body: report,
-		Data: completionData(waived, waive, unverified, unverifiedNote, labels), IdemKey: key(workID, idem, "") + "complete:" + workID}); err != nil {
+		Data: completionData(waived, waive, unverified, unverifiedNote, labels), IdemKey: completeKey}); err != nil {
 		return nil, err
 	}
 	s.changed(workID)
 	s.wake(workID)
+	if inRound {
+		return map[string]any{"status": "done", "note": fmt.Sprintf("The report went to the owner. The daemon now pushes the integration branch to the existing pull request #%d and rewrites its description from your report%s. %s", s.prNumber(workID), labelsNote(labels), afterDoneText)}, nil
+	}
 	branch := "the worker's branch"
 	if w.IntegrationBranch != "" {
 		branch = "the integration branch"
@@ -425,7 +439,9 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 }
 
 // afterDoneText tells the master what it does once the work is complete.
-const afterDoneText = "The builders are closed; you stay open until the pull request is merged or closed. You are told about each pull request event (CI results, Mend runs, new comments, the merge) and you can answer the owner with reply_owner, or ask them with ask_owner. Nothing is planned or built any more."
+const afterDoneText = "The builders are closed; you stay open until the pull request is merged or closed. You are told about each pull request event (CI results, Mend runs, new comments, the merge) and you answer the owner with reply_owner, or ask them with ask_owner. " +
+	"When the owner asks for a change to the pull request, start a tweak round: update_plan with a \"Tweak round N\" section added (what changes and why, keeping the earlier text), submit_plan_graph with the merged pieces kept under their ids and new pieces for the change only, then submit_plan. " +
+	"Builders make the new pieces on the pull request's branch; supervise them as before, then complete_work with a report that covers the whole pull request, and the branch is pushed to the same pull request. A small question needs no round: answer it in chat."
 
 func labelsNote(labels []string) string {
 	if len(labels) == 0 {

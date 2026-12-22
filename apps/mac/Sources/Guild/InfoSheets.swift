@@ -184,6 +184,8 @@ struct TodoSheet: View {
     @State private var sel: String?
     /// To-dos whose errand is being started; their run and plan actions are off until the call returns.
     @State private var starting: Set<String> = []
+    /// To-dos whose GitHub issue is being created; their button is off until the call returns.
+    @State private var creatingIssue: Set<String> = []
     /// The to-do the errand chooser is open on.
     @State private var choosing: JSON?
     /// The model the over-budget warning was raised for, kept so "Run Anyway" sends the same one.
@@ -467,12 +469,26 @@ struct TodoSheet: View {
                             .onDisappear { KeyGate.textPopoverOpen = false }
                     }
             }
+            if canCreateIssue(t) {
+                if creatingIssue.contains(t.todoID) {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button { Task { await createIssue(t) } } label: { Image(systemName: "plus.circle") }
+                        .buttonStyle(.plain)
+                        .help(model.tip("Create a GitHub issue for this to-do"))
+                        .accessibilityLabel("Create GitHub issue")
+                }
+            }
             Button { editing = t } label: { Image(systemName: "pencil") }.buttonStyle(.plain).help("Edit")
             Button { Task { await remove(t) } } label: { Image(systemName: "trash") }.buttonStyle(.plain).help("Delete")
         }
         .contextMenu {
             ForEach(actions(t), id: \.self) { action in
                 Button(action.title) { perform(action, t) }
+            }
+            if canCreateIssue(t) {
+                Button("Create GitHub issue") { Task { await createIssue(t) } }
+                    .disabled(creatingIssue.contains(t.todoID))
             }
             Divider()
             ForEach(TodoStyle.priorities.indices, id: \.self) { p in
@@ -508,6 +524,22 @@ struct TodoSheet: View {
                     .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(theme.accent).help("Open the pull request")
             }
         }
+    }
+
+    private func canCreateIssue(_ t: JSON) -> Bool {
+        TodoStyle.canCreateIssue(done: t.bool("done"), repo: t.str("repo"), issueNumber: t.int("issue_number") ?? 0)
+    }
+
+    /// Creates the to-do's GitHub issue; the row then shows its number.
+    private func createIssue(_ t: JSON) async {
+        guard !creatingIssue.contains(t.todoID) else { return }
+        creatingIssue.insert(t.todoID)
+        defer { creatingIssue.remove(t.todoID) }
+        do {
+            _ = try await model.postJSON("/v1/todos/\(t.todoID)/issue", [:])
+            error = ""
+            await load()
+        } catch { self.error = errorText(error) }
     }
 
     /// Pulls GitHub issues in as to-dos. Only runs when the user asks.

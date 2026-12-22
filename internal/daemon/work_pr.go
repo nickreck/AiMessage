@@ -181,7 +181,8 @@ func (s *Server) pollDuePRs(now time.Time) {
 	}
 }
 
-// watchesPR reports whether the commission's pull request is watched: it is open and complete.
+// watchesPR reports whether the commission's pull request is watched: it is open and complete (a
+// tweak round building on it included).
 func watchesPR(wk store.Work) bool { return !wk.Closed && work.PostDone(wk.Phase) }
 
 // prDue reports whether the commission's pull request is due a poll at now.
@@ -698,6 +699,9 @@ func (s *Server) workMend(w http.ResponseWriter, r *http.Request) {
 func (s *Server) mendWorkPR(wk store.Work, req mendRequest) (sessions.Row, error) {
 	if !watchesPR(wk) {
 		return sessions.Row{}, fmt.Errorf("%w: Mend runs work on an open pull request; the phase is %s", work.ErrConflict, wk.Phase)
+	}
+	if wk.Phase == work.PhaseTweaking {
+		return sessions.Row{}, fmt.Errorf("%w: a tweak round is building on the pull request; start Mend once its changes are pushed", work.ErrConflict)
 	}
 	s.prWatch.pollMu.Lock()
 	defer s.prWatch.pollMu.Unlock()

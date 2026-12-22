@@ -212,6 +212,21 @@ public struct ProjectSummary: Identifiable, Equatable, Sendable {
 }
 
 public enum Projects {
+    /// The longest deploy workflow a project can name, in characters (the daemon's limit).
+    public static let maxDeployWorkflow = 200
+
+    /// The request that sets a project's deploy workflow.
+    public static func deployWorkflowPath(_ name: String) -> String {
+        "/v1/repos/" + (name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name) + "/deploy"
+    }
+
+    /// The body that sets a project's deploy workflow, trimmed; an empty one clears it. Nil when it is longer than the
+    /// daemon allows.
+    public static func deployWorkflowBody(_ workflow: String) -> JSON? {
+        let text = workflow.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.unicodeScalars.count <= maxDeployWorkflow ? ["workflow": text] : nil
+    }
+
     /// Repos as projects, in the order given, then any project a request names that is no longer in the list.
     /// `spend` is dollars by work id.
     public static func summarize(repos: [(name: String, path: String)], works: [WorkItem], spend: [String: Double],

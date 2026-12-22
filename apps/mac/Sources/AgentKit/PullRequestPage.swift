@@ -116,11 +116,17 @@ public struct PullRequestPage: @unchecked Sendable {
     /// The run still working, if any: only one runs at a time.
     public var openMendRun: PullRequestMendRun? { mendRuns.first { $0.running } }
 
-    public var canMend: Bool { isOpen && openMendRun == nil }
+    /// A tweak round is building on the branch, so Mend and merge wait for it.
+    public var tweakBlockedText: String? {
+        phase == WorkPhase.tweaking.rawValue ? "Changes are being made to this pull request." : nil
+    }
+
+    public var canMend: Bool { isOpen && openMendRun == nil && tweakBlockedText == nil }
 
     /// Why Mend cannot start now; nil when it can.
     public var mendBlockedText: String? {
         if !isOpen { return "The pull request is no longer open." }
+        if let tweakBlockedText { return tweakBlockedText }
         if openMendRun != nil { return "A Mend run is already working on it." }
         return nil
     }

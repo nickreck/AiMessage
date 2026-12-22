@@ -262,7 +262,7 @@ func (s *Service) RouteForStart(w store.Work, gx *ExecGraph, row store.WorkPiece
 	if row.Overridden && row.Model != "" {
 		return factory.Override(req, row.Model, row.Effort, env.Config, env.Avail, env.Prices), nil
 	}
-	return factory.RoutePreferred(req, piece.Model, env.Config, env.Avail, env.Prices, b), nil
+	return factory.RoutePreferred(req, factory.PreferenceOf(piece), env.Config, env.Avail, env.Prices, b), nil
 }
 
 // ClaimPiece is the one place a builder is decided on: under the work item's lock the piece goes
@@ -917,19 +917,26 @@ func (s *Service) CheckIntegrationReady(workID string) error {
 		return err
 	}
 	gx, err := s.ExecGraph(w)
-	if err != nil || gx == nil || w.Phase != PhaseImplementing || !gx.AllDone() {
+	if err != nil || gx == nil || (w.Phase != PhaseImplementing && w.Phase != PhaseTweaking) || !gx.AllDone() {
 		return err
 	}
 	body := fmt.Sprintf("Every piece is merged into the integration branch %s. Verify the integrated result against the plan's acceptance criteria: call refresh_workspace (with no arguments it checks the integration branch out into your scratch folder), run the tests and builds there, "+
-		"read the integrated diff with read-only git, then call complete_work(report). Your report goes into the pull request the daemon opens for the whole request. If something is wrong, put it to the owner with ask_owner: the pieces are already merged.", w.IntegrationBranch)
+		"read the integrated diff with read-only git, then call complete_work(report). Your report goes into the description of the one pull request for the whole request. If something is wrong, put it to the owner with ask_owner: the pieces are already merged.", w.IntegrationBranch)
 	if needsIntegrationReview(gx) {
 		body += "\n\nAn independent reviewer is also checking the whole integrated change. complete_work is refused until its review arrives (a message); if it asks for changes you complete only with waive=<why>, which the owner sees."
 	}
 	// The planner is told first and the phase moves second (the entry is idempotent): moving first and
 	// failing to tell would leave a work item in verifying whose planner never hears it can verify.
-	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager, Title: "All pieces merged", Body: body,
-		Data: map[string]any{"integration_branch": w.IntegrationBranch}, IdemKey: fmt.Sprintf("integrationready:%s:%d", w.ID, gx.Version)}); err != nil {
+	_, created, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager, Title: "All pieces merged", Body: body,
+		Data: map[string]any{"integration_branch": w.IntegrationBranch}, IdemKey: fmt.Sprintf("integrationready:%s:%d", w.ID, gx.Version)})
+	if err != nil {
 		return err
+	}
+	if w.Phase == PhaseTweaking { // a tweak round stays in its phase until complete_work pushes it
+		if created {
+			s.changed(workID)
+		}
+		return nil
 	}
 	if err := s.setPhase(&w, PhaseVerifying, "every piece is merged into the integration branch"); err != nil {
 		return err

@@ -32,6 +32,9 @@ const (
 	PhaseDraftReady = "draft_ready"
 	// PhaseInReview is a pull request marked ready for review.
 	PhaseInReview = "in_review"
+	// PhaseTweaking is a tweak round building on the open pull request's branch: the owner asked the
+	// master for changes, and builders make them before the pull request is merged.
+	PhaseTweaking = "tweaking"
 	// PhaseMerged is a merged pull request; the work is closed.
 	PhaseMerged = "merged"
 	// PhaseNotMerged is a pull request closed without merging; the work is closed.
@@ -45,8 +48,13 @@ func PRPhase(phase string) bool {
 	return phase == PhasePROpen || phase == PhaseDraftReady || phase == PhaseInReview
 }
 
-// PostDone reports whether the master has completed the work: done or a pull request phase.
-func PostDone(phase string) bool { return phase == PhaseDone || PRPhase(phase) }
+// PRWatched reports whether the work item's pull request is open and watched: a pull request phase,
+// or a tweak round building on it.
+func PRWatched(phase string) bool { return PRPhase(phase) || phase == PhaseTweaking }
+
+// PostDone reports whether the master has completed the work once: done, a pull request phase or a
+// tweak round on its pull request.
+func PostDone(phase string) bool { return phase == PhaseDone || PRWatched(phase) }
 
 // Ledger roles and entry kinds.
 const (
@@ -140,6 +148,15 @@ type Service struct {
 	// OverlapScanSoon asks the daemon to rescan overlaps in the work item's repo soon (debounced).
 	// Nil is a no-op.
 	OverlapScanSoon func(workID string)
+	// RepoPath is the checkout of the work item's repository, which the owner's estimating and
+	// routing scripts are told about. Nil tells them the work item's repo as it is recorded.
+	RepoPath func(w store.Work) (string, error)
+	// ScriptTimeout is how long one estimating or routing script may run; DefaultScriptTimeout
+	// when zero.
+	ScriptTimeout time.Duration
+
+	// hist is the history the forecast learns from (see history).
+	hist historyCache
 
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
@@ -239,6 +256,9 @@ func (s *Service) appendEntry(w store.Work, e store.WorkEntry) (store.WorkEntry,
 	got, created, err := s.Store.AppendEntry(e)
 	if err != nil {
 		return got, created, err
+	}
+	if created && got.Kind == KindPieceMerged {
+		s.hist.invalidate()
 	}
 	completion, _ := got.Data["completion"].(bool)
 	notify, _ := got.Data["notify"].(bool)
@@ -363,8 +383,11 @@ func (s *Service) callSession(workID, role, session, name string, args map[strin
 		args[roleArg], args[sessionArg] = RoleReviewer, session
 	}
 	*piece = str(args, pieceArg)
-	if name == "consult_manager" {
+	switch name {
+	case "consult_manager":
 		return s.consultManager(workID, args, idem) // waits: it must not hold the work item's lock
+	case "submit_plan_graph":
+		return s.submitPlanGraph(workID, args) // runs the owner's scripts before it takes the lock
 	}
 	defer s.lock(workID)()
 	if err := s.prPhaseGuard(workID, name); err != nil {
@@ -414,15 +437,14 @@ func (s *Service) callSession(workID, role, session, name string, args map[strin
 		return s.updatePlan(workID, args, idem)
 	case "submit_plan":
 		return s.submitPlan(workID, idem)
-	case "submit_plan_graph":
-		return s.submitPlanGraph(workID, args, idem)
 	}
 	return nil, fmt.Errorf("unknown tool %q", name)
 }
 
-// prPhaseTools are the tools that still work while the pull request is open: the master reads and
-// talks to the owner; nothing is planned, built or completed again.
-var prPhaseTools = map[string]bool{"get_work_state": true, "related_work": true, "post_checkpoint": true, "ask_owner": true, "reply_owner": true}
+// prPhaseTools are the tools that work while the pull request is open: the master reads, talks to
+// the owner, and plans a tweak round (submit_plan starts it; builders then make it).
+var prPhaseTools = map[string]bool{"get_work_state": true, "related_work": true, "post_checkpoint": true, "ask_owner": true, "reply_owner": true,
+	"update_plan": true, "submit_plan_graph": true, "submit_plan": true}
 
 // prPhaseGuard refuses the tools that would change the work once its pull request is open.
 func (s *Service) prPhaseGuard(workID, name string) error {
@@ -433,7 +455,7 @@ func (s *Service) prPhaseGuard(workID, name string) error {
 	if err != nil || !PRPhase(w.Phase) {
 		return err
 	}
-	return fmt.Errorf("%s is not available: the work is complete and its pull request is open (phase %s). You are kept informed of the pull request; answer the owner with reply_owner, or ask them with ask_owner", name, w.Phase)
+	return fmt.Errorf("%s is not available: the work is complete and its pull request is open (phase %s). Answer the owner with reply_owner or ask them with ask_owner; to change the pull request, start a tweak round with update_plan, submit_plan_graph and submit_plan", name, w.Phase)
 }
 
 // servedPiece is the piece a builder or reviewer session serves, for the record of a refused call; ""
@@ -778,7 +800,7 @@ func (s *Service) updatePlan(workID string, args map[string]any, idem string) (a
 	pol := ParsePolicy(w.PolicyJSON, w.Autonomy)
 	state := store.PlanCurrent
 	disp := pol.Disposition(Class(class))
-	if w.ApprovedVersion > 0 && disp == Ask {
+	if w.ApprovedVersion > 0 && disp == Ask && !PRPhase(w.Phase) { // in a pull request phase submit_plan asks the owner
 		state = store.PlanProposed // the plan was handed off: the owner approves this kind of change first
 	}
 	// A superseded proposal's approval request is withdrawn below, so remember which are open.
@@ -804,7 +826,7 @@ func (s *Service) updatePlan(workID string, args map[string]any, idem string) (a
 		IdemKey: key(workID, idem, "")}); err != nil {
 		return nil, err
 	}
-	if state == store.PlanCurrent && w.ApprovedVersion > 0 {
+	if state == store.PlanCurrent && w.ApprovedVersion > 0 && !PRPhase(w.Phase) {
 		// A revision after handoff that the policy lets the manager make alone: it is the plan now, and
 		// the worker is told. (A proposed one is not told until the owner approves.)
 		nw, err := s.Store.UpdateWork(workID, func(x *store.Work) error { x.ApprovedVersion = p.Version; return nil })
@@ -853,6 +875,12 @@ func (s *Service) submitPlan(workID, idem string) (any, error) {
 	if !ok {
 		return nil, errors.New("there is no plan yet: write it with update_plan first")
 	}
+	tweak := PRPhase(w.Phase)
+	if tweak {
+		if err := s.tweakRefusal(w, cur.Version); err != nil {
+			return nil, err
+		}
+	}
 	if w.ApprovedVersion == cur.Version {
 		return map[string]any{"status": "ready", "version": cur.Version, "note": "This plan version is already handed off."}, nil
 	}
@@ -880,10 +908,12 @@ func (s *Service) submitPlan(workID, idem string) (any, error) {
 		disp, class, body = Ask, ClassRisky, skillsApprovalLine(writeNames)
 	}
 	if disp == Ask {
-		if err := s.setPhase(&w, PhaseAwaitingApproval, fmt.Sprintf("plan version %d submitted", cur.Version)); err != nil {
+		data := map[string]any{"kind": "handoff", "version": cur.Version}
+		if tweak {
+			data["tweak"] = true // the pull request stays watched: the phase moves only when the round starts
+		} else if err := s.setPhase(&w, PhaseAwaitingApproval, fmt.Sprintf("plan version %d submitted", cur.Version)); err != nil {
 			return nil, err
 		}
-		data := map[string]any{"kind": "handoff", "version": cur.Version}
 		for k, v := range s.graphEstimate(w, cur.Version) { // the owner sees the cost before approving
 			data[k] = v
 		}
@@ -906,6 +936,9 @@ func (s *Service) submitPlan(workID, idem string) (any, error) {
 		return nil, err
 	}
 	s.changed(workID)
+	if tweak {
+		return map[string]any{"status": PhaseTweaking, "version": cur.Version, "note": "Under the current policy the tweak round started without waiting for the owner, who was told. Builders make the new pieces on the pull request's branch; supervise them as before, then complete_work."}, nil
+	}
 	return map[string]any{"status": "ready", "version": cur.Version, "note": "Under the current policy the plan was handed off without waiting for the owner, who was told."}, nil
 }
 
@@ -924,7 +957,11 @@ func (s *Service) planSkills(w store.Work, version int) (refs []SkillRef, writeN
 	return refs, writeSkillNames(refs)
 }
 
-// handoff records the plan version as approved and moves the work to ready, in one transaction.
+// handoff records the plan version as approved and moves the work to ready, in one transaction. A
+// work item whose pull request is open starts a tweak round instead (startTweak).
 func (s *Service) handoff(w *store.Work, version int, note string) error {
+	if PRPhase(w.Phase) {
+		return s.startTweak(w, version, note)
+	}
 	return s.setPhaseWith(w, PhaseReady, note, func(x *store.Work) { x.ApprovedVersion = version })
 }

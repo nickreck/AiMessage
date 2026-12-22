@@ -3,9 +3,10 @@ import PackageDescription
 
 let package = Package(
     name: "Guild",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v26), .iOS(.v26)],
     products: [
-        .executable(name: "Guild", targets: ["Guild"])
+        .library(name: "AgentKit", targets: ["AgentKit"]),
+        .executable(name: "Guild", targets: ["Guild"]),
     ],
     dependencies: [
         .package(url: "https://github.com/migueldeicaza/SwiftTerm", from: "1.5.0")

@@ -64,6 +64,8 @@ type Agents interface {
 	Interrupt(sessionID string) error
 	// Cost is what the work item's sessions have cost together, for the cost cap.
 	Cost(workID string) CostReading
+	// SessionModel is the model a session was created with; "" when it is not known.
+	SessionModel(sessionID string) string
 	// The methods below serve work items that run a plan graph (see exec.go).
 	GraphAgents
 }
@@ -97,8 +99,9 @@ type Options struct {
 	// ReviewRounds is work_review_rounds: how many times the planner may send a piece back after a
 	// review before it moves to a stronger builder; nil or 0 means 3.
 	ReviewRounds func() int
-	// Reviewer is the model and effort of reviewer sessions (work_reviewer_model and
-	// work_reviewer_effort); nil means sonnet and medium.
+	// Reviewer is the model and effort of the reviewer settings (work_reviewer_model and
+	// work_reviewer_effort); nil means sonnet and medium. A piece's reviewer may run on another
+	// model its routing script or planner chose (see reviewerChoice).
 	Reviewer func() (model, effort string)
 }
 
@@ -191,6 +194,10 @@ type runState struct {
 	intReady, intGaveUp bool
 	intFails            int
 	intNext             time.Time
+	// syncFails and syncNext are the retries of bringing the branch up to date before a tweak round;
+	// pushFails and pushNext those of pushing a finished round to the pull request.
+	syncFails, pushFails int
+	syncNext, pushNext   time.Time
 }
 
 // pieceRun is what reconciling remembers of one piece's builder.
@@ -278,6 +285,7 @@ func (w *worker) poke() {
 func (o *Orchestrator) sync() {
 	for _, id := range o.syncWorkers() {
 		if w, err := o.o.Store.GetWork(id); err == nil && (w.Closed || w.Phase == PhaseCancelled) {
+			o.closeRoundSessions(w)
 			o.closeMaster(w)
 		}
 	}
@@ -455,11 +463,12 @@ func (o *Orchestrator) reconcile(workID string, st *runState) {
 		return
 	}
 	if w.Closed || w.Phase == PhaseCancelled {
+		o.closeRoundSessions(w)
 		o.closeMaster(w)
 		return
 	}
 	if w.Phase == PhaseDone {
-		o.finish(w)
+		o.finish(w, st)
 		return
 	}
 	if w.Paused || w.ManagerSession == "" {
@@ -559,7 +568,7 @@ func (o *Orchestrator) loopCheck(w store.Work) bool {
 	if o.o.LoopRounds != nil {
 		limit = o.o.LoopRounds()
 	}
-	if limit <= 0 || o.o.Service == nil || (w.WorkerSession == "" && w.IntegrationBranch == "") || (w.Phase != PhaseImplementing && w.Phase != PhaseVerifying) {
+	if limit <= 0 || o.o.Service == nil || (w.WorkerSession == "" && w.IntegrationBranch == "") || !buildPhase(w.Phase) {
 		return false
 	}
 	fp := func() string { return o.o.Agents.Fingerprint(w.WorkerSession) }
@@ -806,7 +815,7 @@ func (o *Orchestrator) nudge(w store.Work, mgr SessionInfo) {
 // nudge to use answer_worker; if its next turn ends the same way the work is marked stalled and
 // the owner is told.
 func (o *Orchestrator) consultNudge(w store.Work, mgr SessionInfo) {
-	if !mgr.Settled || (w.Phase != PhaseImplementing && w.Phase != PhaseVerifying) || o.o.Service == nil {
+	if !mgr.Settled || !buildPhase(w.Phase) || o.o.Service == nil {
 		return
 	}
 	if pending, _ := o.o.Store.PendingDelivery(w.ID, RoleManager); len(pending) > 0 {
@@ -868,12 +877,12 @@ func (o *Orchestrator) sessionClosed(w store.Work, role, session string) {
 }
 
 // finish takes a completed work item to its open pull request: once the draft pull request is
-// recorded, the builders, the reviewers and the single worker are closed by the normal close path
-// (their branches stay), the integration worktree is removed and the phase moves to pr_open. The
-// master stays until the work closes (closeMaster).
-func (o *Orchestrator) finish(w store.Work) {
-	if !o.shipGate(w) {
-		return // the pull request is not open yet: the branch and the work stay until it is
+// recorded (and a finished tweak round pushed to it), the builders, the reviewers and the single
+// worker are closed by the normal close path (their branches stay), the integration worktree is
+// removed and the phase moves to pr_open. The master stays until the work closes (closeMaster).
+func (o *Orchestrator) finish(w store.Work, st *runState) {
+	if !o.shipGate(w) || !o.shipRound(w, st) {
+		return // the pull request is not open or up to date yet: the branch and the work stay until it is
 	}
 	for _, sid := range append(append([]string{w.WorkerSession}, o.builderSessions(w)...), o.reviewerSessions(w)...) {
 		if sid == "" {
@@ -887,6 +896,7 @@ func (o *Orchestrator) finish(w store.Work) {
 		if err := o.o.Agents.RemoveIntegration(w); err != nil {
 			slog.Debug("work: removing the integration worktree", "work", w.ID, "err", err)
 		}
+		st.intReady = false // a tweak round attaches it again
 	}
 	if o.o.Service != nil {
 		if err := o.o.Service.PROpened(w.ID); err != nil {

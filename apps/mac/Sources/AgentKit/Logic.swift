@@ -381,7 +381,12 @@ public enum TodoStyle {
 
     /// The to-do list's subtitle: both ways, in plain words.
     public static let subtitle = "Run one as an errand and an agent works on it; merging its pull request finishes it. Or plan it as a commission: "
-        + "a master plans it and delivering the commission finishes it. To-dos stay local until you pull GitHub issues."
+        + "a master plans it and delivering the commission finishes it. To-dos stay local until you pull GitHub issues or create one from a to-do; finishing a to-do closes its issue."
+
+    /// Whether a to-do can get a GitHub issue: it is open, belongs to a repo and has no issue yet.
+    public static func canCreateIssue(done: Bool, repo: String, issueNumber: Int64) -> Bool {
+        !done && !repo.isEmpty && issueNumber <= 0
+    }
 }
 
 /// A one-shot request to a view that may not be on screen yet (the Quick task panel under the New menu): the view takes it

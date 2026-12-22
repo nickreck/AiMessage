@@ -38,16 +38,15 @@ func TestReviewSettings(t *testing.T) {
 	}
 }
 
+// The routing guide setting is only migrated into a rubric file: the rubrics in force never carry
+// it, and it is still validated.
 func TestRoutingGuideSetting(t *testing.T) {
 	c := Default()
-	if c.Rubrics().Routing != "" {
-		t.Fatal("no guide by default")
-	}
 	if err := SetKey(&c, "work_routing_guide", `"  Docs go to haiku.  "`); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.Rubrics().Routing; got != "Docs go to haiku." {
-		t.Fatalf("guide %q", got)
+	if got := c.Rubrics(); got.Routing != "" || got.Hash() != Default().Rubrics().Hash() {
+		t.Fatalf("the rubrics in force carry the old guide: %q", got.Routing)
 	}
 	big := Default()
 	if err := SetKey(&big, "work_routing_guide", `"`+strings.Repeat("x", 70<<10)+`"`); err == nil {

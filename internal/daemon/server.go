@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/cloudsync"
+	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/events"
 	"github.com/nickreck/guild/internal/frames"
 	"github.com/nickreck/guild/internal/ipc"
@@ -58,8 +60,11 @@ type Server struct {
 	// idleQuit is set when the app asked to quit once every session is idle.
 	idleQuit atomic.Bool
 
-	// issueMu serializes GitHub issue syncs (the background loop and the API).
+	// issueMu serializes the work on GitHub issues: the sync, creating a to-do's issue and
+	// closing or reopening one.
 	issueMu sync.Mutex
+	// issueTasks closes and reopens to-dos' GitHub issues in the background; shutdown stops it.
+	issueTasks bgTasks
 
 	// tw checks read-only sessions' trees once they settle; nil until watchTripwire runs.
 	tw *tripwire
@@ -82,15 +87,29 @@ type Server struct {
 	secrets   skills.Store
 	// skillsMu serializes changes to the skill library.
 	skillsMu sync.Mutex
-	// rubricsMu serializes changes to the rubric library.
+	// rubricsMu serializes reads and changes of the rubric files through the API, and guards
+	// rubricsMigrationErr.
 	rubricsMu sync.Mutex
+	// rubricsMigrationErr says, for the owner, why the migration to rubric files failed at this
+	// start; empty when it did not fail.
+	rubricsMigrationErr string
 	// checkTimeout overrides how long a rubric check may run; tests set it.
 	checkTimeout time.Duration
 	// namer names a commission or errand from its prompt, "" when it cannot; nil leaves the
 	// first-words name in place (tests that do not set it).
 	namer func(prompt string) string
+	// sizer guesses how many build pieces a commission's plan will have, for the planning
+	// estimate; nil records no planning estimate (tests that do not set it).
+	sizer func(ctx context.Context, title, objective string) (int, error)
 	// triages runs bug triage in the background; shutdown stops it.
 	triages bgTasks
+	// deploys runs the watcher of the deploys deployment bugs wait for; shutdown stops it.
+	deploys bgTasks
+	// cloud syncs the repos turned on for it with the Guild cloud (internal/daemon/cloud.go); nil
+	// until Run starts it, and in tests that do not.
+	cloud *cloudsync.Agent
+	// cloudViews is what this Mac shows of other machines' synced items, for cloud presence.
+	cloudViews cloudViews
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -119,9 +138,11 @@ func Run() error {
 		sess: sessions.New(st, bus, exe),
 	}
 	srv.namer = srv.nameWithClaude
+	srv.sizer = srv.sizeWithClaude
 	srv.sess.OnRateLimit = srv.reportRateLimitEvent
 	srv.sess.Profile = srv.profileFor // before Restore, which relaunches through it
-	srv.watchTripwire()               // before the tick loop, which reads srv.tw
+	srv.sess.SharedSkills = srv.sharedSkills
+	srv.watchTripwire() // before the tick loop, which reads srv.tw
 	trackMemory(mem, st)
 	ln, err := ipc.Listen(paths.Socket())
 	if err != nil {
@@ -133,6 +154,7 @@ func Run() error {
 		return err
 	}
 	srv.ln = ln
+	srv.migrateRubricFiles() // before anything is served or created
 	if err := srv.sess.Restore(); err != nil {
 		slog.Warn("restoring sessions", "err", err)
 	}
@@ -142,12 +164,14 @@ func Run() error {
 	go srv.notifyLoop(osascriptNotify)
 	go srv.historyLoop()
 	go srv.usageBackfillLoop()
-	srv.retriagePending()
+	srv.startBugTasks()
 	go srv.prLoop(prPollEvery)
 	go srv.prWatchLoop()
 	go srv.overlapLoop(overlapTick, overlapSettle)
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
 	srv.startWork(nil) // after Restore: it relaunches or re-kicks what Restore could not
+	srv.cloud = srv.newCloudAgent(cloudsync.Options{DefaultURL: config.DefaultCloudURL})
+	srv.cloud.Start()
 	mux := http.NewServeMux()
 	srv.routes(mux)
 	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -221,9 +245,14 @@ func (s *Server) shutdown() {
 		s.bus.Publish(events.Event{Type: "quit"})
 		close(s.quit)
 		s.triages.stop() // a triage cut short leaves its bug pending, triaged again at the next start
+		s.issueTasks.stop()
+		s.deploys.stop()
 		<-s.loopDone
 		if o := s.orch.Load(); o != nil {
 			o.Wait() // quit is closed, so its goroutines are finishing
+		}
+		if s.cloud != nil {
+			s.cloud.Stop() // before the store closes: a pass or a command may be using it
 		}
 		// Bounded wait for connected app streams to flush the quit event.
 		for deadline := time.Now().Add(2 * time.Second); s.apps.Load() > 0 && time.Now().Before(deadline); {
@@ -262,11 +291,10 @@ func (s *Server) routeTable() []route {
 		{"DELETE /v1/skills/{id}/docs/{name}", s.deleteSkillDoc},
 		{"PUT /v1/skills/{id}/secrets/{name}", s.setSecret},
 		{"DELETE /v1/skills/{id}/secrets/{name}", s.deleteSecret},
-		{"GET /v1/rubrics", s.listRubricLibrary},
-		{"POST /v1/rubrics", s.createRubricLibrary},
-		{"GET /v1/rubrics/{id}", s.getRubricLibrary},
-		{"PUT /v1/rubrics/{id}", s.putRubricLibrary},
-		{"DELETE /v1/rubrics/{id}", s.deleteRubricLibrary},
+		{"GET /v1/rubrics", s.listRubricFiles},
+		{"POST /v1/rubrics/{use}", s.createRubricFile},
+		{"PUT /v1/rubrics/{use}/{file}", s.saveRubricFile},
+		{"DELETE /v1/rubrics/{use}/{file}", s.deleteRubricFile},
 		{"POST /v1/viewing", s.viewing},
 		{"GET /v1/sessions", s.listSessions},
 		{"POST /v1/sessions", s.createSession},
@@ -276,6 +304,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/sessions/{id}/state", s.sessionState},
 		{"POST /v1/sessions/{id}/rename", s.rename},
 		{"POST /v1/sessions/{id}/pin", s.pin},
+		{"POST /v1/sessions/{id}/private", s.setPrivate},
 		{"POST /v1/sessions/{id}/kill", s.kill},
 		{"POST /v1/sessions/{id}/close", s.close},
 		{"POST /v1/sessions/{id}/remove", s.remove},
@@ -305,6 +334,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/repos/active", s.setActiveRepo},
 		{"POST /v1/todos/{id}", s.updateTodo},
 		{"POST /v1/todos/{id}/run", s.runTodo},
+		{"POST /v1/todos/{id}/issue", s.createTodoIssue},
 		{"POST /v1/todos/sync", s.syncTodos},
 		{"POST /v1/tools/{tool}/set", s.setTool},
 		{"POST /v1/tools/{tool}/remove", s.removeTool},
@@ -316,6 +346,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/history/{id}/forget", s.forget},
 		{"GET /v1/repos", s.repos},
 		{"PATCH /v1/repos/{name}", s.patchRepo},
+		{"PATCH /v1/repos/{name}/deploy", s.setRepoDeploy},
 		{"POST /v1/repos", s.addRepo},
 		{"DELETE /v1/repos/{name}", s.removeRepo},
 		{"GET /v1/repos/{name}/branches", s.branches},
@@ -334,7 +365,7 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/cost", s.cost},
 		{"POST /v1/usage/ingest", s.usageIngest},
 		{"GET /v1/settings", s.getSettings},
-		{"POST /v1/settings", s.setSetting},
+		{"POST /v1/settings", s.setSettingKickingCloud},
 		{"GET /v1/doctor", s.doctor},
 		{"GET /v1/analytics", s.analytics},
 		{"GET /v1/analytics/schema", s.analyticsSchema},
@@ -411,6 +442,7 @@ func (s *Server) routeTable() []route {
 		{"PATCH /v1/bugs/{id}", s.patchBug},
 		{"POST /v1/bugs/{id}/start", s.startBugFix},
 		{"POST /v1/bugs/{id}/reopen", s.reopenBug},
+		{"POST /v1/bugs/{id}/deployed", s.markDeployed},
 		{"GET /v1/work/{id}", s.getWork},
 		{"GET /v1/work/{id}/entries", s.workEntries},
 		{"GET /v1/work/{id}/chat", s.workChat},
@@ -429,6 +461,18 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/restart", s.workRestart},
 		{"POST /v1/work/{id}/cap", s.workCap},
 		{"POST /v1/work/{id}/handoff-session", s.workHandoffSession},
+		{"GET /v1/cloud", s.cloudStatus},
+		{"POST /v1/cloud/signin", s.cloudSignIn},
+		{"POST /v1/cloud/signin/poll", s.cloudSignInPoll},
+		{"POST /v1/cloud/signout", s.cloudSignOut},
+		{"POST /v1/cloud/repos", s.cloudSetRepo},
+		{"GET /v1/cloud/records", s.cloudRecords},
+		{"POST /v1/cloud/commands", s.cloudSendCommand},
+		{"GET /v1/cloud/presence", s.cloudPresence},
+		{"GET /v1/cloud/commands/{owner}/{name}/{cid}", s.cloudCommand},
+		{"GET /v1/cloud/approvals", s.cloudApprovals},
+		{"POST /v1/cloud/approvals", s.cloudApprove},
+		{"POST /v1/cloud/share", s.cloudShare},
 		{"GET /v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(OpenAPI())
@@ -538,19 +582,34 @@ func (s *Server) cancelIdleQuit(reason string) {
 	}
 }
 
+// ViewingRequest is POST /v1/viewing: what a client shows now.
+type ViewingRequest struct {
+	// IDs are the sessions on screen.
+	IDs []string `json:"ids"`
+	// WorkIDs are the work items whose request page is on screen; their viewed minutes are
+	// attributed to the work.
+	WorkIDs []string `json:"work_ids"`
+	// Cloud are other machines' synced items on screen (a teammate's page), announced to the
+	// cloud as presence.
+	Cloud []CloudViewItem `json:"cloud"`
+}
+
 func (s *Server) viewing(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		IDs []string `json:"ids"`
-		// WorkIDs are the work items whose request page is on screen; their viewed minutes are
-		// attributed to the work.
-		WorkIDs []string `json:"work_ids"`
-	}
+	var body ViewingRequest
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	for i, it := range body.Cloud {
+		var err error
+		if body.Cloud[i], err = checkCloudViewItem(it); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	s.sess.SetViewing(body.IDs)
 	s.sess.SetViewingWork(body.WorkIDs)
+	s.cloudViews.show(body.Cloud, s.sess.Now())
 	s.prWatch.setViewed(body.WorkIDs, time.Now())
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -684,8 +743,11 @@ func querySize(r *http.Request) (cols, rows int, ok bool) {
 	return c, rw, true
 }
 
+// maxJSONBody is the largest request body readJSON reads.
+const maxJSONBody = 2 << 20
+
 func readJSON(r *http.Request, dest any) error {
-	return readJSONLimit(r, dest, 2<<20)
+	return readJSONLimit(r, dest, maxJSONBody)
 }
 
 // readJSONLimit decodes a JSON body of at most limit bytes. A longer body is an explicit

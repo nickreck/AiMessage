@@ -232,8 +232,9 @@ func (s *Service) ClaimIntegrationReviewer(workID, sessionID string) (store.Work
 }
 
 // ReviewerStarted records that a reviewer session exists: the ledger entry its cost is attributed
-// through. pieceID is empty for the reviewer of the whole change.
-func (s *Service) ReviewerStarted(workID, pieceID, sessionID, worktree, model, effort string) error {
+// through, with the model it runs on, who chose it and why (data.model_by and data.model_reason).
+// pieceID is empty for the reviewer of the whole change.
+func (s *Service) ReviewerStarted(workID, pieceID, sessionID, worktree string, choice factory.ReviewerChoice, effort string) error {
 	defer s.lock(workID)()
 	w, err := s.open(workID)
 	if err != nil {
@@ -244,8 +245,9 @@ func (s *Service) ReviewerStarted(workID, pieceID, sessionID, worktree, model, e
 		what = "the whole change"
 	}
 	_, _, err = s.appendEntry(w, store.WorkEntry{Kind: KindReviewStarted, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Reviewer started: " + what,
-		Body:    fmt.Sprintf("A reviewer (%s) started on %s.", model, what),
-		Data:    map[string]any{"piece": pieceID, "session": sessionID, "worktree": worktree, "model": model, "effort": effort},
+		Body: fmt.Sprintf("A reviewer (%s) started on %s: %s.", choice.Model, what, choice.Reason),
+		Data: map[string]any{"piece": pieceID, "session": sessionID, "worktree": worktree, "model": choice.Model, "effort": effort,
+			"model_by": choice.By, "model_reason": choice.Reason},
 		IdemKey: "reviewstarted:" + sessionID})
 	s.changed(workID)
 	return err

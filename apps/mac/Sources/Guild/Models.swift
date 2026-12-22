@@ -39,6 +39,8 @@ struct Session: Identifiable, Hashable {
     let policy: String
     /// Closed: its pull request was merged or closed, or the owner closed it. A closed task is Done and opens read-only.
     let closed: Bool
+    /// Never sent to the cloud, even in a project that syncs.
+    let isPrivate: Bool
 
     init?(_ row: JSON) {
         let id = row.str("id")
@@ -72,6 +74,7 @@ struct Session: Identifiable, Hashable {
         workID = row.str("work_id")
         policy = row.str("policy")
         closed = row.bool("closed")
+        isPrivate = row.bool("private")
         lastPromptAt = SessionOrder.date(row.str("last_prompt_at"))
     }
 
@@ -206,6 +209,8 @@ enum SheetKind: Identifiable, Hashable {
     case onboarding
     /// The setup wizard again, from a running app: it shows what is already set up and lets you add or remove pieces.
     case setup
+    /// A teammate's commission or errand, by its list id: read-only, acted on by sending commands to their Mac.
+    case teammate(String)
 
     var id: String {
         switch self {
@@ -214,6 +219,7 @@ enum SheetKind: Identifiable, Hashable {
         case .changeModel(let id): return "model-" + id
         case .rename(let id): return "rename-" + id
         case .diff(let id): return "diff-" + id
+        case .teammate(let id): return "teammate-" + id
         default: return String(describing: self)
         }
     }

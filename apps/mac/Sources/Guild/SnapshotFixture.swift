@@ -96,38 +96,37 @@ enum SnapshotFixture {
         ] as [JSON]]
     }
 
-    /// Which part of the Rubrics pane the snapshot "settings:rubrics-review" and "settings:rubrics-questions" draw.
-    static var rubricSection: RubricSection = .grading
-
-    /// A grading rubric for the Rubrics pane: the shipped shape with a customized Security category and one added category.
-    static func gradingRubric(customized: Bool) -> JSON {
-        func cat(_ id: String, _ label: String, _ desc: String, _ w: Double, _ facts: [(String, String, Int)]) -> JSON {
-            ["id": id, "label": label, "description": desc, "weight": w, "facts": facts.map { ["id": $0.0, "question": $0.1, "level": $0.2] as JSON }]
+    /// GET /v1/rubrics for the Rubrics pane: a review rubric and check, estimating guidance, and no routing files.
+    static var rubricFiles: JSON {
+        func file(_ name: String, _ kind: String, _ content: String) -> JSON {
+            ["file": name + (kind == "python" ? ".py" : ".md"), "name": name, "kind": kind, "content": content, "modified_at": "2026-12-18T09:40:00Z"]
         }
-        var cats: [JSON] = [
-            cat("ambiguity", "How unclear", "Fully specified or still contested", 0.2, [("small_choices_only", "Only small choices are left open", 2), ("design_choices_remain", "A real design choice is still open", 4)]),
-            cat("blast_radius", "How much it touches", "One file or the whole system", 0.15, [("several_files", "Changes several files", 2), ("touches_shared_code", "Touches code other tasks depend on", 3), ("spans_layers", "Spans several layers", 4)]),
-            cat("security", "Security", "Nothing sensitive or secrets, permissions and limits", 0.15,
-                [("handles_untrusted_input", "Parses or acts on input from users, files, the network or agents", 3), ("touches_auth_or_permissions", "Changes who may sign in or what they may do", 4)]
-                + (customized ? [("calls_the_production_database", "Reads or writes the production database", 5)] : [])),
-            cat("external_impact", "Outside effects", "Internal only or public contracts and things that cannot be undone", 0.1, [("changes_public_api_or_cli", "Changes a public API or command", 3), ("irreversible_or_publishes_outside", "Publishes something or cannot be undone", 5)]),
-        ]
-        if customized { cats.append(cat("accessibility", "Accessibility", "Affects people using assistive tools", 0.1, [("changes_keyboard_or_screen_reader_behaviour", "Changes keyboard or screen reader behaviour", 4)])) }
-        return ["categories": cats,
-                "floors": [["category": "security", "at_least": 5, "grade": 4], ["category": "security", "at_least": 4, "grade": 3]] as [JSON],
-                "risk": ["high": [["category": "security", "at_least": 4]] as [JSON], "medium": [["category": "security", "at_least": 3], ["category": "external_impact", "at_least": 3]] as [JSON]] as JSON,
-                "context": ["large": ["rules": [["category": "blast_radius", "at_least": 4]] as [JSON], "scope_entries_over": 8] as JSON,
-                            "medium": ["rules": [["category": "blast_radius", "at_least": 3]] as [JSON], "scope_entries_over": 3] as JSON] as JSON,
-                "code_facts": ["several_files": "several_files", "touches_shared_code": "touches_shared_code", "spans_layers": "spans_layers", "cross_cutting": "",
-                               "shared_code_dependents": 3, "layer_areas": 3, "cross_cutting_areas": 5] as JSON]
+        return ["uses": [
+            ["id": "code-review", "title": "Code review", "files": [
+                file("House style", "markdown", "# House style\n\n- Keep functions short and **name them for what they do**.\n- Every change comes with a test.\n- Use `slog` for logging, never `fmt.Println`.\n"),
+                file("No debug prints", "python", "import subprocess, sys\n\nsys.exit(0)\n"),
+            ] as [JSON]],
+            ["id": "estimating", "title": "Estimating cost and time", "files": [
+                file("Billing is risky", "markdown", "Anything that touches billing or invoices handles money: treat it as security sensitive.\n"),
+            ] as [JSON]],
+            ["id": "routing", "title": "Picking builders and reviewers", "files": [] as [JSON]],
+        ] as [JSON]]
     }
 
-    static func questionRubric() -> JSON {
-        ["facts": [["id": "changes_acceptance_or_scope", "question": "The answer changes the acceptance criteria or the scope of the work.", "forces_class": "scope", "important": true],
-                   ["id": "irreversible_or_external", "question": "The answer leads to something that cannot be undone or that reaches outside the repository.", "forces_class": "risky", "important": true],
-                   ["id": "adds_cost", "question": "The answer adds cost.", "important": true],
-                   ["id": "owner_preference_only", "question": "It comes down to the owner's preference.", "important": false]] as [JSON],
-         "none_rule": ["default_class": "approach", "by_fact": [["fact": "owner_preference_only", "class": "assumption"]] as [JSON]] as JSON]
+    /// The grading rubric's categories and facts, which the Skills pane offers to mark a skill with.
+    static var gradingRubric: JSON {
+        func cat(_ id: String, _ label: String, _ facts: [(String, String, Int)]) -> JSON {
+            ["id": id, "label": label, "facts": facts.map { ["id": $0.0, "question": $0.1, "level": $0.2] as JSON }]
+        }
+        return ["categories": [
+            cat("ambiguity", "How unclear", [("small_choices_only", "Only small choices are left open", 2), ("design_choices_remain", "A real design choice is still open", 4)]),
+            cat("blast_radius", "How much it touches", [("several_files", "Changes several files", 2), ("touches_shared_code", "Touches code other tasks depend on", 3), ("spans_layers", "Spans several layers", 4)]),
+            cat("security", "Security", [("handles_untrusted_input", "Parses or acts on input from users, files, the network or agents", 3),
+                                         ("touches_auth_or_permissions", "Changes who may sign in or what they may do", 4),
+                                         ("calls_the_production_database", "Reads or writes the production database", 5)]),
+            cat("external_impact", "Outside effects", [("changes_public_api_or_cli", "Changes a public API or command", 3), ("irreversible_or_publishes_outside", "Publishes something or cannot be undone", 5)]),
+            cat("accessibility", "Accessibility", [("changes_keyboard_or_screen_reader_behaviour", "Changes keyboard or screen reader behaviour", 4)]),
+        ] as [JSON]]
     }
 
     /// The routing reply, as GET /v1/work/routing sends it, with a customized table and sensitive paths.
@@ -151,7 +150,7 @@ enum SnapshotFixture {
         }
         return ["table": table, "weights": weights, "estimates": estimates, "sensitive_paths": sensitive,
                 "defaults": ["table": table, "weights": weights, "estimates": estimates, "sensitive_paths": ["**/auth/**": "touches_auth_or_permissions"]] as JSON,
-                "customized": ["table": true, "weights": false, "estimates": false, "sensitive_paths": true, "review_rubric": true, "grading_rubric": true, "question_rubric": false] as JSON,
+                "customized": ["table": true, "weights": false, "estimates": false, "sensitive_paths": true, "review_rubric": true, "grading_rubric": true] as JSON,
                 "rubric": [facts("ambiguity", [("small_choices_only", "Only small choices are left open", 2), ("design_choice_open", "A real design choice is still open", 4)]),
                            facts("security", [("touches_auth_or_permissions", "Changes who may sign in or what they may do", 4), ("handles_secrets", "Handles secrets or keys", 5)]),
                            facts("external_impact", [("changes_public_api_or_cli", "Changes a public API or command", 3), ("irreversible_or_publishes_outside", "Publishes something or cannot be undone", 5)])] as [JSON],
@@ -164,9 +163,7 @@ enum SnapshotFixture {
                            ["model": "claude-opus-4-5", "tool": "claude", "installed": true, "rate_limited": false, "input_per_mtok": 5.0]] as [JSON],
                 "kinds": ["ui", "backend", "refactor", "test", "docs", "investigation", "infra", "other"], "risks": ["low", "medium", "high"],
                 "contexts": ["small", "medium", "large"], "efforts": ["low", "medium", "high", "xhigh", "max"],
-                "grading_rubric": gradingRubric(customized: true), "grading_rubric_default": gradingRubric(customized: false),
-                "question_rubric": questionRubric(), "question_rubric_default": questionRubric(),
-                "decision_classes": ["approach", "assumption", "handoff", "plan_revision", "scope", "risky"]]
+                "grading_rubric": gradingRubric]
     }
 
     /// GET /v1/skills for the Skills pane: a read-only database skill whose credential is set, and a cloud skill that lacks one.
@@ -272,11 +269,12 @@ enum SnapshotFixture {
     }
 
     /// The pull request of the request: a draft whose checks fail, with a labelled description, comments and two Mend runs.
-    /// Which state of the pull request "fixture:request:pr:<variant>" draws: green, review, merge or stale.
+    /// Which state of the pull request "fixture:request:pr:<variant>" draws: green, review, merge, tweak or stale.
     static var pullRequestVariant = ""
 
     /// The pull request in one of its states: the default (draft, failing checks), "green" (draft ready), "review" (in review,
-    /// Merge offered), "merge" (a merge waiting for GitHub) and "stale" (the last refresh failed).
+    /// Merge offered), "merge" (a merge waiting for GitHub), "tweak" (a tweak round builds on the branch: Mend and Merge wait)
+    /// and "stale" (the last refresh failed).
     static func pullRequest(variant: String) -> JSON {
         var pr = basePullRequest
         let waiting: JSON = ["entry_id": 9, "at": "2026-12-18T11:30:00Z", "state": "BLOCKED", "reason": "A required check has not passed yet."]
@@ -291,6 +289,8 @@ enum SnapshotFixture {
             pr.overlay(["phase": "in_review", "draft": false, "ci": "passing", "checks": green, "merge_state": "CLEAN", "mend_runs": [finished]])
         case "merge":
             pr.overlay(["phase": "in_review", "draft": false, "ci": "pending", "merge_state": "BLOCKED", "merge": waiting, "mend_runs": [finished]])
+        case "tweak":
+            pr.overlay(["phase": "tweaking", "ci": "pending", "checks": green, "mend_runs": [finished]])
         case "stale":
             pr.overlay(["error": "gh: HTTP 502"])
         default: break

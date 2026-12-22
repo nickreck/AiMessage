@@ -101,6 +101,16 @@ final class PullRequestPageTests: XCTestCase {
         XCTAssertEqual(page(["state": "CLOSED"]).mendBlockedText, "The pull request is no longer open.")
     }
 
+    func testMendWaitsWhileATweakRoundBuilds() {
+        let p = page(["phase": "tweaking"])
+        XCTAssertFalse(p.canMend)
+        XCTAssertEqual(p.tweakBlockedText, "Changes are being made to this pull request.")
+        XCTAssertEqual(p.mendBlockedText, "Changes are being made to this pull request.")
+        XCTAssertFalse(p.canMerge, "a round is not in review")
+        XCTAssertNil(page(["phase": "pr_open"]).tweakBlockedText)
+        XCTAssertTrue(page(["phase": "pr_open"]).canMend)
+    }
+
     func testAnUnknownFixReadsAsBoth() {
         XCTAssertEqual(PullRequestMendRun(["session": "s", "fix": "weird"]).fix, .both)
     }

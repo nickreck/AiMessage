@@ -2,14 +2,17 @@ package daemon
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nickreck/guild/internal/github"
 	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/naming"
 	"github.com/nickreck/guild/internal/recap"
 	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/store"
@@ -30,7 +33,7 @@ type bugHarness struct {
 	mergedAt time.Time
 }
 
-const goodTriage = `{"kind": "errand", "severity": "high", "title": "Search fails on empty input", "reason": "One handler misses a check."}`
+const goodTriage = `{"kind": "errand", "severity": "high", "category": "user_facing", "impact": "some", "area": "Search page", "title": "Search fails on empty input", "reason": "One handler misses a check."}`
 
 func newBugHarness(t *testing.T) *bugHarness {
 	t.Helper()
@@ -160,10 +163,19 @@ func TestFilingADescribedBugTriagesIt(t *testing.T) {
 		t.Fatalf("description = %q", b.Description)
 	case b.Title != "Search fails on empty input" || b.TriageKind != store.BugFixErrand || b.TriageReason != "One handler misses a check.":
 		t.Fatalf("triage = %+v", b.Bug)
-	case b.Severity != store.SeverityHigh || b.SuggestedSeverity != store.SeverityHigh || b.SeveritySource != store.SeverityByTriage || b.TriageModel != "haiku" || b.TriageFailed || b.TriageState != store.TriageStateDone:
+	case b.Severity != store.SeverityHigh || b.SuggestedSeverity != store.SeverityHigh || b.SeveritySource != store.SetByTriage || b.TriageModel != "haiku" || b.TriageFailed || b.TriageState != store.TriageStateDone:
 		t.Fatalf("severity = %+v", b.Bug)
+	case b.Category != store.CategoryUserFacing || b.SuggestedCategory != store.CategoryUserFacing || b.CategorySource != store.SetByTriage:
+		t.Fatalf("category = %+v", b.Bug)
+	case b.Impact != store.ImpactSome || b.SuggestedImpact != store.ImpactSome || b.ImpactSource != store.SetByTriage:
+		t.Fatalf("impact = %+v", b.Bug)
+	case b.Area != "Search page" || b.SuggestedArea != "Search page" || b.AreaSource != store.SetByTriage:
+		t.Fatalf("area = %+v", b.Bug)
 	case eventKinds(b) != "filed,triaged":
 		t.Fatalf("events = %s", eventKinds(b))
+	}
+	if d := b.Events[1].Data; d["category"] != store.CategoryUserFacing || d["impact"] != store.ImpactSome || d["area"] != "Search page" || d["severity"] != store.SeverityHigh {
+		t.Fatalf("the triaged event = %+v", d)
 	}
 	// The feature as it was: merged at, pull request, size and cost.
 	if b.FeatureMergedAt == nil || !b.FeatureMergedAt.Equal(h.mergedAt) || b.FeaturePRNumber != 3 || b.FeaturePRURL != "https://github.com/o/r/pull/3" {
@@ -189,10 +201,14 @@ func TestFilingADescribedBugTriagesIt(t *testing.T) {
 
 func TestATriageFailureStillRecordsTheBug(t *testing.T) {
 	for name, reply := range map[string]string{
-		"claude fails":     "",
-		"an unknown kind":  `{"kind": "task", "severity": "high", "title": "t", "reason": "r"}`,
-		"not json":         "It is an errand.",
-		"a wrong severity": `{"kind": "errand", "severity": "urgent", "title": "t", "reason": "r"}`,
+		"claude fails":       "",
+		"an unknown kind":    strings.Replace(goodTriage, `"errand"`, `"task"`, 1),
+		"not json":           "It is an errand.",
+		"a wrong severity":   strings.Replace(goodTriage, `"high"`, `"urgent"`, 1),
+		"a wrong category":   strings.Replace(goodTriage, `"user_facing"`, `"frontend"`, 1),
+		"a wrong impact":     strings.Replace(goodTriage, `"some"`, `"many"`, 1),
+		"no area":            strings.Replace(goodTriage, `"Search page"`, `"  "`, 1),
+		"the old reply form": `{"kind": "errand", "severity": "high", "title": "t", "reason": "r"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newBugHarness(t)
@@ -202,6 +218,9 @@ func TestATriageFailureStillRecordsTheBug(t *testing.T) {
 			b := h.file(h.feature, BugFileRequest{Description: "The export button does nothing on Safari when clicked"})
 			if !b.TriageFailed || b.TriageState != store.TriageStateFailed || b.TriageKind != "" || b.SuggestedSeverity != "" || b.Severity != "" || b.SeveritySource != "" {
 				t.Fatalf("a failed triage left a suggestion: %+v", b.Bug)
+			}
+			if b.Category != "" || b.SuggestedCategory != "" || b.Impact != "" || b.SuggestedImpact != "" || b.Area != "" || b.SuggestedArea != "" {
+				t.Fatalf("a failed triage left a class: %+v", b.Bug)
 			}
 			if b.Title != "The export button does nothing on Safari when" || b.Status != store.BugOpen {
 				t.Fatalf("bug = %+v", b.Bug)
@@ -215,14 +234,14 @@ func TestATriageFailureStillRecordsTheBug(t *testing.T) {
 
 func TestFilingAGitHubIssue(t *testing.T) {
 	h := newBugHarness(t)
-	h.triageReplies(`{"kind": "commission", "severity": "medium", "title": "Rows lost in export", "reason": "Touches the exporter and the API."}`)
+	h.triageReplies(`{"kind": "commission", "severity": "medium", "category": "data", "impact": "everyone", "area": "Export", "title": "Rows lost in export", "reason": "Touches the exporter and the API."}`)
 	b := h.file(h.feature, BugFileRequest{IssueNumber: 12})
 	switch {
 	case b.Source != store.BugSourceIssue || b.IssueNumber != 12 || b.IssueURL != "https://github.com/o/r/issues/12":
 		t.Fatalf("issue = %+v", b.Bug)
 	case b.Title != "Export drops the last row" || b.Description != "Exporting 10 rows gives 9.":
 		t.Fatalf("an issue keeps its own title and body: %+v", b.Bug)
-	case b.TriageKind != store.BugFixCommission || b.Severity != store.SeverityMedium:
+	case b.TriageKind != store.BugFixCommission || b.Severity != store.SeverityMedium || b.Category != store.CategoryData || b.Impact != store.ImpactEveryone || b.Area != "Export":
 		t.Fatalf("triage = %+v", b.Bug)
 	}
 	brief, _ := os.ReadFile(filepath.Join(h.home, "triage.log"))
@@ -260,8 +279,13 @@ func TestFilingABugIsValidated(t *testing.T) {
 	if code := h.call("GET", "/v1/work/nope/bugs", nil, nil); code != 404 {
 		t.Fatalf("an unknown commission's bugs: %d", code)
 	}
-	if code := h.call("GET", "/v1/bugs?status=gone", nil, nil); code != 400 {
-		t.Fatalf("an unknown status: %d", code)
+	if code := h.call("GET", "/v1/bugs?status=gone", nil, nil); code != 400 || !strings.Contains(h.lastBody, "open, fixing, awaiting_deploy, fixed, wont_fix or duplicate") {
+		t.Fatalf("an unknown status: %d %s", code, h.lastBody)
+	}
+	for _, c := range []string{"gone", "Deployment", "user facing"} {
+		if code := h.call("GET", "/v1/bugs?category="+url.QueryEscape(c), nil, nil); code != 400 || !strings.Contains(h.lastBody, "user_facing, deployment, data, security, performance or developer") {
+			t.Fatalf("an unknown category %q: %d %s", c, code, h.lastBody)
+		}
 	}
 }
 
@@ -293,6 +317,36 @@ func TestListingBugsFilters(t *testing.T) {
 	}
 }
 
+// The category filter keeps deployment bugs apart from the rest.
+func TestListingBugsByCategory(t *testing.T) {
+	h := newBugHarness(t)
+	h.triageReplies(goodTriage)
+	user := h.file(h.feature, BugFileRequest{Description: "The search page shows an error"})
+	deploy := h.file(h.feature, BugFileRequest{Description: "The release workflow fails to sign"})
+	h.want(200, "PATCH", "/v1/bugs/"+deploy.ID, BugPatchRequest{Category: ptr(store.CategoryDeployment)}, nil)
+	ids := func(query string) string {
+		var list BugList
+		h.want(200, "GET", "/v1/bugs"+query, nil, &list)
+		var out []string
+		for _, x := range list.Bugs {
+			out = append(out, x.ID)
+		}
+		return strings.Join(out, ",")
+	}
+	if got := ids("?category=deployment"); got != deploy.ID {
+		t.Fatalf("deployment bugs = %s, want %s", got, deploy.ID)
+	}
+	if got := ids("?category=deployment&repo=" + h.repo + "&status=open"); got != deploy.ID {
+		t.Fatalf("open deployment bugs of the repo = %s", got)
+	}
+	if got := ids("?category=user_facing"); got != user.ID {
+		t.Fatalf("user-facing bugs = %s", got)
+	}
+	if got := ids("?category=security"); got != "" {
+		t.Fatalf("security bugs = %s", got)
+	}
+}
+
 func TestChangingABug(t *testing.T) {
 	h := newBugHarness(t)
 	h.triageReplies(goodTriage)
@@ -301,7 +355,7 @@ func TestChangingABug(t *testing.T) {
 
 	var got BugView
 	h.want(200, "PATCH", "/v1/bugs/"+b.ID, BugPatchRequest{Severity: ptr(store.SeverityLow), Title: ptr("  Empty search errors  ")}, &got)
-	if got.Severity != store.SeverityLow || got.SeveritySource != store.SeverityByOwner || got.SuggestedSeverity != store.SeverityHigh || got.Title != "Empty search errors" {
+	if got.Severity != store.SeverityLow || got.SeveritySource != store.SetByOwner || got.SuggestedSeverity != store.SeverityHigh || got.Title != "Empty search errors" {
 		t.Fatalf("after the owner's severity and title: %+v", got.Bug)
 	}
 	last := got.Events[len(got.Events)-1]
@@ -347,6 +401,114 @@ func TestChangingABug(t *testing.T) {
 	h.want(200, "PATCH", "/v1/bugs/"+other.ID, BugPatchRequest{Status: ptr(store.BugWontFix)}, &got)
 	if got.Status != store.BugWontFix || got.ClosedAt == nil {
 		t.Fatalf("won't fix: %+v", got.Bug)
+	}
+}
+
+func TestChangingABugsCategoryImpactAndArea(t *testing.T) {
+	h := newBugHarness(t)
+	h.triageReplies(goodTriage)
+	b := h.file(h.feature, BugFileRequest{Description: "The release workflow fails to sign"})
+
+	var got BugView
+	h.want(200, "PATCH", "/v1/bugs/"+b.ID, BugPatchRequest{Category: ptr(store.CategoryDeployment), Impact: ptr(store.ImpactEveryone), Area: ptr("  Release \t  workflow ")}, &got)
+	switch {
+	case got.Category != store.CategoryDeployment || got.CategorySource != store.SetByOwner || got.SuggestedCategory != store.CategoryUserFacing:
+		t.Fatalf("category = %+v", got.Bug)
+	case got.Impact != store.ImpactEveryone || got.ImpactSource != store.SetByOwner || got.SuggestedImpact != store.ImpactSome:
+		t.Fatalf("impact = %+v", got.Bug)
+	case got.Area != "Release workflow" || got.AreaSource != store.SetByOwner || got.SuggestedArea != "Search page":
+		t.Fatalf("area = %+v", got.Bug)
+	case got.Severity != store.SeverityHigh || got.SeveritySource != store.SetByTriage:
+		t.Fatalf("an unpatched severity changed: %+v", got.Bug)
+	case eventKinds(got) != "filed,triaged,category_changed,impact_changed,area_changed":
+		t.Fatalf("events = %s", eventKinds(got))
+	}
+	for i, want := range [][2]string{{"user_facing", "deployment"}, {"some", "everyone"}, {"Search page", "Release workflow"}} {
+		e := got.Events[2+i]
+		if e.Data["from"] != want[0] || e.Data["to"] != want[1] || e.FromStatus != store.BugOpen || e.ToStatus != store.BugOpen {
+			t.Fatalf("event %s = %+v, want %s → %s", e.Kind, e, want[0], want[1])
+		}
+	}
+
+	sixty := strings.Repeat("é", store.MaxBugArea)
+	h.want(200, "PATCH", "/v1/bugs/"+b.ID, BugPatchRequest{Area: ptr(" " + sixty + " ")}, &got)
+	if got.Area != sixty || eventKinds(got) != "filed,triaged,category_changed,impact_changed,area_changed,area_changed" {
+		t.Fatalf("a %d-character area: %q, %s", store.MaxBugArea, got.Area, eventKinds(got))
+	}
+
+	for name, req := range map[string]BugPatchRequest{
+		"unknown category":     {Category: ptr("frontend")},
+		"capitalised category": {Category: ptr("Deployment")},
+		"empty category":       {Category: ptr("")},
+		"unknown impact":       {Impact: ptr("all")},
+		"empty impact":         {Impact: ptr("")},
+		"empty area":           {Area: ptr(" \t ")},
+		"area too long":        {Area: ptr(sixty + "x")},
+		"one bad of several":   {Category: ptr(store.CategoryData), Impact: ptr("many"), Title: ptr("Renamed")},
+	} {
+		if code := h.call("PATCH", "/v1/bugs/"+b.ID, req, nil); code != 400 {
+			t.Fatalf("%s: %d %s", name, code, h.lastBody)
+		}
+	}
+	for field, want := range map[string]string{
+		"category": "category must be user_facing, deployment, data, security, performance or developer",
+		"impact":   "impact must be one, some or everyone",
+		"area":     "area is longer than 60 characters",
+	} {
+		req := map[string]any{field: "x" + sixty}
+		if code := h.call("PATCH", "/v1/bugs/"+b.ID, req, nil); code != 400 || !strings.Contains(h.lastBody, want) {
+			t.Fatalf("a bad %s: %d %s", field, code, h.lastBody)
+		}
+	}
+	if code := h.call("PATCH", "/v1/bugs/"+b.ID, BugPatchRequest{}, nil); code != 400 || !strings.Contains(h.lastBody, "category, impact, area") {
+		t.Fatalf("an empty patch: %d %s", code, h.lastBody)
+	}
+	if after := h.bug(b.ID); after.Category != store.CategoryDeployment || after.Impact != store.ImpactEveryone || after.Area != sixty || after.Title != got.Title || len(after.Events) != len(got.Events) {
+		t.Fatalf("a refused patch changed the bug: %+v", after)
+	}
+}
+
+// Triage records its suggestions but keeps what the owner set before it finished; what the owner left
+// alone takes triage's value.
+func TestTriageKeepsWhatTheOwnerSet(t *testing.T) {
+	h := newBugHarness(t)
+	h.triageReplies(goodTriage)
+	desc := "The release workflow fails to sign"
+	if _, err := h.srv.store.FileBug(store.Bug{ID: "owned", WorkID: h.feature, Repo: h.repo, Description: desc, Title: bugPlaceholder(desc),
+		Severity: store.SeverityCritical, SeveritySource: store.SetByOwner, Category: store.CategoryDeployment, CategorySource: store.SetByOwner,
+		Area: "Release workflow", AreaSource: store.SetByOwner}); err != nil {
+		t.Fatal(err)
+	}
+	h.srv.retriagePending()
+	got := h.triaged("owned")
+	switch {
+	case got.TriageState != store.TriageStateDone:
+		t.Fatalf("triage = %+v", got.Bug)
+	case got.Severity != store.SeverityCritical || got.SeveritySource != store.SetByOwner || got.SuggestedSeverity != store.SeverityHigh:
+		t.Fatalf("severity = %+v", got.Bug)
+	case got.Category != store.CategoryDeployment || got.CategorySource != store.SetByOwner || got.SuggestedCategory != store.CategoryUserFacing:
+		t.Fatalf("category = %+v", got.Bug)
+	case got.Area != "Release workflow" || got.AreaSource != store.SetByOwner || got.SuggestedArea != "Search page":
+		t.Fatalf("area = %+v", got.Bug)
+	case got.Impact != store.ImpactSome || got.ImpactSource != store.SetByTriage || got.SuggestedImpact != store.ImpactSome:
+		t.Fatalf("the impact the owner left alone = %+v", got.Bug)
+	}
+}
+
+// Triage's reply must spell the store's values, so what it suggests can be stored and patched.
+func TestTriageListsMatchTheStore(t *testing.T) {
+	for name, pair := range map[string][2][]string{
+		"kinds":      {naming.TriageKinds, {store.BugFixErrand, store.BugFixCommission}},
+		"severities": {naming.TriageSeverities, store.Severities},
+		"categories": {naming.TriageCategories, store.Categories},
+		"impacts":    {naming.TriageImpacts, store.Impacts},
+	} {
+		if !slices.Equal(pair[0], pair[1]) {
+			t.Fatalf("triage's %s %v are not the store's %v", name, pair[0], pair[1])
+		}
+	}
+	if naming.MaxRunes > store.MaxBugArea {
+		t.Fatalf("triage's area can be %d characters, more than the %d a bug keeps", naming.MaxRunes, store.MaxBugArea)
 	}
 }
 
@@ -406,7 +568,8 @@ func TestStartingAFixAsAnErrand(t *testing.T) {
 			case eventKinds(b) != "filed,triaged,fix_started" || b.Events[2].Data["session_id"] != row.ID:
 				t.Fatalf("events = %+v", b.Events)
 			}
-			for _, want := range []string{"Export drops the last row", "Exporting 10 rows gives 9.", "had this objective", "Fixes #12"} {
+			for _, want := range []string{"Export drops the last row", "Exporting 10 rows gives 9.", "had this objective", "Fixes #12",
+				"Severity: high.", "Category: user_facing.", "Impact (how far it reaches): some.", "Area: Search page."} {
 				if !strings.Contains(row.Prompt, want) {
 					t.Fatalf("the errand's prompt lacks %q:\n%s", want, row.Prompt)
 				}
@@ -641,7 +804,7 @@ func TestOnePatchChangesSeverityAndStatusTogether(t *testing.T) {
 	b := h.file(h.feature, BugFileRequest{Description: "Search breaks on empty input"})
 	var got BugView
 	h.want(200, "PATCH", "/v1/bugs/"+b.ID, BugPatchRequest{Severity: ptr(store.SeverityLow), Status: ptr(store.BugWontFix), Title: ptr("Not worth it")}, &got)
-	if got.Severity != store.SeverityLow || got.SeveritySource != store.SeverityByOwner || got.Status != store.BugWontFix || got.Title != "Not worth it" {
+	if got.Severity != store.SeverityLow || got.SeveritySource != store.SetByOwner || got.Status != store.BugWontFix || got.Title != "Not worth it" {
 		t.Fatalf("bug = %+v", got.Bug)
 	}
 	if eventKinds(got) != "filed,triaged,severity_changed,wont_fix" {
@@ -739,7 +902,7 @@ func TestStartingTheDaemonTriagesPendingBugs(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := h.file(h.feature, BugFileRequest{Description: "Already triaged"})
-	h.srv.retriagePending()
+	h.srv.startBugTasks()
 	got := h.triaged(pending.ID)
 	if got.TriageState != store.TriageStateDone || got.Title != "Search fails on empty input" || eventKinds(got) != "filed,triaged" {
 		t.Fatalf("the pending bug after start: %+v", got)

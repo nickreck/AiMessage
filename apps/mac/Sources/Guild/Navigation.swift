@@ -26,6 +26,10 @@ struct NavSnapshot {
     var stateCounts: [NavStateFilter: Int]
     /// How many each kind lists, with the project, "Show" choice and search as they are.
     var kindCounts: [NavKindFilter: Int]
+    /// How many each "Whose" choice lists, with every other filter and the search as they are.
+    var ownerCounts: [NavOwnerFilter: Int]
+    /// The other people with how many items each has, with every filter but the person as they are.
+    var people: [(login: String, count: Int)]
     /// How many each project has, with the "Show" choice, kind and search as they are.
     var projectCounts: [(repo: String, count: Int)]
     /// The counts with nothing filtered or searched, for the page's summary line.
@@ -48,6 +52,8 @@ extension AppModel {
     var stateCounts: [NavStateFilter: Int] { navSnapshot.stateCounts }
     var kindCounts: [NavKindFilter: Int] { navSnapshot.kindCounts }
     var projectCounts: [(repo: String, count: Int)] { navSnapshot.projectCounts }
+    var ownerCounts: [NavOwnerFilter: Int] { navSnapshot.ownerCounts }
+    var people: [(login: String, count: Int)] { navSnapshot.people }
     var overallCounts: [NavStateFilter: Int] { navSnapshot.overallCounts }
     var unfilteredCount: Int { navSnapshot.unfilteredCount }
 
@@ -60,8 +66,9 @@ extension AppModel {
     private func buildNavSnapshot() -> NavSnapshot {
         let seen = seenResults
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let state = stateFilter, project = projectFilter, kind = kindFilter
+        let state = stateFilter, project = projectFilter, kind = kindFilter, owner = ownerFilter, person = personFilter, me = myLogin
         func inProject(_ e: NavEntry) -> Bool { project.isEmpty || e.repo == project }
+        func ownedBy(_ e: NavEntry) -> Bool { NavList.matchesOwner(e, owner: owner, person: person, me: me) }
 
         var all: [NavEntry] = []
         var searched: [NavEntry] = []
@@ -83,7 +90,14 @@ extension AppModel {
                 if q.isEmpty || s.searchText.contains(q) { searched.append(entry) }
             }
         }
-        let shown = searched.filter { inProject($0) && state.matches($0) && kind.matches($0) }
+        for t in teammates {
+            let title = projectTitle(t.project)
+            let entry = CloudTeammates.entry(t, projectTitle: title)
+            all.append(entry)
+            if q.isEmpty || CloudTeammates.matches(t, query: query, projectTitle: title) { searched.append(entry) }
+        }
+        let whose = NavList.ownerControls(searched.filter { inProject($0) && state.matches($0) && kind.matches($0) }, owner: owner, me: me)
+        let shown = searched.filter { inProject($0) && state.matches($0) && kind.matches($0) && ownedBy($0) }
 
         // Needs me first and the newest first; finished work is "Earlier", and the paging below cuts it like any other group.
         let ordered = NavList.sorted(shown, by: .attention, repoTitle: projectTitle)
@@ -93,9 +107,10 @@ extension AppModel {
                            matches: NavList.sorted(shown, by: barSort, repoTitle: projectTitle),
                            bar: NavList.barEntries(shown, sort: barSort, includeFinished: state == .finished, current: navCurrentID,
                                                    repoTitle: projectTitle),
-                           stateCounts: NavList.counts(searched.filter { inProject($0) && kind.matches($0) }),
-                           kindCounts: NavList.kindCounts(searched.filter { inProject($0) && state.matches($0) }),
-                           projectCounts: NavList.projects(searched.filter { state.matches($0) && kind.matches($0) }),
+                           stateCounts: NavList.counts(searched.filter { inProject($0) && kind.matches($0) && ownedBy($0) }),
+                           kindCounts: NavList.kindCounts(searched.filter { inProject($0) && state.matches($0) && ownedBy($0) }),
+                           ownerCounts: whose.counts, people: whose.people,
+                           projectCounts: NavList.projects(searched.filter { state.matches($0) && kind.matches($0) && ownedBy($0) }),
                            overallCounts: NavList.counts(all), unfilteredCount: all.count)
     }
 

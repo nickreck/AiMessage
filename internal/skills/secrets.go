@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -116,7 +117,7 @@ func (k *Keychain) Get(skill, name string) (string, error) {
 		return "", err
 	}
 	v, err := k.read(Service(skill), name)
-	if !errors.Is(err, ErrNotSet) {
+	if !errors.Is(err, ErrNotSet) || !config.ValidSkillID(skill) { // a shared skill's key had no earlier name
 		return v, err
 	}
 	v, err = k.read(legacyService(skill), name)
@@ -143,7 +144,12 @@ func (k *Keychain) read(service, name string) (string, error) {
 
 // Set writes a secret. The value goes to `security -i` on its standard input, hex encoded (-X), so
 // it is never in a process's argument list, where `ps` would show it.
-func (k *Keychain) Set(skill, name, value string) error {
+func (k *Keychain) Set(skill, name, value string) error { return k.write(Service(skill), name, value) }
+
+// Delete removes a secret; deleting one that is not there is not an error.
+func (k *Keychain) Delete(skill, name string) error { return k.remove(Service(skill), name) }
+
+func (k *Keychain) write(service, name, value string) error {
 	if err := k.available(); err != nil {
 		return err
 	}
@@ -151,19 +157,18 @@ func (k *Keychain) Set(skill, name, value string) error {
 		return errors.New("a secret must be one non-empty line")
 	}
 	cmd := fmt.Sprintf("add-generic-password -U -s %s -a %s -X %s\n",
-		quoteArg(Service(skill)), quoteArg(name), hex.EncodeToString([]byte(value)))
+		quoteArg(service), quoteArg(name), hex.EncodeToString([]byte(value)))
 	if _, err := k.run(cmd, securityBin, "-i"); err != nil {
 		return fmt.Errorf("writing keychain item %q: %w", name, scrub(err, value))
 	}
 	return nil
 }
 
-// Delete removes a secret; deleting one that is not there is not an error.
-func (k *Keychain) Delete(skill, name string) error {
+func (k *Keychain) remove(service, name string) error {
 	if err := k.available(); err != nil {
 		return err
 	}
-	_, err := k.run("", securityBin, "delete-generic-password", "-s", Service(skill), "-a", name)
+	_, err := k.run("", securityBin, "delete-generic-password", "-s", service, "-a", name)
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && ee.ExitCode() == 44 || strings.Contains(err.Error(), "could not be found") {
@@ -173,6 +178,39 @@ func (k *Keychain) Delete(skill, name string) error {
 	}
 	return nil
 }
+
+// ServiceKeychain keeps items under one fixed Keychain service, one item per account, through the
+// same /usr/bin/security calls as Keychain. It has no earlier service name to fall back to.
+type ServiceKeychain struct {
+	k       *Keychain
+	service string
+}
+
+// NewKeychainService returns the real Keychain items of service. On other systems every call fails.
+func NewKeychainService(service string) *ServiceKeychain {
+	return &ServiceKeychain{k: NewKeychain(), service: service}
+}
+
+// NewKeychainServiceWith is NewKeychainService with a stand-in for the security tool (tests).
+func NewKeychainServiceWith(service string, run Runner) *ServiceKeychain {
+	return &ServiceKeychain{k: NewKeychainWith(run), service: service}
+}
+
+// Get reads the account's item, ErrNotSet when there is none.
+func (s *ServiceKeychain) Get(account string) (string, error) {
+	if err := s.k.available(); err != nil {
+		return "", err
+	}
+	return s.k.read(s.service, account)
+}
+
+// Set writes the account's item; the value goes on standard input, never in the arguments.
+func (s *ServiceKeychain) Set(account, value string) error {
+	return s.k.write(s.service, account, value)
+}
+
+// Delete removes the account's item; removing one that is not there is not an error.
+func (s *ServiceKeychain) Delete(account string) error { return s.k.remove(s.service, account) }
 
 func quoteArg(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
@@ -190,6 +228,9 @@ func scrub(err error, secret string) error {
 type Resolver struct {
 	Store  Store
 	Getenv func(string) string
+	// shared are skills shared through a synced repo (SharedResolver): their env: references are
+	// refused, so a teammate's skill never reads the daemon's environment.
+	shared []string
 }
 
 // Resolve returns the value behind ref for a skill. The error names the reference, never a value.
@@ -198,6 +239,9 @@ func (r Resolver) Resolve(skill, ref string) (string, error) {
 		return "", err
 	}
 	if name, ok := strings.CutPrefix(ref, config.RefEnv); ok {
+		if slices.Contains(r.shared, skill) {
+			return "", fmt.Errorf("skill %s is shared by a teammate and cannot read your environment (%s)", skill, ref)
+		}
 		get := r.Getenv
 		if get == nil {
 			get = os.Getenv

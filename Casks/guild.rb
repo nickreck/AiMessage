@@ -1,6 +1,6 @@
 cask "guild" do
-  version "3.9.1"
-  sha256 "786ae0fa2fd9b4f187edc4b24ea137ab9705ec04b00a7e98f71aa3724c2c7b1c"
+  version "3.12.0"
+  sha256 "7688dccfd3a33e87bae25d448b34bbc021a46dbaa1e39f3fe60f2f21a918af2e"
 
   url "https://github.com/nickreck/Guild/releases/download/v#{version}/Guild-#{version}.zip"
   name "Guild"

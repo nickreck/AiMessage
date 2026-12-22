@@ -4,7 +4,7 @@ The Mac app and the command line are both clients of one local HTTP API served b
 
 ## Transport and auth
 
-The API listens on a Unix socket, `~/.guild/daemon/daemon.sock` (`$GUILD_HOME/daemon/daemon.sock`). The folder is mode 0700 and the socket 0600, so only your user can connect. There are no tokens or passwords; file permissions are the whole access model, and nothing listens on a network port. Requests are ordinary HTTP/1.1 with JSON bodies (limited to 2 MB). Errors are `{"error": "message"}` with a 4xx or 5xx status.
+The API listens on a Unix socket, `~/.guild/daemon/daemon.sock` (`$GUILD_HOME/daemon/daemon.sock`). The folder is mode 0700 and the socket 0600, so only your user can connect. On this socket there are no tokens or passwords; file permissions are the whole access model. Guild listens on no network port. [Cloud sync](cloud-sync.md) goes through a hosted service, and the Mac and iPhone talk to that service, not to this socket. Requests are ordinary HTTP/1.1 with JSON bodies (limited to 2 MB). Errors are `{"error": "message"}` with a 4xx or 5xx status.
 
 ```bash
 curl --unix-socket ~/.guild/daemon/daemon.sock http://guild/v1/health
@@ -14,6 +14,58 @@ curl --unix-socket ~/.guild/daemon/daemon.sock http://guild/v1/health
 `quit_pending` is true while the daemon waits to quit once no session is busy. `POST /v1/quit` takes an optional body `{"when":"now"|"idle"|"cancel"}`: `now` (the default) stops the daemon; `idle` stops it at once if no session is working or waiting for approval, otherwise schedules it and replies `{"ok":true,"pending":true,"busy":N}`; `cancel` drops a scheduled quit. Creating, retrying or reopening a session also cancels it.
 
 The socket path must fit in 103 bytes on macOS, see [Troubleshooting](troubleshooting.md).
+
+## Cloud sync
+
+Off until `cloud_url` is set (see [Cloud sync](cloud-sync.md)). These routes are local socket only; nothing listens on the network.
+
+| Route | What it does |
+| --- | --- |
+| `GET /v1/cloud` | Status: `cloud_url`, whether this Mac is signed in and as whom, its machine id and name, a sign-in in progress, and each repo with whether it can sync and whether sync is on. Reads nothing remote |
+| `POST /v1/cloud/signin` | Start GitHub's device flow: enter `user_code` at `verification_uri`, then poll. 409 without a `cloud_url`; 502 when GitHub cannot be reached |
+| `POST /v1/cloud/signin/poll` | Ask once whether the code was entered. `status` is `pending`, `signed_in`, `expired` or `denied`. 409 when no sign-in is in progress |
+| `POST /v1/cloud/signout` | Remove the tokens from the Keychain, close the feeds and forget the mirror. Returns the status |
+| `POST /v1/cloud/repos` | Turn sync on or off for a repo by name. 400 for a repo without a github.com origin; 404 for an unknown repo. Turning it off deletes its records from the cloud |
+| `GET /v1/cloud/records` | The mirrored records of the synced repos that are not deleted, every machine's. Filter with `repo` (`owner/repo`) and `kind` (`work`, `session`, `chat`, `todo`, `memory`, `repo_settings`). `mine` marks this Mac's own |
+| `POST /v1/cloud/commands` | Send a command to the machine that owns its target (`kind` `machine` for one of your own machines). Returns the command; poll it for its result. 409 when this Mac does not sync the repo or `cloud_url` is empty |
+| `GET /v1/cloud/presence` | Who else is looking at the synced repos' commissions and sessions now: `viewers`, each with `repo` (`owner/repo`), `login`, `machine_id`, `kind`, `id`, `active` (typed or sent in it within the last minute) and `since`. This Mac is left out; your other Macs are listed under your own login. 503 when cloud sync is not running |
+| `GET /v1/cloud/commands/{owner}/{name}/{cid}` | A sent command and its status: `pending`, `done`, `rejected` or `failed`, with a message once the owning Mac has run it |
+| `GET /v1/cloud/approvals` | Every rubric, skill and memory rule the synced repos share, with its state on this Mac (`ready`, `needs_secret`, `needs_approval`, `local_wins` or `invalid`) and the `content` to read before approving |
+| `POST /v1/cloud/approvals` | Approve (`approved: true`) or withdraw the approval of shared content, by its `sha256`. Changed content has a new sha256 and needs approving again. 404 when nothing needing approval has that sha256 |
+| `POST /v1/cloud/share` | Put one of your rubrics (`use` and `file`), skills (`id`, secret references only) or the repo's memory rule into the repo's shared settings, or take it out with `remove`. 409 when the repo does not sync |
+
+Two related routes:
+
+- `POST /v1/sessions/{id}/private` marks a session private (or not). A private session is never uploaded.
+- `PUT /v1/skills/{id}/secrets/{name}` and `DELETE /v1/skills/{id}/secrets/{name}` take a `repo` query (`?repo=owner/repo`) to set or remove a shared skill's secret. Without `repo` they act on your own skill's secret.
+
+**Errors.** Refusals keep their status and code from the cloud: `403` (`repo` or `machine`), `404` (no such record), `400` (bad arguments). A `401` means you are not signed in. The body is `{"error": "message"}`.
+
+## The cloud service API
+
+The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](cloud-sync.md#running-the-service-on-aws)) is a separate HTTP API that the Mac and iPhone call. Its wire types live in `internal/cloud/wire`.
+
+- Routes are under `/v1`, plus an unauthenticated `GET /healthz` that answers `ok`.
+- Every `/v1` request carries `Authorization: Bearer <GitHub user token>`. Bodies are at most 1 MiB. Errors are `{"error", "code"}`.
+- Access is checked with GitHub and cached for 5 minutes. It fails closed: `401` with code `github` when the token is rejected, `403` with code `repo` when the user lacks access, `503` with code `github_unreachable` when GitHub cannot be reached.
+
+| Route | What it does |
+| --- | --- |
+| `GET /v1/me` | The signed-in GitHub account |
+| `POST /v1/machines`, `GET /v1/machines` | Bind a Mac or phone, and list the machines of the account |
+| `PUT /v1/repos/{o}/{r}/records/{kind}/{id}` | Write a record. Owned kinds (`work`, `session`, `chat`, `todo`) can be written only by the first writer's machine. Shared kinds (`memory`, `repo_settings`) keep the highest version |
+| `GET /v1/repos/{o}/{r}/records?after=&limit=` | Page through the records, in order |
+| `GET /v1/repos/{o}/{r}/feed` | Server-sent events with `Last-Event-ID`: `record`, `command` and `command_result`, and `presence` (who is looking at what, sent first and whenever it changes, never replayed), with a ping every 15 seconds |
+| `PUT /v1/repos/{o}/{r}/presence` | Say which of the repo's work items and sessions this machine shows (at most 16, each with `active`); an empty list means none. Read access is enough. Answers the repo's presence. It is kept in memory and expires 45 seconds after the last PUT |
+| `POST /v1/repos/{o}/{r}/commands` | Send a command to the owning machine |
+| `POST /v1/repos/{o}/{r}/commands/{cid}/result` | The owning machine reports a command's result |
+| `GET /v1/repos/{o}/{r}/commands/{cid}` | A command and its status |
+
+**Record kinds.** `work` (commissions), `session` (sessions and errands; `pending_permissions` lists the waiting permission requests that can be answered with Allow or Deny), `chat` (one record per message, keyed `<session>/<index>`), `todo`, `memory` (keyed by a hash of label and key) and `repo_settings` (rubrics, skills and memory rules).
+
+**Record actions** sent as commands: `work.answer`, `work.approve`, `work.reject`, `work.message`, `chat.send`, `chat.permission` (`{id, allow}`) and `todo.update`. A machine action is `work.create`.
+
+Bodies are snapshots. They never contain local absolute paths, secrets or Keychain values. Times are RFC 3339. Missing keys read as defaults, unknown keys are ignored, and a deleted record has a `null` body.
 
 ## Events
 
@@ -26,10 +78,13 @@ The socket path must fit in 103 bytes on macOS, see [Troubleshooting](troublesho
 | `notify` | `{"id", "name", "status"}` when a session you are not viewing needs you. For a [work item](work.md) that needs you it also carries `kind: "work"`, `work_id`, `entry` and `entry_id`, and `id` is the work item's id |
 | `work` | `{"id": WORK_ID}` whenever a [work item](work.md) changes (its row, plans or ledger); refetch it |
 | `toast` | `{"id", "name", "message"}` for a short notice, such as a session switching to its fallback model after a usage limit |
+| `cloud` | A [cloud sync](cloud-sync.md) change: `{"repo", "kind", "id"}` for a mirrored record, `{"repo", "command", "status"}` for a command result, `{"repo", "presence": "changed"}` when who is looking at the repo's items changed (refetch `GET /v1/cloud/presence`), `{"status": "changed"}` for the sign-in and the repos synced |
 
 While at least one client holds this stream open (the Mac app), the daemon leaves desktop notifications to it; with none, the daemon posts them itself.
 
 A slow client can miss events; re-list sessions if unsure. Clients tell the daemon what is on screen with `POST /v1/viewing {"ids": [...], "work_ids": [...]}`, repeated while visible (entries expire after 4 seconds). `work_ids` are the work items whose request page is on screen: each second one is, a viewed second is recorded against that work (activity session `work:<id>`), which counts as the owner's time on the request in the business report.
+
+`POST /v1/viewing` also takes `cloud`, the other machines' synced items on screen (a teammate's page): `[{"repo": "owner/repo", "kind": "work" or "session", "id": ...}]`, with the same 4-second expiry; a bad repo, kind or id is a 400. In the repos that sync, the daemon tells the cloud every 5 seconds what changed (and repeats it every 15 seconds while something is on screen): the sessions and commission pages it pushed (never a private session) and these cloud items. See [Who's looking](cloud-sync.md#whos-looking).
 
 ## Attach frames
 

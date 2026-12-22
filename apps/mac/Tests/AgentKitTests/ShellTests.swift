@@ -259,7 +259,7 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "merged", extra: ["closed": true])), .delivered)
         XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "done", extra: ["closed": true])), .delivered, "a legacy delivery")
         XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "done")), .inProgress, "the pull request is still being opened")
-        for phase in ["pr_open", "draft_ready", "in_review"] {
+        for phase in ["pr_open", "tweaking", "draft_ready", "in_review"] {
             XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: phase)), .inProgress, phase)
         }
         XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "not_merged", extra: ["closed": true])), .cancelled)

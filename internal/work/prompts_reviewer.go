@@ -46,6 +46,7 @@ Objective (from the owner):
 	} else {
 		b.WriteString("\n\n# WHAT YOU REVIEW\n\nThe whole integrated change: every piece is merged into the integration branch, and your checkout is its tip. Judge the result as one change against the plan's acceptance criteria.")
 	}
+	b.WriteString(reviewScriptsReviewerText(RubricsOf(w)))
 	return b.String()
 }
 

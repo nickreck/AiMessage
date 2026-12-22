@@ -8,6 +8,8 @@ struct BugsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var catalog = ModelCatalog()
     @State private var bugs = BugList()
+    /// The kind of bug shown, or nil for every kind.
+    @State private var kind: BugCategory?
     /// Closed errands by id, so a bug found in one still names it. Stays as it was when the read fails.
     @State private var closedErrands: [String: String] = [:]
     @State private var modelID = ""
@@ -15,7 +17,7 @@ struct BugsSheet: View {
     @State private var error = ""
 
     private var groups: [BugGroup] {
-        bugs.groups(commissions: Dictionary(model.works.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a }),
+        bugs.filtered(category: kind).groups(commissions: Dictionary(model.works.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a }),
                     errands: BugGroup.names(model.sessions.map { ($0.id, $0.name) }
                         + closedErrands.map { ($0.key, $0.value) }))
     }
@@ -25,10 +27,19 @@ struct BugsSheet: View {
             SheetHeader(title: "Bugs", subtitle: bugs.summary)
             ErrorLine(text: error)
             ErrorLine(text: catalog.error)
+            if !bugs.isEmpty {
+                Picker("Kind of bug", selection: $kind) {
+                    Text("All kinds").tag(BugCategory?.none)
+                    ForEach(BugCategory.allCases) { Text($0.label).tag(BugCategory?.some($0)) }
+                }
+                .fixedSize()
+            }
             if loading {
                 ProgressView()
             } else if bugs.isEmpty && error.isEmpty {
                 Text("No bug has been attached yet. Use Attach bug on the work page.").foregroundStyle(.secondary)
+            } else if groups.isEmpty && error.isEmpty {
+                Text("No bug of this kind.").foregroundStyle(.secondary)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: AppSpacing.section) {

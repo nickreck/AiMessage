@@ -61,6 +61,9 @@ func Validate(g Graph, r GradingRubric) []string {
 		if p.Model != "" && !ValidPlannerModel(p.Model) {
 			add("%s: model %q is not one of %s (or leave it out and code picks the cheapest fit)", label, p.Model, strings.Join(PlannerModels, ", "))
 		}
+		if p.ReviewerModel != "" && !ValidPlannerModel(p.ReviewerModel) {
+			add("%s: reviewer_model %q is not one of %s (or leave it out and the reviewer setting is used)", label, p.ReviewerModel, strings.Join(PlannerModels, ", "))
+		}
 		errs = append(errs, validateFacts(label, p, r)...)
 		if blank(p.Acceptance) {
 			add("%s: acceptance is empty: list at least one criterion a builder can verify", label)

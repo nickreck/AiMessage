@@ -14,67 +14,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/redact"
 )
 
-type redactRule struct {
-	name string
-	re   *regexp.Regexp
-	repl string
-}
-
-var secretRules = []redactRule{
-	{"private_key", regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----`), "[REDACTED:private_key]"},
-	{"aws_key", regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`), "[REDACTED:aws_key]"},
-	{"github_token", regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})`), "[REDACTED:github_token]"},
-	{"slack_token", regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9-]{10,}`), "[REDACTED:slack_token]"},
-	{"api_key", regexp.MustCompile(`\bsk-[A-Za-z0-9_\-]{20,}`), "[REDACTED:api_key]"},
-	{"google_key", regexp.MustCompile(`\bAIza[0-9A-Za-z_\-]{35}\b`), "[REDACTED:google_key]"},
-	{"jwt", regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}`), "[REDACTED:jwt]"},
-	{"bearer", regexp.MustCompile(`(?i)\bbearer\s+[A-Za-z0-9._~+/\-]{16,}=*`), "Bearer [REDACTED]"},
-	{"url_password", regexp.MustCompile(`(://[^/\s:@]+:)[^@\s/]+@`), "${1}[REDACTED]@"},
-	{"assignment", regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|token)\b(\s*[:=]\s*)(["']?)[^\s,;"']{4,}`), "${1}${2}${3}[REDACTED]"},
-}
-
-var piiRules = []redactRule{
-	{"email", regexp.MustCompile(`\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b`), "[REDACTED:email]"},
-	{"phone", regexp.MustCompile(`(?:^|[^\d:])((?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4})(?:$|[^\d:])`), ""},
-}
-
-// Redact replaces secrets and contact details before anything is stored or embedded.
-func Redact(s string) string {
-	out, _ := redact(s, true)
-	return out
-}
-
-func redact(s string, pii bool) (string, map[string]int) {
-	counts := map[string]int{}
-	apply := func(r redactRule) {
-		if n := len(r.re.FindAllStringIndex(s, -1)); n > 0 {
-			counts[r.name] += n
-			s = r.re.ReplaceAllString(s, r.repl)
-		}
-	}
-	for _, r := range secretRules {
-		apply(r)
-	}
-	if pii {
-		apply(piiRules[0])
-		phone := piiRules[1].re
-		if m := phone.FindAllStringSubmatchIndex(s, -1); len(m) > 0 {
-			var b strings.Builder
-			last := 0
-			for _, x := range m {
-				b.WriteString(s[last:x[2]])
-				b.WriteString("[REDACTED:phone]")
-				last = x[3]
-			}
-			b.WriteString(s[last:])
-			s = b.String()
-			counts["phone"] += len(m)
-		}
-	}
-	return s, counts
-}
+// Redact replaces secrets and contact details before anything is stored or embedded. It is
+// redact.Text, kept for memory's callers.
+func Redact(s string) string { return redact.Text(s) }
 
 type segment struct {
 	text, speaker, start, end string
@@ -466,7 +411,7 @@ func (s *Service) ingestOne(path, title string, single bool, c recCtx) (map[stri
 	_ = s.db.QueryRow(`SELECT id FROM nodes WHERE label='Source' AND status='active' AND json_extract(props,'$.path')=? AND key!=?`, path, f.sum).Scan(&older)
 
 	ext := strings.ToLower(filepath.Ext(path))
-	text, counts := redact(string(f.data), true)
+	text, counts := redact.Counted(string(f.data))
 	var segs []segment
 	if ext == ".vtt" || ext == ".srt" {
 		segs = parseCues(text)

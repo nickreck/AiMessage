@@ -16,7 +16,7 @@ final class SkillsEditorModel: ObservableObject {
     func load(_ model: AppModel) async {
         if SnapshotFixture.useFixtures {
             skills = SkillItem.list(SnapshotFixture.skills)
-            facts = GradingDraft(SnapshotFixture.routing.obj("grading_rubric")).facts
+            facts = GradingFacts.list(SnapshotFixture.routing.obj("grading_rubric"))
             loaded = true
             return
         }
@@ -26,7 +26,7 @@ final class SkillsEditorModel: ObservableObject {
         } catch {
             self.error = "Could not load skills: \(errorText(error))"
         }
-        if let routing = try? await model.getJSON("/v1/work/routing") { facts = GradingDraft(routing.obj("grading_rubric")).facts }
+        if let routing = try? await model.getJSON("/v1/work/routing") { facts = GradingFacts.list(routing.obj("grading_rubric")) }
         await model.reloadProjects()
         loaded = true
     }
@@ -143,6 +143,8 @@ enum SkillSheetMode: Identifiable {
 struct SkillsPane: View {
     @EnvironmentObject var model: AppModel
     @StateObject private var editor = SkillsEditorModel()
+    /// For Share with repo.
+    @ObservedObject private var cloud = AppModel.shared.cloudSync
     @State private var sheet: SkillSheetMode?
 
     var body: some View {
@@ -156,6 +158,7 @@ struct SkillsPane: View {
                 }
                 ForEach(editor.skills) { skill in row(skill) }
                 ErrorLine(text: editor.error)
+                ShareErrorLine(cloud: cloud)
             } header: {
                 HStack {
                     Text("Skills")
@@ -177,6 +180,7 @@ struct SkillsPane: View {
         }
         .formStyle(.grouped)
         .task { await editor.load(model) }
+        .task { await cloud.loadForSharing() }
         .sheet(item: $sheet) { mode in
             SkillFormSheet(mode: mode, editor: editor) { sheet = nil }
                 .environmentObject(model)
@@ -203,6 +207,7 @@ struct SkillsPane: View {
                 }
             }
             Spacer(minLength: AppSpacing.md)
+            ShareWithRepoMenu(item: .skill(id: skill.id), cloud: cloud)
             Button { sheet = .edit(skill.id) } label: { Image(systemName: "pencil") }
                 .buttonStyle(.borderless).help("Edit this skill").accessibilityLabel("Edit \(skill.name)")
             Button { remove(skill) } label: { Image(systemName: "trash") }

@@ -47,7 +47,7 @@ A commission's budget caps what its master, builders and reviewers cost together
 
 ## What happens near the budget
 
-- The plan comes with an **estimated cost range** before you approve it, and builders are routed only to models whose low estimate fits what the commission may still spend.
+- While the master plans, the Spend card shows what **planning** is likely to cost and how long it takes. The plan then comes with an **expected cost to build and review** (likely cost and a range, narrower the more specific the plan) before you approve it, learnt from your finished commissions ([how it is worked out](../factory.md#forecasts)). Builders are routed only to models whose low estimate fits what the commission may still spend.
 - At **80 percent** you get a "Close to your budget" notice.
 - At **100 percent** the commission pauses (nothing is lost) and a decision asks you. The card shows the budget and what was spent, with a **Raise the budget to $** field that suggests half again. Approve to raise it and carry on, or say no to keep the commission paused.
 

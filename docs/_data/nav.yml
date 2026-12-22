@@ -51,10 +51,14 @@
       page: skills.md
     - title: Sessions and errands
       page: sessions.md
+    - title: Bugs
+      page: bugs.md
     - title: Models and budget
       page: models-and-budget.md
     - title: Analytics
       page: analytics.md
+    - title: Cloud sync
+      page: cloud-sync.md
 
 - title: Reference
   pages:

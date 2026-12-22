@@ -72,10 +72,13 @@ func TestBugRoundTripsEveryField(t *testing.T) {
 	merged, fixing, fixed := found.Add(-time.Hour), found.Add(time.Hour), found.Add(2*time.Hour)
 	lines, cost := 120, int64(4_500_000)
 	in := Bug{ID: "b1", WorkID: "w1", Repo: "o/r", Title: "Search crashes", Description: "It crashes on empty input",
-		Severity: SeverityHigh, SeveritySource: SeverityByTriage, SuggestedSeverity: SeverityHigh, Source: BugSourceIssue,
+		Severity: SeverityHigh, SeveritySource: SetByTriage, SuggestedSeverity: SeverityHigh, Source: BugSourceIssue,
 		IssueNumber: 12, IssueURL: "https://github.com/o/r/issues/12", FoundAt: found, FeatureMergedAt: &merged,
 		FeaturePRNumber: 7, FeaturePRURL: "https://github.com/o/r/pull/7", FeatureChangedLines: &lines, FeatureCostMicros: &cost,
-		TriageKind: BugFixErrand, TriageReason: "one file", TriageModel: "haiku"}
+		TriageKind: BugFixErrand, TriageReason: "one file", TriageModel: "haiku",
+		Category: CategoryDeployment, CategorySource: SetByOwner, SuggestedCategory: CategoryUserFacing,
+		Impact: ImpactSome, ImpactSource: SetByTriage, SuggestedImpact: ImpactSome,
+		Area: "Mac app: settings", AreaSource: SetByOwner, SuggestedArea: "settings"}
 	fileBug(t, s, in)
 	got, err := s.UpdateBug("b1", func(b *Bug) ([]BugNote, error) {
 		b.Status, b.FixKind, b.FixSessionID, b.FixingAt = BugFixing, BugFixErrand, "s1", &fixing
@@ -95,7 +98,7 @@ func TestBugRoundTripsEveryField(t *testing.T) {
 		t.Fatal(err)
 	}
 	switch {
-	case got.Title != in.Title || got.Description != in.Description || got.Severity != SeverityHigh || got.SeveritySource != SeverityByTriage:
+	case got.Title != in.Title || got.Description != in.Description || got.Severity != SeverityHigh || got.SeveritySource != SetByTriage:
 		t.Fatalf("text fields: %+v", got)
 	case got.Source != BugSourceIssue || got.IssueNumber != 12 || got.IssueURL != in.IssueURL:
 		t.Fatalf("issue: %+v", got)
@@ -105,6 +108,12 @@ func TestBugRoundTripsEveryField(t *testing.T) {
 		t.Fatalf("feature: %+v", got)
 	case got.TriageKind != BugFixErrand || got.TriageReason != "one file" || got.TriageModel != "haiku" || got.TriageFailed:
 		t.Fatalf("triage: %+v", got)
+	case got.Category != CategoryDeployment || got.CategorySource != SetByOwner || got.SuggestedCategory != CategoryUserFacing:
+		t.Fatalf("category: %+v", got)
+	case got.Impact != ImpactSome || got.ImpactSource != SetByTriage || got.SuggestedImpact != ImpactSome:
+		t.Fatalf("impact: %+v", got)
+	case got.Area != "Mac app: settings" || got.AreaSource != SetByOwner || got.SuggestedArea != "settings":
+		t.Fatalf("area: %+v", got)
 	case got.Status != BugFixed || got.FixKind != BugFixErrand || got.FixSessionID != "s1" || got.FixPRNumber != 9:
 		t.Fatalf("fix: %+v", got)
 	case !got.FixingAt.Equal(fixing) || !got.FixedAt.Equal(fixed) || !got.ClosedAt.Equal(fixed):
@@ -197,6 +206,109 @@ func TestBugLinkColumnsMigrate(t *testing.T) {
 	}
 }
 
+// A database from before the category, impact and area columns opens, its bugs read back with them
+// empty, and new values round trip.
+func TestBugCategoryColumnsMigrate(t *testing.T) {
+	path := seedDB(t, migrations[:migrationIndex(t, "ADD COLUMN category")])
+	raw, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO bugs(id, work_id, repo, title, severity, found_at, created_at, updated_at) VALUES ('old', 'w', 'o/r', 'Old bug', 'high', 1, 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = raw.Close()
+	for i := range 2 {
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old, err := s.GetBug("old")
+		if err != nil || old.Title != "Old bug" || old.Severity != SeverityHigh {
+			t.Fatalf("open %d: the old bug = %+v, %v", i, old, err)
+		}
+		if old.Category != "" || old.CategorySource != "" || old.SuggestedCategory != "" || old.Impact != "" || old.ImpactSource != "" ||
+			old.SuggestedImpact != "" || old.Area != "" || old.AreaSource != "" || old.SuggestedArea != "" {
+			t.Fatalf("open %d: the old bug came back classified: %+v", i, old)
+		}
+		if i == 0 {
+			fileBug(t, s, Bug{ID: "new", WorkID: "w", Repo: "o/r", Category: CategoryData, CategorySource: SetByTriage, Impact: ImpactOne, Area: "export"})
+		}
+		if got, err := s.GetBug("new"); err != nil || got.Category != CategoryData || got.CategorySource != SetByTriage || got.Impact != ImpactOne || got.Area != "export" {
+			t.Fatalf("open %d: %+v, %v", i, got, err)
+		}
+		_ = s.Close()
+	}
+}
+
+// A deployment bug's wait round trips: the merge commit, when it waited and deployed, the last run
+// and the failures.
+func TestBugDeployFieldsRoundTrip(t *testing.T) {
+	s := openTest(t)
+	waiting := time.UnixMilli(1_700_000_000_000)
+	deployed := waiting.Add(20 * time.Minute)
+	fileBug(t, s, Bug{ID: "b1", WorkID: "w1", Repo: "o/r", Category: CategoryDeployment})
+	if _, err := s.UpdateBug("b1", func(b *Bug) ([]BugNote, error) {
+		b.Status, b.DeploySHA, b.DeployWaitingAt = BugAwaitingDeploy, "abc123", &waiting
+		b.DeployedAt, b.DeployRunURL, b.DeployFailures = &deployed, "https://github.com/o/r/actions/runs/5", 2
+		return []BugNote{{Kind: BugEventMergedAwaitingDeploy}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetBug("b1")
+	switch {
+	case err != nil:
+		t.Fatal(err)
+	case got.Status != BugAwaitingDeploy || got.DeploySHA != "abc123" || got.DeployRunURL != "https://github.com/o/r/actions/runs/5" || got.DeployFailures != 2:
+		t.Fatalf("deploy fields: %+v", got)
+	case got.DeployWaitingAt == nil || !got.DeployWaitingAt.Equal(waiting) || got.DeployedAt == nil || !got.DeployedAt.Equal(deployed):
+		t.Fatalf("deploy times: %+v", got)
+	}
+	if list, err := s.ListBugs(BugQuery{Status: BugAwaitingDeploy}); err != nil || len(list) != 1 {
+		t.Fatalf("the bugs awaiting deploy: %+v, %v", list, err)
+	}
+}
+
+// A database from before the deploy columns opens, its bugs read back with no wait.
+func TestBugDeployColumnsMigrate(t *testing.T) {
+	path := seedDB(t, migrations[:migrationIndex(t, "ADD COLUMN deploy_sha")])
+	raw, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO bugs(id, work_id, repo, title, status, found_at, created_at, updated_at) VALUES ('old', 'w', 'o/r', 'Old bug', 'fixed', 1, 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = raw.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	old, err := s.GetBug("old")
+	if err != nil || old.Status != BugFixed || old.DeploySHA != "" || old.DeployWaitingAt != nil || old.DeployedAt != nil || old.DeployRunURL != "" || old.DeployFailures != 0 {
+		t.Fatalf("the old bug = %+v, %v", old, err)
+	}
+}
+
+func TestBugClassValidators(t *testing.T) {
+	for _, c := range Categories {
+		if !ValidCategory(c) {
+			t.Fatalf("category %q is refused", c)
+		}
+	}
+	for _, i := range Impacts {
+		if !ValidImpact(i) {
+			t.Fatalf("impact %q is refused", i)
+		}
+	}
+	for _, bad := range []string{"", "User_facing", "deploy", "one ", "all"} {
+		if ValidCategory(bad) || ValidImpact(bad) {
+			t.Fatalf("%q is accepted", bad)
+		}
+	}
+}
+
 func TestGetBugMissing(t *testing.T) {
 	s := openTest(t)
 	if _, err := s.GetBug("nope"); !errors.Is(err, ErrNoBug) {
@@ -213,9 +325,9 @@ func TestGetBugMissing(t *testing.T) {
 func TestListBugsFilters(t *testing.T) {
 	s := openTest(t)
 	base := time.UnixMilli(1_700_000_000_000)
-	fileBug(t, s, Bug{ID: "a", WorkID: "w1", Repo: "o/r", FoundAt: base})
-	fileBug(t, s, Bug{ID: "b", WorkID: "w1", Repo: "o/r", FoundAt: base.Add(time.Minute)})
-	fileBug(t, s, Bug{ID: "c", WorkID: "w2", Repo: "o/other", FoundAt: base.Add(2 * time.Minute)})
+	fileBug(t, s, Bug{ID: "a", WorkID: "w1", Repo: "o/r", FoundAt: base, Category: CategoryDeployment})
+	fileBug(t, s, Bug{ID: "b", WorkID: "w1", Repo: "o/r", FoundAt: base.Add(time.Minute), Category: CategoryUserFacing})
+	fileBug(t, s, Bug{ID: "c", WorkID: "w2", Repo: "o/other", FoundAt: base.Add(2 * time.Minute), Category: CategoryDeployment})
 	fileBug(t, s, Bug{ID: "d", SessionID: "e1", Repo: "o/r", FoundAt: base.Add(-time.Minute)})
 	if _, err := s.UpdateBug("b", func(b *Bug) ([]BugNote, error) {
 		b.Status, b.FixSessionID = BugFixing, "s1"
@@ -247,6 +359,9 @@ func TestListBugsFilters(t *testing.T) {
 		{BugQuery{SessionID: "e1", Repo: "o/other"}, ""},
 		{BugQuery{FixWorkID: "none"}, ""},
 		{BugQuery{WorkID: "w1", Status: BugFixing}, "b"},
+		{BugQuery{Category: CategoryDeployment}, "ca"},
+		{BugQuery{Category: CategoryDeployment, Repo: "o/r"}, "a"},
+		{BugQuery{Category: CategorySecurity}, ""},
 	} {
 		if got := ids(c.q); got != c.want {
 			t.Fatalf("%+v: %q, want %q", c.q, got, c.want)

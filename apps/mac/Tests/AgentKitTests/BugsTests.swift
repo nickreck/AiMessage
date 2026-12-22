@@ -35,7 +35,7 @@ final class BugsTests: XCTestCase {
 
     func testEveryStatusHasAPlainLabel() {
         let labels = BugStatus.allCases.map(\.label)
-        XCTAssertEqual(labels, ["Open", "Being fixed", "Fixed", "Won't fix", "Duplicate"])
+        XCTAssertEqual(labels, ["Open", "Being fixed", "Waiting for a deploy", "Fixed", "Won't fix", "Duplicate"])
         for s in BugStatus.allCases { XCTAssertEqual(bug(["status": s.rawValue]).status, s) }
     }
 
@@ -129,12 +129,14 @@ final class BugsTests: XCTestCase {
     }
 
     func testWhatTheOwnerMayDoPerStatus() {
-        let open = bug(), fixing = bug(["status": "fixing"]), fixed = bug(["status": "fixed"])
-        let wont = bug(["status": "wont_fix"]), dup = bug(["status": "duplicate", "duplicate_of": "b2"])
-        XCTAssertEqual([open, fixing, fixed, wont, dup].map(\.canStart), [true, false, false, false, false])
-        XCTAssertEqual([open, fixing, fixed, wont, dup].map(\.canClose), [true, true, false, false, false])
-        XCTAssertEqual([open, fixing, fixed, wont, dup].map(\.canReopen), [false, false, true, true, true])
-        XCTAssertEqual([open, fixing, fixed, wont, dup].map(\.canChangeSeverity), [true, true, true, true, false])
+        let open = bug(), fixing = bug(["status": "fixing"]), waiting = bug(["status": "awaiting_deploy"])
+        let fixed = bug(["status": "fixed"]), wont = bug(["status": "wont_fix"]), dup = bug(["status": "duplicate", "duplicate_of": "b2"])
+        let all = [open, fixing, waiting, fixed, wont, dup]
+        XCTAssertEqual(all.map(\.canStart), [true, false, false, false, false, false])
+        XCTAssertEqual(all.map(\.canClose), [true, true, true, false, false, false])
+        XCTAssertEqual(all.map(\.canReopen), [false, false, true, true, true, true])
+        XCTAssertEqual(all.map(\.canChangeFields), [true, true, true, true, true, false])
+        XCTAssertEqual(all.map(\.canMarkDeployed), [false, false, true, false, false, false])
     }
 
     func testReopenText() {
@@ -163,6 +165,134 @@ final class BugsTests: XCTestCase {
         ] as [JSON]])
         XCTAssertEqual(list.duplicateCandidates(of: list.bugs[0]).map(\.id), ["b"])
         XCTAssertEqual(list.duplicateCandidates(of: list.bugs[2]).map(\.id), ["a", "b"])
+    }
+
+    // MARK: Category, impact and area
+
+    func testEveryCategoryAndImpactParsesAndHasWords() {
+        for c in BugCategory.allCases {
+            XCTAssertEqual(bug(["category": c.rawValue]).category, c)
+            XCTAssertFalse(c.label.isEmpty)
+            XCTAssertFalse(c.meaning.isEmpty)
+        }
+        XCTAssertEqual(BugCategory.allCases.map(\.label), ["User-facing", "Deployment", "Data", "Security", "Performance", "Developer"])
+        for i in BugImpact.allCases {
+            XCTAssertEqual(bug(["impact": i.rawValue]).impact, i)
+            XCTAssertFalse(i.meaning.isEmpty)
+        }
+        XCTAssertEqual(BugImpact.allCases.map(\.label), ["One person", "Some people", "Everyone"])
+    }
+
+    func testAnUnknownCategoryOrImpactIsNotSet() {
+        let b = bug(["category": "weird", "impact": "many"])
+        XCTAssertNil(b.category)
+        XCTAssertNil(b.impact)
+        XCTAssertEqual(b.categoryText, "Not set")
+        XCTAssertEqual(b.impactText, "Not set")
+        XCTAssertEqual(b.categoryNote, "")
+    }
+
+    func testOldBugsHaveNoClassification() {
+        let b = bug()
+        XCTAssertNil(b.category)
+        XCTAssertEqual(b.categoryText, "Not set")
+        XCTAssertEqual(b.impactText, "Not set")
+        XCTAssertEqual(b.areaText, "Not set")
+        XCTAssertEqual(b.classificationNote, "")
+    }
+
+    func testClassificationNotesSayWhoChoseEachValue() {
+        let b = bug(["category": "deployment", "category_source": "owner", "impact": "everyone", "impact_source": "haiku",
+                     "area": "Release workflow", "area_source": "haiku"])
+        XCTAssertEqual(b.categoryNote, "Set by you")
+        XCTAssertEqual(b.impactNote, "Suggested by the assistant")
+        XCTAssertEqual(b.areaText, "Release workflow")
+        XCTAssertEqual(b.classificationNote, "Kind: set by you · Who it hits: suggested by the assistant · Area: suggested by the assistant")
+        XCTAssertEqual(bug(["category": "data", "category_source": "haiku"]).classificationNote,
+                       "Kind: suggested by the assistant", "only the fields that are set are named")
+    }
+
+    func testSuggestedCategoryAndImpactAreRead() {
+        let b = bug(["suggested_category": "deployment", "suggested_impact": "one", "suggested_area": "Cloud sync"])
+        XCTAssertEqual(b.suggestedCategory, .deployment)
+        XCTAssertEqual(b.suggestedImpact, .one)
+        XCTAssertEqual(b.suggestedArea, "Cloud sync")
+    }
+
+    func testDeployFieldsAreRead() {
+        let b = bug(["status": "awaiting_deploy", "fix_pr_number": 9, "fix_pr_url": "https://github.com/o/r/pull/9",
+                     "deploy_failures": 2, "deploy_run_url": "https://github.com/o/r/actions/runs/5"])
+        XCTAssertEqual(b.status, .awaitingDeploy)
+        XCTAssertEqual(b.fixPRNumber, 9)
+        XCTAssertEqual(b.deployFailures, 2)
+        XCTAssertEqual(b.deployRunURL, "https://github.com/o/r/actions/runs/5")
+        XCTAssertEqual(bug().deployFailures, 0)
+        XCTAssertEqual(bug().deployRunURL, "")
+    }
+
+    func testDeployFailureWording() {
+        XCTAssertEqual(bug(["status": "awaiting_deploy"]).deployFailureText, "")
+        XCTAssertEqual(bug(["status": "awaiting_deploy", "deploy_failures": 1]).deployFailureText,
+                       "The deploy failed once. Still waiting for one that works.")
+        XCTAssertEqual(bug(["status": "awaiting_deploy", "deploy_failures": 3]).deployFailureText,
+                       "The deploy failed 3 times. Still waiting for one that works.")
+    }
+
+    func testAFixThatMergedIsFixedWhileItWaitsForADeploy() {
+        let waiting = bug(["status": "awaiting_deploy", "fix_kind": "errand", "fix_session_id": "s9"])
+        XCTAssertEqual(waiting.fixText, "Fixed by an errand")
+        XCTAssertEqual(bug(["status": "fixing", "fix_kind": "errand", "fix_session_id": "s9"]).fixText, "Being fixed by an errand")
+    }
+
+    func testListSummaryCountsTheBugsWaitingForADeploy() {
+        let list = BugList(["bugs": [
+            ["id": "a", "status": "open"], ["id": "b", "status": "awaiting_deploy"], ["id": "c", "status": "awaiting_deploy"],
+            ["id": "d", "status": "fixed"], ["id": "e", "status": "wont_fix"],
+        ] as [JSON]])
+        XCTAssertEqual(list.unsettled, 1)
+        XCTAssertEqual(list.summary, "1 to fix, 2 waiting for a deploy, 1 fixed, 1 closed without a fix")
+    }
+
+    func testFilteringByCategoryKeepsTheOrder() {
+        let list = BugList(bugs: [
+            bug(["id": "a", "category": "deployment"]), bug(["id": "b", "category": "user_facing"]),
+            bug(["id": "c", "category": "deployment"]), bug(["id": "d"]),
+        ])
+        XCTAssertEqual(list.filtered(category: nil).bugs.map(\.id), ["a", "b", "c", "d"])
+        XCTAssertEqual(list.filtered(category: .deployment).bugs.map(\.id), ["a", "c"])
+        XCTAssertEqual(list.filtered(category: .security).bugs.map(\.id), [])
+    }
+
+    func testAreaIsCleanedLikeTheDaemonCleansIt() {
+        XCTAssertEqual(BugArea.clean("  Mac app:   settings \n page "), "Mac app: settings page")
+        XCTAssertTrue(BugArea.isValid("cloud sync"))
+        XCTAssertTrue(BugArea.isValid(String(repeating: "a", count: 60)), "60 characters is the most")
+        XCTAssertFalse(BugArea.isValid(String(repeating: "a", count: 61)))
+        XCTAssertFalse(BugArea.isValid("   "), "an empty area is refused")
+        XCTAssertFalse(BugArea.isValid(""))
+        XCTAssertTrue(BugArea.isValid(String(repeating: "é", count: 60)), "the limit counts characters, not bytes")
+    }
+
+    func testClassificationRequestBodies() {
+        XCTAssertEqual(BugRequests.category(.deployment)["category"] as? String, "deployment")
+        XCTAssertEqual(BugRequests.impact(.everyone)["impact"] as? String, "everyone")
+        XCTAssertEqual(BugRequests.area("  Mac app:  settings ")?["area"] as? String, "Mac app: settings")
+        XCTAssertNil(BugRequests.area("   "), "an empty area is not sent")
+        XCTAssertNil(BugRequests.area(String(repeating: "x", count: 61)), "a too-long area is not sent")
+        XCTAssertEqual(BugRequests.area(String(repeating: "x", count: 60))?.keys.sorted(), ["area"])
+    }
+
+    func testMarkDeployedPath() {
+        XCTAssertEqual(BugRequests.deployed("b1"), "/v1/bugs/b1/deployed")
+    }
+
+    func testDeployWorkflowRequest() {
+        XCTAssertEqual(Projects.deployWorkflowPath("shop"), "/v1/repos/shop/deploy")
+        XCTAssertEqual(Projects.deployWorkflowPath("my shop"), "/v1/repos/my%20shop/deploy", "the name is encoded in the path")
+        XCTAssertEqual(Projects.deployWorkflowBody("  cloud-deploy.yml \n")?["workflow"] as? String, "cloud-deploy.yml")
+        XCTAssertEqual(Projects.deployWorkflowBody("")?["workflow"] as? String, "", "an empty workflow clears it")
+        XCTAssertNil(Projects.deployWorkflowBody(String(repeating: "w", count: Projects.maxDeployWorkflow + 1)))
+        XCTAssertNotNil(Projects.deployWorkflowBody(String(repeating: "w", count: Projects.maxDeployWorkflow)))
     }
 
     // MARK: Requests

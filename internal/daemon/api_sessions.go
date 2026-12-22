@@ -222,6 +222,34 @@ func (s *Server) pin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// PrivateRequest is POST /v1/sessions/{id}/private.
+type PrivateRequest struct {
+	Private bool `json:"private"`
+}
+
+// setPrivate marks a session private or shared, and runs a cloud sync pass at once so a session
+// made private leaves the cloud straight away.
+func (s *Server) setPrivate(w http.ResponseWriter, r *http.Request) {
+	var body PrivateRequest
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	row, err := s.sess.SetPrivate(r.PathValue("id"), body.Private)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErr(w, http.StatusNotFound, "no such session")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if s.cloud != nil {
+		s.cloud.Kick()
+	}
+	writeJSON(w, http.StatusOK, row)
+}
+
 func (s *Server) kill(w http.ResponseWriter, r *http.Request) {
 	s.act(w, s.sess.Kill(r.PathValue("id")))
 }
@@ -320,6 +348,9 @@ func (s *Server) ship(w http.ResponseWriter, r *http.Request) {
 	}
 	dir := sessions.Workdir(row.Session)
 	req.Base = ship.ResolveBase(dir, req.Base, row.BaseBranch)
+	if req.OpenPR {
+		req.Body = withIssueRefs(req.Body, s.linkedIssues(func(td store.Todo) bool { return td.SessionID == row.ID }))
+	}
 	res, err := ship.Run(dir, row.Branch, req)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -593,10 +624,8 @@ func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, RepoAddReply{Name: name, Path: path, Title: title})
 }
 
-// patchRepo sets or clears a repo's display name. A repo found under repos_dir
-// is saved to the list the first time it is renamed.
+// patchRepo sets or clears a repo's display name.
 func (s *Server) patchRepo(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
 	var body RepoPatchRequest
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -607,6 +636,12 @@ func (s *Server) patchRepo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.changeRepo(w, r.PathValue("name"), func(repo *config.Repo) { repo.Title = title })
+}
+
+// changeRepo makes change to the repo named name, saves the settings and replies with the repo. A
+// repo found under repos_dir is saved to the list the first time it is changed.
+func (s *Server) changeRepo(w http.ResponseWriter, name string, change func(*config.Repo)) {
 	cfg, _ := s.store.LoadConfig()
 	var found *config.Repo
 	for i := range cfg.Repos {
@@ -626,7 +661,7 @@ func (s *Server) patchRepo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "unknown repo "+name+" (GET /v1/repos lists them)")
 		return
 	}
-	found.Title = title
+	change(found)
 	if err := s.store.SaveConfig(cfg); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

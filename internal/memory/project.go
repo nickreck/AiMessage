@@ -46,10 +46,11 @@ var (
 	projectMu    sync.Mutex
 	projectCache = map[string]cachedRef{}
 
-	cfgMu    sync.Mutex
-	cfgCache projectsConfig
-	cfgStamp time.Time
-	cfgPath  string
+	cfgMu       sync.Mutex
+	cfgCache    projectsConfig
+	cfgStamp    time.Time // projects.toml's modification time when cfgCache was read
+	sharedStamp time.Time // projects.shared.json's
+	cfgPath     string
 )
 
 type cachedRef struct {
@@ -84,24 +85,35 @@ func NormalizeRemote(url string) string {
 	return strings.ToLower(m[1]) + "/" + strings.ToLower(p)
 }
 
+// loadProjectsConfig is projects.toml with the rules shared for synced repos added
+// (withShared), read again when either file changes.
 func loadProjectsConfig() projectsConfig {
-	path := ProjectsFile()
-	st, err := os.Stat(path)
+	path, shared := ProjectsFile(), SharedProjectsFile()
+	stamp, sstamp := modTime(path), modTime(shared)
 	cfgMu.Lock()
 	defer cfgMu.Unlock()
-	if err != nil {
-		cfgCache, cfgPath = projectsConfig{}, path
+	if cfgPath == path && stamp.Equal(cfgStamp) && sstamp.Equal(sharedStamp) {
 		return cfgCache
 	}
-	if cfgPath == path && st.ModTime().Equal(cfgStamp) {
-		return cfgCache
+	local := projectsConfig{}
+	if !stamp.IsZero() {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return cfgCache
+		}
+		local = parseProjects(string(b))
 	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return cfgCache
-	}
-	cfgCache, cfgPath, cfgStamp = parseProjects(string(b)), path, st.ModTime()
+	cfgCache, cfgPath, cfgStamp, sharedStamp = withShared(local, readSharedProjects(shared)), path, stamp, sstamp
 	return cfgCache
+}
+
+// modTime is when the file at path last changed; zero when it is not there.
+func modTime(path string) time.Time {
+	st, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return st.ModTime()
 }
 
 // parseProjects reads the small TOML subset projects.toml uses: top-level

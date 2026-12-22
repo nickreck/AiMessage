@@ -170,3 +170,50 @@ func TestWorkReviewLimitsMigrate(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+// A database that ran the remote_devices migration loses the table when it migrates further, and a
+// fresh database never has it. The remote_devices entry itself stays in the list, because versions
+// are positions.
+func TestRemoteDevicesTableDropped(t *testing.T) {
+	create := migrationIndex(t, "CREATE TABLE remote_devices")
+	drop := migrationIndex(t, "DROP TABLE IF EXISTS remote_devices")
+	if drop <= create {
+		t.Fatalf("the drop (entry %d) must come after the create (entry %d)", drop, create)
+	}
+	hasTable := func(s *Store) bool {
+		t.Helper()
+		var n int
+		if err := s.DB.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'remote_devices'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+
+	path := seedDB(t, migrations[:create+1])
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO remote_devices(id, name, github_login, token_hash, created_at) VALUES ('d', 'phone', 'octocat', 'h', 1)`); err != nil {
+		t.Fatalf("seeded database has no remote_devices table: %v", err)
+	}
+	_ = db.Close()
+
+	old, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = old.Close() })
+	if hasTable(old) {
+		t.Fatal("remote_devices survived the migration")
+	}
+
+	fresh, err := Open(filepath.Join(t.TempDir(), "fresh.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = fresh.Close() })
+	if hasTable(fresh) {
+		t.Fatal("a fresh database has remote_devices")
+	}
+}

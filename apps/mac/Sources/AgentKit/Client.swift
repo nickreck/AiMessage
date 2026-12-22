@@ -1,4 +1,6 @@
+#if os(macOS)
 import Darwin
+#endif
 import Foundation
 
 public enum DaemonError: Error, CustomStringConvertible, LocalizedError {
@@ -26,7 +28,33 @@ public enum DaemonError: Error, CustomStringConvertible, LocalizedError {
     }
 }
 
-public struct DaemonClient: Sendable {
+/// How AgentKit reaches the Mac's daemon: over its local Unix socket (DaemonClient), or a stand-in
+/// in tests. The hosted Guild cloud is reached through CloudClient instead.
+public protocol DaemonTransport: Sendable {
+    /// Sends one request and returns the response body, throwing on a status of 300 or more.
+    func call(_ method: String, _ path: String, _ body: Any?) async throws -> Data
+    /// The daemon's event stream: one JSON object per event, plus {"type":"_disconnected"}
+    /// whenever the stream drops. It reconnects on its own until the caller stops iterating.
+    func events() -> AsyncStream<Data>
+}
+
+public extension DaemonTransport {
+    func get(_ path: String) async throws -> Data { try await call("GET", path, nil) }
+    func post(_ path: String, _ body: Any?) async throws -> Data { try await call("POST", path, body) }
+    func delete(_ path: String) async throws -> Data { try await call("DELETE", path, nil) }
+
+    func json(_ method: String, _ path: String, _ body: Any? = nil) async throws -> Any {
+        let data = try await call(method, path, body)
+        if data.isEmpty { return [:] }
+        return try JSONSerialization.jsonObject(with: data)
+    }
+}
+
+/// The event an events() stream yields when its connection drops.
+let disconnectedEvent = Data(#"{"type":"_disconnected"}"#.utf8)
+
+#if os(macOS)
+public struct DaemonClient: DaemonTransport {
     public let socketPath: String
     public init(socketPath: String) { self.socketPath = socketPath }
 
@@ -50,10 +78,6 @@ public struct DaemonClient: Sendable {
         return home + "/.guild/daemon/daemon.sock"
     }
 
-    public func get(_ path: String) async throws -> Data { try await call("GET", path, nil) }
-    public func post(_ path: String, _ body: Any?) async throws -> Data { try await call("POST", path, body) }
-    public func delete(_ path: String) async throws -> Data { try await call("DELETE", path, nil) }
-
     public func call(_ method: String, _ httpPath: String, _ body: Any?) async throws -> Data {
         let payload = try body.map { try JSONSerialization.data(withJSONObject: $0) } ?? Data()
         let socket = socketPath
@@ -72,7 +96,7 @@ public struct DaemonClient: Sendable {
                             continuation.yield(data)
                         }
                     } catch {}
-                    continuation.yield(Data(#"{"type":"_disconnected"}"#.utf8))
+                    continuation.yield(disconnectedEvent)
                     Thread.sleep(forTimeInterval: 1)
                 }
             }
@@ -119,12 +143,6 @@ public struct DaemonClient: Sendable {
                 onEvent(data)
             }
         }
-    }
-
-    public func json(_ method: String, _ path: String, _ body: Any? = nil) async throws -> Any {
-        let data = try await call(method, path, body)
-        if data.isEmpty { return [:] }
-        return try JSONSerialization.jsonObject(with: data)
     }
 
     public func connect() throws -> Int32 {
@@ -206,38 +224,4 @@ func dechunk(_ data: Data) -> Data {
     }
     return out
 }
-
-public enum Frame {
-    case snapshot(Data)
-    case output(Data)
-    case exit(Int32)
-    case other(UInt8, Data)
-}
-
-public func readFrame(_ data: inout Data) -> Frame? {
-    guard data.count >= 5 else { return nil }
-    let n = data.withUnsafeBytes { raw -> Int in
-        let b = raw.bindMemory(to: UInt8.self)
-        return Int(UInt32(b[1]) << 24 | UInt32(b[2]) << 16 | UInt32(b[3]) << 8 | UInt32(b[4]))
-    }
-    if data.count < 5 + n { return nil }
-    let typ = data[data.startIndex]
-    let payload = data.subdata(in: data.startIndex + 5 ..< data.startIndex + 5 + n)
-    data.removeSubrange(data.startIndex ..< data.startIndex + 5 + n)
-    switch typ {
-    case UInt8(ascii: "S"): return .snapshot(payload)
-    case UInt8(ascii: "O"): return .output(payload)
-    case UInt8(ascii: "X"):
-        let code: Int32 = payload.count == 4 ? payload.withUnsafeBytes { $0.load(as: Int32.self).bigEndian } : 0
-        return .exit(code)
-    default: return .other(typ, payload)
-    }
-}
-
-public func encodeFrame(_ type: UInt8, _ payload: Data) -> Data {
-    var out = Data([type])
-    var n = UInt32(payload.count).bigEndian
-    out.append(Data(bytes: &n, count: 4))
-    out.append(payload)
-    return out
-}
+#endif

@@ -12,7 +12,7 @@ import SwiftUI
 /// GUILD_SNAPSHOT_AUDIENCE=domain_expert draws as a domain expert would see it (no key hints).
 /// GUILD_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and GUILD_SNAPSHOT_APPEARANCE=dark (or light)
 /// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request without a daemon and "fixture:request:open"
-/// the same with every collapsible section open ("fixture:request:master", ":login" and ":pr" draw the master, a builder and the pull request page; add ":open" last to open every section), "fixture:chat" the same with the planner chat panel open; "fixture:request:pr:<state>" draws the pull request page in the state green (draft ready), review (in review, Merge offered), merge (a merge waiting) or stale (the last refresh failed); "fixture:session-pr" draws the pull request rows of a session's overview; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:analytics:quality" (its Quality tab; add ":empty" for a period with nothing in it), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
+/// the same with every collapsible section open ("fixture:request:master", ":login" and ":pr" draw the master, a builder and the pull request page; add ":open" last to open every section), "fixture:chat" the same with the planner chat panel open; "fixture:request:pr:<state>" draws the pull request page in the state green (draft ready), review (in review, Merge offered), merge (a merge waiting), tweak (a tweak round builds on the branch) or stale (the last refresh failed); "fixture:session-pr" draws the pull request rows of a session's overview; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:analytics:quality" (its Quality tab; add ":empty" for a period with nothing in it), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
 /// (the Routing pane) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
 /// is not cut off by the screen.
 /// GUILD_SNAPSHOT_WINDOW=WxH sets the live window's content size (820 is the narrowest it goes), and <dir>/toolbar.txt then says
@@ -177,7 +177,7 @@ enum Snapshot {
 
     private static func writeFixture(_ id: String, want: CGSize?, to url: URL) async {
         SnapshotFixture.useFixtures = true
-        SnapshotFixture.openAll = id.hasSuffix(":open") || id.hasPrefix("fixture:analytics") || id == "fixture:questions" || id == "settings:routing" || id == "settings:rubrics-open" || id == "settings:skill-sheet-edit"
+        SnapshotFixture.openAll = id.hasSuffix(":open") || id.hasPrefix("fixture:analytics") || id == "fixture:questions" || id == "settings:routing" || id == "settings:skill-sheet-edit"
         SnapshotFixture.openChat = id.hasPrefix("fixture:chat")
         let request = FixturePageRequest(id, pieceIDs: SnapshotFixture.pieceIDs)
         SnapshotFixture.page = request?.page ?? .overview
@@ -205,8 +205,10 @@ enum Snapshot {
             await editor.load(model)
             let mode: SkillSheetMode = id.hasSuffix("-import") ? .importFrom("/Users/me/Downloads/pg-skill.zip") : id.hasSuffix("-server") ? .toolServer : .edit("prod-db")
             page = AnyView(SkillFormSheet(mode: mode, editor: editor) {}.environmentObject(model))
-        } else if id.hasPrefix("settings:rubrics") {
-            SnapshotFixture.rubricSection = id.hasSuffix("-review") ? .review : id.hasSuffix("-questions") ? .questions : .grading
+        } else if id == "settings:rubrics-editor" {
+            let use = RubricLibrary(SnapshotFixture.rubricFiles).uses[0]
+            page = AnyView(RubricEditorSheet(files: RubricFilesModel(), draft: RubricFileDraft(use: use.id, file: use.files[0])) {}.environmentObject(model))
+        } else if id == "settings:rubrics" {
             page = AnyView(RubricsPane().environmentObject(model).frame(width: 680, height: height, alignment: .top))
         } else if id == "settings:routing" {
             page = AnyView(RoutingPane().environmentObject(model).frame(width: 680, height: height, alignment: .top))

@@ -63,6 +63,7 @@ Work (a read-only manager plans, you steer with an autonomy slider)
 Setup
   guild repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
   guild repo rename NAME TITLE  give a repo a display name (--clear removes it)
+  guild repo deploy NAME WORKFLOW   the GitHub Actions workflow that deploys it (--clear removes it)
   guild repo use NAME           set the current repo (checked against repo ls)
   guild repo use --none         clear it; "repo use" alone prints it
   guild worktrees ls|prune|rm PATH [--force]
@@ -97,7 +98,7 @@ Insight
   guild meetings ls|import FILE|clear
   guild memory status|search QUERY|ingest PATH|sources|explore NAME|review|tidy [--apply]|projects [--json]|wire|unwire
   guild prompts ls|add NAME TEXT|rm ID
-  guild todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
+  guild todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|issue ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
 
 Other
   guild doctor | update [--check] | quit [--when-idle|--cancel] | version
@@ -153,6 +154,7 @@ A first word that is not a command runs the prompt once in this terminal, in the
 | `/repo`, `/repo NAME-or-PATH` | List repos, or switch to one |
 | `/repo add PATH [NAME]`, `/repo clone URL [NAME]`, `/repo rm NAME` | Add, clone or remove |
 | `guild repo rename NAME TITLE`, `guild repo rename NAME --clear` | Set or clear a repo's display name (up to 60 characters). The name itself does not change |
+| `guild repo deploy NAME WORKFLOW`, `guild repo deploy NAME --clear` | Set or clear the GitHub Actions workflow that deploys the repo: its file name (`cloud-deploy.yml`) or its name (`Deploy to production`), up to 200 characters. A deployment bug's fix counts as fixed only once a run of it succeeds. See [Bugs](bugs.md#deployment-bugs-wait-for-a-deploy) |
 | `/model [NAME]`, `/model --clear`, `/model --default NAME` | Show, set for this shell, clear, or set the global default |
 | `/models [words]` | List models |
 | `/tool claude\|grok\|auto` | Force a tool, or route by model |
@@ -167,7 +169,7 @@ A first word that is not a command runs the prompt once in this terminal, in the
 
 ## Insight
 
-`usage` and its alias `budget` print the month. `analytics` and `timesheet` are in [Analytics](analytics.md). Every analytics command (`analytics`, `explore`, `report`, `delivery`) takes the window `--day`, `--week`, `--month` (the default), `--quarter` or `--year`, and `-p N` goes N windows back; `--csv` prints the raw Hours CSV. `memory` is in [Memory](memory.md); `memory unwire` removes only Guild's hooks. `prompts` keeps saved prompts (`add NAME TEXT`), and `todos` (alias `todo`) keeps to-dos for the current repo (`--repo NAME` picks another, `--all` lists every repo's, and linking a session to a to-do with no repo adopts the session's): open ones sort by priority (`pri ID 0-3`), finished ones sink to the bottom. `todos run ID` starts a session on the to-do's prompt (or its title and notes) and links it; `ls` then shows that session's status, last commit and pull request, and the to-do finishes itself when the pull request merges. `link` attaches an existing session. Tags categorize to-dos like PR labels: `add --tag NAME TEXT`, `tag ID NAME` (or `-NAME` to remove), `tags` lists the ones in use, and `--tag NAME ls` filters. `ls` lists pinned sessions first (`pin`/`unpin`), then sessions needing you (approval, waiting, working), each newest prompt first.
+`usage` and its alias `budget` print the month. `analytics` and `timesheet` are in [Analytics](analytics.md). Every analytics command (`analytics`, `explore`, `report`, `delivery`) takes the window `--day`, `--week`, `--month` (the default), `--quarter` or `--year`, and `-p N` goes N windows back; `--csv` prints the raw Hours CSV. `memory` is in [Memory](memory.md); `memory unwire` removes only Guild's hooks. `prompts` keeps saved prompts (`add NAME TEXT`), and `todos` (alias `todo`) keeps to-dos for the current repo (`--repo NAME` picks another, `--all` lists every repo's, and linking a session to a to-do with no repo adopts the session's): open ones sort by priority (`pri ID 0-3`), finished ones sink to the bottom. `todos issue ID` creates a GitHub issue for the to-do and links it; finishing the to-do closes the issue. `todos run ID` starts a session on the to-do's prompt (or its title and notes) and links it; `ls` then shows that session's status, last commit and pull request, and the to-do finishes itself when the pull request merges. `link` attaches an existing session. Tags categorize to-dos like PR labels: `add --tag NAME TEXT`, `tag ID NAME` (or `-NAME` to remove), `tags` lists the ones in use, and `--tag NAME ls` filters. `ls` lists pinned sessions first (`pin`/`unpin`), then sessions needing you (approval, waiting, working), each newest prompt first.
 
 `skill` keeps the [skill library](skills.md): `list`, `add ID NAME`, `import PATH` (a skill folder, a folder of skills, a plugin folder or a .zip), `rm ID`, `secret set ID NAME` (the value is read from standard input, never from an argument) and `secret rm ID NAME`.
 

@@ -140,4 +140,51 @@ final class JobFormInvolvementTests: XCTestCase {
         XCTAssertEqual(JobFormInvolvement.switchToPreset(loadedPolicy(), state), JobFormInvolvement.Involvement(level: 5, dials: nil))
         XCTAssertEqual(JobFormInvolvement.reset(loadedPolicy(), state), JobFormInvolvement.Involvement(level: 5, dials: nil))
     }
+
+    // MARK: Live change (the commission page)
+
+    private func live(_ level: Int, _ dials: WorkDials? = nil) -> JobFormInvolvement.Involvement {
+        .init(level: level, dials: dials)
+    }
+
+    func testChoosingTheSamePresetSendsNothing() {
+        let policy = loadedPolicy()
+        let old = live(5)
+        XCTAssertNil(JobFormInvolvement.liveChange(from: old, to: JobFormInvolvement.choosePreset(policy, level: 5)))
+    }
+
+    func testChoosingAnotherPresetSendsTheNewLevel() {
+        let policy = loadedPolicy()
+        XCTAssertEqual(JobFormInvolvement.liveChange(from: live(5), to: JobFormInvolvement.choosePreset(policy, level: 7)), live(7))
+    }
+
+    func testChoosingAnotherPresetWhileCustomDropsTheDials() {
+        let policy = loadedPolicy()
+        let old = live(5, customFromBalanced)
+        XCTAssertEqual(JobFormInvolvement.liveChange(from: old, to: JobFormInvolvement.choosePreset(policy, level: 7)), live(7))
+    }
+
+    func testChoosingTheSamePresetWhileCustomDropsTheDials() {
+        let policy = loadedPolicy()
+        let old = live(5, customFromBalanced)
+        XCTAssertEqual(JobFormInvolvement.liveChange(from: old, to: JobFormInvolvement.choosePreset(policy, level: 5)), live(5))
+    }
+
+    func testSwitchingToPresetWhileCustomSendsThePreset() {
+        let policy = loadedPolicy()
+        let old = live(9, customFromBalanced)
+        XCTAssertEqual(JobFormInvolvement.liveChange(from: old, to: JobFormInvolvement.switchToPreset(policy, old)), live(9))
+    }
+
+    func testSwitchingToPresetWhileNotCustomSendsNothing() {
+        let policy = loadedPolicy()
+        let old = live(9)
+        XCTAssertNil(JobFormInvolvement.liveChange(from: old, to: JobFormInvolvement.switchToPreset(policy, old)))
+    }
+
+    func testResettingWhileCustomSendsThePreset() {
+        let policy = loadedPolicy()
+        let old = live(3, customFromBalanced)
+        XCTAssertEqual(JobFormInvolvement.liveChange(from: old, to: JobFormInvolvement.reset(policy, old)), live(3))
+    }
 }
