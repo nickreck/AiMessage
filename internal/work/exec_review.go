@@ -378,7 +378,7 @@ func (o *Orchestrator) reviewOpen(w store.Work, t reviewTarget) bool {
 	if t.integration {
 		tip := svc.IntegrationTip(w.ID)
 		_, done := svc.integrationReviewOf(w.ID, tip)
-		return !done && w.Phase == PhaseVerifying
+		return !done && (w.Phase == PhaseVerifying || w.Phase == PhaseTweaking)
 	}
 	row, ok, _ := o.o.Store.PieceByReviewer(w.ID, t.session)
 	return ok && row.Status == store.PieceStatusReviewing
