@@ -902,7 +902,7 @@ func TestStartingTheDaemonTriagesPendingBugs(t *testing.T) {
 		t.Fatal(err)
 	}
 	done := h.file(h.feature, BugFileRequest{Description: "Already triaged"})
-	h.srv.retriagePending()
+	h.srv.startBugTasks()
 	got := h.triaged(pending.ID)
 	if got.TriageState != store.TriageStateDone || got.Title != "Search fails on empty input" || eventKinds(got) != "filed,triaged" {
 		t.Fatalf("the pending bug after start: %+v", got)

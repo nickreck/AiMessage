@@ -660,10 +660,11 @@ func ActiveRuns(dir, sha string) (int, error) {
 	return n, nil
 }
 
-// Run is one GitHub Actions workflow run. Conclusion is success, failure, cancelled, timed_out and
-// the like once it completed.
+// Run is one GitHub Actions workflow run, as of its latest attempt (1 for a run never re-run).
+// Conclusion is success, failure, cancelled, timed_out and the like once it completed.
 type Run struct {
 	ID         int64
+	Attempt    int
 	HeadSHA    string
 	Conclusion string
 	URL        string
@@ -676,12 +677,13 @@ type Run struct {
 // branch, newest first.
 func WorkflowRuns(dir, workflow, branch string) ([]Run, error) {
 	out, err := gh(dir, "run", "list", "--workflow", workflow, "--branch", branch, "--status", "completed",
-		"--json", "databaseId,headSha,conclusion,createdAt,updatedAt,url", "--limit", "50")
+		"--json", "databaseId,attempt,headSha,conclusion,createdAt,updatedAt,url", "--limit", "50")
 	if err != nil {
 		return nil, err
 	}
 	var raw []struct {
 		ID         int64     `json:"databaseId"`
+		Attempt    int       `json:"attempt"`
 		HeadSHA    string    `json:"headSha"`
 		Conclusion string    `json:"conclusion"`
 		CreatedAt  time.Time `json:"createdAt"`
@@ -693,10 +695,19 @@ func WorkflowRuns(dir, workflow, branch string) ([]Run, error) {
 	}
 	runs := make([]Run, len(raw))
 	for i, r := range raw {
-		runs[i] = Run{ID: r.ID, HeadSHA: r.HeadSHA, Conclusion: r.Conclusion, URL: r.URL, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		runs[i] = Run{ID: r.ID, Attempt: r.Attempt, HeadSHA: r.HeadSHA, Conclusion: r.Conclusion, URL: r.URL, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 	}
 	sort.SliceStable(runs, func(i, j int) bool { return runs[i].CreatedAt.After(runs[j].CreatedAt) })
 	return runs, nil
+}
+
+// AttemptURL is the page of the run's latest attempt: the run's own page for its first attempt, so
+// each attempt has its own address.
+func (r Run) AttemptURL() string {
+	if r.Attempt <= 1 {
+		return r.URL
+	}
+	return fmt.Sprintf("%s/attempts/%d", r.URL, r.Attempt)
 }
 
 // Contains reports whether commit head contains commit base: head is base or comes after it.

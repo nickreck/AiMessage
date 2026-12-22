@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -663,12 +664,13 @@ func repoCmd(args []string) error {
 	}
 }
 
-// repoDeploy sets the GitHub Actions workflow that deploys a repo, or clears it with --clear.
+// repoDeploy sets the GitHub Actions workflow that deploys a repo, or clears it with a lone --clear.
+// Any other word starting with -- is refused, so a mistyped flag never becomes part of the name.
 func repoDeploy(args []string) error {
 	var workflow string
 	switch {
 	case len(args) == 2 && args[1] == "--clear":
-	case len(args) >= 2:
+	case len(args) >= 2 && !slices.ContainsFunc(args[1:], func(w string) bool { return strings.HasPrefix(w, "--") }):
 		workflow = strings.Join(args[1:], " ")
 	default:
 		return usageErr("repo deploy NAME WORKFLOW | repo deploy NAME --clear")

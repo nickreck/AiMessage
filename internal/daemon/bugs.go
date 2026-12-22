@@ -894,8 +894,8 @@ type fixedBy struct {
 }
 
 // settleFix ends a bug's fix: fixed by pr, or (pr nil) abandoned, which returns the bug to open. A
-// deployment bug fixed by pr waits for its fix to deploy instead, so pr's merge commit is looked up
-// when it is not known. A bug no longer fixing (the owner ended it meanwhile) is left alone.
+// deployment bug fixed by pr waits for pr's merge commit to deploy instead (withMergeCommit looks it
+// up). A bug no longer fixing (the owner ended it meanwhile) is left alone.
 func (s *Server) settleFix(b store.Bug, pr *fixedBy) {
 	data := map[string]any{}
 	if b.FixSessionID != "" {
@@ -905,9 +905,6 @@ func (s *Server) settleFix(b store.Bug, pr *fixedBy) {
 		data["work_id"] = b.FixWorkID
 	}
 	if pr != nil {
-		if b.Category == store.CategoryDeployment && pr.sha == "" {
-			pr.sha = s.mergeCommit(b, *pr)
-		}
 		data["pr_number"], data["pr_url"] = pr.number, pr.url
 	}
 	var kind string
@@ -965,7 +962,7 @@ func (s *Server) settleErrandBugs(sessionID string) {
 	if err != nil || len(bugs) == 0 {
 		return
 	}
-	pr := s.mergedSessionPR(sessionID)
+	pr := s.withMergeCommit(s.mergedSessionPR(sessionID), bugs)
 	for _, b := range bugs {
 		s.settleFix(b, pr)
 	}
@@ -1013,6 +1010,7 @@ func (s *Server) settleCommissionBugs(workID string) {
 			pr.sha = last.detail.MergeSHA
 		}
 	}
+	pr = s.withMergeCommit(pr, bugs)
 	for _, b := range bugs {
 		s.settleFix(b, pr)
 	}

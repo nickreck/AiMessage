@@ -105,11 +105,11 @@ const (
 	// BugEventMergedAwaitingDeploy is a deployment bug's fix merged (data pr_number, pr_url and sha,
 	// the merge commit): the bug waits for a deploy.
 	BugEventMergedAwaitingDeploy = "merged_awaiting_deploy"
-	// BugEventDeployFailed is a deploy run containing the fix that failed (data run_id, run_url, sha
-	// and conclusion); the bug keeps waiting.
+	// BugEventDeployFailed is a deploy run containing the fix that failed (data run_id, attempt,
+	// run_url, sha and conclusion), once per attempt; the bug keeps waiting.
 	BugEventDeployFailed = "deploy_failed"
-	// BugEventDeployed is the fix deployed (data run_id, run_url and sha, or by owner): the bug is
-	// fixed.
+	// BugEventDeployed is the fix deployed (data run_id, attempt, run_url and sha, or by owner): the
+	// bug is fixed.
 	BugEventDeployed  = "deployed"
 	BugEventReopened  = "reopened"
 	BugEventWontFix   = "wont_fix"
@@ -221,9 +221,9 @@ type Bug struct {
 	FixPRURL    string `json:"fix_pr_url,omitempty"`
 	// A deployment bug's wait for its fix to deploy: DeploySHA is the fix's merge commit (empty when
 	// GitHub did not say, so only the owner can mark it deployed), DeployWaitingAt when the fix merged
-	// and DeployedAt when it deployed. DeployRunURL is the last deploy run seen that contained the fix:
-	// the one that deployed it, or the last that failed. DeployFailures counts the failed runs. A
-	// reopen clears them all.
+	// and DeployedAt when it deployed. DeployRunURL is the page of the last deploy run attempt seen
+	// that contained the fix: the one that deployed it, or the last that failed. DeployFailures counts
+	// the failed attempts. A reopen clears them all.
 	DeploySHA       string     `json:"deploy_sha,omitempty"`
 	DeployWaitingAt *time.Time `json:"deploy_waiting_at,omitempty"`
 	DeployedAt      *time.Time `json:"deployed_at,omitempty"`

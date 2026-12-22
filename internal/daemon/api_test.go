@@ -3,6 +3,7 @@ package daemon
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -993,6 +994,11 @@ func TestQuitPublishesEventToSSE(t *testing.T) {
 	case <-h.srv.stopped:
 	case <-time.After(15 * time.Second):
 		t.Fatal("daemon did not finish shutting down")
+	}
+	for name, tasks := range map[string]*bgTasks{"triages": &h.srv.triages, "issue tasks": &h.srv.issueTasks, "deploy watcher": &h.srv.deploys} {
+		if tasks.run(func(context.Context) { t.Errorf("a %s task ran after shutdown", name) }) {
+			t.Fatalf("the %s started a task after shutdown: shutdown did not stop it", name)
+		}
 	}
 }
 

@@ -120,12 +120,14 @@ Or `PATCH /v1/repos/{name}/deploy` with `{"workflow": "cloud-deploy.yml"}`; an e
 
 While a bug waits, Guild reads that workflow's finished runs on the default branch every two minutes, and only then: with nothing waiting, it asks GitHub nothing.
 
-- When the newest run succeeded and its commit contains the fix's merge commit (the run is on that commit or a later one), the bug is **Fixed**. Its fixed time is when the run finished, so the quality report counts it fixed when it deployed, not when it merged.
-- When that run failed, was cancelled or timed out, the failure is written once to the bug's history (`deploy_failed`, with a link to the run) and counted, and the bug keeps waiting for a run that succeeds.
-- A run that does not contain the fix, or that started more than ten minutes before Guild saw the fix merge, changes nothing. When GitHub cannot be asked, Guild tries again two minutes later.
+Only runs that contain the fix's merge commit count: runs on that commit or a later one. Runs that started more than ten minutes before Guild saw the fix merge are not looked at.
+
+- When any of those runs succeeded, the bug is **Fixed**, even if a later run failed: the fix is out. Its fixed time is when the newest successful run finished, so the quality report counts it fixed when it deployed, not when it merged.
+- When none succeeded and the newest of them failed, was cancelled or timed out, the failure is written once to the bug's history (`deploy_failed`, with a link to the run) and counted, and the bug keeps waiting for a run that succeeds. A run started again on GitHub (a re-run) that fails again counts as another failure.
+- Runs without the fix change nothing. When GitHub cannot be asked, Guild tries again two minutes later.
 
 **Mark deployed** (`POST /v1/bugs/{id}/deployed`) fixes a waiting bug by hand. It is the only way when the project names no deploy workflow, or when GitHub did not give the fix's merge commit. Its history says you marked it.
 
 Changing the category of a bug that already waits for a deploy does not end the wait: mark it deployed. Reopening a waiting bug clears its wait, and its next fix starts over.
 
-The bug's history records each step: `merged_awaiting_deploy` (the pull request and its merge commit), `deploy_failed` and `deployed` (the run, or that you marked it). The bug also keeps `deploy_sha` (the merge commit), `deploy_waiting_at`, `deployed_at`, `deploy_run_url` (the last run seen with the fix) and `deploy_failures`.
+The bug's history records each step: `merged_awaiting_deploy` (the pull request and its merge commit), `deploy_failed` and `deployed` (the run, or that you marked it). The bug also keeps `deploy_sha` (the merge commit), `deploy_waiting_at`, `deployed_at`, `deploy_run_url` (the page of the last run, or re-run, seen with the fix) and `deploy_failures`.

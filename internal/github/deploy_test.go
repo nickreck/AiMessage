@@ -25,19 +25,30 @@ func TestViewDetailRefReadsTheMergeCommit(t *testing.T) {
 func TestWorkflowRunsListsCompletedRunsNewestFirst(t *testing.T) {
 	log := listJSON(t, `[
 		{"databaseId": 1, "headSha": "old", "conclusion": "failure", "createdAt": "2026-01-01T10:00:00Z", "updatedAt": "2026-01-01T10:05:00Z", "url": "https://github.com/o/r/actions/runs/1"},
-		{"databaseId": 2, "headSha": "new", "conclusion": "success", "createdAt": "2026-01-01T11:00:00Z", "updatedAt": "2026-01-01T11:07:00Z", "url": "https://github.com/o/r/actions/runs/2"}]`)
+		{"databaseId": 2, "attempt": 3, "headSha": "new", "conclusion": "success", "createdAt": "2026-01-01T11:00:00Z", "updatedAt": "2026-01-01T11:07:00Z", "url": "https://github.com/o/r/actions/runs/2"}]`)
 	runs, err := WorkflowRuns(t.TempDir(), "Deploy to production", "main")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Run{ID: 2, HeadSHA: "new", Conclusion: "success", URL: "https://github.com/o/r/actions/runs/2",
+	want := Run{ID: 2, Attempt: 3, HeadSHA: "new", Conclusion: "success", URL: "https://github.com/o/r/actions/runs/2",
 		CreatedAt: time.Date(2026, 1, 1, 11, 0, 0, 0, time.UTC), UpdatedAt: time.Date(2026, 1, 1, 11, 7, 0, 0, time.UTC)}
 	if len(runs) != 2 || runs[0] != want || runs[1].ID != 1 {
 		t.Fatalf("runs = %+v", runs)
 	}
 	args, _ := os.ReadFile(log)
-	if !strings.Contains(string(args), "run list --workflow Deploy to production --branch main --status completed --json databaseId,headSha,conclusion,createdAt,updatedAt,url") {
+	if !strings.Contains(string(args), "run list --workflow Deploy to production --branch main --status completed --json databaseId,attempt,headSha,conclusion,createdAt,updatedAt,url") {
 		t.Fatalf("args: %s", args)
+	}
+}
+
+func TestEachRunAttemptHasItsOwnURL(t *testing.T) {
+	for _, tc := range []struct {
+		attempt int
+		want    string
+	}{{0, "https://github.com/o/r/actions/runs/5"}, {1, "https://github.com/o/r/actions/runs/5"}, {2, "https://github.com/o/r/actions/runs/5/attempts/2"}} {
+		if got := (Run{URL: "https://github.com/o/r/actions/runs/5", Attempt: tc.attempt}).AttemptURL(); got != tc.want {
+			t.Fatalf("attempt %d: %s, want %s", tc.attempt, got, tc.want)
+		}
 	}
 }
 

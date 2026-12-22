@@ -83,9 +83,11 @@ func (h *deployHarness) awaiting(sha string) BugView {
 	return got
 }
 
-// deployRun is a completed run of the deploy workflow, as `gh run list` answers it.
+// deployRun is a completed run of the deploy workflow, as `gh run list` answers it; Attempt 0 is its
+// first.
 type deployRun struct {
 	ID         int
+	Attempt    int
 	Head       string
 	Conclusion string
 	Created    time.Time
@@ -94,12 +96,20 @@ type deployRun struct {
 
 func (r deployRun) url() string { return fmt.Sprintf("https://github.com/o/r/actions/runs/%d", r.ID) }
 
+// attemptURL is the page of the run's attempt.
+func (r deployRun) attemptURL() string {
+	if r.Attempt <= 1 {
+		return r.url()
+	}
+	return fmt.Sprintf("%s/attempts/%d", r.url(), r.Attempt)
+}
+
 // setRuns makes the deploy workflow's runs, newest first.
 func (h *deployHarness) setRuns(runs ...deployRun) {
 	h.t.Helper()
 	out := []map[string]any{}
 	for _, r := range runs {
-		out = append(out, map[string]any{"databaseId": r.ID, "headSha": r.Head, "conclusion": r.Conclusion, "url": r.url(),
+		out = append(out, map[string]any{"databaseId": r.ID, "attempt": max(r.Attempt, 1), "headSha": r.Head, "conclusion": r.Conclusion, "url": r.url(),
 			"createdAt": r.Created.UTC().Format(time.RFC3339Nano), "updatedAt": r.Updated.UTC().Format(time.RFC3339Nano)})
 	}
 	raw, _ := json.Marshal(out)
@@ -464,5 +474,126 @@ func TestTheDeployWatcherStops(t *testing.T) {
 	}
 	if h.srv.deploys.run(func(context.Context) { t.Error("a task ran after stop") }) {
 		t.Fatal("a task started after stop")
+	}
+}
+
+// A fix that deployed counts as deployed even when a later run, also with the fix, failed.
+func TestASuccessBeforeANewerFailureStillDeploys(t *testing.T) {
+	h := newDeployHarness(t)
+	h.setWorkflow("cloud-deploy.yml")
+	b := h.awaiting(mergeSHA)
+	finished := time.Now().Truncate(time.Millisecond)
+	success := deployRun{ID: 100, Head: "later1", Conclusion: "success", Created: time.Now().Add(-time.Minute), Updated: finished}
+	h.setRuns(deployRun{ID: 101, Head: "later2", Conclusion: "failure", Created: time.Now(), Updated: time.Now()}, success)
+	h.write("compare.later1", "ahead")
+	h.write("compare.later2", "ahead")
+	h.watch()
+	got := h.bug(b.ID)
+	switch {
+	case got.Status != store.BugFixed || !got.DeployedAt.Equal(finished) || got.DeployRunURL != success.url():
+		t.Fatalf("bug = %+v", got.Bug)
+	case got.DeployFailures != 0 || strings.Contains(eventKinds(got), store.BugEventDeployFailed):
+		t.Fatalf("a failure after the deploy was recorded: %s", eventKinds(got))
+	}
+}
+
+// Of the runs without a success, only the newest with the fix decides, and runs older than it that did
+// not succeed are not compared.
+func TestOnlyTheNewestRunWithTheFixIsAFailure(t *testing.T) {
+	h := newDeployHarness(t)
+	h.setWorkflow("cloud-deploy.yml")
+	b := h.awaiting(mergeSHA)
+	newest := deployRun{ID: 112, Head: "later3", Conclusion: "failure", Created: time.Now(), Updated: time.Now()}
+	h.setRuns(newest,
+		deployRun{ID: 111, Head: "later2", Conclusion: "timed_out", Created: time.Now().Add(-time.Minute), Updated: time.Now()},
+		deployRun{ID: 110, Head: "later1", Conclusion: "cancelled", Created: time.Now().Add(-2 * time.Minute), Updated: time.Now()})
+	h.write("compare.later3", "ahead")
+	h.watch()
+	got := h.bug(b.ID)
+	if got.DeployFailures != 1 || got.DeployRunURL != newest.url() || lastEvent(got).Data["run_id"] != float64(112) {
+		t.Fatalf("bug = %+v %+v", got.Bug, got.Events)
+	}
+	if n := h.ghCalls("api repos/{owner}/{repo}/compare/"); n != 1 {
+		t.Fatalf("compared %d times, want once", n)
+	}
+}
+
+// A re-run of a failed run that fails again is a second failure: each attempt counts.
+func TestEachFailedAttemptOfARunCounts(t *testing.T) {
+	h := newDeployHarness(t)
+	h.setWorkflow("cloud-deploy.yml")
+	b := h.awaiting(mergeSHA)
+	first := deployRun{ID: 120, Head: "later1", Conclusion: "failure", Created: time.Now(), Updated: time.Now()}
+	h.setRuns(first)
+	h.write("compare.later1", "ahead")
+	h.watch()
+	rerun := first
+	rerun.Attempt, rerun.Updated = 2, time.Now().Add(time.Minute)
+	h.setRuns(rerun)
+	h.watch()
+	h.watch()
+	got := h.bug(b.ID)
+	switch {
+	case got.Status != store.BugAwaitingDeploy || got.DeployFailures != 2 || got.DeployRunURL != rerun.attemptURL():
+		t.Fatalf("bug = %+v", got.Bug)
+	case strings.Count(eventKinds(got), store.BugEventDeployFailed) != 2 || lastEvent(got).Data["attempt"] != float64(2) || lastEvent(got).Data["run_url"] != rerun.attemptURL():
+		t.Fatalf("events = %+v", got.Events)
+	}
+}
+
+// One fix of two deployment bugs asks GitHub for its merge commit once.
+func TestOneFixLooksUpItsMergeCommitOnce(t *testing.T) {
+	h := newDeployHarness(t)
+	first, row := h.startErrand(h.file(h.feature, BugFileRequest{Description: "The deploy drops the env file"}).ID)
+	second := h.file(h.feature, BugFileRequest{Description: "The deploy forgets the cache"})
+	if _, err := h.srv.store.UpdateBug(second.ID, func(x *store.Bug) ([]store.BugNote, error) {
+		x.Status, x.FixKind, x.FixSessionID = store.BugFixing, store.BugFixErrand, row.ID
+		return []store.BugNote{{Kind: store.BugEventFixStarted, Data: map[string]any{"as": store.BugFixErrand, "session_id": row.ID}}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.mergedPR(mergeSHA)
+	h.endErrandPR(row, "MERGED")
+	for _, id := range []string{first.ID, second.ID} {
+		if got := h.bug(id); got.Status != store.BugAwaitingDeploy || got.DeploySHA != mergeSHA {
+			t.Fatalf("bug %s = %+v", id, got.Bug)
+		}
+	}
+	if n := h.ghCalls("pr view https://github.com/o/r/pull/9"); n != 1 {
+		t.Fatalf("GitHub was asked for the merge commit %d times, want once", n)
+	}
+}
+
+// Starting the daemon's bug tasks starts the deploy watcher.
+func TestStartingTheDaemonWatchesDeploys(t *testing.T) {
+	h := newDeployHarness(t)
+	h.setWorkflow("cloud-deploy.yml")
+	h.awaiting(mergeSHA)
+	h.srv.startBugTasks()
+	waitFor(t, "the deploy watcher's first pass", func() bool { return h.ghCalls("run list --workflow") >= 1 })
+}
+
+// The merge commit is looked up only for a fix of a deployment bug whose commit is not known, and the
+// caller's pull request is never changed.
+func TestWithMergeCommitLeavesThePullRequestAlone(t *testing.T) {
+	h := newDeployHarness(t)
+	h.mergedPR(mergeSHA)
+	lookups := func() int { return h.ghCalls("pr view https://github.com/o/r/pull/9") }
+	pr := &fixedBy{number: 9, url: "https://github.com/o/r/pull/9"}
+	user := store.Bug{ID: "u", Repo: h.repo, Category: store.CategoryUserFacing}
+	deploy := store.Bug{ID: "d", Repo: h.repo, Category: store.CategoryDeployment}
+	if got := h.srv.withMergeCommit(pr, []store.Bug{user}); got != pr || lookups() != 0 {
+		t.Fatalf("a fix of no deployment bug: %+v, %d lookups", got, lookups())
+	}
+	got := h.srv.withMergeCommit(pr, []store.Bug{user, deploy})
+	if got.sha != mergeSHA || got.number != 9 || pr.sha != "" || lookups() != 1 {
+		t.Fatalf("got %+v, the caller's %+v, %d lookups", got, pr, lookups())
+	}
+	known := &fixedBy{number: 9, sha: "known"}
+	if got := h.srv.withMergeCommit(known, []store.Bug{deploy}); got != known || lookups() != 1 {
+		t.Fatalf("a known merge commit was looked up: %+v, %d lookups", got, lookups())
+	}
+	if got := h.srv.withMergeCommit(nil, []store.Bug{deploy}); got != nil || lookups() != 1 {
+		t.Fatalf("an abandoned fix: %+v, %d lookups", got, lookups())
 	}
 }

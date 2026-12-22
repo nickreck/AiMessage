@@ -162,10 +162,9 @@ func Run() error {
 	go srv.notifyLoop(osascriptNotify)
 	go srv.historyLoop()
 	go srv.usageBackfillLoop()
-	srv.retriagePending()
+	srv.startBugTasks()
 	go srv.prLoop(prPollEvery)
 	go srv.prWatchLoop()
-	srv.deploys.run(func(ctx context.Context) { srv.deployWatchLoop(ctx, deployWatchEvery) })
 	go srv.overlapLoop(overlapTick, overlapSettle)
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
 	srv.startWork(nil) // after Restore: it relaunches or re-kicks what Restore could not

@@ -72,7 +72,8 @@ func TestRepoDeploySetsAndClearsTheWorkflow(t *testing.T) {
 
 func TestRepoDeployNeedsAWorkflow(t *testing.T) {
 	calls := deployDaemon(t)
-	for _, args := range [][]string{{"deploy"}, {"deploy", "shop"}} {
+	for _, args := range [][]string{{"deploy"}, {"deploy", "shop"}, {"deploy", "shop", "deploy.yml", "--clear"},
+		{"deploy", "shop", "--clear", "deploy.yml"}, {"deploy", "shop", "--json"}, {"deploy", "shop", "Deploy", "--to", "prod"}} {
 		if err := repoCmd(args); err == nil {
 			t.Fatalf("%v must be a usage error", args)
 		}

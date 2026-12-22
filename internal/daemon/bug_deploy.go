@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -28,6 +29,13 @@ const (
 	// merge's push starts can begin before the fix is settled.
 	deployGrace = 10 * time.Minute
 )
+
+// startBugTasks starts the bugs' background work when the daemon starts: the triage a quit cut short,
+// and the deploy watcher. Shutdown stops both.
+func (s *Server) startBugTasks() {
+	s.retriagePending()
+	s.deploys.run(func(ctx context.Context) { s.deployWatchLoop(ctx, deployWatchEvery) })
+}
 
 // deployWatchLoop watches the deploys once at the start and then every interval, until ctx ends.
 func (s *Server) deployWatchLoop(ctx context.Context, every time.Duration) {
@@ -74,40 +82,56 @@ func (s *Server) watchDeploys(ctx context.Context) {
 	}
 }
 
-// watchRepoDeploys reads the repo's deploy runs once and settles each waiting bug by the newest run
-// since it waits: deployed when that run succeeded and contains its fix, a failed deploy when it
-// failed and contains it. A GitHub error is logged and tried again on the next pass.
+// watchRepoDeploys reads the repo's deploy runs once and settles each waiting bug by them. A GitHub
+// error is logged and tried again on the next pass.
 func (s *Server) watchRepoDeploys(r config.Repo, waiting []store.Bug) {
 	runs, err := github.WorkflowRuns(r.Path, r.DeployWorkflow, gitx.DefaultBranch(r.Path))
 	if err != nil {
 		slog.Warn("bugs: reading the deploy runs; trying again on the next pass", "repo", r.Name, "workflow", r.DeployWorkflow, "err", err)
 		return
 	}
-	if len(runs) == 0 {
-		return
-	}
-	newest := runs[0]
 	checks := commitChecks{dir: r.Path, seen: map[[2]string]commitCheck{}}
 	for _, b := range waiting {
-		if !newest.CreatedAt.After(b.DeployWaitingAt.Add(-deployGrace)) {
+		s.settleDeploy(b, runs, checks)
+	}
+}
+
+// settleDeploy settles a waiting bug by the deploy runs (newest first) that started since it waits,
+// less deployGrace. The newest successful run that contains its fix deploys it. Without one, the
+// newest run that contains the fix having failed, been cancelled or timed out is a failed deploy,
+// recorded once per attempt. Only the runs that can change the outcome are compared with the fix; a
+// comparison GitHub cannot make leaves the bug to the next pass.
+func (s *Server) settleDeploy(b store.Bug, runs []github.Run, checks commitChecks) {
+	since := b.DeployWaitingAt.Add(-deployGrace)
+	var newestWithFix github.Run
+	found := false
+	for _, run := range runs {
+		if !run.CreatedAt.After(since) {
+			break
+		}
+		if found && run.Conclusion != "success" {
 			continue
 		}
-		in, err := checks.contains(b.DeploySHA, newest.HeadSHA)
+		in, err := checks.contains(b.DeploySHA, run.HeadSHA)
 		if err != nil {
-			slog.Warn("bugs: checking whether a deploy run has the fix; trying again on the next pass", "bug", b.ID, "run", newest.URL, "err", err)
-			continue
+			slog.Warn("bugs: checking whether a deploy run has the fix; trying again on the next pass", "bug", b.ID, "run", run.URL, "err", err)
+			return
 		}
 		if !in {
 			continue
 		}
-		switch {
-		case newest.Conclusion == "success":
-			if _, err := s.deployed(b.ID, deployTime(newest, *b.DeployWaitingAt), &newest); err != nil && !errors.Is(err, errBugConflict) {
+		if run.Conclusion == "success" {
+			if _, err := s.deployed(b.ID, deployTime(run, *b.DeployWaitingAt), &run); err != nil && !errors.Is(err, errBugConflict) {
 				slog.Warn("bugs: recording a deploy", "bug", b.ID, "err", err)
 			}
-		case deployFailed(newest.Conclusion) && newest.URL != b.DeployRunURL:
-			s.deployFailure(b.ID, newest)
+			return
 		}
+		if !found {
+			newestWithFix, found = run, true
+		}
+	}
+	if found && deployFailed(newestWithFix.Conclusion) && newestWithFix.AttemptURL() != b.DeployRunURL {
+		s.deployFailure(b.ID, newestWithFix)
 	}
 }
 
@@ -161,7 +185,7 @@ func (s *Server) deployed(id string, at time.Time, run *github.Run) (store.Bug, 
 		}
 		x.Status, x.FixedAt, x.ClosedAt, x.DeployedAt = store.BugFixed, &at, &at, &at
 		if run != nil {
-			x.DeployRunURL = run.URL
+			x.DeployRunURL = run.AttemptURL()
 		}
 		return []store.BugNote{{Kind: store.BugEventDeployed, Data: data}}, nil
 	})
@@ -173,16 +197,16 @@ func (s *Server) deployed(id string, at time.Time, run *github.Run) (store.Bug, 
 	return got, nil
 }
 
-// deployFailure records a failed deploy run that contains a waiting bug's fix, once per run; the bug
-// keeps waiting.
+// deployFailure records a failed deploy run that contains a waiting bug's fix, once per attempt of
+// the run; the bug keeps waiting.
 func (s *Server) deployFailure(id string, run github.Run) {
 	data := runData(run)
 	data["conclusion"] = run.Conclusion
 	got, err := s.store.UpdateBug(id, func(x *store.Bug) ([]store.BugNote, error) {
-		if x.Status != store.BugAwaitingDeploy || x.DeployRunURL == run.URL {
+		if x.Status != store.BugAwaitingDeploy || x.DeployRunURL == run.AttemptURL() {
 			return nil, errBugConflict
 		}
-		x.DeployRunURL, x.DeployFailures = run.URL, x.DeployFailures+1
+		x.DeployRunURL, x.DeployFailures = run.AttemptURL(), x.DeployFailures+1
 		return []store.BugNote{{Kind: store.BugEventDeployFailed, Data: data}}, nil
 	})
 	if err != nil {
@@ -191,13 +215,25 @@ func (s *Server) deployFailure(id string, run github.Run) {
 		}
 		return
 	}
-	s.pointLedgerAt(got, store.BugEventDeployFailed, "A deploy failed; the bug still waits: "+got.Title, run.URL, data)
+	s.pointLedgerAt(got, store.BugEventDeployFailed, "A deploy failed; the bug still waits: "+got.Title, run.AttemptURL(), data)
 	s.bugsChanged(got)
 }
 
-// runData is what a deploy event records of its run.
+// runData is what a deploy event records of its run: its id, attempt, the attempt's page and commit.
 func runData(run github.Run) map[string]any {
-	return map[string]any{"run_id": run.ID, "run_url": run.URL, "sha": run.HeadSHA}
+	return map[string]any{"run_id": run.ID, "attempt": run.Attempt, "run_url": run.AttemptURL(), "sha": run.HeadSHA}
+}
+
+// withMergeCommit is pr with its merge commit looked up, once, when it is not known and one of the
+// bugs it fixed is a deployment bug, which waits for that commit to deploy. pr itself is left alone.
+func (s *Server) withMergeCommit(pr *fixedBy, bugs []store.Bug) *fixedBy {
+	i := slices.IndexFunc(bugs, func(b store.Bug) bool { return b.Category == store.CategoryDeployment })
+	if pr == nil || pr.sha != "" || i < 0 {
+		return pr
+	}
+	resolved := *pr
+	resolved.sha = s.mergeCommit(bugs[i], resolved)
+	return &resolved
 }
 
 // mergeCommit is the merge commit of a bug's fix as GitHub says, "" when it cannot say.
