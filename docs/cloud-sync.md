@@ -91,7 +91,7 @@ This part is for whoever deploys the service.
 - The deploy is `.github/workflows/cloud-deploy.yml`, in region **us-east-2**. It runs on every merge to `master` that changes the service, and can be started by hand from the Actions tab.
 - **Repo secrets:** `AWS_ACCESS_KEY` and `AWS_ACCESS_KEY_SECRET`.
 - **Repo variables:** `GUILD_CLOUD_ALERT_EMAIL` (required; the address the budget alarm writes to) and `AWS_ROLE_ARN` (optional; if set, the deploy uses GitHub's OIDC token to assume that role instead of the keys).
-- **Stack `guild-cloud`** contains:
+- **The infrastructure** is the [OpenTofu](https://opentofu.org) configuration in `deploy/cloud/aws` (`*.tf`). The deploy applies it with `tofu apply`. Its state is kept in a private, versioned S3 bucket named `guild-cloud-tfstate-<account>-<region>`, which the first deploy creates. It contains:
   - CloudFront in front of a VPC origin, with no domain name; the address is `https://<id>.cloudfront.net`;
   - a private t4g.micro instance running `guild-cloud`, installed from a release staged in S3;
   - a t4g.nano NAT instance, so the private instance can reach GitHub, Systems Manager and S3;
@@ -99,9 +99,10 @@ This part is for whoever deploys the service.
   - a private S3 bucket for releases (old releases expire after 30 days);
   - a monthly **$25 budget** alarm, which emails at 80% of actual spend and at 100% of forecast spend. It covers the **whole AWS account**, not only Guild.
 - **Cost:** about $15–17 a month: the micro about $6, the nano about $3, the public IPv4 addresses about $3.65, the disks and snapshots about $2, and CloudFront free at this traffic.
-- **The first deploy takes two stack passes.** CloudFront's VPC origin gets its own security group only after the stack creates it, so the first pass creates the origin and the second lets CloudFront in. The service accepts no traffic until the second pass. Watch the first run until the job summary shows the URL and the health check passes.
+- **The first deploy is one apply.** CloudFront's VPC origin gets its own security group when it is created, and the same apply then lets that group reach the service. Watch the first run until the job summary shows the URL and the health check passes.
+- **Looking at a change by hand:** with AWS credentials, `tofu -chdir=deploy/cloud/aws init -backend-config=bucket=<state bucket> -backend-config=region=us-east-2`, then `TF_VAR_alert_email=<address> tofu -chdir=deploy/cloud/aws plan`. Needs OpenTofu 1.10 or later.
 - **Rollback:** run the workflow by hand and set `ref` to an older commit. The same deploy installs that commit.
-- **Where the data lives:** the database is on the encrypted data disk at `/var/lib/guild-cloud`. The disk is snapshotted daily, and its snapshots remain if the stack is deleted.
+- **Where the data lives:** the database is on the encrypted data disk at `/var/lib/guild-cloud`. The disk is snapshotted daily, and its snapshots remain if the infrastructure is destroyed. `tofu destroy` refuses to delete the disk (`prevent_destroy`) until that line is removed on purpose, and then keeps a final snapshot.
 - **Address:** the URL is in the workflow's job summary. Put it in each Mac's `cloud_url` and on the iPhone's sign-in screen.
 
 **Running it locally** (for development): `go run ./cmd/guild-cloud --addr :8080 --db ./guild-cloud.db`, or build the image from `deploy/cloud/Dockerfile`.

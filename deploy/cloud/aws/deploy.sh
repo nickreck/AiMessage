@@ -1,12 +1,12 @@
 #!/bin/bash
-# Deploys the Guild cloud service to AWS: it creates or updates the CloudFormation stack, installs
+# Deploys the Guild cloud service to AWS: it applies the OpenTofu configuration beside it, installs
 # the binary built from one commit on the service host through Systems Manager, and checks /healthz
 # through CloudFront. .github/workflows/cloud-deploy.yml runs it with AWS credentials and AWS_REGION
 # in the environment; deploying an older commit the same way is the rollback.
 #
 #   deploy.sh <commit sha> <linux/arm64 guild-cloud binary>
 #
-# GUILD_CLOUD_ALERT_EMAIL is the address the budget alarm writes to. It is a repository variable and
+# Needs tofu, aws, jq and curl. GUILD_CLOUD_ALERT_EMAIL is the address the budget alarm writes to. It is a repository variable and
 # never part of the repository.
 set -euo pipefail
 
@@ -14,7 +14,6 @@ usage='usage: deploy.sh <commit sha> <guild-cloud binary>'
 sha=${1:?$usage}
 binary=${2:?$usage}
 here=$(cd "$(dirname "$0")" && pwd)
-stack=guild-cloud
 region=${AWS_REGION:?set AWS_REGION}
 summary=${GITHUB_STEP_SUMMARY:-/dev/stdout}
 
@@ -38,85 +37,42 @@ wait_until() {
 email=${GUILD_CLOUD_ALERT_EMAIL:-}
 [ -n "$email" ] || fail "Set the repository variable GUILD_CLOUD_ALERT_EMAIL to the address the budget alarm should write to."
 
-# stack_status prints the stack's status, or NONE when there is no stack yet. Any other error stops
-# the deploy, so a failed lookup never passes for a missing stack.
-stack_status() {
-	local out
-	if out=$(aws cloudformation describe-stacks --stack-name "$stack" --query 'Stacks[0].StackStatus' --output text 2>&1); then
-		echo "$out"
-	elif [[ $out == *"does not exist"* ]]; then
-		echo NONE
-	else
-		fail "could not read the $stack stack: $out"
-	fi
-}
-
-# deploy_stack <Key=Value...> creates or updates the stack. Parameters left out keep their values.
-deploy_stack() {
-	aws cloudformation deploy \
-		--stack-name "$stack" \
-		--template-file "$here/template.json" \
-		--capabilities CAPABILITY_IAM \
-		--no-fail-on-empty-changeset \
-		--tags app=guild-cloud \
-		--parameter-overrides "$@"
-}
-
-output() {
-	aws cloudformation describe-stacks --stack-name "$stack" \
-		--query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text
-}
-
-parameter() {
-	aws cloudformation describe-stacks --stack-name "$stack" \
-		--query "Stacks[0].Parameters[?ParameterKey=='$1'].ParameterValue" --output text
-}
-
-status=$(stack_status)
-if [ "$status" = ROLLBACK_COMPLETE ]; then
-	# A first create that failed leaves an empty stack that can only be deleted.
-	echo "The first create of $stack failed earlier; deleting what is left of it."
-	aws cloudformation delete-stack --stack-name "$stack"
-	aws cloudformation wait stack-delete-complete --stack-name "$stack"
-	status=NONE
-fi
-
-if [ "$status" = NONE ]; then
-	# The machine image is chosen once, when the stack is created: a new image would replace both
-	# instances. Later deploys keep it.
-	image=$(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64 \
-		--query Parameter.Value --output text)
-	echo "Creating the $stack stack in $region on $image."
-	deploy_stack "AlertEmail=$email" "ImageId=$image"
+# The state lives in a private, versioned S3 bucket named after the account and region, which this
+# script creates on the first deploy. The account id is looked up here and never stored.
+account=$(aws sts get-caller-identity --query Account --output text)
+state_bucket=guild-cloud-tfstate-$account-$region
+if out=$(aws s3api head-bucket --bucket "$state_bucket" 2>&1); then
+	:
+elif [[ $out == *"404"* || $out == *"Not Found"* ]]; then
+	echo "Creating the state bucket $state_bucket."
+	aws s3api create-bucket --bucket "$state_bucket" --region "$region" \
+		--create-bucket-configuration "LocationConstraint=$region" >/dev/null
+	aws s3api put-bucket-versioning --bucket "$state_bucket" --versioning-configuration Status=Enabled
+	aws s3api put-bucket-encryption --bucket "$state_bucket" \
+		--server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+	aws s3api put-public-access-block --bucket "$state_bucket" \
+		--public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 else
-	echo "Updating the $stack stack ($status)."
-	deploy_stack "AlertEmail=$email"
+	fail "could not check the state bucket $state_bucket: $out"
 fi
 
-# The service accepts traffic only from the security group CloudFront creates for its VPC origin,
-# which exists only once the stack has created the origin. Point the service's ingress rule at it.
-vpc=$(output VpcId)
-origin_group() {
-	aws ec2 describe-security-groups \
-		--filters "Name=vpc-id,Values=$vpc" "Name=group-name,Values=CloudFront-VPCOrigins-Service-SG*" \
-		--query 'SecurityGroups[0].GroupId' --output text
-}
-found_origin_group() { [[ $(origin_group) == sg-* ]]; }
-wait_until "CloudFront's VPC origin security group in $vpc" 600 found_origin_group
-group=$(origin_group)
-if [ "$(parameter CloudFrontOriginSecurityGroupId)" != "$group" ]; then
-	echo "Letting CloudFront's VPC origin ($group) reach the service."
-	deploy_stack "AlertEmail=$email" "CloudFrontOriginSecurityGroupId=$group"
-fi
+tofu_here() { tofu -chdir="$here" "$@"; }
+output() { tofu_here output -raw "$1"; }
+
+tofu_here init -input=false -backend-config="bucket=$state_bucket" -backend-config="region=$region"
+export TF_VAR_alert_email="$email"
+export TF_VAR_region="$region"
+echo "Applying the OpenTofu configuration in $region."
+tofu_here apply -input=false -auto-approve
 
 # Stage the release where the host can read it.
-bucket=$(output DeployBucket)
+bucket=$(output deploy_bucket)
 prefix=releases/$sha
 for file in "$binary" "$here/guild-cloud.service" "$here/host-setup.sh"; do
 	aws s3 cp --only-show-errors "$file" "s3://$bucket/$prefix/$(basename "$file")"
 done
 
-instance=$(output InstanceId)
+instance=$(output instance_id)
 online() {
 	[ "$(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$instance" \
 		--query 'InstanceInformationList[0].PingStatus' --output text)" = Online ]
@@ -125,7 +81,7 @@ wait_until "$instance to reach Systems Manager" 900 online
 
 # The host fetches the release and installs it with host-setup.sh.
 parameters=$(jq -n --arg bucket "$bucket" --arg prefix "$prefix" --arg sha "$sha" \
-	--arg volume "$(output DataVolumeId)" --arg region "$region" '{
+	--arg volume "$(output data_volume_id)" --arg region "$region" '{
 	executionTimeout: ["900"],
 	commands: [
 		"set -eu",
@@ -155,7 +111,7 @@ invocation StandardErrorContent >&2
 result=$(invocation Status)
 [ "$result" = Success ] || fail "installing release $sha on $instance ended with $result"
 
-url=$(output CloudFrontUrl)
+url=$(output cloudfront_url)
 healthy() { [ "$(curl -fsS --max-time 10 "$url/healthz" 2>/dev/null)" = ok ]; }
 wait_until "$url/healthz to answer" 900 healthy
 

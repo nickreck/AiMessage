@@ -1,6 +1,7 @@
 # Deploys the Guild cloud service to AWS (us-east-2): on every merge to master that changes the
 # service, and by hand from the Actions tab. To roll back, run it by hand with an older commit.
-# The stack is deploy/cloud/aws/template.json; deploy/cloud/aws/deploy.sh does the AWS part.
+# The infrastructure is the OpenTofu configuration in deploy/cloud/aws; deploy.sh applies it and
+# installs the release.
 #
 # Needs the repository secrets AWS_ACCESS_KEY and AWS_ACCESS_KEY_SECRET, or the repository
 # variable AWS_ROLE_ARN for a role GitHub's OIDC token can assume instead, and the variable
@@ -36,6 +37,7 @@ permissions:
 env:
   GO_VERSION: "1.26"
   AWS_REGION: us-east-2
+  TOFU_VERSION: "1.13.12"
 
 jobs:
   build:
@@ -53,6 +55,15 @@ jobs:
       - name: Commit
         id: sha
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - name: OpenTofu format and validate
+        run: |
+          tofu fmt -check -recursive deploy/cloud/aws
+          tofu -chdir=deploy/cloud/aws init -backend=false -input=false
+          tofu -chdir=deploy/cloud/aws validate
       - name: Cloud tests
         run: go test ./internal/cloud/... ./cmd/guild-cloud/... ./deploy/...
       - name: Build for the service host (linux/arm64)
@@ -82,6 +93,10 @@ jobs:
         with:
           name: guild-cloud-linux-arm64
           path: dist
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
       - uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-region: ${{ env.AWS_REGION }}
@@ -109,6 +124,10 @@ jobs:
         with:
           name: guild-cloud-linux-arm64
           path: dist
+      - uses: opentofu/setup-opentofu@v2
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
       - uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-region: ${{ env.AWS_REGION }}

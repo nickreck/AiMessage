@@ -29,7 +29,7 @@ fail() {
 id -u "$user" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir "$data" --shell /sbin/nologin "$user"
 
 # The database lives on its own EBS volume, which Nitro instances show as an NVMe disk named after
-# the volume id. CloudFormation may attach it a little after the instance starts.
+# the volume id. OpenTofu may attach it a little after the instance starts.
 disk=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${volume/-/}
 for _ in $(seq 60); do
 	[ -e "$disk" ] && break
