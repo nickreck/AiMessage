@@ -4,9 +4,10 @@ import SwiftUI
 /// An errand's conversation: messages, and a box to send more to the Mac that runs it.
 struct ChatView: View {
     @State private var model: ChatModel
+    @State private var confirmingClose = false
 
-    init(repo: CloudRepo, sessionID: String, home: HomeModel) {
-        _model = State(initialValue: ChatModel(repo: repo, sessionID: sessionID, home: home))
+    init(repo: CloudRepo, sessionID: String, home: HomeModel, audience: UserAudience = .engineer) {
+        _model = State(initialValue: ChatModel(repo: repo, sessionID: sessionID, home: home, audience: audience))
     }
 
     var body: some View {
@@ -39,9 +40,34 @@ struct ChatView: View {
             .listStyle(.plain)
             .onChange(of: model.messages.last?.index) { scroller.scrollTo(Self.bottom) }
         }
-        .safeAreaInset(edge: .bottom) { composer }
+        .safeAreaInset(edge: .top, spacing: 0) { StatusStrip(items: model.strip, pullRequest: model.pullRequest) }
+        .safeAreaInset(edge: .bottom) {
+            if model.isReadOnly {
+                Text(model.session?.closed == true ? "This errand is closed." : "A master directs this agent. You can read along.")
+                    .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(8).background(.bar)
+            } else {
+                composer
+            }
+        }
         .navigationTitle(model.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) { PresenceFaces(viewers: model.viewers, me: model.me) }
+            if !model.isReadOnly {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu("More", systemImage: "ellipsis.circle") {
+                        if model.canStop { Button("Stop", systemImage: "stop.circle") { Task { await model.stop() } } }
+                        Button("Close", systemImage: "xmark.circle", role: .destructive) { confirmingClose = true }
+                    }
+                }
+            }
+        }
+        .confirmationDialog("Close this errand?", isPresented: $confirmingClose, titleVisibility: .visible) {
+            Button("Close the errand", role: .destructive) { Task { await model.close() } }
+            Button("Keep it", role: .cancel) {}
+        } message: {
+            Text("It stays here to read, but the agent stops and nothing more can be sent.")
+        }
     }
 
     private static let bottom = "bottom"
@@ -50,11 +76,29 @@ struct ChatView: View {
         HStack(alignment: .bottom) {
             TextField("Message", text: $model.draft, axis: .vertical).lineLimit(1...5)
                 .textFieldStyle(.roundedBorder)
+                .onChange(of: model.draft) { model.noteTyping() }
             Button("Send", systemImage: "arrow.up.circle.fill") { Task { await model.send() } }
                 .labelStyle(.iconOnly).font(.title2)
                 .disabled(model.sending || !model.canSend || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(8)
+        .background(.bar)
+    }
+}
+
+/// What the errand costs, and for engineers its model, branch and context left, with its pull request.
+private struct StatusStrip: View {
+    let items: [String]
+    let pullRequest: URL?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(items.joined(separator: " · "))
+            if let pullRequest { Link("Pull request", destination: pullRequest) }
+            Spacer()
+        }
+        .font(.caption).foregroundStyle(.secondary)
+        .padding(.horizontal, 12).padding(.vertical, 6)
         .background(.bar)
     }
 }

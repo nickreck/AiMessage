@@ -412,10 +412,11 @@ enum Samples {
 
     static func session(_ id: String, seq: Int64, name: String = "Fix the footer", status: String = "working",
                         workID: String = "", updated: String = "2026-12-21T10:00:00Z",
-                        permissions: [[String: Any]] = [], closed: Bool = false, login: String = "alice") -> RawRecord {
+                        permissions: [[String: Any]] = [], closed: Bool = false, login: String = "alice",
+                        extra: [String: Any] = [:]) -> RawRecord {
         record("session", id, seq: seq, body: ["id": id, "name": name, "status": status, "agent": "claude",
                                                "model": "sonnet", "work_id": workID, "updated_at": updated,
-                                               "pending_permissions": permissions, "closed": closed], login: login)
+                                               "pending_permissions": permissions, "closed": closed].merging(extra) { $1 }, login: login)
     }
 
     /// A step a session waits to be allowed, as its Mac lists it.

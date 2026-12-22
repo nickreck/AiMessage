@@ -8,7 +8,8 @@ import Observation
 @MainActor
 @Observable
 public final class NewRequestModel {
-    public var kind = CloudWorkKind.commission
+    /// What is started; each New menu item fixes it.
+    public let kind: CloudWorkKind
     /// The chosen repo; choosing another picks the first of its Macs.
     public var repo: CloudRepo? {
         didSet { if oldValue != repo { machineID = machines.first?.machineID ?? "" } }
@@ -23,11 +24,23 @@ public final class NewRequestModel {
     @ObservationIgnored private let home: HomeModel
 
     /// repo is the one to start in, when it is one of the repos offered.
-    public init(home: HomeModel, repo: CloudRepo? = nil) {
+    public init(kind: CloudWorkKind, home: HomeModel, repo: CloudRepo? = nil) {
+        self.kind = kind
         self.home = home
         let offered = Self.repos(home.machines)
         self.repo = repo.flatMap { offered.contains($0) ? $0 : nil } ?? offered.first
         machineID = self.repo.flatMap { home.machines(syncing: $0).first?.machineID } ?? ""
+    }
+
+    /// The screen's title, in the Mac's words.
+    public var title: String { kind == .commission ? "New commission" : "Quick errand" }
+
+    /// What the text box asks for.
+    public var prompt: String { kind == .commission ? "What should be done?" : "What should the agent do?" }
+
+    /// What the kind means.
+    public var explanation: String {
+        kind == .commission ? "A master plans it with you, then builders build it." : "One agent starts on it straight away."
     }
 
     /// The repos one of the person's Macs syncs: the only ones New can start work in.
