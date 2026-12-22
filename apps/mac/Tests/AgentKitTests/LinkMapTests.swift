@@ -74,8 +74,17 @@ final class LinkMapTests: XCTestCase {
         XCTAssertEqual(state.error, "daemon away")
         state.loaded(LinkGraph(["links": [link("1", "builds_on", "B", "A")]]))
         XCTAssertEqual(state.error, "")
-        state.switching()
-        XCTAssertEqual(state, LinkMapState())
+    }
+
+    func testAReloadOfTheSameProjectKeepsTheCardsAndAChangeClearsThem() {
+        var state = LinkMapState()
+        state.loading("web")
+        state.loaded(LinkGraph(["links": [link("1", "builds_on", "B", "A")]]))
+        state.loading("web")
+        XCTAssertEqual(state.layout.nodes.count, 2)
+        state.loading("api")
+        XCTAssertTrue(state.layout.isEmpty)
+        XCTAssertEqual(state.error, "")
     }
 
     func testTheOrderIsStableWhateverTheInputOrder() {

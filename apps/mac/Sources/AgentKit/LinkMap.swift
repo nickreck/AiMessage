@@ -110,11 +110,16 @@ public enum LinkMap {
 public struct LinkMapState: Equatable, Sendable {
     public private(set) var layout = LinkMap.Layout(nodes: [], edges: [])
     public private(set) var error = ""
+    private var repo = ""
 
     public init() {}
 
-    /// The project changed: the old project's cards and message go before the new ones load.
-    public mutating func switching() { self = LinkMapState() }
+    /// A load of `repo` starts. When it is another project than the last, the old project's cards and message go; a
+    /// reload of the same project keeps them until the result arrives.
+    public mutating func loading(_ repo: String) {
+        if repo != self.repo { self = LinkMapState() }
+        self.repo = repo
+    }
 
     /// The graph of the project arrived.
     public mutating func loaded(_ graph: LinkGraph) {

@@ -108,7 +108,7 @@ struct WorkMapSheet: View {
     }
 
     private func load() async {
-        state.switching()
+        state.loading(repo)
         loading = true
         defer { loading = false }
         do {
