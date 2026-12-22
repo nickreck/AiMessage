@@ -476,6 +476,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/cap", s.workCap},
 		{"POST /v1/work/{id}/handoff-session", s.workHandoffSession},
 		{"GET /v1/cloud", s.cloudStatus},
+		{"GET /v1/cloud/telemetry", s.cloudTelemetry},
 		{"POST /v1/cloud/signin", s.cloudSignIn},
 		{"POST /v1/cloud/signin/poll", s.cloudSignInPoll},
 		{"POST /v1/cloud/signout", s.cloudSignOut},

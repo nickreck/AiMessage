@@ -139,6 +139,10 @@ func (c *client) bindMachine(ctx context.Context, m wire.MachineBind) error {
 	return c.do(ctx, http.MethodPost, "/v1/machines", m, nil)
 }
 
+func (c *client) putTelemetry(ctx context.Context, t wire.Telemetry) error {
+	return c.do(ctx, http.MethodPut, "/v1/telemetry", t, nil)
+}
+
 func (c *client) machines(ctx context.Context) ([]wire.Machine, error) {
 	var ms []wire.Machine
 	return ms, c.do(ctx, http.MethodGet, "/v1/machines", nil, &ms)

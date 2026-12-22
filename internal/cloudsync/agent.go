@@ -65,6 +65,7 @@ type Local interface {
 	// on screen, each active when the owner typed or sent in it within the last minute. It is
 	// sorted by kind and id, and holds at most wire.MaxPresenceItems.
 	Presence(r Repo) []wire.PresenceItem
+	UsageSource
 }
 
 // rejection is an item refusing a command.
@@ -113,6 +114,11 @@ type Options struct {
 	// After is the timer of every wait between passes, before a feed reconnects and between
 	// presence reads; nil means time.After.
 	After func(time.Duration) <-chan time.Time
+	// TelemetryEvery is how often a signed-in pass sends the usage report; zero means five
+	// minutes.
+	TelemetryEvery time.Duration
+	// OSVersion reads the macOS version for the usage report; nil means sw_vers, run once.
+	OSVersion func() string
 }
 
 // Agent keeps this Mac's synced repos in step with the cloud. Start it once; Stop it before the
@@ -122,6 +128,7 @@ type Agent struct {
 
 	passMu sync.Mutex // one pass (push, bind, retire) at a time
 	tokMu  sync.Mutex // one token renewal at a time
+	idMu   sync.Mutex // one machine id made at a time
 
 	feedsMu sync.Mutex
 	feeds   map[string]*feed // slug → its running feed
@@ -133,6 +140,8 @@ type Agent struct {
 	signIn   *DeviceCode              // a device flow in progress
 	nextPoll time.Time                // when GitHub may be asked about it again
 	presence map[string][]wire.Viewer // slug → who else is looking at its items
+
+	telemetry telemetryState // under stateMu
 
 	wake      chan struct{} // Wake: a local change
 	kick      chan struct{} // Kick: the owner's change
@@ -176,6 +185,12 @@ func New(o Options) *Agent {
 	}
 	if o.After == nil {
 		o.After = time.After
+	}
+	if o.TelemetryEvery <= 0 {
+		o.TelemetryEvery = 5 * time.Minute
+	}
+	if o.OSVersion == nil {
+		o.OSVersion = sync.OnceValue(macOSVersion)
 	}
 	return &Agent{o: o, feeds: map[string]*feed{}, repoErr: map[string]string{}, presence: map[string][]wire.Viewer{},
 		wake: make(chan struct{}, 1), kick: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{})}
@@ -328,6 +343,7 @@ func (a *Agent) Sync(ctx context.Context) error {
 		return err
 	}
 	a.setErr(nil)
+	a.sendTelemetry(ctx, c, cfg, machine, len(repos))
 	a.runFeeds(a.address(cfg), c, machine, repos)
 	errs := []error{a.applyMemoryRules(repos)}
 	for _, r := range repos {
@@ -419,6 +435,8 @@ const (
 
 // machineID is this Mac's id in the cloud, made on first use.
 func (a *Agent) machineID() (string, error) {
+	a.idMu.Lock()
+	defer a.idMu.Unlock()
 	m, ok, err := a.o.Store.KVGet(machineKey)
 	if err != nil || ok {
 		return m, err

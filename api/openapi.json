@@ -8325,6 +8325,90 @@
         ],
         "type": "object"
       },
+      "Telemetry": {
+        "properties": {
+          "agents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "app_version": {
+            "type": "string"
+          },
+          "arch": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "cost_by_tool": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "machine_id": {
+            "type": "string"
+          },
+          "month": {
+            "type": "string"
+          },
+          "open_commissions": {
+            "type": "integer"
+          },
+          "open_sessions": {
+            "type": "integer"
+          },
+          "os_version": {
+            "type": "string"
+          },
+          "projects": {
+            "type": "integer"
+          },
+          "synced_projects": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agents",
+          "app_version",
+          "arch",
+          "audience",
+          "cost_by_tool",
+          "cost_micros",
+          "machine_id",
+          "month",
+          "open_commissions",
+          "open_sessions",
+          "os_version",
+          "projects",
+          "synced_projects"
+        ],
+        "type": "object"
+      },
+      "TelemetryPreview": {
+        "properties": {
+          "last_sent_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/Telemetry"
+          },
+          "signed_in": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "report",
+          "signed_in"
+        ],
+        "type": "object"
+      },
       "Todo": {
         "properties": {
           "created_at": {
@@ -11213,6 +11297,33 @@
           }
         },
         "summary": "Remove the cloud tokens from the Keychain, close the feeds and forget the mirror. The machine id is kept. Returns the status."
+      }
+    },
+    "/v1/cloud/telemetry": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryPreview"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The usage report this Mac sends the cloud every 5 minutes while signed in, made now even when signed out, so you can read exactly what is sent: report holds the machine id, app and macOS versions, architecture, audience, the agent tools switched on, how many projects are imported and how many sync, the open commissions and sessions, and the month's estimated spend in micro-dollars, in all and per tool. It names no project, path, person, code or secret. signed_in says whether it is being sent; last_sent_at is when the cloud last took it since the daemon started (absent before). Reads nothing remote."
       }
     },
     "/v1/cost": {
