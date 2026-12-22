@@ -510,29 +510,96 @@ func TestHandoverPrompt(t *testing.T) {
 	}
 }
 
+const refusedText = "Invalid params: Permission Denied: Grok Build isn't available for this account yet."
+
 // A refusal is held only while its session's launch is in progress, and ending the launch hands
 // it back once: a refusal from a chat that is gone is dropped.
 func TestRefusalIsHeldOnlyWhileALaunchIsInProgress(t *testing.T) {
 	e := newGrokEnv(t, distinctCursor)
-	const refused = "Invalid params: Permission Denied: Grok Build isn't available for this account yet."
-	e.m.onPromptError("s-gone", refused, "hello")
+	refusing := &chat.Chat{}
+	e.m.onPromptError("s-gone", refusing, refusedText, "hello")
 	if len(e.m.earlyRefusals) != 0 {
 		t.Fatalf("a refusal for a session with no launch was held: %v", e.m.earlyRefusals)
 	}
-	if err := e.m.beginLaunch("s-new"); err != nil {
+	token, err := e.m.beginLaunch("s-new")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.m.beginLaunch("s-new"); !errors.Is(err, errLaunchInProgress) {
+	if _, err := e.m.beginLaunch("s-new"); !errors.Is(err, errLaunchInProgress) {
 		t.Fatalf("a second launch of the same session: %v", err)
 	}
-	e.m.onPromptError("s-new", "Rate limited", "hello")
-	e.m.onPromptError("s-new", refused, "hello")
-	early, ok := e.m.endLaunch("s-new")
-	if !ok || early.prompt != "hello" || early.errText != refused {
+	e.m.onPromptError("s-new", refusing, "Rate limited", "hello")
+	e.m.onPromptError("s-new", nil, refusedText, "hello")
+	e.m.onPromptError("s-new", refusing, refusedText, "hello")
+	early, ok := e.m.endLaunch("s-new", token)
+	if !ok || early.prompt != "hello" || early.errText != refusedText || early.chat != refusing {
 		t.Fatalf("held %+v %v", early, ok)
 	}
-	if _, ok := e.m.endLaunch("s-new"); ok || len(e.m.earlyRefusals) != 0 || e.m.relaunching["s-new"] {
+	if _, ok := e.m.endLaunch("s-new", token); ok || len(e.m.earlyRefusals) != 0 || len(e.m.relaunching) != 0 {
 		t.Fatal("ending the launch left state behind")
+	}
+}
+
+// The launch that set a session's mark owns it: when a handover started from a held refusal has
+// marked the session again, the first launch's deferred cleanup leaves that mark alone.
+func TestALaunchDoesNotClearTheMarkOfTheHandoverItStarted(t *testing.T) {
+	e := newGrokEnv(t, distinctCursor)
+	t1, err := e.m.beginLaunch("s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.m.onPromptError("s1", &chat.Chat{}, refusedText, "hello")
+	addLive(t, e.m, e.clk, "s1", StatusWaiting, "")
+	e.m.actOnEarlyRefusal("s1", t1)
+	t2, err := e.m.beginLaunch("s1")
+	if err != nil {
+		t.Fatalf("the handover could not mark the session: %v", err)
+	}
+	e.m.mu.Lock()
+	delete(e.m.live, "s1") // the handover's relaunch has ended the old process
+	e.m.mu.Unlock()
+	e.m.endLaunch("s1", t1)
+	e.m.mu.Lock()
+	owner := e.m.relaunching["s1"]
+	e.m.mu.Unlock()
+	if owner != t2 {
+		t.Fatalf("the handover's mark is %d, want %d", owner, t2)
+	}
+	if l := e.m.Liveness("s1"); l.Exited {
+		t.Fatalf("a session being handed over reads as exited: %+v", l)
+	}
+	e.m.endLaunch("s1", t2)
+}
+
+// A refusal from a chat that a relaunch retired, or one that is no longer the session's, moves
+// nothing to Cursor Agent.
+func TestRefusalsFromRetiredOrReplacedChatsAreIgnored(t *testing.T) {
+	e := newGrokEnv(t, distinctCursor)
+	row := e.chat(t, "", "hello")
+	waitUntil(t, "Grok Build's answer", func() bool { return threadHas(e.m.Thread(row.ID), chat.RoleAssistant, "pong") })
+	current, err := e.m.Chat(row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retired := &chat.Chat{}
+	e.m.mu.Lock()
+	e.m.retired = map[*chat.Chat]bool{retired: true}
+	e.m.mu.Unlock()
+	token, err := e.m.beginLaunch(row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.m.onPromptError(row.ID, retired, refusedText, "hello")
+	if len(e.m.earlyRefusals) != 0 {
+		t.Fatal("a retired chat's refusal was held during a relaunch")
+	}
+	e.m.onPromptError(row.ID, &chat.Chat{}, refusedText, "hello") // a replaced chat, not marked retired
+	e.m.actOnEarlyRefusal(row.ID, token)
+	stillAfter(t, "a refusal from a chat that is not the session's moved it", func() bool {
+		return launches(e.log("cursor.argv"), "acp") == 0
+	})
+	if live, _ := e.m.Chat(row.ID); live != current || e.access.Refused() {
+		t.Fatal("the session changed")
 	}
 }
 
@@ -569,8 +636,8 @@ func TestHandoverToACursorAgentThatCannotStartSaysSo(t *testing.T) {
 	e := newGrokEnv(t, brokenCursor)
 	e.refuse(t, "grok")
 	row := e.chat(t, "", "hello")
-	const want = "Grok Build isn't available for this account yet, and Cursor Agent could not be started: "
-	waitUntil(t, "the failure recorded", func() bool { return strings.HasPrefix(e.stored(t, row.ID).Activity, want) })
+	const want = "Grok Build isn't available for this account yet, and Cursor Agent could not be started."
+	waitUntil(t, "the failure recorded", func() bool { return e.stored(t, row.ID).Activity == want })
 	if got := e.stored(t, row.ID).Status; got != StatusStopped {
 		t.Fatalf("status %q", got)
 	}
@@ -578,7 +645,7 @@ func TestHandoverToACursorAgentThatCannotStartSaysSo(t *testing.T) {
 	for {
 		select {
 		case ev := <-e.toasts:
-			if strings.HasPrefix(ev.Data.(map[string]string)["message"], "probe: "+want) {
+			if ev.Data.(map[string]string)["message"] == "probe: "+want {
 				return
 			}
 		case <-deadline:

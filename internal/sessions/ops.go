@@ -163,10 +163,11 @@ func (m *Manager) relaunch(rec store.Session, rules string, resume bool) (Row, e
 
 // relaunchAs replaces a session's process with a new one started in mode.
 func (m *Manager) relaunchAs(rec store.Session, rules string, mode launchMode) (Row, error) {
-	if err := m.beginLaunch(rec.ID); err != nil {
+	token, err := m.beginLaunch(rec.ID)
+	if err != nil {
 		return Row{}, err
 	}
-	defer m.endLaunch(rec.ID)
+	defer m.endLaunch(rec.ID, token)
 	m.mu.Lock()
 	var old runner
 	if lv := m.live[rec.ID]; lv != nil && lv.proc != nil {
@@ -241,7 +242,7 @@ func (m *Manager) relaunchAs(rec store.Session, rules string, mode launchMode) (
 	m.live[rec.ID] = m.liveFor(rec, proc, sm)
 	m.mu.Unlock()
 	m.noteAgentSession(rec.ID)
-	m.actOnEarlyRefusal(rec.ID)
+	m.actOnEarlyRefusal(rec.ID, token)
 	go m.watchExit(rec.ID, proc)
 	m.publish(rec, false)
 	if old != nil {

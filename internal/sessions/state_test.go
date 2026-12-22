@@ -179,7 +179,7 @@ func TestLivenessDuringARelaunchIsNotExited(t *testing.T) {
 		t.Fatalf("a session with no process is exited: %+v", lv)
 	}
 	m.mu.Lock()
-	m.relaunching = map[string]bool{"s1": true}
+	m.relaunching = map[string]uint64{"s1": 1}
 	m.mu.Unlock()
 	if lv := m.Liveness("s1"); lv.Exited || !lv.Exists {
 		t.Fatalf("a session being relaunched is not exited: %+v", lv)

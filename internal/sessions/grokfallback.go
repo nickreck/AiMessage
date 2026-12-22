@@ -60,19 +60,24 @@ func cursorLists(grokPath, model string) bool {
 
 // onPromptError hands a Grok Build chat whose message was refused because the account has no
 // Grok Build over to Cursor Agent: the same thread, a new conversation for the agent, and the
-// refused message sent again with what came before it.
-func (m *Manager) onPromptError(id, errText, prompt string) {
-	if m.GrokAccess == nil || !agents.GrokRefused(errText) {
+// refused message sent again with what came before it. ch is the chat that refused: one a relaunch
+// retired, or one that is no longer the session's, is ignored.
+func (m *Manager) onPromptError(id string, ch *chat.Chat, errText, prompt string) {
+	if m.GrokAccess == nil || ch == nil || !agents.GrokRefused(errText) {
 		return
 	}
 	m.mu.Lock()
-	if m.relaunching[id] {
-		m.earlyRefusals[id] = promptError{errText: errText, prompt: prompt}
+	if m.retired[ch] {
+		m.mu.Unlock()
+		return
+	}
+	if _, launching := m.relaunching[id]; launching {
+		m.earlyRefusals[id] = promptError{chat: ch, errText: errText, prompt: prompt}
 		m.mu.Unlock()
 		return
 	}
 	lv := m.live[id]
-	if lv == nil || lv.chat == nil || lv.rec.Tool != agents.Grok || lv.rec.AgentCLI == agents.CursorBin {
+	if lv == nil || lv.chat != ch || lv.rec.Tool != agents.Grok || lv.rec.AgentCLI == agents.CursorBin {
 		m.mu.Unlock()
 		return
 	}
@@ -95,38 +100,46 @@ func (m *Manager) onPromptError(id, errText, prompt string) {
 		return
 	}
 	m.announceGrokFallback(row.Session, errText)
-	ch, err := m.Chat(id)
+	next, err := m.Chat(id)
 	if err != nil {
 		slog.Warn("the session moved to Cursor Agent has no chat", "session", id, "err", err)
 		return
 	}
-	if err := ch.Retry(handoverPrompt(thread, prompt)); err != nil {
+	if err := next.Retry(handoverPrompt(thread, prompt)); err != nil {
 		slog.Warn("could not send the refused message to Cursor Agent", "session", id, "err", err)
 	}
 }
 
-// promptError is a message the agent refused, and the reason it gave.
-type promptError struct{ errText, prompt string }
+// promptError is a message a chat's agent refused, and the reason it gave.
+type promptError struct {
+	chat            *chat.Chat
+	errText, prompt string
+}
 
 // errLaunchInProgress is returned for a session that a launch is starting already.
 var errLaunchInProgress = errors.New("already being relaunched")
 
-// beginLaunch marks session id as being launched, so a refusal on it meanwhile is held.
-func (m *Manager) beginLaunch(id string) error {
+// beginLaunch marks session id as being launched, so a refusal on it meanwhile is held. The token
+// it returns owns the mark.
+func (m *Manager) beginLaunch(id string) (uint64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.relaunching[id] {
-		return fmt.Errorf("session %s: %w", id, errLaunchInProgress)
+	if _, busy := m.relaunching[id]; busy {
+		return 0, fmt.Errorf("session %s: %w", id, errLaunchInProgress)
 	}
-	m.relaunching[id] = true
-	return nil
+	m.launchSeq++
+	m.relaunching[id] = m.launchSeq
+	return m.launchSeq, nil
 }
 
-// endLaunch clears session id's launch mark, and returns the refusal held while it was set.
-// Calling it again finds nothing.
-func (m *Manager) endLaunch(id string) (promptError, bool) {
+// endLaunch clears session id's launch mark if token still owns it, and returns the refusal held
+// while it was set. Calling it again, or after a later launch took the mark, does nothing.
+func (m *Manager) endLaunch(id string, token uint64) (promptError, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.relaunching[id] != token {
+		return promptError{}, false
+	}
 	delete(m.relaunching, id)
 	early, ok := m.earlyRefusals[id]
 	delete(m.earlyRefusals, id)
@@ -135,9 +148,9 @@ func (m *Manager) endLaunch(id string) (promptError, bool) {
 
 // actOnEarlyRefusal ends session id's launch once it is registered, and handles a message the
 // new agent refused before then.
-func (m *Manager) actOnEarlyRefusal(id string) {
-	if early, ok := m.endLaunch(id); ok {
-		go m.onPromptError(id, early.errText, early.prompt)
+func (m *Manager) actOnEarlyRefusal(id string, token uint64) {
+	if early, ok := m.endLaunch(id, token); ok {
+		go m.onPromptError(id, early.chat, early.errText, early.prompt)
 	}
 }
 
@@ -146,7 +159,7 @@ func (m *Manager) actOnEarlyRefusal(id string) {
 func (m *Manager) handoverFailed(rec store.Session, err error) {
 	slog.Warn("could not move the session to Cursor Agent", "session", rec.ID, "err", err)
 	rec, _ = applyStored(rec, m.timeNow(), status.Event{Kind: status.LaunchFailed, Source: "grok_fallback"})
-	rec.Activity = "Grok Build isn't available for this account yet, and Cursor Agent could not be started: " + err.Error()
+	rec.Activity = "Grok Build isn't available for this account yet, and Cursor Agent could not be started."
 	if serr := m.store.SaveSession(rec); serr != nil {
 		slog.Warn("could not save the session Cursor Agent failed to take over", "session", rec.ID, "err", serr)
 	}
