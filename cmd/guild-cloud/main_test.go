@@ -102,16 +102,14 @@ func startService(t *testing.T, flags ...string) string {
 	})
 
 	addr := regexp.MustCompile(`addr=(127\.0\.0\.1:\d+)`)
-	deadline := time.Now().Add(15 * time.Second)
-	for {
+	var url string
+	cloudtest.WaitUntil(t, "the service listens", func() bool {
 		if m := addr.FindStringSubmatch(logs.String()); m != nil {
-			return "http://" + m[1]
+			url = "http://" + m[1]
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the service did not start:\n%s", logs.String())
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		return url != ""
+	})
+	return url
 }
 
 // status sends a request with the bearer token (none when empty) and returns the status.
