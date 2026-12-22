@@ -58,9 +58,9 @@ struct PresenceFaces: View {
     /// The small laptop or iPhone glyph on a face, so you can tell which device the person is on.
     private func device(_ viewer: CloudViewer) -> some View {
         Image(systemName: CloudPresence.symbol(for: viewer))
-            .font(AppFont.system(size: size * 0.22, weight: .bold))
+            .font(AppFont.system(size: max(8, size * 0.22), weight: .bold))
             .foregroundStyle(theme.text)
-            .frame(width: size * 0.4, height: size * 0.4)
+            .frame(width: max(12, size * 0.4), height: max(12, size * 0.4))
             .background(Circle().fill(theme.background))
             .overlay(Circle().strokeBorder(theme.border, lineWidth: 1))
             .offset(x: size * 0.1, y: size * 0.1)
