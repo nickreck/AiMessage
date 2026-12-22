@@ -36,7 +36,10 @@ extension WorkEntry {
     public init?(cloud e: CloudWorkEntry) {
         var json: JSON = ["id": e.id, "kind": e.kind, "from_role": e.fromRole, "to_role": e.toRole, "title": e.title,
                           "class": e.entryClass, "body": e.body, "data": e.data.mapValues(\.any)]
-        if let at = e.at { json["at"] = ISO8601DateFormatter().string(from: at) }
+        if let at = e.at { json["at"] = Self.atStyle.format(at) }
         self.init(json)
     }
+
+    /// How a synced entry's time is written for WorkEntry, which reads it back with SessionOrder.date.
+    private static let atStyle = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
 }

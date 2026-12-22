@@ -232,6 +232,11 @@ final class CloudAdaptersTests: XCTestCase {
         XCTAssertEqual([e.kind, e.fromRole, e.toRole, e.title, e.cls, e.body],
                        ["decision", "manager", "owner", "Use SQLite", "design", "Simple"])
         XCTAssertTrue(WorkFeedView.isQuiet(e), "a decision the master only logged is quiet, as on the Mac")
+
+        let fractional = try JSONDecoder().decode(CloudWorkEntry.self, from: Data(#"{"id":10,"at":"2026-12-21T10:00:00.25Z"}"#.utf8))
+        let at = try XCTUnwrap(SessionOrder.date(try XCTUnwrap(WorkEntry(cloud: fractional)).at), "a fractional time reads back")
+        XCTAssertEqual(at.timeIntervalSince1970, try XCTUnwrap(fractional.at).timeIntervalSince1970, accuracy: 0.001,
+                       "its fraction of a second is kept")
         XCTAssertNil(WorkEntry(cloud: try JSONDecoder().decode(CloudWorkEntry.self, from: Data(#"{"id":0}"#.utf8))),
                      "an entry without an id is no entry")
     }

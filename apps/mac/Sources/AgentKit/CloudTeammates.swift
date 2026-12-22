@@ -68,7 +68,8 @@ public struct CloudTeammateItem: Identifiable, Equatable, Sendable {
     public var recordKind: String { kind == .commission ? CloudKind.work : CloudKind.session }
     /// The name to call its owner by.
     public var owner: String { login.isEmpty ? "A teammate" : login }
-    /// Where it stands, in words, as anyone but its owner reads it.
+    /// Where it stands, in words, as everyone but its owner reads it. For the words the signed-in viewer reads (their own
+    /// item says "Waiting for you"), use `CloudTeammates.entry(_:projectTitle:me:).status`.
     public var status: String { CloudTeammates.status(self, mine: false) }
 }
 
@@ -200,7 +201,12 @@ public enum CloudTeammates {
         var json: JSON = ["id": item.id, "title": item.title, "repo": item.project, "phase": item.phase, "paused": item.paused,
                           "closed": item.closed, "needs_you": mine ? item.waiting : 0]
         if let pieces = item.pieces { json.merge(["pieces_total": pieces.total, "pieces_done": pieces.done]) { $1 } }
-        let local = RequestList.item(work: WorkItem(json)!)
+        guard let work = WorkItem(json) else {
+            // WorkItem refuses only an empty id, and a list id never is one.
+            return RequestItem(id: item.id, title: item.title, project: item.project, status: WorkPhase.label(item.phase),
+                               progress: nil, needsYou: 0, isFast: false, isFinished: item.closed, updatedAt: item.updatedAt)
+        }
+        let local = RequestList.item(work: work)
         return RequestItem(id: item.id, title: item.title, project: item.project, status: local.status, progress: local.progress,
                            needsYou: local.needsYou, isFast: false, isFinished: local.isFinished, updatedAt: item.updatedAt,
                            isDelivered: local.isDelivered, mark: local.mark)
