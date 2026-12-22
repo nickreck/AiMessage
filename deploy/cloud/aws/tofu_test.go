@@ -369,13 +369,34 @@ func TestServiceInstanceIsPrivate(t *testing.T) {
 func TestNatInstance(t *testing.T) {
 	c := loadConfig(t)
 	nat := c.resource(t, "aws_instance.nat")
-	if nat.attr("instance_type") != `"t4g.nano"` || nat.attr("source_dest_check") != "false" {
-		t.Errorf("NAT = %s %s, want a t4g.nano with the source/destination check off", nat.attr("instance_type"), nat.attr("source_dest_check"))
+	// A t4g.nano's 512 MB is too little for the dnf install in nat-setup.sh: dnf is killed, the NAT
+	// never forwards, and the service host never reaches Systems Manager, so the deploy hangs.
+	if nat.attr("instance_type") != `"t4g.micro"` || nat.attr("source_dest_check") != "false" {
+		t.Errorf("NAT = %s %s, want a t4g.micro with the source/destination check off", nat.attr("instance_type"), nat.attr("source_dest_check"))
 	}
 	if got := nat.attr("user_data"); got != `file("${path.module}/nat-setup.sh")` {
 		t.Errorf("NAT user_data = %s, want nat-setup.sh", got)
 	}
+	// User data runs only on first boot, so a fixed nat-setup.sh must replace the NAT, not be ignored.
+	if nat.attr("user_data_replace_on_change") != "true" {
+		t.Errorf("NAT user_data_replace_on_change = %q, want true", nat.attr("user_data_replace_on_change"))
+	}
+	if ignored := nat.sub(t, "lifecycle").attr("ignore_changes"); strings.Contains(ignored, "user_data") {
+		t.Errorf("NAT ignore_changes = %s, must not ignore user_data", ignored)
+	}
 	readFile(t, "nat-setup.sh")
+}
+
+// TestNatSetupRetriesTheInstall checks that nat-setup.sh tries the dnf install again, since
+// Amazon Linux can be running its own dnf at boot, and that a failed install stops the script.
+func TestNatSetupRetriesTheInstall(t *testing.T) {
+	script := string(readFile(t, "nat-setup.sh"))
+	if !strings.Contains(script, "set -euo pipefail") {
+		t.Error("nat-setup.sh must stop at the first error")
+	}
+	if !regexp.MustCompile(`for attempt in [0-9 ]+; do\n\tdnf install -y [^\n]*iptables-services && break`).MatchString(script) {
+		t.Error("nat-setup.sh must retry the iptables-services install")
+	}
 }
 
 func TestInstancesUseIMDSv2AndEncryptedDisks(t *testing.T) {

@@ -1,10 +1,15 @@
 #!/bin/bash
 # Makes this Amazon Linux 2023 instance the NAT for the Guild cloud stack's private subnet, so the
 # service host can reach GitHub, Systems Manager and S3 without a public address. It runs once, as
-# the NAT instance's user data; template.json carries a copy that template_test.go keeps in step.
+# the NAT instance's user data, and instances.tf replaces the NAT when this file changes.
 set -euo pipefail
 
-dnf install -y iptables-services
+# Amazon Linux may be running its own dnf at boot, so a failed install is tried again.
+for attempt in 1 2 3 4 5; do
+	dnf install -y --setopt=install_weak_deps=False iptables-services && break
+	[ "$attempt" = 5 ] && exit 1
+	sleep 15
+done
 systemctl enable --now iptables
 
 echo 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/90-guild-nat.conf

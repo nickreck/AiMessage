@@ -30,9 +30,11 @@ resource "aws_iam_instance_profile" "nat" {
   role = aws_iam_role.nat.name
 }
 
+# The NAT is a micro, not a nano: nat-setup.sh installs iptables with dnf, and on a nano's 512 MB
+# dnf is killed for lack of memory, so the NAT never forwards and the service host stays offline.
 resource "aws_instance" "nat" {
   ami                    = nonsensitive(data.aws_ssm_parameter.image.value)
-  instance_type          = "t4g.nano"
+  instance_type          = "t4g.micro"
   iam_instance_profile   = aws_iam_instance_profile.nat.name
   subnet_id              = aws_subnet.public.id
   vpc_security_group_ids = [aws_security_group.nat.id]
@@ -40,6 +42,8 @@ resource "aws_instance" "nat" {
   associate_public_ip_address = true
   source_dest_check           = false
   user_data                   = file("${path.module}/nat-setup.sh")
+  # User data runs only on an instance's first boot, so a changed nat-setup.sh needs a new NAT.
+  user_data_replace_on_change = true
 
   metadata_options {
     http_endpoint = "enabled"
@@ -57,7 +61,7 @@ resource "aws_instance" "nat" {
   depends_on = [aws_route.public_default]
 
   lifecycle {
-    ignore_changes = [ami, user_data]
+    ignore_changes = [ami]
   }
 }
 
