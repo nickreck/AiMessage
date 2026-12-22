@@ -19,10 +19,10 @@ layout: default
     {% assign next_i = here | plus: 1 %}
     <nav class="pager" aria-label="Previous and next page">
       {% if prev_i >= 0 %}{% assign prev = flat[prev_i] %}
-      <a class="pager-prev" href="{{ prev.page | replace: '.md', '.html' | prepend: '/' | relative_url }}"><span>Previous</span>{{ prev.title }}</a>
+      <a class="pager-prev" href="{{ prev.page | replace: '.md', '.html' | prepend: '/' | relative_url }}">← {{ prev.title }}</a>
       {% endif %}
       {% if next_i < flat.size %}{% assign next = flat[next_i] %}
-      <a class="pager-next" href="{{ next.page | replace: '.md', '.html' | prepend: '/' | relative_url }}"><span>Next</span>{{ next.title }}</a>
+      <a class="pager-next" href="{{ next.page | replace: '.md', '.html' | prepend: '/' | relative_url }}">{{ next.title }} →</a>
       {% endif %}
     </nav>
     {% endif %}

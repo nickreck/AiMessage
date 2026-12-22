@@ -61,7 +61,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `work_consult_limit` | whole number 1 to 100 | `4` | How many consults one piece's builder may send the master before the piece is [escalated](factory.md#escalation) to a stronger builder. A commission can override it with its own `consult_limit` when it is created ([work.md](work.md#api)) |
 | `work_cost_cap_usd` | number of dollars, 0 to 1000000 | `0` | Default [cost cap](work.md#cost-cap) of a work item (the cost of its sessions together). `0` means no cap; an item can carry its own with `guild work cap` |
 | `work_manager_model`, `work_worker_model` | text | empty | Model of a work item's manager and of its worker. Empty means the default model. Work agents are Claude. `work_manager_model` is the older name of the master default: it applies when `work_planner_model` is empty. The worker setting is used when the plan has no [graph](factory.md#execution-parallel-builders); with a graph each builder runs on its piece's routed model |
-| `work_planner_model`, `work_planner_effort` | text | empty | The master (the manager) a new request starts with, a Claude chat model; the effort is `low`, `medium`, `high`, `xhigh` or `max`. Empty falls back to `work_manager_model` and `work_manager_effort`. A request can choose its own (`planner_model`, `planner_effort`) |
+| `work_planner_model`, `work_planner_effort` | text | empty | The master (the manager) a new commission starts with, a Claude chat model; the effort is `low`, `medium`, `high`, `xhigh` or `max`. Empty falls back to `work_manager_model` and `work_manager_effort`. A request can choose its own (`planner_model`, `planner_effort`) |
 | `work_routing` | JSON | `null` (the shipped table) | Routing table of the [factory](factory.md#the-routing-table): tier `"1"` to `"5"` to an ordered list of `{model, effort, kinds?}`. Saved only if every tier has candidates, every model has a known price and every effort and kind is valid |
 | `work_grading_rubric` | JSON | `null` (the shipped rubric) | The [grading rubric](factory.md#grading-rubric-work_grading_rubric): categories with facts, levels and weights, floors, the risk and context rules and the facts code sets. Saving validates every reference and lists every problem. A request keeps the rubric it was created with. Migrated: the first start of a version with [rubric files](factory.md#your-rubric-files) backs it up and clears it, once; set afterwards (through the API), it applies |
 | `work_routing_weights` | JSON | `null` (ambiguity .20, blast_radius .15, security .15, external_impact .10, cost .05, latency .05, novelty .15, verifiability .15) | The older way to set the category weights: used only while there is no `work_grading_rubric` (which carries its own), as the weights of the shipped rubric. A value with the old keys (breadth, risk_score) reads as the defaults. Migrated: the first start of a version with [rubric files](factory.md#your-rubric-files) backs it up and clears it, once; set afterwards (through the API), it applies |
@@ -84,7 +84,10 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `issue_repo` | text, `owner/name` | `nickreck/Guild` | GitHub repo that `issue` files into |
 | `active_scheme` | text | `system` | Color scheme name |
 | `schemes` | list of schemes | `system`, `day`, `night`, `auburn`, `falcons`, `nordic` | Color schemes, see below |
+| `key_style` | `vim`, `classic` | `vim` | Which set of default shortcuts the Mac app uses (Settings, Keys). `keymap` holds only the keys you changed over it |
 | `keymap` | map action to key list | see below | Shortcuts for the Mac app |
+| `audience` | `engineer`, `domain_expert` | `engineer` | Who you are: an engineer sees key hints and technical detail; a domain expert sees no key hints (every key still works) and the master asks only business and domain questions. Asked in the setup wizard; Settings, General, How you work |
+| `chrome_default` | bool | `false` | Start new Claude sessions with Claude in Chrome on |
 | `setup_complete` | bool | `false` | Set when setup has run |
 | `version` | whole number | `1` | Settings format version. Leave it alone |
 | `pr_summary` | bool | `true` | Ship drafts the pull request title and body with the session's agent. Off: the title is the first commit subject and the body lists the commit subjects |
@@ -94,6 +97,10 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `cloud_repos` | list of text | empty | Names of the local projects that sync with the cloud. Sync is off for every other project, and only for github.com origins |
 
 Validation: `tool` must be `auto`, `claude` or `grok`; `session_view` must be `chat` or `terminal`; `embedder` must be `auto`, `hash` or `onnx`; `tools` may only hold `claude` and `grok`; budgets and `timesheet_idle_min` cannot be negative. A budget of 0 means no limit. `POST /v1/settings` refuses the `cloud_*` keys; change them in Settings > Cloud sync or with the `/v1/cloud` routes.
+
+The `audience` setting in Settings, General, How you work:
+
+![Settings, General: switching from Engineer to Domain expert hides the key hints](https://raw.githubusercontent.com/nickreck/Guild/master/assets/audience.gif)
 
 ## Color schemes
 
@@ -113,45 +120,53 @@ Everything in the Mac app can be reached without the mouse.
 
 ## Keymap
 
-The keymap maps an action to a list of bindings. A binding is a single key (`n`, `?`, `enter`, `\`), or modifiers joined with `+` and one key (`cmd+n`, `shift+cmd+g`, `ctrl+\`). Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Single keys work in the list of commissions and errands when no text box has focus; bindings with a modifier work everywhere in the app. A binding of two plain keys (`gg`) is a sequence: press them one after the other. Edit them in Settings, Keys (click a binding to record a new one), or with `guild config set keymap.ACTION '["key","key"]'`. Any action you have not changed keeps its default.
+The keymap maps an action to a list of bindings. A binding is a single key (`n`, `?`, `enter`, `\`), or modifiers joined with `+` and one key (`cmd+n`, `shift+cmd+g`, `ctrl+\`). Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Single keys work in the list of commissions and errands when no text box has focus; bindings with a modifier work everywhere in the app. A binding of two plain keys (`gg`) is a sequence: press them one after the other. Edit them in Settings, Keys (click a binding to record a new one), or with `guild config set keymap.ACTION '["key","key"]'`. Any action you have not changed keeps its default, which depends on the key style in Settings, Keys: Vim (the default) or Classic.
 
-| Action | Default keys |
-| --- | --- |
-| `new` (New errand) | `n`, `cmd+n` |
-| `new_job` (New commission) | `shift+cmd+j` |
-| `new_background` | `N`, `shift+cmd+n` |
-| `quick` | `a`, `shift+cmd+k` |
-| `compare` | `v` |
-| `open` | `enter`, `l` |
-| `ship` | `p`, `shift+cmd+g` |
-| `model` | `c`, `shift+cmd+m` |
-| `rename` | `e` |
-| `close` | `x` |
-| `history` | `h`, `shift+cmd+y` |
-| `retry` | `f` |
-| `budget` | `b` |
-| `usage` | `u` |
-| `analytics` | `t`, `shift+cmd+t` |
-| `settings` | `s`, `cmd+,` |
-| `refresh` | `r` |
-| `help` | `?`, `cmd+/` |
-| `quit` | `q`, `cmd+q` |
-| `feedback` | `!` |
-| `memory` | `m` |
-| `todos` | `d`, `shift+cmd+d` |
-| `doctor` | `shift+cmd+o` |
-| `palette` | `cmd+k` |
-| `sidebar` | `\`, `cmd+\` |
-| `back` | `ctrl+\` |
-| `next` | `cmd+]` |
-| `prev` | `cmd+[` |
-| `search` | `/`, `i` |
-| `down`, `up` | `j`, `down` and `k`, `up` |
-| `top`, `bottom` | `gg`, `home` and `G`, `end` |
-| `half_down`, `half_up` | `ctrl+d`, `pgdown` and `ctrl+u`, `pgup` |
-| `hints` | `;` |
-| `command` | `:` |
-| `text_normal` | `esc`, `ctrl+[` |
+| Action | Vim (default) | Classic |
+| --- | --- | --- |
+| `analytics` | `ga`, `shift+cmd+t` | `t`, `shift+cmd+t` |
+| `back` | `ctrl+\` | `ctrl+\` |
+| `bottom` | `G`, `end` | `G`, `end` |
+| `budget` | `gb` | `b` |
+| `close` (Close) | `dd` | `x` |
+| `command` | `:` | `:` |
+| `compare` (Compare Claude and Grok) | `alt+cmd+n` | `v`, `alt+cmd+n` |
+| `doctor` | `shift+cmd+o` | `shift+cmd+o` |
+| `down` | `j`, `down` | `j`, `down` |
+| `feedback` | `!` | `!` |
+| `half_down` | `ctrl+d`, `pgdown` | `ctrl+d`, `pgdown` |
+| `half_up` | `ctrl+u`, `pgup` | `ctrl+u`, `pgup` |
+| `help` | `?`, `cmd+/` | `?`, `cmd+/` |
+| `hints` | `;` | `;` |
+| `history` (History) | `gh`, `shift+cmd+y` | `h`, `shift+cmd+y` |
+| `insert` (Start typing in the start box) | `i` | (none) |
+| `memory` | `gm` | `m` |
+| `model` (Change model) | `shift+cmd+m` | `c`, `shift+cmd+m` |
+| `new` (New errand) | `o`, `cmd+n` | `n`, `cmd+n` |
+| `new_background` (New errand in the background) | `shift+cmd+n` | `N`, `shift+cmd+n` |
+| `new_job` (New commission) | `O`, `shift+cmd+j` | `shift+cmd+j` |
+| `next` | `gt`, `cmd+]` | `cmd+]` |
+| `open` | `enter`, `l` | `enter`, `l` |
+| `palette` | `cmd+k` | `cmd+k` |
+| `prev` | `gT`, `cmd+[` | `cmd+[` |
+| `quick` (Quick errand) | `shift+cmd+k` | `a`, `shift+cmd+k` |
+| `quit` | `:q`, `cmd+q` | `q`, `cmd+q` |
+| `refresh` | `r` | `r` |
+| `rename` (Rename) | `cw` | `e` |
+| `retry` (Retry) | `.` | `f` |
+| `search` (Search) | `/` | `/`, `i` |
+| `search_next` (Next search match) | `n` | (none) |
+| `search_prev` (Previous search match) | `N` | (none) |
+| `settings` | `gs`, `cmd+,` | `s`, `cmd+,` |
+| `ship` (Ship) | `p`, `shift+cmd+g` | `p`, `shift+cmd+g` |
+| `sidebar` (work page) | `h`, `\`, `cmd+\` | `\`, `cmd+\` |
+| `text_normal` | `esc`, `ctrl+[` | `esc`, `ctrl+[` |
+| `todos` | `gd`, `shift+cmd+d` | `d`, `shift+cmd+d` |
+| `top` | `gg`, `home` | `gg`, `home` |
+| `up` | `k`, `up` | `k`, `up` |
+| `usage` | `gu` | `u` |
+| `work_page_next` (Next work page) | `alt+cmd+]` | `alt+cmd+]` |
+| `work_page_prev` (Previous work page) | `alt+cmd+[` | `alt+cmd+[` |
 
 The command line reads one binding: `guild attach` detaches with the first `ctrl+KEY` binding of `back` (Ctrl-\ by default). The rest of the keymap is for the Mac app.
 

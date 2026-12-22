@@ -66,8 +66,22 @@ public enum KeyHints {
 
     /// Tooltip text: the control's name, then its keys in brackets when they are shown.
     public static func tip(_ name: String, keys bindings: [String], for audience: UserAudience) -> String {
-        let k = keys(bindings, for: audience)
-        return k.isEmpty ? name : "\(name) (\(k))"
+        bracketed(name, keys(bindings, for: audience))
+    }
+
+    /// Tooltip text for a control whose key is written out by hand: the name, then the key in brackets when keys are shown.
+    public static func tip(_ name: String, literalKeys text: String, for audience: UserAudience) -> String {
+        bracketed(name, literal(text, for: audience))
+    }
+
+    /// A caption: the plain sentence, then the hand-written key sentence after it when keys are shown.
+    public static func caption(_ sentence: String, keys text: String, for audience: UserAudience) -> String {
+        let shown = literal(text, for: audience)
+        return shown.isEmpty ? sentence : sentence + " " + shown
+    }
+
+    private static func bracketed(_ name: String, _ shown: String) -> String {
+        shown.isEmpty ? name : "\(name) (\(shown))"
     }
 }
 

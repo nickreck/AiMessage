@@ -22,7 +22,7 @@ The app is called Guild; its command is `guild`.
 brew tap nickreck/guild https://github.com/nickreck/Guild
 brew install --cask nickreck/guild/guild claude-code
 guild setup        # sign in, pick a model, wire memory. Then:
-guild              # open the app, press n, and you are working
+guild              # open the app, press o, and you are working
 ```
 
 Needs macOS 26 or later. Add `grok-build` to the install line if you use Grok. Check everything with `guild doctor`.
@@ -33,13 +33,17 @@ Needs macOS 26 or later. Add `grok-build` to the install line if you use Grok. C
 
 A **commission** is the careful way to work. You describe what you want and choose how involved to be. Then:
 
-1. **Plan.** A read-only master (the master) studies your repository, asks only what it has to, and writes a plan with the acceptance criteria.
+1. **Plan.** A read-only master studies your repository, asks only what it has to, and writes a plan with the acceptance criteria.
 2. **Slice.** The plan is graded and cut into pieces, each with its own scope. Plain code routes every piece to the cheapest model that fits it and estimates the cost before you approve.
 3. **Build.** One builder makes each piece in its own branch and git worktree, so several can work at once without colliding.
 4. **Review.** An independent reviewer checks every piece against its acceptance criteria. Pieces that fail go back to their builder.
 5. **Deliver.** The pieces are merged into one integration branch and delivered as one pull request. You review it and decide.
 
-A **errand** is the quick way: one agent, straight away, in a chat or its terminal. Commissions and errands sit in one window and start from the same New menu.
+![A commission from the request to the plan approval, then its progress, agents and spend](assets/commission.gif)
+
+An **errand** is the quick way: one agent, straight away, in a chat or its terminal. Commissions and errands sit in one window and start from the same New menu.
+
+![The work page: Needs me first, filters, the list view, and a plan approved from its notification](assets/work.gif)
 
 Read more: [Structured work](docs/work.md), [The factory](docs/factory.md), [Tour](docs/tour.md).
 
@@ -51,7 +55,7 @@ Read more: [Structured work](docs/work.md), [The factory](docs/factory.md), [Tou
 | **You choose how involved to be** | The How involved slider has nine positions, from free rein to strict. It sets what the master may decide alone, how closely it supervises, how strict review is and how much testing is required. |
 | **Cost before you commit** | The plan carries an estimated cost range before you approve it, and monthly dollar and token budgets cap the spend. [Budgets](docs/models-and-budget.md) |
 | **Sessions that do not collide** | One branch and one git worktree per errand or piece, so five agents work in one repo at once. |
-| **Errands, for the quick things** | One agent, straight away. Talk to it as a conversation, or flip to its real terminal with `shift+cmd+e`. An errand is Done once its pull request merges. [Sessions](docs/sessions.md) |
+| **Errands, for the quick things** | One agent, straight away. Talk to it as a conversation. An errand is Done once its pull request merges. [Sessions](docs/sessions.md) |
 | **Memory that carries lessons forward** | Decisions and lessons are captured and fed back into the next session. Local only. [Memory](docs/memory.md) |
 | **Prompt to pull request** | Show the diff, then ship: commit, push and open a PR with an AI-drafted description. [Shipping](docs/shipping.md) |
 | **Claude and Grok together** | Run one prompt on both with `--compare`, or pick the right agent per errand. |
@@ -64,7 +68,7 @@ Read more: [Structured work](docs/work.md), [The factory](docs/factory.md), [Tou
 
 ```bash
 guild                                          # open the Mac app
-guild new -r my-repo "fix the login timeout"   # a task: session in a new worktree, attached
+guild new -r my-repo "fix the login timeout"   # an errand: session in a new worktree, attached
 guild ls                                       # sessions and their status
 guild "why is the login test flaky?"           # one shot in this terminal, no session
 guild ship fix-login                           # commit, push, open a pull request
@@ -73,7 +77,7 @@ guild usage                                    # this month's spend vs budgets
 guild memory search "retry policy"             # what past sessions learned
 ```
 
-Commissions are started and followed in the Mac app. Detach from an attached session with `ctrl+\`. It keeps running. All commands: [command line](docs/command-line.md).
+Commissions are best followed in the Mac app, and `guild work new` starts one from a terminal. Detach from an attached session with `ctrl+\`. It keeps running. All commands: [command line](docs/command-line.md).
 
 ## Why Guild
 
@@ -88,10 +92,10 @@ Commissions are started and followed in the Mac app. Detach from an attached ses
 ## How it fits together
 
 ```
-   you ── Mac app ─┐                        ┌─ planner ─── (read-only)
+   you ── Mac app ─┐                        ┌─ master ──── (read-only)
                    ├─ guild daemon ──────┼─ builders ── worktree ─ branch (one per piece)
    you ── CLI ─────┘   (one local socket)   ├─ reviewers ─ (one per piece)
-                              │             └─ tasks ───── Claude or Grok ─ worktree ─ branch
+                              │             └─ errands ─── Claude or Grok ─ worktree ─ branch
               memory graph · budgets · analytics · git and GitHub
 ```
 

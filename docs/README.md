@@ -1,17 +1,17 @@
 # Guild docs
 
-Guild is a guild of AI craftsmen for your codebase. A planner plans the work, builders make it in their own worktrees, reviewers check every piece, and you stay the master who approves. These pages explain how to use it and how it works.
+Guild is a guild of AI craftsmen for your codebase. A master plans the work, builders make it in their own worktrees, reviewers check every piece, and you stay the master who approves. These pages explain how to use it and how it works.
 
 The app is called Guild; its command is `guild`.
 
-Jobs come first here, because a job is the careful way to work. A task, one agent started straight away, is the quick way.
+Commissions come first here, because a commission is the careful way to work. An errand, one agent started straight away, is the quick way.
 
 ## I just want to use it
 
 | Read | When |
 | --- | --- |
-| [Getting started](getting-started.md) | Install, run setup, start your first job and your first task |
-| [Tour of the Mac app](tour.md) | See every feature in a short recording |
+| [Getting started](getting-started.md) | Install, run setup, start your first commission and your first errand |
+| [Tour of the Mac app](tour.md) | See every feature, in the order you will meet it |
 | [Keyboard cheat sheet](keyboard.md) | Drive the app without the mouse |
 | [To-dos](todos.md) | Keep a list that starts agents |
 | [Shipping](shipping.md) | Commit, push, pull request, merge |
@@ -21,11 +21,11 @@ Jobs come first here, because a job is the careful way to work. A task, one agen
 
 | Read | When |
 | --- | --- |
-| [Structured work](work.md) | Jobs: a read-only planner plans, an autonomy slider decides what it asks you, builders and reviewers do the rest |
-| [The factory](factory.md) | The planner grades and slices a plan into pieces; code routes each piece to the cheapest fitting model and estimates the cost |
+| [Structured work](work.md) | Commissions: a read-only master plans, an autonomy slider decides what it asks you, builders and reviewers do the rest |
+| [The factory](factory.md) | The master grades and slices a plan into pieces; code routes each piece to the cheapest fitting model and estimates the cost |
 | [Memory](memory.md) | What is remembered and how agents use it |
 | [Skills](skills.md) | Give sessions database or cloud access: instructions, tools and credentials kept in the Keychain |
-| [Sessions](sessions.md) | Tasks: worktrees, statuses, compare, retry, model changes, history |
+| [Sessions](sessions.md) | Errands: worktrees, statuses, compare, retry, model changes, history |
 | [Bugs](bugs.md) | Bugs found after delivery: filing, triage, severity, category, impact, area, fixing |
 | [Models and budget](models-and-budget.md) | Choosing models, monthly spend and token limits |
 | [Analytics](analytics.md) | Hours, tokens, spend, tools, pull requests |

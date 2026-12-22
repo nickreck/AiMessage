@@ -372,7 +372,7 @@ struct CodePanel: View {
                     ReportSection("By author") { AnswerTable(answer: a[1], dimLabels: ["author": "Author"]) }
                 }
             }
-            Text("Commits and pull requests are the ones recorded against Guild sessions. Issues are the ones synced into to-dos, counted as opened when they first synced.")
+            Text("Commits and pull requests are the ones recorded against your errands and commissions. Issues are the ones synced into to-dos, counted as opened when they first synced.")
                 .font(AppFont.meta).foregroundStyle(.secondary)
         }
     }

@@ -116,7 +116,7 @@ With `policy: "readonly"` the session may read, search, run tests, builds and di
 
 A manager session is created by `POST /v1/work`, not by hand (see [Structured work](work.md)); it is `role: "manager"`, `policy: "readonly"` with `work_id` set.
 
-The session row reports `role`, `work_id` and `policy` when they are set. Manager and worker sessions do not raise `notify` events, do not move in the sidebar when a prompt reaches them, and get no memory recall or stop reminder.
+The session row reports `role`, `work_id` and `policy` when they are set. Manager and worker sessions do not raise `notify` events, do not move up the list when a prompt reaches them, and get no memory recall or stop reminder.
 
 A chat message from something other than the owner carries `source` (`manager`, `worker` or `system`; absent for the owner) in the snapshot and in `chat` events. Its text also starts with a tag such as `[from manager]`.
 
@@ -125,7 +125,7 @@ A chat message from something other than the owner carries `source` (`manager`, 
 | Group | Routes |
 | --- | --- |
 | Daemon | `GET /v1/health`, `GET /v1/events`, `POST /v1/quit`, `POST /v1/viewing`, `GET /v1/openapi.json` |
-| Sessions | `GET /v1/sessions`, `POST /v1/sessions`, `POST /v1/sessions/preflight`, `GET /v1/sessions/{id}`, `DELETE /v1/sessions/{id}`, and `POST /v1/sessions/{id}/` `state`, `rename`, `pin`, `kill`, `close`, `remove`, `retry`, `model`, `resize`, `ship/text`, `ship`, `merge`, `pr`, `mode`; `GET` `attach`, `git`, `diff` |
+| Sessions | `GET /v1/sessions`, `POST /v1/sessions`, `POST /v1/sessions/preflight`, `GET /v1/sessions/stats` (pull request, CI state and cost per session, for the list), `GET /v1/sessions/{id}`, `DELETE /v1/sessions/{id}`, and `POST /v1/sessions/{id}/` `state`, `rename`, `pin`, `kill`, `close`, `remove`, `retry`, `model`, `resize`, `ship/text`, `ship`, `merge`, `pr`, `mode`; `GET` `attach`, `git`, `diff` |
 | Chat | `GET /v1/sessions/{id}/chat` (the conversation, with `seq` and `epoch`; `?limit=N`, at most 500, returns only the last N messages with `has_older`, and `active` for earlier messages that still have a running tool call or background command), `GET /v1/sessions/{id}/chat/messages?before=<id>|after=<id>&limit=N` (a page of up to N messages next to that message, with `has_older`, `has_newer`, `seq`, `epoch`; 404 for an unknown id), `POST /v1/sessions/{id}/chat/` `send`, `interrupt`, `permission` (allow, deny, or answer an agent's questions). Changes arrive on `GET /v1/events` as `chat` events: see [Chat view](sessions.md#chat-view) |
 | History | `GET /v1/history`, `POST /v1/history/{id}/reopen`, `POST /v1/history/{id}/forget`, `DELETE /v1/history/{id}` |
 | Repos and worktrees | `GET`/`POST /v1/repos`, `PATCH /v1/repos/{name}` (set or clear the display `title`), `DELETE /v1/repos/{name}`, `GET /v1/repos/{name}/branches`, `POST /v1/repos/active`, `GET /v1/worktrees`, `POST /v1/worktrees/prune`, `POST /v1/worktrees/remove` |
@@ -139,6 +139,7 @@ A chat message from something other than the owner carries `source` (`manager`, 
 | Work | `GET`/`POST /v1/work`, `GET /v1/work/policy`, `GET`/`POST /v1/work/routing`, `POST /v1/work/routing/simulate`, `GET /v1/work/{id}`, `GET /v1/work/{id}/graph`, `GET /v1/work/{id}/pieces/{piece}/reviews`, `GET /v1/work/questions`, `GET /v1/work/{id}/questions`, `POST /v1/work/{id}/pieces/{piece}/route`, `.../pieces/{piece}/retry`, `.../pieces/{piece}/skip`, `POST /v1/work/{id}/pr/retry`, `GET /v1/work/{id}/` `entries`, `plans`, `plans/{version}`, `chat` (the conversation with the planner), `POST /v1/work/{id}/chat/read`, `POST /v1/work/{id}/` `autonomy`, `answer`, `message`, `shape`, `approve`, `reject`, `pause`, `resume`, `cancel`, `close`, `restart`, `cap`, `handoff-session`, and `POST /v1/work/call` (the work MCP server's forward; not for clients). See [Structured work](work.md) and [The factory](factory.md) |
 | Skills | `GET`/`POST /v1/skills`, `POST /v1/skills/import` (`{path}`: a folder or .zip), `GET`/`PATCH`/`DELETE /v1/skills/{id}`, `PUT`/`DELETE /v1/skills/{id}/secrets/{name}` (write-only: `{value}` in, never returned). `GET` shows `secrets: [{name, ref, set}]`. A session create request takes `skills: [id]` and the row reports them. See [Skills](skills.md) |
 | Memory | `POST /v1/memory/` `search`, `ingest`, `explore`, `tidy`, `call`; `GET /v1/memory/` `sources`, `status`, `review`; `POST /v1/hooks/{event}` |
+| Bugs | `GET`/`POST /v1/bugs` (`?repo=`, `?status=`), `PATCH /v1/bugs/{id}`, `GET`/`POST /v1/work/{id}/bugs` (bugs found in a commission, with their audit trail) |
 | Other | `GET /v1/doctor`, `GET /v1/update`, `POST /v1/issues`, `POST /v1/terminals`, `GET /v1/terminals/{id}/attach` |
 
 Creating a session answers `409` with `budget_warning` when a limit is at 80 percent; send the request again with `confirm_budget: true`. Changing the model across tools answers `409` with a `summary`; send again with `confirm: true` and the (possibly edited) `summary`.

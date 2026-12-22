@@ -23,6 +23,20 @@ struct UserAudienceTests {
         #expect(KeyHints.tip("Stop", keys: [], for: .engineer) == "Stop")
     }
 
+    @Test func literalTooltipsShowTheKeyOnlyToEngineers() {
+        #expect(KeyHints.tip("Send", literalKeys: "Return", for: .engineer) == "Send (Return)")
+        #expect(KeyHints.tip("Send", literalKeys: "Return", for: UserAudience(setting: "")) == "Send (Return)")
+        #expect(KeyHints.tip("Send", literalKeys: "Return", for: .domainExpert) == "Send")
+        #expect(KeyHints.tip("Send", literalKeys: "", for: .engineer) == "Send")
+    }
+
+    @Test func captionsAppendKeySentencesOnlyForEngineers() {
+        #expect(KeyHints.caption("Drop in files.", keys: "Return sends.", for: .engineer) == "Drop in files. Return sends.")
+        #expect(KeyHints.caption("Drop in files.", keys: "Return sends.", for: UserAudience(setting: "")) == "Drop in files. Return sends.")
+        #expect(KeyHints.caption("Drop in files.", keys: "Return sends.", for: .domainExpert) == "Drop in files.")
+        #expect(KeyHints.caption("Drop in files.", keys: "", for: .engineer) == "Drop in files.")
+    }
+
     @Test func paletteKeyTextIsEmptyForADomainExpert() {
         let keys = KeyPresets.vim["new"] ?? []
         #expect(KeyHints.keys(keys, for: .engineer) == "o ⌘N")
