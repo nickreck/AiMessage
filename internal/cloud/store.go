@@ -65,6 +65,29 @@ var schema = []string{
 	CREATE UNIQUE INDEX commands_idem ON commands(repo, sender_id, idem_key);
 	CREATE INDEX commands_change ON commands(repo, change);
 	CREATE INDEX commands_pending ON commands(repo, target_machine, status);`,
+	`CREATE TABLE push_devices (
+		owner_id    INTEGER NOT NULL, -- GitHub account id
+		repo        TEXT NOT NULL,
+		device_id   TEXT NOT NULL,
+		token       TEXT NOT NULL,    -- APNs device token, hex
+		environment TEXT NOT NULL,    -- sandbox or production
+		teammates   INTEGER NOT NULL, -- also told about other accounts' items
+		updated_at  INTEGER NOT NULL,
+		PRIMARY KEY (owner_id, repo, device_id)
+	);
+	CREATE INDEX push_devices_repo ON push_devices(repo);
+	CREATE INDEX push_devices_token ON push_devices(token);
+	CREATE TABLE push_sent (
+		repo      TEXT NOT NULL,
+		kind      TEXT NOT NULL,
+		record_id TEXT NOT NULL,
+		event     TEXT NOT NULL,
+		ref       TEXT NOT NULL,   -- plan version or ledger entry, '' for a once-only event
+		sent_at   INTEGER NOT NULL,
+		PRIMARY KEY (repo, kind, record_id, event, ref)
+	);
+	CREATE INDEX push_sent_at ON push_sent(sent_at);
+	CREATE INDEX commands_target ON commands(repo, kind, target_id, updated_at);`,
 }
 
 var (
@@ -278,8 +301,9 @@ func scanRecord(row interface{ Scan(...any) error }) (wire.Record, error) {
 
 // putRecord writes a record from machineID on behalf of login. A write at or below the stored
 // version changes nothing and returns the stored record with written false. A record of an
-// owned kind that another machine wrote first gives errNotOwner.
-func (s *store) putRecord(ctx context.Context, repo string, in wire.Record, now time.Time) (rec wire.Record, written bool, err error) {
+// owned kind that another machine wrote first gives errNotOwner. prev is the body the write
+// replaced, nil when there was none or it was deleted.
+func (s *store) putRecord(ctx context.Context, repo string, in wire.Record, now time.Time) (rec wire.Record, prev json.RawMessage, written bool, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		old, err := scanRecord(tx.QueryRow(`SELECT `+recordColumns+` FROM records WHERE repo = ? AND kind = ? AND id = ?`,
 			repo, in.Kind, in.ID))
@@ -292,6 +316,8 @@ func (s *store) putRecord(ctx context.Context, repo string, in wire.Record, now 
 		case in.Version <= old.Version:
 			rec = old
 			return nil
+		case !old.Deleted:
+			prev = old.Body
 		}
 		seq, err := recordSeq.next(tx, repo)
 		if err != nil {
@@ -306,7 +332,7 @@ func (s *store) putRecord(ctx context.Context, repo string, in wire.Record, now 
 		rec, written = in, err == nil
 		return err
 	})
-	return rec, written, err
+	return rec, prev, written, err
 }
 
 // record returns the stored record, or errNotFound.

@@ -45,7 +45,7 @@ func (s *Server) putRecord(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	now := s.now()
-	rec, written, err := s.store.putRecord(r.Context(), slug, wire.Record{
+	rec, prev, written, err := s.store.putRecord(r.Context(), slug, wire.Record{
 		Kind: kind, ID: recordID, MachineID: in.MachineID, Login: c.Login,
 		Version: in.Version, Deleted: in.Deleted, Body: body,
 	}, now)
@@ -57,6 +57,7 @@ func (s *Server) putRecord(w http.ResponseWriter, r *http.Request) error {
 	}
 	if written {
 		s.hub.notify(slug)
+		s.notifier.recordChanged(slug, c.ID, prev, rec)
 	}
 	s.touch(r.Context(), in.MachineID, now)
 	writeJSON(w, http.StatusOK, rec)
