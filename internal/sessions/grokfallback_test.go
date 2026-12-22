@@ -676,7 +676,7 @@ func TestFallbackNoteWhenTheRefusalCouldNotBeSaved(t *testing.T) {
 func TestCursorModelsRouteToGrokWhileRefused(t *testing.T) {
 	e := newGrokEnv(t, distinctCursor)
 	cfg := configOrEmpty(e.m.store)
-	if e.m.agentPaths(cfg).Cursor || agents.OwnerOf(e.m.agentPaths(cfg), "composer-2.5") != "" {
+	if grokaccess.Paths(e.m.GrokAccess, cfg).Cursor || agents.OwnerOf(grokaccess.Paths(e.m.GrokAccess, cfg), "composer-2.5") != "" {
 		t.Fatal("Cursor's models are routed before any refusal")
 	}
 	if err := e.access.RecordRefusal(); err != nil {

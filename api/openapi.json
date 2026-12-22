@@ -11398,7 +11398,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Models from every installed tool."
+        "summary": "Models from every installed tool. While Grok Build refuses the account and a distinct Cursor Agent is installed, the grok models are Cursor Agent's."
       }
     },
     "/v1/models/default": {

@@ -7,7 +7,6 @@ import (
 
 	"github.com/nickreck/guild/internal/github"
 	"github.com/nickreck/guild/internal/gitx"
-	"github.com/nickreck/guild/internal/headless"
 )
 
 // Text is a proposed commit message and pull request description.
@@ -31,10 +30,10 @@ func ResolveBase(dir, requested, sessionBase string) string {
 	return gitx.DefaultBranch(dir)
 }
 
-// DraftText proposes a title and body. With useAgent the session's agent
-// writes them from the diff; without, or when the agent fails, the title comes
-// from the commits ahead of base (or the diff when there are none).
-func DraftText(tool, bin, dir, base string, useAgent bool) (Text, error) {
+// DraftText proposes a title and body. With ask, an agent writes them from the
+// diff; without, or when the agent fails, the title comes from the commits
+// ahead of base (or the diff when there are none).
+func DraftText(ask func(prompt string) (string, error), dir, base string) (Text, error) {
 	diff, err := gitx.Diff(dir, 12000)
 	if err != nil {
 		return Text{}, err
@@ -47,11 +46,11 @@ func DraftText(tool, bin, dir, base string, useAgent bool) (Text, error) {
 		fallback.Title = trimTitle(subjects[0])
 		fallback.Body = "- " + strings.Join(subjects, "\n- ")
 	}
-	if !useAgent || bin == "" || diff == "" {
+	if ask == nil || diff == "" {
 		return fallback, nil
 	}
 	prompt := "Write a pull request title and body for this diff. Reply with the title on the first line and the body after a blank line. No preamble.\n\n" + diff
-	out, err := headless.Run(tool, bin, prompt, 0)
+	out, err := ask(prompt)
 	if err != nil || strings.TrimSpace(out) == "" {
 		return fallback, nil
 	}
