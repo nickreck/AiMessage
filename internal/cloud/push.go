@@ -126,6 +126,7 @@ func (n *notifier) close() {
 		close(n.jobs)
 	}
 	n.mu.Unlock()
+	defer n.cancel()
 	grace := time.NewTimer(n.grace)
 	defer grace.Stop()
 	select {
@@ -134,7 +135,6 @@ func (n *notifier) close() {
 		n.cancel()
 		<-n.done
 	}
-	n.cancel()
 }
 
 func (n *notifier) run(ctx context.Context) {
