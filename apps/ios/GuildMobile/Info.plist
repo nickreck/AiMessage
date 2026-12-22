@@ -22,12 +22,12 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<!-- The Guild cloud's address, such as https://d111111abcdef8.cloudfront.net. It is public. The deploy's job
 	     summary says what to put here and in DefaultCloudURL (internal/config/config.go); a test keeps the two
-	     equal. Empty until the first deploy: the sign-in screen then asks for it. -->
+	     equal. -->
 	<key>GuildCloudURL</key>
-	<string></string>
-	<!-- The client id of the Guild GitHub App, for signing in with GitHub's device flow. It is public. -->
+	<string>https://dfqo02a99dqm8.cloudfront.net</string>
+	<!-- The client id of Guild's GitHub OAuth app, for signing in with GitHub's device flow. It is public. -->
 	<key>GuildGitHubClientID</key>
-	<string>Iv23liRJvDpNLEYhmX3p</string>
+	<string>Ov23liOfjQH7D9QrL8J9</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

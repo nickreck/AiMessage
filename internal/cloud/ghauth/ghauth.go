@@ -1,6 +1,6 @@
 // Package ghauth asks GitHub who a token belongs to and what it may do in a repo, for the
-// Guild cloud service. Tokens are GitHub App user tokens; a repo answer is the intersection of
-// what the user and the App may do there.
+// Guild cloud service. Tokens are GitHub user tokens from Guild's OAuth app; a repo answer is
+// what the user may do there.
 package ghauth
 
 import (

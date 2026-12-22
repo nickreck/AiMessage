@@ -45,7 +45,7 @@ Two related routes:
 The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](cloud-sync.md#running-the-service-on-aws)) is a separate HTTP API that the Mac and iPhone call. Its wire types live in `internal/cloud/wire`.
 
 - Routes are under `/v1`, plus an unauthenticated `GET /healthz` that answers `ok`.
-- Every `/v1` request carries `Authorization: Bearer <GitHub App user token>`. Bodies are at most 1 MiB. Errors are `{"error", "code"}`.
+- Every `/v1` request carries `Authorization: Bearer <GitHub user token>`. Bodies are at most 1 MiB. Errors are `{"error", "code"}`.
 - Access is checked with GitHub and cached for 5 minutes. It fails closed: `401` with code `github` when the token is rejected, `403` with code `repo` when the user lacks access, `503` with code `github_unreachable` when GitHub cannot be reached.
 
 | Route | What it does |

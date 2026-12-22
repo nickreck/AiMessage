@@ -10,7 +10,7 @@ import (
 	"github.com/nickreck/guild/internal/skills"
 )
 
-// Token is the GitHub App user token the daemon signs in to the cloud with, and the refresh
+// Token is the GitHub user token the daemon signs in to the cloud with, and the refresh
 // token that renews it. A zero expiry means the token does not expire.
 type Token struct {
 	AccessToken      string    `json:"access_token"`

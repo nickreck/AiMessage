@@ -178,7 +178,7 @@ func TestCloudDefaults(t *testing.T) {
 	if c.CloudURL != "" {
 		t.Errorf("cloud_url defaults to %q, want empty (sync off)", c.CloudURL)
 	}
-	if c.CloudGitHubClientID != "Iv23liRJvDpNLEYhmX3p" || c.CloudClientID() != "Iv23liRJvDpNLEYhmX3p" {
+	if c.CloudGitHubClientID != "Ov23liOfjQH7D9QrL8J9" || c.CloudClientID() != "Ov23liOfjQH7D9QrL8J9" {
 		t.Errorf("client id %q / %q", c.CloudGitHubClientID, c.CloudClientID())
 	}
 	if c.CloudRepos == nil || len(c.CloudRepos) != 0 {
@@ -193,8 +193,9 @@ func TestCloudDefaults(t *testing.T) {
 func TestCloudSyncsNeedsAURLAndTheRepo(t *testing.T) {
 	c := Default()
 	c.CloudRepos = []string{"app"}
-	if c.CloudSyncs("app") {
-		t.Error("a repo syncs with no cloud_url")
+	// With no shipped address and no cloud_url there is nothing to connect to.
+	if c.CloudSyncsWith("", "app") {
+		t.Error("a repo syncs with no cloud_url and no shipped address")
 	}
 	c.CloudURL = "https://d1.cloudfront.net"
 	if !c.CloudSyncs("app") || c.CloudSyncs("other") {
@@ -280,7 +281,7 @@ func TestCloudSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{`"cloud_url":"https://d1.cloudfront.net"`, `"cloud_github_client_id":"Iv23liRJvDpNLEYhmX3p"`, `"cloud_repos":["app"]`} {
+	for _, key := range []string{`"cloud_url":"https://d1.cloudfront.net"`, `"cloud_github_client_id":"Ov23liOfjQH7D9QrL8J9"`, `"cloud_repos":["app"]`} {
 		if !strings.Contains(string(raw), key) {
 			t.Errorf("saved config lacks %s", key)
 		}
@@ -316,13 +317,16 @@ func TestCloudAddressIsTheOverrideOrTheShippedOne(t *testing.T) {
 }
 
 // The address shipped in the app must be one the daemon accepts: https and nothing but the host.
-// Empty is allowed until the first deploy has set it.
+// It must be set: the first deploy has happened, so a build with no address connects nowhere.
 func TestShippedCloudAddressIsValid(t *testing.T) {
 	got, err := CleanCloudURL(DefaultCloudURL)
 	if err != nil || got != DefaultCloudURL {
 		t.Errorf("DefaultCloudURL %q: cleaned to %q, %v", DefaultCloudURL, got, err)
 	}
-	if DefaultCloudURL != "" && !strings.HasPrefix(DefaultCloudURL, "https://") {
+	if DefaultCloudURL == "" {
+		t.Error("DefaultCloudURL is empty: ship the address from the first deploy's job summary")
+	}
+	if !strings.HasPrefix(DefaultCloudURL, "https://") {
 		t.Errorf("DefaultCloudURL %q is not https", DefaultCloudURL)
 	}
 }
@@ -340,5 +344,23 @@ func TestShippedCloudAddressMatchesTheIPhoneApp(t *testing.T) {
 	}
 	if got := strings.TrimSpace(string(m[1])); got != DefaultCloudURL {
 		t.Errorf("Info.plist GuildCloudURL = %q, DefaultCloudURL = %q: set both to the deploy's address", got, DefaultCloudURL)
+	}
+}
+
+// Sign-in must not use the release automation app of the workflows: its tokens can push to master,
+// and every signed-in person's token would inherit that.
+func TestSignInAppIsNotTheReleaseApp(t *testing.T) {
+	raw, err := os.ReadFile("../../.github/workflows/release.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := regexp.MustCompile(`client-id:\s*(\S+)`).FindAllSubmatch(raw, -1)
+	if len(ids) == 0 {
+		t.Fatal("release.yml names no release app client-id")
+	}
+	for _, m := range ids {
+		if string(m[1]) == DefaultCloudGitHubClientID {
+			t.Errorf("DefaultCloudGitHubClientID %q is the release automation app", DefaultCloudGitHubClientID)
+		}
 	}
 }
