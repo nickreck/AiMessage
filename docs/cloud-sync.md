@@ -87,7 +87,7 @@ While your Mac is signed in to the Guild cloud, it sends a short usage report **
 | `os_version` | The macOS version, such as `15.2` |
 | `arch` | The kind of chip: `arm64` (Apple silicon) or `x86_64` (Intel) |
 | `audience` | Whether Guild is set up for an engineer (`engineer`) or a domain expert (`domain_expert`) |
-| `agents` | The names of the agent tools switched on, such as `claude` or `codex` |
+| `agents` | The names of the agent tools switched on, such as `claude` or `grok` |
 | `projects` | How many projects are imported into Guild |
 | `synced_projects` | How many of them sync with the cloud |
 | `open_commissions` | How many commissions are open |
@@ -95,6 +95,10 @@ While your Mac is signed in to the Guild cloud, it sends a short usage report **
 | `month` | The month the costs cover, as `YYYY-MM` |
 | `cost_micros` | The estimated spend so far this month, in millionths of a dollar |
 | `cost_by_tool` | The same estimate for each agent tool |
+
+**You can see exactly what your Mac would send:** the Mac app shows the report under Settings > Cloud sync and in the setup wizard, and engineers can read it from the daemon at `GET /v1/cloud/telemetry`.
+
+The Mac counts "this month" in its own time zone, while the dashboard adds up the current UTC month, so a few hours of spend around the turn of a month may show in the month before or after.
 
 The service adds the GitHub account the report came from (login and numeric id, from the sign-in), when it arrived, and the days each machine reported on. It keeps only each machine's latest report and that list of days.
 
@@ -117,7 +121,7 @@ The service has a web page for the [usage statistics](#usage-statistics) at **`<
 | Active 7 days, Active 30 days | Accounts that reported on one of the last 7 or 30 UTC days, today included |
 | Projects | Imported projects, and how many of them sync, on the machines seen in the last 30 days |
 | Spend this month | The estimated spend reported for the current UTC month, in all and per agent |
-| App versions (chart) | Machines per Guild version, seen in the last 30 days; with more than 10 versions, all but the 9 largest are grouped as "Other" |
+| App versions (chart) | Machines per Guild version, seen in the last 30 days; with more than 10 versions, all but the 9 largest are grouped as "Other". A long version name is shortened; pointing at its bar shows it in full |
 | Daily active users (chart) | Accounts that reported on each of the last 30 UTC days; "Show as a table" lists the numbers |
 | Agents, Audience | Machines with each agent switched on, and set up for engineers or domain experts, seen in the last 30 days |
 | Users | One row per account, most recently seen first (at most 500): GitHub login, machines, latest version, last seen, projects and this month's spend |
