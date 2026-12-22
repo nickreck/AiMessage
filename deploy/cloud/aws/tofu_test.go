@@ -236,6 +236,51 @@ func TestServiceAcceptsOnlyCloudFrontOnPort8080(t *testing.T) {
 	}
 }
 
+// ec2Description is what EC2 accepts in a security group's or rule's description; anything else
+// (an apostrophe, say) fails only at apply time with InvalidParameterValue.
+var ec2Description = regexp.MustCompile(`^[a-zA-Z0-9. _\-:/()#,@\[\]+=&;{}!$*]{0,255}$`)
+
+func TestSecurityGroupDescriptionsUseEC2Characters(t *testing.T) {
+	c := loadConfig(t)
+	checked := 0
+	check := func(where string, b *block) {
+		if _, ok := b.Body.Attributes["description"]; !ok {
+			return
+		}
+		checked++
+		if d := b.value(t, "description").AsString(); !ec2Description.MatchString(d) {
+			t.Errorf("%s description %q has characters EC2 rejects", where, d)
+		}
+	}
+	for _, name := range c.ofType("aws_security_group") {
+		check(name, c.resources[name])
+		for _, typ := range []string{"ingress", "egress"} {
+			for _, r := range c.resources[name].subs(typ) {
+				check(name+" "+typ, r)
+			}
+		}
+	}
+	for _, typ := range []string{"aws_vpc_security_group_ingress_rule", "aws_vpc_security_group_egress_rule", "aws_security_group_rule"} {
+		for _, name := range c.ofType(typ) {
+			check(name, c.resources[name])
+		}
+	}
+	if checked == 0 {
+		t.Fatal("found no security group descriptions at all")
+	}
+}
+
+func TestEC2DescriptionPattern(t *testing.T) {
+	if !ec2Description.MatchString("Guild cloud service: port 8080 from the CloudFront VPC origin only") {
+		t.Error("a plain description is rejected")
+	}
+	for _, bad := range []string{"CloudFront's VPC origin", "a \"quoted\" word", "café", strings.Repeat("a", 256)} {
+		if ec2Description.MatchString(bad) {
+			t.Errorf("%q is accepted", bad)
+		}
+	}
+}
+
 func TestNoIngressFromTheWholeInternet(t *testing.T) {
 	c := loadConfig(t)
 	rules := 0

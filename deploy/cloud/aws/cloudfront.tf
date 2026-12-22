@@ -28,7 +28,7 @@ data "aws_security_group" "cloudfront_origin" {
 
 resource "aws_vpc_security_group_ingress_rule" "service_from_cloudfront" {
   security_group_id            = aws_security_group.service.id
-  description                  = "The service, from CloudFront's VPC origin"
+  description                  = "The service, from the CloudFront VPC origin"
   ip_protocol                  = "tcp"
   from_port                    = 8080
   to_port                      = 8080
