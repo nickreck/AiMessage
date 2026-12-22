@@ -145,6 +145,15 @@ func AddLabels(dir string, number int, labels []string) error {
 	return err
 }
 
+// EditBody replaces the description of a pull request.
+func EditBody(dir string, number int, body string) error {
+	if number <= 0 {
+		return errNoPRNumber
+	}
+	_, err := gh(dir, "pr", "edit", strconv.Itoa(number), "--body", body)
+	return err
+}
+
 // MergeMethods picks the merge method the repository allows, preferring
 // squash, then merge, then rebase.
 func MergeMethods(dir string) (string, error) {

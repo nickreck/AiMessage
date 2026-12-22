@@ -1,6 +1,7 @@
 package github
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -139,5 +140,26 @@ func TestReadyAndAddLabelsRejectNoNumber(t *testing.T) {
 	}
 	if _, err := os.Stat(log); err == nil {
 		t.Error("gh was invoked")
+	}
+}
+
+func TestEditBodyReplacesTheDescription(t *testing.T) {
+	log := stubGH(t, "")
+	if err := EditBody(t.TempDir(), 9, "New description"); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(log)
+	if strings.TrimSpace(string(args)) != "pr edit 9 --body New description" {
+		t.Errorf("args = %q", args)
+	}
+}
+
+func TestEditBodyNeedsANumberAndReturnsGHErrors(t *testing.T) {
+	stubGH(t, "echo 'not found' >&2; exit 1")
+	if err := EditBody(t.TempDir(), 0, "x"); !errors.Is(err, errNoPRNumber) {
+		t.Errorf("no number: %v", err)
+	}
+	if err := EditBody(t.TempDir(), 9, "x"); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("gh error: %v", err)
 	}
 }

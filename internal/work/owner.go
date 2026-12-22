@@ -362,8 +362,10 @@ func (s *Service) settle(workID string, version int, approve bool, reason string
 			if err := s.handoff(&w, version, fmt.Sprintf("plan version %d approved by the owner", version)); err != nil {
 				return w, err
 			}
-		} else if err := s.setPhase(&w, PhasePlanning, fmt.Sprintf("plan version %d was not approved", version)); err != nil {
-			return w, err
+		} else if !PRPhase(w.Phase) { // a declined tweak round leaves the open pull request as it is
+			if err := s.setPhase(&w, PhasePlanning, fmt.Sprintf("plan version %d was not approved", version)); err != nil {
+				return w, err
+			}
 		}
 	}
 	if _, err := s.Store.ResolveEntry(req.ID, s.now()); err != nil {

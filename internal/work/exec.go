@@ -115,7 +115,7 @@ func (o *Orchestrator) reconcileGraph(w store.Work, st *runState) bool {
 	if gx == nil {
 		return false
 	}
-	if w.Phase != PhaseReady && w.Phase != PhaseImplementing && w.Phase != PhaseVerifying {
+	if w.Phase != PhaseReady && !buildPhase(w.Phase) {
 		return true
 	}
 	if w.Phase == PhaseReady {
@@ -135,7 +135,7 @@ func (o *Orchestrator) reconcileGraph(w store.Work, st *runState) bool {
 	if x, err := svc.ExecGraph(w); err == nil && x != nil {
 		gx = x
 	}
-	if !o.ensureIntegration(&w, st) {
+	if !o.ensureIntegration(&w, st) || !o.syncRound(&w, st) {
 		return true
 	}
 	reload := func() *ExecGraph {
@@ -171,7 +171,7 @@ func (o *Orchestrator) reconcileGraph(w store.Work, st *runState) bool {
 	o.sweepSessions(w, gx, st)
 	o.checkInvariants(w, gx, st)
 	_ = svc.CheckIntegrationReady(w.ID)
-	if nw, err := o.o.Store.GetWork(w.ID); err == nil && nw.Phase == PhaseVerifying {
+	if nw, err := o.o.Store.GetWork(w.ID); err == nil && (nw.Phase == PhaseVerifying || nw.Phase == PhaseTweaking) {
 		if gx = reload(); gx.AllDone() && needsIntegrationReview(gx) {
 			o.driveIntegrationReviewer(nw, gx, st)
 		}
@@ -444,7 +444,7 @@ func (o *Orchestrator) startPiece(w store.Work, pieceID string, st *runState) {
 
 // schedule starts the pieces factory.Next picks.
 func (o *Orchestrator) schedule(w store.Work, gx *ExecGraph, st *runState) {
-	if w.Paused || w.Phase != PhaseImplementing {
+	if w.Paused || (w.Phase != PhaseImplementing && w.Phase != PhaseTweaking) {
 		return
 	}
 	var budget factory.Budget

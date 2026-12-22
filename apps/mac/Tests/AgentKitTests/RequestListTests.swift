@@ -116,7 +116,7 @@ final class RequestListTests: XCTestCase {
 
     func testFractionFillsFromPullRequestOpening() {
         let partial = PieceProgress(done: 1, total: 5)
-        for phase in ["done", "pr_open", "draft_ready", "in_review"] {
+        for phase in ["done", "pr_open", "tweaking", "draft_ready", "in_review"] {
             XCTAssertEqual(RequestList.fraction(phase: phase, pieces: partial), 1, phase)
             XCTAssertEqual(RequestList.fraction(phase: phase, pieces: nil), 1, phase)
         }
