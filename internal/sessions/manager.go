@@ -676,8 +676,8 @@ func (m *Manager) launchWith(cfg config.Config, sess *store.Session, dir, rules 
 
 // launchChat starts the agent as a conversation. Its first prompt goes in as a
 // message, not a command-line argument, and the thread is kept on disk so it
-// is still there after a restart.
-// A kept thread stays on screen even when the agent starts a new conversation.
+// is still there after a restart. A kept thread (keep) stays on screen even when the agent
+// starts a new conversation.
 func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, env []string, resume, keep bool, atts []chat.Attachment) (runner, error) {
 	prompt := l.Prompt
 	argv, err := agents.ChatCommand(sess.Tool, l)
