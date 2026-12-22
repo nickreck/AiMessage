@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { get, openURL, post } from "../api/client";
 import { Button, Disclosure, ErrorLine, Markdown, Menu, Pill, Spinner, StatusDot } from "../components/ui";
 import { Icon } from "../components/Icon";
-import { openItem, openSession, present, reloadWorks, repoTitle, showError, useStore } from "../store";
+import { isEngineer, openItem, openSession, present, reloadWorks, repoTitle, showError, useStore } from "../store";
+import { InvolvementControl } from "../components/Involvement";
+import { customDials, Dials, emptyPolicy, loadForm, parsePolicy, PolicySet, resolve, saveForm } from "../logic/dials";
 import { phaseWithPause, stepper, fraction, workItem, WorkItem, workReadOnly, StatusGlyph } from "../logic/nav";
 import { activityRow, AUTONOMY_SUMMARY, decisions, finalReport, notices, PIECE_STATUS, questions, version, WorkEntry, isBudgetRequest, isCostCapRequest, context } from "../logic/work";
 import { ago, dollars, plural } from "../logic/format";
@@ -491,35 +493,55 @@ function MasterDrawer({ id, readOnly, close }: { id: string; readOnly: boolean; 
   );
 }
 
-/** New commission (Composer.swift): what to do, the project, the master's model, how involved and a budget. */
+/** New commission (Composer.swift, RequestOptionsCard.swift): what to do and the project, then one card with how
+ *  involved (the six dials, or a preset for a domain expert), the master and the budget. */
 export function NewCommissionSheet({ onClose, prefill }: { onClose: () => void; prefill?: { title?: string; objective?: string; repo?: string } }) {
   const repos = useStore((s) => s.repos);
   const models = useStore((s) => s.models);
   const settings = useStore((s) => s.settings);
   const active = useStore((s) => s.activeRepo);
+  const engineer = useStore((s) => isEngineer(s));
+  // Settings first, then what was chosen last time (JobFormMemory). A to-do's text and project win.
+  const [saved] = useState(() => loadForm(localStorage));
   const [objective, setObjective] = useState(prefill?.objective ?? "");
-  const [title, setTitle] = useState(prefill?.title ?? "");
+  const title = prefill?.title ?? "";
   const [repo, setRepo] = useState(prefill?.repo || localStorage.getItem("commission.repo") || active || repos[0]?.name || "");
   const [planner, setPlanner] = useState("");
-  const [level, setLevel] = useState<number>(settings?.work_autonomy || 5);
-  const [names, setNames] = useState<Record<number, string>>({});
-  const [budget, setBudget] = useState(settings?.work_cost_cap_usd ? String(settings.work_cost_cap_usd) : "");
+  const [effort, setEffort] = useState<string>(saved.effort ?? (settings?.work_planner_effort || settings?.work_manager_effort || ""));
+  const [policy, setPolicy] = useState<PolicySet>(emptyPolicy);
+  const [level, setLevel] = useState<number>(saved.level ?? settings?.work_autonomy ?? 0);
+  const [dials, setDials] = useState<Dials | null>(saved.dials);
+  const [budget, setBudget] = useState(saved.budget ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [warn, setWarn] = useState("");
-  useEffect(() => { get("/v1/work/policy").then((p) => { setNames(Object.fromEntries((p.presets ?? []).map((x: any) => [x.level, x.name]))); if (!settings?.work_autonomy && p.default) setLevel(p.default); }).catch(() => {}); }, []);
+  useEffect(() => {
+    get("/v1/work/policy").then((j) => {
+      const p = parsePolicy(j);
+      const l = resolve(p, level);
+      setPolicy(p);
+      setLevel(l);
+      setDials((d) => customDials(p, l, d)); // remembered dials that now equal the preset collapse to none
+    }).catch(() => {});
+  }, []);
   useEffect(() => { if (!repo && repos[0]) setRepo(active || repos[0].name); }, [repos]);
   const budgetOK = budget.trim() === "" || (!isNaN(+budget) && +budget >= 0);
+  const defaultCap = settings?.work_cost_cap_usd ? String(settings.work_cost_cap_usd) : "No limit";
   const start = async (confirm = false) => {
     if (!objective.trim() || !repo || busy || !budgetOK) return;
     setBusy(true);
     setError("");
     try {
-      localStorage.setItem("commission.repo", repo);
-      const body: any = { repo, objective: objective.trim(), title: title.trim(), autonomy: level, confirm_budget: confirm, client_key: crypto.randomUUID?.() ?? String(Date.now()) };
+      const lvl = resolve(policy, level);
+      const custom = customDials(policy, lvl, dials);
+      const body: any = { repo, objective: objective.trim(), title: title.trim(), autonomy: lvl, confirm_budget: confirm, client_key: crypto.randomUUID?.() ?? String(Date.now()) };
       if (planner) body.planner_model = planner;
-      if (budget.trim()) body.cost_cap_usd = +budget;
+      if (effort) body.planner_effort = effort;
+      if (custom) body.dials = custom;
+      if (budget.trim() && +budget > 0) body.cost_cap_usd = +budget;
       const d = await post("/v1/work", body);
+      localStorage.setItem("commission.repo", repo);
+      saveForm(localStorage, { level: lvl, dials: custom, effort, budget });
       await reloadWorks();
       onClose();
       if (d?.work?.id) openItem("w:" + d.work.id);
@@ -533,36 +555,43 @@ export function NewCommissionSheet({ onClose, prefill }: { onClose: () => void; 
   return (
     <div className="form">
       <label className="field"><span className="field-label">What should be done?</span>
-        <textarea rows={6} autoFocus value={objective} onChange={(e) => setObjective(e.target.value)}
+        <textarea rows={5} autoFocus value={objective} onChange={(e) => setObjective(e.target.value)}
           placeholder="Describe the outcome you want. The master studies the project, asks what it has to, and writes a plan for you to approve."
           onKeyDown={(e) => { if (e.key === "Enter" && e.ctrlKey) start(); }} />
       </label>
-      <div className="grid-2">
-        <label className="field"><span className="field-label">Project</span>
-          <select value={repo} onChange={(e) => setRepo(e.target.value)}>
-            {!repo && <option value="">Choose a project</option>}
-            {repos.map((r) => <option key={r.name} value={r.name}>{r.title || r.name}</option>)}
-          </select>
-        </label>
-        <label className="field"><span className="field-label">Title</span><input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Leave empty and the master names it" /></label>
-        <label className="field"><span className="field-label">Master's model</span>
-          <select value={planner} onChange={(e) => setPlanner(e.target.value)}>
+      <label className="field"><span className="field-label">Project</span>
+        <select value={repo} onChange={(e) => setRepo(e.target.value)}>
+          {!repo && <option value="">Choose a project</option>}
+          {repos.map((r) => <option key={r.name} value={r.name}>{r.title || r.name}</option>)}
+        </select>
+      </label>
+      <div className="options-card">
+        <div className="option-row">
+          <div className="option-title" title="You can change this at any time while it works. Questions already waiting stay open.">
+            <span className="field-label">How involved</span><span className="muted small">Change it any time while it works.</span>
+          </div>
+          <InvolvementControl policy={policy} level={level} dials={dials} engineer={engineer}
+            onChange={(l, d) => { setLevel(l); setDials(d); }} />
+        </div>
+        <div className="option-row inline">
+          <div className="option-title" title="The master reads your project, writes the plan and splits the work. It cannot change anything until you approve.">
+            <span className="field-label">Master</span><span className="muted small">Reads your project and writes the plan.</span>
+          </div>
+          <select aria-label="Master" value={planner} onChange={(e) => setPlanner(e.target.value)}>
             <option value="">{settings?.work_planner_model ? `Default (${settings.work_planner_model})` : "Default"}</option>
             {models.filter((m) => m.tool === "claude").map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
           </select>
-        </label>
-        <label className="field"><span className="field-label">Budget</span>
-          <span className="input-prefix">$<input value={budget} onChange={(e) => setBudget(e.target.value)} placeholder="No limit" /></span>
-        </label>
-      </div>
-      <div className="field">
-        <span className="field-label">How involved do you want to be? <span className="muted">{names[level] ?? ""}</span></span>
-        <div className="slider-row">
-          <span className="muted small">Free rein</span>
-          <input type="range" min={1} max={9} value={level} onChange={(e) => setLevel(+e.target.value)} aria-label="How involved" />
-          <span className="muted small">Strict</span>
+          <select aria-label="Care" title="How much care the master takes" value={effort} onChange={(e) => setEffort(e.target.value)}>
+            {PLANNER_EFFORTS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
         </div>
-        <span className="field-hint">{AUTONOMY_SUMMARY[level]}</span>
+        <div className="option-row inline">
+          <div className="option-title" title="The commission pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.">
+            <span className="field-label">Budget</span><span className="muted small">Asks before spending more.</span>
+          </div>
+          <span className="input-prefix"><span className="muted">$</span>
+            <input className="short" aria-label="Budget in dollars" value={budget} onChange={(e) => setBudget(e.target.value)} placeholder={defaultCap} /></span>
+        </div>
       </div>
       {!budgetOK && <ErrorLine text="The budget should be a number of dollars, like 20." />}
       <ErrorLine text={error} />
@@ -576,3 +605,6 @@ export function NewCommissionSheet({ onClose, prefill }: { onClose: () => void; 
     </div>
   );
 }
+
+/** How much care the master takes (ModelPick.efforts for Claude); the empty id is the default. */
+const PLANNER_EFFORTS: [string, string][] = [["", "Default"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["xhigh", "Extra high"], ["max", "Max"]];
