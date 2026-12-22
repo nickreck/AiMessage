@@ -61,10 +61,12 @@ point_at() {
 	mv -Tf "$home/current.new" "$home/current"
 }
 
+# The service's environment holds the push notification keys, when the deploy has them. They are
+# written before the release goes live, so a failure here leaves the running release as it was.
+install -d -m 750 -o root -g "$user" /etc/guild-cloud
+AWS_REGION=$region bash "$src/push-keys.sh" env-file /etc/guild-cloud "$user"
+
 point_at "$release"
-# The service's environment holds the push notification keys, when the deploy has them.
-install -d -m 700 /etc/guild-cloud
-AWS_REGION=$region bash "$src/push-keys.sh" env-file /etc/guild-cloud/push.env
 install -m 644 "$src/guild-cloud.service" /etc/systemd/system/guild-cloud.service
 systemctl daemon-reload
 systemctl enable guild-cloud
