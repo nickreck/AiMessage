@@ -32,7 +32,7 @@ wait_until() {
 	done
 }
 
-[[ $sha =~ ^[0-9a-f]{40}$ ]] || fail "not a full commit sha: $sha"
+[[ $sha =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || fail "not a full commit sha: $sha"
 [ -f "$binary" ] || fail "no binary at $binary"
 email=${GUILD_CLOUD_ALERT_EMAIL:-}
 [ -n "$email" ] || fail "Set the repository variable GUILD_CLOUD_ALERT_EMAIL to the address the budget alarm should write to."
