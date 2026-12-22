@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/nickreck/guild/internal/agents"
 )
 
 // Run asks Claude or Grok for a single text answer on the tool's default model.
@@ -24,7 +26,14 @@ func RunModel(tool, bin, model, prompt string, timeout time.Duration) (string, e
 
 // RunModelContext is RunModel that also stops, killing the child, when ctx is cancelled.
 func RunModelContext(parent context.Context, tool, bin, model, prompt string, timeout time.Duration) (string, error) {
-	if bin == "" {
+	return RunInfo(parent, agents.Info{Tool: tool, Path: bin}, model, prompt, timeout)
+}
+
+// RunInfo runs the CLI that info names, Grok Build or the Cursor Agent fallback, and
+// stops it when ctx is cancelled.
+func RunInfo(parent context.Context, info agents.Info, model, prompt string, timeout time.Duration) (string, error) {
+	tool := info.Tool
+	if info.Path == "" {
 		return "", fmt.Errorf("%s is not available", tool)
 	}
 	if timeout <= 0 {
@@ -32,23 +41,11 @@ func RunModelContext(parent context.Context, tool, bin, model, prompt string, ti
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	var cmd *exec.Cmd
-	switch tool {
-	case "claude":
-		args := []string{"-p", prompt, "--output-format", "text"}
-		if model != "" {
-			args = append(args, "--model", model)
-		}
-		cmd = exec.CommandContext(ctx, bin, args...)
-	case "grok":
-		args := []string{"-p", prompt}
-		if model != "" {
-			args = append(args, "--model", model)
-		}
-		cmd = exec.CommandContext(ctx, bin, args...)
-	default:
-		return "", fmt.Errorf("unknown tool %q", tool)
+	argv, err := agents.PrintCommand(info, model, prompt)
+	if err != nil {
+		return "", err
 	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	// Kill the whole process group on timeout or cancel: an agent that spawned helpers
 	// would otherwise keep the output pipes open and Run would not return.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

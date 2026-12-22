@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nickreck/guild/internal/agents"
 )
 
 // stub installs an executable shell script named name first on PATH and
@@ -114,5 +116,17 @@ func TestRunModelContextCancelKillsChild(t *testing.T) {
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("cancelling did not end the child")
+	}
+}
+
+func TestRunInfoCursorArgs(t *testing.T) {
+	bin := stub(t, "cursor-agent", `for a in "$@"; do printf '[%s]' "$a"; done`)
+	info := agents.Info{Tool: "grok", Path: bin, CLI: agents.CursorBin}
+	out, err := RunInfo(context.Background(), info, "composer-2.5", "hello", 5*time.Second)
+	if err != nil || out != "[-p][hello][--trust][--model][composer-2.5]" {
+		t.Fatalf("%q %v", out, err)
+	}
+	if _, err := RunInfo(context.Background(), agents.Info{Tool: "gpt", Path: bin}, "", "x", time.Second); err == nil {
+		t.Fatal("unknown tool accepted")
 	}
 }
