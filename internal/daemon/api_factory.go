@@ -11,6 +11,7 @@ import (
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/grokaccess"
 	"github.com/nickreck/guild/internal/pricing"
 	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/usage"
@@ -20,13 +21,14 @@ import (
 // routeAvailability is factory.Availability over what the daemon knows: which agent runs a model
 // (the same lookup sessions use), whether its CLI is installed and whether its plan limits are full.
 type routeAvailability struct {
-	cfg config.Config
-	lim usage.Limits
-	now time.Time
+	cfg   config.Config
+	paths agents.Paths
+	lim   usage.Limits
+	now   time.Time
 }
 
 func (a routeAvailability) Tool(model string) string {
-	if t := agents.OwnerOf(a.cfg.AgentPaths(), model); t != "" {
+	if t := agents.OwnerOf(a.paths, model); t != "" {
 		return t
 	}
 	return agents.Claude
@@ -48,7 +50,7 @@ func (a routeAvailability) RateLimited(model string) bool {
 
 // routingAvailability is the availability right now.
 func (s *Server) routingAvailability(cfg config.Config) factory.Availability {
-	return routeAvailability{cfg: cfg, lim: s.limits.get(), now: time.Now()}
+	return routeAvailability{cfg: cfg, paths: grokaccess.Paths(s.sess.GrokAccess, cfg), lim: s.limits.get(), now: time.Now()}
 }
 
 // routingEnv is what routing needs for a work item: the configuration, availability, prices and

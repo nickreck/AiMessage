@@ -1,6 +1,7 @@
 package ship
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -97,7 +98,7 @@ func TestRunRequiresMessageAndDefaultsBase(t *testing.T) {
 func TestDraftTextFallback(t *testing.T) {
 	work, _ := repoWithRemote(t)
 	os.WriteFile(filepath.Join(work, "a.txt"), []byte("changed\n"), 0o644)
-	txt, err := DraftText("claude", "", work, "main", true)
+	txt, err := DraftText(nil, work, "main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,12 +162,37 @@ func TestDraftTextWithoutAgentUsesCommits(t *testing.T) {
 	os.WriteFile(filepath.Join(work, "c.txt"), []byte("c\n"), 0o644)
 	git(t, work, "add", "-A")
 	git(t, work, "commit", "-m", "add c")
-	// A bin that would fail the test if the agent were consulted.
-	txt, err := DraftText("claude", "/nonexistent/agent", work, "main", false)
+	os.WriteFile(filepath.Join(work, "c.txt"), []byte("changed\n"), 0o644)
+	for name, ask := range map[string]func(string) (string, error){
+		"no agent":     nil,
+		"agent fails":  func(string) (string, error) { return "", errors.New("refused") },
+		"agent silent": func(string) (string, error) { return "  \n", nil },
+	} {
+		txt, err := DraftText(ask, work, "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if txt.Title != "add c" || txt.Body != "- add c" {
+			t.Fatalf("%s: %+v", name, txt)
+		}
+	}
+}
+
+func TestDraftTextAsksTheAgentAboutTheDiff(t *testing.T) {
+	work, _ := repoWithRemote(t)
+	os.WriteFile(filepath.Join(work, "a.txt"), []byte("changed\n"), 0o644)
+	var asked string
+	txt, err := DraftText(func(prompt string) (string, error) {
+		asked = prompt
+		return "Change a\n\nIt changes a.", nil
+	}, work, "main")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if txt.Title != "add c" || txt.Body != "- add c" {
+	if txt.Title != "Change a" || txt.Body != "It changes a." {
 		t.Fatalf("%+v", txt)
+	}
+	if !strings.Contains(asked, "+changed") {
+		t.Fatalf("the prompt has no diff: %q", asked)
 	}
 }
