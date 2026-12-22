@@ -135,8 +135,8 @@ func (o Options) inTemp(target token) bool {
 	if o.TempDir == "" || !path.IsAbs(dir) || dir == "/" {
 		return false
 	}
-	// A single $, set by an expansion, can only be the one that starts $TMPDIR: plainPath refuses
-	// any other in the rest.
+	// With exactly one $ and an expansion in the word, that $ starts $TMPDIR: plainPath refuses
+	// every other expansion ($, backticks, <( ) in the rest.
 	expanded := target.dollar && strings.Count(target.text, "$") == 1
 	for _, prefix := range []string{"$TMPDIR/", "${TMPDIR}/"} {
 		if rest, ok := strings.CutPrefix(target.text, prefix); ok && expanded {

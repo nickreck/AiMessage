@@ -134,7 +134,7 @@ func printfCheck(a []string) string {
 	if len(a) > 0 && a[0] == "--" {
 		a = a[1:]
 	}
-	if len(a) < 2 || !printfNumeric.MatchString(a[0]) && !strings.ContainsAny(a[0], "$`") {
+	if len(a) < 2 || (!printfNumeric.MatchString(a[0]) && !strings.ContainsAny(a[0], "$`")) {
 		return ""
 	}
 	for _, x := range a[1:] {
@@ -145,6 +145,8 @@ func printfCheck(a []string) string {
 	return ""
 }
 
+const tarListOnly = "tar may only list an archive (tar -t) in a read-only session"
+
 // tarCheck allows only listing an archive: tar -t or --list, with no option that writes or runs a
 // program.
 func tarCheck(a []string) string {
@@ -154,17 +156,17 @@ func tarCheck(a []string) string {
 		case x == "--list":
 			listing = true
 		case strings.HasPrefix(x, "--"):
-			return "tar may only list an archive (tar -t) in a read-only session"
+			return tarListOnly
 		case strings.HasPrefix(x, "-") || i == 0: // the first word may be an old-style cluster (tf)
 			cluster := strings.TrimPrefix(x, "-")
 			if strings.ContainsAny(cluster, "xcruAIF") {
-				return "tar may only list an archive (tar -t) in a read-only session"
+				return tarListOnly
 			}
 			listing = listing || strings.Contains(cluster, "t")
 		}
 	}
 	if !listing {
-		return "tar may only list an archive (tar -t) in a read-only session"
+		return tarListOnly
 	}
 	return ""
 }
