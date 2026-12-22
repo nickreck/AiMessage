@@ -239,6 +239,22 @@ final class CloudSyncModelTests: XCTestCase {
         XCTAssertEqual(daemon.calls.last { $0.path == "/v1/cloud/share" }?.bodyText, #"{"kind":"memory_rule","repo":"octo/app"}"#)
     }
 
+    func testShareWithRepoIsOnRubricsSkillsAndMemoryRules() throws {
+        let dir = DaemonFixture.repoRoot().appendingPathComponent("apps/mac/Sources/Guild")
+        func text(_ file: String) throws -> String { try String(contentsOf: dir.appendingPathComponent(file), encoding: .utf8) }
+        XCTAssertTrue(try text("RubricsPane.swift").contains("ShareWithRepoMenu(item: .rubric("))
+        XCTAssertTrue(try text("SkillsPane.swift").contains("ShareWithRepoMenu(item: .skill("))
+        XCTAssertTrue(try text("ShareWithRepo.swift").contains("ShareWithRepoMenu(item: .memoryRule"))
+        XCTAssertTrue(try text("SettingsView.swift").contains("MemoryRulesShareSection()"))
+        XCTAssertTrue(try text("SettingsView.swift").contains("CloudSyncPane()"))
+        for file in ["CloudSyncPane.swift", "TeammatePages.swift", "ShareWithRepo.swift"] {
+            let source = try text(file)
+            for key in ["⌘", "⌥", "⇧", "⌃", "keyboardShortcut("] {
+                XCTAssertFalse(source.contains(key), "\(file) shows a key (\(key)); key hints go through the shared helpers")
+            }
+        }
+    }
+
     // MARK: Words
 
     func testTheCloudsRefusalsInPlainWords() {

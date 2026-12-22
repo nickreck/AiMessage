@@ -30,12 +30,14 @@ public enum CloudSyncPaths {
 
     /// A command sent in the repo, with its result once the owning Mac has answered.
     public static func command(_ id: String, in repo: CloudRepo) -> String {
-        "/v1/cloud/commands/\(repo.slug)/\(escaped(id))"
+        let cid = escaped(id)
+        return "/v1/cloud/commands/\(repo.slug)/\(cid)"
     }
 
     /// Marks one of the owner's sessions private (never sent to the cloud) or shared.
     public static func privacy(session id: String) -> String {
-        "/v1/sessions/\(escaped(id))/private"
+        let session = escaped(id)
+        return "/v1/sessions/\(session)/private"
     }
 
     /// A secret of a skill a synced repo shares, kept apart from the owner's own skill of that id.
@@ -214,7 +216,8 @@ public struct CloudSharedItem: Decodable, Equatable, Sendable, Identifiable {
     /// Who last changed the repo's shared settings.
     public let login: String
 
-    public var id: String { [slug?.slug ?? repo, kind, use, file, skillID].joined(separator: "|") }
+    /// Unique even for an item shared twice under one name (the second is invalid).
+    public var id: String { [slug?.slug ?? repo, kind, use, file, skillID, sha256].joined(separator: "|") }
 
     enum CodingKeys: String, CodingKey {
         case repo, slug, kind, use, file, name, content, sha256, approved, state, reason, login
