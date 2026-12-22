@@ -44,7 +44,9 @@ type Server struct {
 	now   func() time.Time
 	ping  time.Duration
 	hub   *hub
-	mux   *http.ServeMux
+	// presence is who is looking at what, in memory only.
+	presence *presenceBook
+	mux      *http.ServeMux
 	// routes is every route and who may call it, in the order they were declared; tests walk it.
 	routes []route
 
@@ -68,13 +70,14 @@ func New(o Options) (*Server, error) {
 		return nil, fmt.Errorf("open %s: %w", o.DB, err)
 	}
 	s := &Server{
-		store:  st,
-		gh:     ghauth.NewChecker(o.GitHubAPI, o.Now),
-		now:    o.Now,
-		ping:   o.PingInterval,
-		hub:    newHub(),
-		mux:    http.NewServeMux(),
-		ending: make(chan struct{}),
+		store:    st,
+		gh:       ghauth.NewChecker(o.GitHubAPI, o.Now),
+		now:      o.Now,
+		ping:     o.PingInterval,
+		hub:      newHub(),
+		presence: newPresenceBook(),
+		mux:      http.NewServeMux(),
+		ending:   make(chan struct{}),
 	}
 	// Every route is declared here, with who may call it. The middleware in route does the
 	// sign-in and the repo check before a handler runs, so a handler never has to, and a route
@@ -90,6 +93,7 @@ func New(o Options) (*Server, error) {
 	s.route("PUT /v1/repos/{o}/{r}/records/{kind}/{id...}", accessRepoWrite, s.putRecord)
 	s.route("GET /v1/repos/{o}/{r}/records", accessRepoRead, s.records)
 	s.route("GET /v1/repos/{o}/{r}/feed", accessRepoRead, s.feed)
+	s.route("PUT /v1/repos/{o}/{r}/presence", accessRepoRead, s.putPresence)
 	s.route("POST /v1/repos/{o}/{r}/commands", accessRepoWrite, s.sendCommand)
 	s.route("GET /v1/repos/{o}/{r}/commands/{cid}", accessRepoRead, s.getCommand)
 	s.route("POST /v1/repos/{o}/{r}/commands/{cid}/result", accessRepoWrite, s.commandResult)

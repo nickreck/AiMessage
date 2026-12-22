@@ -2,6 +2,7 @@ package wire
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -126,6 +127,43 @@ func TestCheckCommand(t *testing.T) {
 	for _, tc := range bad {
 		if err := CheckCommand(tc.kind, tc.action, json.RawMessage(tc.args)); err == nil {
 			t.Errorf("%s on %s with %s has no error", tc.action, tc.kind, tc.args)
+		}
+	}
+}
+
+func TestCheckPresence(t *testing.T) {
+	items := func(n int) []PresenceItem {
+		out := make([]PresenceItem, n)
+		for i := range out {
+			out[i] = PresenceItem{Kind: KindSession, ID: fmt.Sprint("s", i)}
+		}
+		return out
+	}
+	for name, p := range map[string]PresencePut{
+		"empty":        {MachineID: "m1"},
+		"no items":     {MachineID: "m1", Items: []PresenceItem{}},
+		"both kinds":   {MachineID: "m1", Items: []PresenceItem{{Kind: KindWork, ID: "w1", Active: true}, {Kind: KindSession, ID: "s1"}}},
+		"same id":      {MachineID: "m1", Items: []PresenceItem{{Kind: KindWork, ID: "x"}, {Kind: KindSession, ID: "x"}}},
+		"the most":     {MachineID: "m1", Items: items(MaxPresenceItems)},
+		"chat-like id": {MachineID: "m1", Items: []PresenceItem{{Kind: KindSession, ID: "s1/12"}}},
+	} {
+		if err := CheckPresence(p); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, p := range map[string]PresencePut{
+		"no machine":       {Items: items(1)},
+		"bad machine":      {MachineID: "a b"},
+		"too many":         {MachineID: "m1", Items: items(MaxPresenceItems + 1)},
+		"todo kind":        {MachineID: "m1", Items: []PresenceItem{{Kind: KindTodo, ID: "t1"}}},
+		"no kind":          {MachineID: "m1", Items: []PresenceItem{{ID: "t1"}}},
+		"empty id":         {MachineID: "m1", Items: []PresenceItem{{Kind: KindWork}}},
+		"spaced id":        {MachineID: "m1", Items: []PresenceItem{{Kind: KindWork, ID: " w1"}}},
+		"duplicate":        {MachineID: "m1", Items: []PresenceItem{{Kind: KindWork, ID: "w1"}, {Kind: KindWork, ID: "w1"}}},
+		"duplicate active": {MachineID: "m1", Items: []PresenceItem{{Kind: KindWork, ID: "w1"}, {Kind: KindWork, ID: "w1", Active: true}}},
+	} {
+		if err := CheckPresence(p); err == nil {
+			t.Errorf("%s: no error", name)
 		}
 	}
 }

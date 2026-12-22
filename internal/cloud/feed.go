@@ -54,10 +54,11 @@ func (h *hub) notify(repo string) {
 	}
 }
 
-// feed streams the repo's changes as server-sent events: every record written after the
-// Last-Event-ID (or, without one, after the stream starts), every command result, and, to the
-// caller's machine named by ?machine_id=, the commands it is to run, pending ones first. A ping
-// comment keeps an idle stream open, and each ping re-checks the caller's access.
+// feed streams the repo's changes as server-sent events: who is looking at what, first and
+// whenever it changes, every record written after the Last-Event-ID (or, without one, after the
+// stream starts), every command result, and, to the caller's machine named by ?machine_id=, the
+// commands it is to run, pending ones first. A ping comment keeps an idle stream open, and each
+// ping re-checks the caller's access and sends the presence again when entries expired.
 func (s *Server) feed(w http.ResponseWriter, r *http.Request) error {
 	c, slug := callerOf(r), repoOf(r)
 	var err error
@@ -103,6 +104,9 @@ func (s *Server) feed(w http.ResponseWriter, r *http.Request) error {
 			err = f.catchUp(ctx)
 		case <-ping.C:
 			if err = s.checkAccess(ctx, c, slug, needPull); err == nil {
+				err = f.sendPresenceChange()
+			}
+			if err == nil {
 				err = f.write(": ping\n\n")
 			}
 		}
@@ -126,10 +130,15 @@ type feedStream struct {
 	seq       int64           // last record seq sent
 	change    int64           // last command change read
 	sent      map[string]bool // ids of the pending commands sent to the machine
+	presence  wire.Presence   // last presence sent
 }
 
-// start sends the machine its pending commands and the records after the stream's start.
+// start sends the repo's presence, the machine its pending commands and the records after the
+// stream's start.
 func (f *feedStream) start(ctx context.Context) error {
+	if err := f.sendPresence(f.currentPresence()); err != nil {
+		return err
+	}
 	if f.machineID != "" {
 		pending, err := f.s.store.pendingCommands(ctx, f.repo, f.machineID)
 		if err != nil {
@@ -155,6 +164,9 @@ func (f *feedStream) catchUp(ctx context.Context) error {
 	}
 	changed, err := f.s.store.commandsChangedAfter(ctx, f.repo, f.change)
 	if err != nil {
+		return err
+	}
+	if err := f.sendPresenceChange(); err != nil {
 		return err
 	}
 	for _, c := range changed {
@@ -190,6 +202,25 @@ func (f *feedStream) sendRecords(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+// currentPresence is the repo's presence now.
+func (f *feedStream) currentPresence() wire.Presence {
+	return f.s.presence.current(f.repo, stamp(f.s.now()))
+}
+
+// sendPresence sends p as the repo's presence.
+func (f *feedStream) sendPresence(p wire.Presence) error {
+	f.presence = p
+	return f.event(wire.EventPresence, "", p)
+}
+
+// sendPresenceChange sends the repo's presence when it differs from the last sent.
+func (f *feedStream) sendPresenceChange() error {
+	if p := f.currentPresence(); !samePresence(p, f.presence) {
+		return f.sendPresence(p)
+	}
+	return nil
 }
 
 // sendCommand sends a pending command to the machine once.
