@@ -79,7 +79,7 @@ public enum LinkMap {
             column[id] = below + 1
             return below + 1
         }
-        for id in items.keys { _ = columnOf(id) }
+        for id in items.keys.sorted() { _ = columnOf(id) }
 
         var byColumn: [Int: [LinkItem]] = [:]
         for (id, item) in items { byColumn[column[id] ?? 0, default: []].append(item) }
@@ -103,5 +103,28 @@ public enum LinkMap {
     /// The projects the picker offers: the known ones in their order, with `opened` first added if the list lacks it.
     public static func projects(known: [String], opened: String) -> [String] {
         opened.isEmpty || known.contains(opened) ? known : [opened] + known
+    }
+}
+
+/// What the Work map sheet shows: the cards of the project on screen, or one error and no cards.
+public struct LinkMapState: Equatable, Sendable {
+    public private(set) var layout = LinkMap.Layout(nodes: [], edges: [])
+    public private(set) var error = ""
+
+    public init() {}
+
+    /// The project changed: the old project's cards and message go before the new ones load.
+    public mutating func switching() { self = LinkMapState() }
+
+    /// The graph of the project arrived.
+    public mutating func loaded(_ graph: LinkGraph) {
+        layout = LinkMap.layout(graph)
+        error = ""
+    }
+
+    /// The load failed: no cards stay, so the message is never shown over another map.
+    public mutating func loadFailed(_ message: String) {
+        layout = LinkMap.Layout(nodes: [], edges: [])
+        error = message
     }
 }

@@ -7,15 +7,15 @@ struct WorkMapSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var repo: String
-    @State private var layout = LinkMap.Layout(nodes: [], edges: [])
+    @State private var state = LinkMapState()
     @State private var loading = true
-    @State private var error = ""
 
     private static let card = CGSize(width: 200, height: 64)
     private static let gap = CGSize(width: 90, height: 24)
 
     init(repo: String) { _repo = State(initialValue: repo) }
 
+    private var layout: LinkMap.Layout { state.layout }
     private var projects: [String] { LinkMap.projects(known: model.projectNames, opened: repo) }
 
     var body: some View {
@@ -25,10 +25,10 @@ struct WorkMapSheet: View {
                 ForEach(projects, id: \.self) { Text($0).tag($0) }
             }
             .fixedSize()
-            ErrorLine(text: error)
+            ErrorLine(text: state.error)
             if loading {
                 ProgressView()
-            } else if layout.isEmpty && error.isEmpty {
+            } else if layout.isEmpty && state.error.isEmpty {
                 Text("Nothing in this project is linked yet.").foregroundStyle(.secondary)
             }
             ScrollView([.horizontal, .vertical]) { map }
@@ -108,13 +108,13 @@ struct WorkMapSheet: View {
     }
 
     private func load() async {
+        state.switching()
         loading = true
         defer { loading = false }
         do {
-            layout = LinkMap.layout(LinkGraph(try await model.getJSON(LinkRequests.graph(repo: repo))))
-            error = ""
+            state.loaded(LinkGraph(try await model.getJSON(LinkRequests.graph(repo: repo))))
         } catch {
-            self.error = RelatedWorkSection.text(error)
+            state.loadFailed(RelatedWorkSection.text(error))
         }
     }
 }

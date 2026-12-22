@@ -38,7 +38,7 @@ final class LinkMapTests: XCTestCase {
 
     func testACycleTerminatesWithEveryItemPlaced() {
         let l = layout([link("1", "builds_on", "A", "B"), link("2", "builds_on", "B", "C"), link("3", "builds_on", "C", "A")])
-        XCTAssertEqual(l.nodes.count, 3)
+        XCTAssertEqual([column(l, "A"), column(l, "B"), column(l, "C")], [2, 1, 0])
         XCTAssertEqual(l.edges.count, 3)
     }
 
@@ -54,6 +54,28 @@ final class LinkMapTests: XCTestCase {
         let zero = l.nodes.filter { $0.column == 0 }
         XCTAssertEqual(zero.map(\.id), ["B", "C", "X", "A", "D"])
         XCTAssertEqual(zero.map(\.row), [0, 1, 2, 3, 4])
+    }
+
+    func testItemsWithoutAReadableTimeSortAfterDatedOnesThenByTitleThenID() {
+        func undated(_ id: String, _ from: String, _ to: String) -> JSON {
+            var j = link(id, "related_to", from, to); j["created_at"] = "garbage"; return j
+        }
+        let l = layout([link("1", "related_to", "Y", "D", at: 3), undated("2", "T1", "T2"), undated("3", "T3", "T4")],
+                       items: [["kind": "commission", "id": "t5", "title": "T2"]])
+        XCTAssertEqual(l.nodes.map(\.id), ["D", "Y", "T1", "T2", "t5", "T3", "T4"])
+    }
+
+    func testAFailedLoadAfterAGoodOneLeavesNoCards() {
+        var state = LinkMapState()
+        state.loaded(LinkGraph(["links": [link("1", "builds_on", "B", "A")]]))
+        XCTAssertEqual(state.layout.nodes.count, 2)
+        state.loadFailed("daemon away")
+        XCTAssertTrue(state.layout.isEmpty)
+        XCTAssertEqual(state.error, "daemon away")
+        state.loaded(LinkGraph(["links": [link("1", "builds_on", "B", "A")]]))
+        XCTAssertEqual(state.error, "")
+        state.switching()
+        XCTAssertEqual(state, LinkMapState())
     }
 
     func testTheOrderIsStableWhateverTheInputOrder() {
