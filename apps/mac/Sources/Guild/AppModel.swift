@@ -54,6 +54,10 @@ final class AppModel: ObservableObject {
     lazy var cloudSync = CloudSyncModel(daemon: client)
     /// The pending reload of `teammates`, so a burst of cloud events reads the mirror once.
     var teammatesReload: Task<Void, Never>?
+    /// Who else is looking at this Mac's and teammates' synced items right now (GET /v1/cloud/presence), for the faces.
+    @Published var viewers: [CloudViewer] = []
+    /// The pending reload of `viewers`, so a burst of presence changes reads the daemon once.
+    var viewersReload: Task<Void, Never>?
     @Published var update: JSON?
     @Published var query = "" {
         didSet { if query != oldValue { resetPaging() } }
@@ -779,11 +783,16 @@ final class AppModel: ObservableObject {
     /// The daemon forgets a session a few seconds after the last report, so going quiet is enough
     /// to start notifications again. The call runs off the main actor.
     func reportViewing() async {
-        let ids = viewingIDs
-        let works = viewingWorkIDs
-        if ids.isEmpty && works.isEmpty { return }
         // `work_ids` is the request pages on screen, which the daemon counts as the owner's time on that request; older daemons ignore it.
-        _ = try? await client.post("/v1/viewing", works.isEmpty ? ["ids": ids] : ["ids": ids, "work_ids": works])
+        // `cloud` is the teammate page on screen, so its owner's Mac can show who is looking.
+        guard let body = ViewingReport.body(ids: viewingIDs, workIDs: viewingWorkIDs, cloud: viewingCloud.map { [$0] } ?? []) else { return }
+        _ = try? await client.post("/v1/viewing", body)
+    }
+
+    /// The teammate's commission or errand whose page is on screen, while the window shows.
+    var viewingCloud: CloudTeammateItem? {
+        guard windowIsShowing, case .teammate(let id)? = sheet else { return nil }
+        return teammate(id)
     }
 
     private func startViewingLoop() {

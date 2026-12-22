@@ -201,18 +201,22 @@ extension CloudAction {
 }
 
 /// A `cloud` event of the daemon: a record of a synced repo was written (repo, kind, id), a command got its result
-/// (repo, command, status), or the state of sync changed (status alone).
+/// (repo, command, status), who is looking at a repo's items changed (repo, presence), or the state of sync changed
+/// (status alone).
 public struct CloudEvent: Equatable, Sendable {
     public let repo: String
     public let kind: String
     public let id: String
     public let command: String
+    /// Whether who is looking at the repo's items changed.
+    public let presence: Bool
 
     public init(_ data: JSON) {
         repo = data.str("repo")
         kind = data.str("kind")
         id = data.str("id")
         command = data.str("command")
+        presence = data.str("presence") == "changed"
     }
 }
 

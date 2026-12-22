@@ -10,6 +10,7 @@ import SwiftUI
 /// instead of squeezing the name (see `SessionHeaderLayout`).
 struct SessionHeader: View {
     @Environment(\.appTheme) private var theme
+    @EnvironmentObject private var model: AppModel
     let state: ChatState
     let session: Session?
     let setMode: (String) -> Void
@@ -169,6 +170,7 @@ struct SessionHeader: View {
 
     private var controls: some View {
         HStack(spacing: AppSpacing.sm) {
+            PresenceFaces(viewers: model.viewers.viewers(sessionID: session?.id ?? ""))
             modelControl
             workControl
             chromeControl

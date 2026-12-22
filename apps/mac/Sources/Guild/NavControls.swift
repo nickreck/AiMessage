@@ -171,7 +171,7 @@ private struct ProjectChips: View {
 private struct PeopleChips: View {
     @EnvironmentObject var model: AppModel
 
-    private func selected(_ login: String) -> Bool { model.personFilter.caseInsensitiveCompare(login) == .orderedSame }
+    private func selected(_ login: String) -> Bool { NavOwnerFilter.sameLogin(model.personFilter, login) }
 
     var body: some View {
         let people = model.people

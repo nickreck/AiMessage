@@ -9,9 +9,12 @@ extension AppModel {
     /// A teammate's item by its list id.
     func teammate(_ id: String) -> CloudTeammateItem? { teammates.first { $0.id == id } }
 
-    /// The mirror changed (a record or a command's answer arrived; nil when the daemon reconnected): an open teammate page
-    /// and the pane take it, and the list reads the mirror again once a burst of changes has settled.
+    /// A `cloud` event, or a reconnect (nil). Who is looking is read again for a presence change; the mirror (a record or a
+    /// command's answer) is read again for everything else, and an open teammate page and the pane take it.
     func cloudChanged(_ event: CloudEvent?) {
+        let reload = CloudReload(event)
+        if reload.viewers { reloadViewers() }
+        guard reload.mirror else { return }
         lastCloudEvent = event
         cloudRevision += 1
         teammatesReload?.cancel()
@@ -58,8 +61,12 @@ private struct TeammatePage: View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: item.title,
                         subtitle: "\(item.owner)'s \(item.kind == .commission ? "commission" : "errand") · \(model.projectTitle(item.project)) · \(item.status)")
-            Label("This runs on \(item.owner)'s Mac. What you do here is sent there, and the first answer wins.", systemImage: "icloud")
-                .font(AppFont.meta).foregroundStyle(.secondary)
+            HStack(alignment: .center) {
+                Label("This runs on \(item.owner)'s Mac. What you do here is sent there, and the first answer wins.", systemImage: "icloud")
+                    .font(AppFont.meta).foregroundStyle(.secondary)
+                Spacer(minLength: AppSpacing.md)
+                PresenceFaces(viewers: model.viewers.viewers(of: item))
+            }
             ErrorLine(text: page.error)
             if page.gone {
                 WarningLine(text: "This is no longer shared: it finished, or \(item.owner) stopped syncing it.")
