@@ -108,7 +108,7 @@ func isCommand(name string) bool {
 	case "usage", "budget", "analytics", "timesheet", "config", "models", "model", "status",
 		"repo", "worktrees", "tools", "meetings", "memory", "issue", "feedback", "bug", "prompts",
 		"todos", "todo", "attach", "open", "kill", "close", "rm", "retry", "reopen", "rename", "pin", "unpin",
-		"switch", "diff", "ship", "history", "cost", "session", "work", "skill", "skills":
+		"switch", "diff", "ship", "history", "cost", "session", "work", "link", "skill", "skills":
 		return true
 	}
 	return false
@@ -748,6 +748,10 @@ Work (a read-only manager plans, you steer with an autonomy slider)
   guild work rubric show [grading|review|question]   the rubrics new requests are created with (JSON)
   guild work rubric set FILE    replace rubrics from a JSON file (grading_rubric, review_rubric, question_rubric; - reads stdin)
   guild work rubric reset [grading|review|question|all]   back to the shipped rubric
+  guild link ls ITEM [--json]   the work ITEM (a commission or an errand id) builds on, is built on by, or relates to
+  guild link add ITEM builds-on|related-to OTHER   link two items (builds-on has a direction, related-to does not)
+  guild link keep LINK          keep a suggested link
+  guild link rm LINK            remove a link, or decline a suggestion
 
 Setup
   guild repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME

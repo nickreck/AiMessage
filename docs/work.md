@@ -4,7 +4,7 @@ A commission is a small guild at work, and this is the page about how it runs. A
 
 A **work item** (a commission in the Mac app) is how you hand an agent a piece of engineering that needs thinking before doing. You give an objective and set an **autonomy** slider. A read-only **manager** agent investigates the repository, keeps a living, versioned **plan**, and asks you only what it has to. When the plan is ready it is handed off. Everything that happens is written to the work item's **ledger**, which is what the app shows live and what survives a restart.
 
-This page describes what exists now: hardening (loop guard, cost cap), planning with the manager, the ledger, the plan, autonomy, the **worker** that implements the plan and the manager's supervision of it. For a single quick change use a [quick errand](sessions.md#quick-mode) instead. The Mac app calls a work item a commission: see [In the Mac app](#in-the-mac-app). To follow one from start to finish, see [Getting started](getting-started.md).
+This page describes what exists now: hardening (loop guard, cost cap), planning with the manager, the ledger, the plan, autonomy, the **worker** that implements the plan and the manager's supervision of it. For a single quick change use a [quick errand](sessions.md#quick-mode) instead. The Mac app calls a work item a commission: see [In the Mac app](#in-the-mac-app). To follow one from start to finish, see [Getting started](getting-started.md). Commissions and errands can build on each other or relate: see [Linked work](links.md).
 
 ## The model
 
