@@ -23,7 +23,7 @@ struct HomeView: View {
     let app: GuildApp
     let home: HomeModel
     @State private var path: [Destination] = []
-    @State private var creating: CloudWorkKind?
+    @State private var creating: NewRequestSheet?
     @State private var tool: ToolPage?
 
     var body: some View {
@@ -84,8 +84,8 @@ struct HomeView: View {
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu("New", systemImage: "plus") {
-                        Button("New commission", systemImage: "list.bullet.rectangle") { creating = .commission }
-                        Button("Quick errand", systemImage: "bolt") { creating = .errand }
+                        Button("New commission", systemImage: "list.bullet.rectangle") { creating = NewRequestSheet(kind: .commission) }
+                        Button("Quick errand", systemImage: "bolt") { creating = NewRequestSheet(kind: .errand) }
                     }
                     .disabled(home.machines.isEmpty)
                 }
@@ -95,8 +95,8 @@ struct HomeView: View {
                     Button("Settings", systemImage: "gearshape") { tool = .settings }
                 }
             }
-            .sheet(item: $creating) { kind in
-                NewRequestView(kind: kind, home: home) { creating = nil }
+            .sheet(item: $creating) { sheet in
+                NewRequestView(kind: sheet.kind, home: home) { creating = nil }
             }
             .sheet(item: $tool) { ToolPageView(page: $0, app: app, home: home) }
             .task { await home.reload() }

@@ -323,4 +323,30 @@ final class ChatModelTests: XCTestCase {
     func testAnErrandIsNotReadOnly() {
         XCTAssertFalse(model.isReadOnly)
     }
+
+    func testTheStripHasNoPullRequestOrContextWhenTheMacSentNone() {
+        XCTAssertNil(model.pullRequest, "no pr_url, no Pull request row")
+        XCTAssertEqual(model.strip, ["$0.00", "sonnet"])
+        XCTAssertFalse(model.strip.contains { $0.contains("context left") })
+    }
+
+    func testARefusedCloseSaysWhyAndChangesNothingElse() async {
+        rig.cloud.failNextSend(CloudError.machineRefused("That Mac is offline."))
+        let closed = await model.close()
+        XCTAssertFalse(closed)
+        XCTAssertEqual(model.error, "That Mac is offline.")
+        XCTAssertFalse(model.isReadOnly)
+        XCTAssertTrue(model.canSend)
+    }
+
+    func testTypingMarksTheItemActive() async throws {
+        home.look(at: .errand(repo: Samples.shop, id: "s1"))
+        await eventually("the first put") { self.rig.cloud.presencePuts.count == 1 }
+        XCTAssertEqual(rig.cloud.presencePuts.last?.items, [CloudPresenceItem(kind: CloudKind.session, id: "s1")])
+        await eventually("waiting") { self.rig.ticker.held == 1 }
+        model.noteTyping()
+        rig.ticker.tick()
+        await eventually("the next put") { self.rig.cloud.presencePuts.count == 2 }
+        XCTAssertEqual(rig.cloud.presencePuts.last?.items, [CloudPresenceItem(kind: CloudKind.session, id: "s1", active: true)])
+    }
 }

@@ -46,6 +46,8 @@ struct NewRequestView: View {
     }
 }
 
-extension CloudWorkKind: @retroactive Identifiable {
-    public var id: String { rawValue }
+/// The New screen as a sheet: which kind it starts.
+struct NewRequestSheet: Identifiable {
+    let kind: CloudWorkKind
+    var id: String { kind.rawValue }
 }
