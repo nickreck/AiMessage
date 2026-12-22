@@ -332,11 +332,11 @@ function columnPath(x, y, w, h) {
     `Q${x + w} ${y - h} ${x + w} ${y - h + r}V${y}Z`;
 }
 
-// versionsWithOther keeps at most max versions, folding the smallest into one "Other".
 function shortLabel(text) {
   return text.length > MAX_LABEL_CHARS ? text.slice(0, MAX_LABEL_CHARS - 1) + "…" : text;
 }
 
+// versionsWithOther keeps at most max versions, folding the smallest into one "Other".
 function versionsWithOther(versions, max) {
   if (versions.length <= max) return versions;
   const rest = versions.slice(max - 1).reduce((n, v) => n + v.machines, 0);
