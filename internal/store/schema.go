@@ -530,7 +530,7 @@ var migrations = []string{
 	// Links between work items (commissions and errands): one builds on the other, or the two are
 	// related. pair is the two ids sorted and joined with "|", so a pair links once whatever the kind
 	// or direction.
-	`CREATE TABLE item_links (
+	`CREATE TABLE IF NOT EXISTS item_links (
 	   id TEXT PRIMARY KEY,
 	   kind TEXT NOT NULL,
 	   from_kind TEXT NOT NULL,
@@ -545,6 +545,6 @@ var migrations = []string{
 	   created_at INTEGER NOT NULL,
 	   confirmed_at INTEGER
 	 );
-	 CREATE INDEX item_links_from ON item_links(from_id);
-	 CREATE INDEX item_links_to ON item_links(to_id)`,
+	 CREATE INDEX IF NOT EXISTS item_links_from ON item_links(from_id);
+	 CREATE INDEX IF NOT EXISTS item_links_to ON item_links(to_id)`,
 }

@@ -193,7 +193,8 @@ func (s *Service) DeclaredScopes(w store.Work) []string {
 var errNoActivity = errors.New("related work is not available")
 
 // relatedWork is the manager's related_work tool: this item's activity, the other live work in its
-// repo and where they overlap. It runs under this item's lock and never takes another's.
+// repo, where they overlap, and the work linked to this item. A failure to list the links is told in
+// linked_error and keeps the rest. It runs under this item's lock and never takes another's.
 func (s *Service) relatedWork(workID string) (any, error) {
 	if s.Activity == nil {
 		return nil, errNoActivity
@@ -209,7 +210,19 @@ func (s *Service) relatedWork(workID string) (any, error) {
 	if others == nil {
 		others = []Activity{}
 	}
-	return map[string]any{"self": self, "others": others, "overlaps": FindOverlaps(self, others)}, nil
+	out := map[string]any{"self": self, "others": others, "overlaps": FindOverlaps(self, others), "linked": []LinkedWork{}}
+	if s.Links == nil {
+		return out, nil
+	}
+	linked, err := s.Links(w)
+	if err != nil {
+		out["linked_error"] = err.Error()
+		return out, nil
+	}
+	if linked != nil {
+		out["linked"] = linked
+	}
+	return out, nil
 }
 
 // ScanOverlaps finds where other live work in the repo overlaps the open work item and tells its

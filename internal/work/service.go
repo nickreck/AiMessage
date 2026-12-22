@@ -145,6 +145,9 @@ type Service struct {
 	// commissions and running errands); the daemon runs the git commands. Nil makes related_work
 	// unavailable and overlap scans do nothing.
 	Activity func(w store.Work) (self Activity, others []Activity, err error)
+	// Links lists the commissions and errands linked to the work item, for related_work. Nil lists
+	// none.
+	Links func(w store.Work) ([]LinkedWork, error)
 	// OverlapScanSoon asks the daemon to rescan overlaps in the work item's repo soon (debounced).
 	// Nil is a no-op.
 	OverlapScanSoon func(workID string)

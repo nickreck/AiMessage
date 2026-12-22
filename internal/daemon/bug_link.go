@@ -177,18 +177,24 @@ func (s *Server) recordLink(b store.Bug, l naming.Link, lerr error, targets map[
 	return got
 }
 
-// linkCandidates are the commissions and errands of repo a bug may be a result of, newest first, at
-// most maxLinkCandidates of each, with the target each ref stands for. Commissions are labelled C1,
-// C2, …; errands (sessions of no commission that are not a commission's agents) E1, E2, ….
+// linkCandidates are the commissions and errands of repo a bug may be a result of: see
+// linkCandidatesExcept.
 func (s *Server) linkCandidates(repo string) ([]naming.LinkCandidate, map[string]linkTarget, error) {
-	key := s.workRepoKey(store.Work{Repo: repo})
+	return s.linkCandidatesExcept(s.workRepoKey(store.Work{Repo: repo}), "")
+}
+
+// linkCandidatesExcept are the commissions and errands of the project key a bug may be a result of,
+// or a new item may link to, newest first, leaving out the item exclude (none when ""), at most
+// maxLinkCandidates of each, with the target each ref stands for. Commissions are labelled C1,
+// C2, …; errands (sessions of no commission that are not a commission's agents) E1, E2, ….
+func (s *Server) linkCandidatesExcept(key repoKey, exclude string) ([]naming.LinkCandidate, map[string]linkTarget, error) {
 	items, err := s.store.ListWork(true)
 	if err != nil {
 		return nil, nil, fmt.Errorf("reading the commissions: %w", err)
 	}
 	var works []store.Work
 	for _, wk := range items {
-		if s.workRepoKey(wk).matches(key) {
+		if wk.ID != exclude && s.workRepoKey(wk).matches(key) {
 			works = append(works, wk)
 		}
 	}
@@ -200,7 +206,7 @@ func (s *Server) linkCandidates(repo string) ([]naming.LinkCandidate, map[string
 			return nil, nil, fmt.Errorf("reading the errands: %w", err)
 		}
 		for _, rec := range recs {
-			if linkableErrand(rec) && key.matches(repoKey{name: rec.Repo, path: canonPath(rec.RepoPath)}) {
+			if rec.ID != exclude && linkableErrand(rec) && key.matches(repoKey{name: rec.Repo, path: canonPath(rec.RepoPath)}) {
 				errands = append(errands, rec)
 			}
 		}
