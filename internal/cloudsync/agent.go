@@ -411,10 +411,6 @@ func (a *Agent) accessToken(ctx context.Context, failed string) (string, error) 
 	return nt.AccessToken, nil
 }
 
-func (a *Agent) gitHub(cfg config.Config) gitHub {
-	return gitHub{base: a.o.GitHubURL, clientID: cfg.CloudClientID(), http: a.o.HTTP, now: a.o.Now}
-}
-
 // kv keys of the agent's own state.
 const (
 	machineKey = "cloud:machine_id"
