@@ -46,6 +46,7 @@ Two related routes:
 The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](cloud-sync.md#running-the-service-on-aws)) is a separate HTTP API that the Mac and iPhone call. Its wire types live in `internal/cloud/wire`.
 
 - Routes are under `/v1`, plus an unauthenticated `GET /healthz` that answers `ok`.
+- `GET /admin` (with `/admin/app.js` and `/admin/app.css`) serves the admin dashboard page, which needs no sign-in to load; see [The admin dashboard](cloud-sync.md#the-admin-dashboard).
 - Every `/v1` request carries `Authorization: Bearer <GitHub user token>`, except the two admin sign-in relays. Bodies are at most 1 MiB. Errors are `{"error", "code"}`.
 - Access is checked with GitHub and cached for 5 minutes. It fails closed: `401` with code `github` when the token is rejected, `403` with code `repo` when the user lacks access to the repo, `403` with code `admin` on an admin route when the user is not an admin of the admin repo (`--admin-repo`, `nickreck/guild` by default), `503` with code `github_unreachable` when GitHub cannot be reached.
 

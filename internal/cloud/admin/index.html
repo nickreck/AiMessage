@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Guild usage</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/admin/app.css">
+<script src="/admin/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <h1>Guild usage</h1>
+  <span id="updated" class="muted"></span>
+  <button id="sign-out" type="button" hidden>Sign out</button>
+</header>
+<main>
+  <div id="notice" class="notice" role="status" hidden>
+    <p id="notice-text"></p>
+    <button id="notice-retry" type="button" hidden>Try again</button>
+  </div>
+
+  <section id="signin" class="card signin" hidden>
+    <h2>Sign in with GitHub</h2>
+    <p>These statistics are for admins of the Guild repo on GitHub. Sign in with your GitHub account to see them.</p>
+    <div id="code" hidden>
+      <p>Enter this code on GitHub:</p>
+      <p id="user-code" class="user-code"></p>
+      <p><a id="verify" target="_blank" rel="noopener noreferrer">Open GitHub to enter the code</a></p>
+      <p id="waiting" class="muted">Waiting for you to enter the code…</p>
+    </div>
+    <button id="start" type="button">Sign in with GitHub</button>
+  </section>
+
+  <section id="dashboard" hidden>
+    <div id="tiles" class="tiles"></div>
+    <div class="grid">
+      <section class="card">
+        <h2>App versions <span class="muted">machines seen in the last 30 days</span></h2>
+        <div id="versions-chart" class="chart"></div>
+      </section>
+      <section class="card">
+        <h2>Daily active users <span class="muted">last 30 days, UTC</span></h2>
+        <div id="daily-chart" class="chart"></div>
+        <details>
+          <summary>Show as a table</summary>
+          <div id="daily-table"></div>
+        </details>
+      </section>
+      <section class="card">
+        <h2>Agents <span class="muted">machines seen in the last 30 days</span></h2>
+        <div id="agents"></div>
+      </section>
+      <section class="card">
+        <h2>Audience <span class="muted">machines seen in the last 30 days</span></h2>
+        <div id="audiences"></div>
+      </section>
+      <section class="card">
+        <h2>Spend by agent <span id="spend-month" class="muted"></span></h2>
+        <div id="spend"></div>
+      </section>
+    </div>
+    <section class="card">
+      <h2>Users <span class="muted">most recently seen first</span></h2>
+      <div id="users" class="scroll"></div>
+    </section>
+  </section>
+</main>
+</body>
+</html>
