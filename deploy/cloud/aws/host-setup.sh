@@ -22,7 +22,7 @@ fail() {
 	exit 1
 }
 
-[[ $sha =~ ^[0-9a-f]{40}$ ]] || fail "not a full commit sha: $sha"
+[[ $sha =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || fail "not a full commit sha: $sha"
 [[ $volume =~ ^vol-[0-9a-f]+$ ]] || fail "not a volume id: $volume"
 
 # The service runs as its own system user, with no login shell.

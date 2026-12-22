@@ -892,3 +892,44 @@ func TestDeployScriptFindsTheShippedAddress(t *testing.T) {
 		t.Error("deploy.sh does not tell the owner to set the iPhone app's address too")
 	}
 }
+
+// A repository may use SHA-1 (40 hex) or SHA-256 (64 hex) object ids, and the deploy gets the full
+// commit id either way. Both scripts must accept both and refuse anything else, before they touch
+// AWS. This repository is SHA-256, which once made every deploy fail on "not a full commit sha".
+func TestScriptsAcceptFullCommitShas(t *testing.T) {
+	sha1 := strings.Repeat("a1", 20)
+	sha256 := strings.Repeat("0f", 32)
+	cases := []struct {
+		sha  string
+		good bool
+	}{
+		{sha1, true},
+		{sha256, true},
+		{"abc123", false},
+		{sha256[:63], false},
+		{sha1 + "0", false},
+		{strings.ToUpper(sha1), false},
+	}
+	run := func(script string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("bash", append([]string{script}, args...)...)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "AWS_REGION=us-east-2"}
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+	missing := filepath.Join(t.TempDir(), "no-such-binary")
+	for _, c := range cases {
+		deploy := run("./deploy.sh", c.sha, missing)
+		host := run("./host-setup.sh", t.TempDir(), c.sha, "not-a-volume")
+		wantDeploy, wantHost := "no binary at", "not a volume id"
+		if !c.good {
+			wantDeploy, wantHost = "not a full commit sha", "not a full commit sha"
+		}
+		if !strings.Contains(deploy, wantDeploy) {
+			t.Errorf("deploy.sh with %q: want %q, got:\n%s", c.sha, wantDeploy, deploy)
+		}
+		if !strings.Contains(host, wantHost) {
+			t.Errorf("host-setup.sh with %q: want %q, got:\n%s", c.sha, wantHost, host)
+		}
+	}
+}
