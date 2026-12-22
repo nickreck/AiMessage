@@ -89,11 +89,11 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `version` | whole number | `1` | Settings format version. Leave it alone |
 | `pr_summary` | bool | `true` | Ship drafts the pull request title and body with the session's agent. Off: the title is the first commit subject and the body lists the commit subjects |
 | `embedder` | `auto`, `hash`, `onnx` | `auto` | Memory embedder, applied at daemon start and when changed. `hash` never uses ONNX; `auto` and `onnx` use it when the runtime and model are available. `GUILD_EMBEDDER=hash` overrides it |
-| `remote_enabled` | bool | `false` | Let a paired phone reach this Mac over the network. Set it in Settings > Remote access; see [Remote access](remote-access.md). `guild config` and the settings API refuse the `remote_*` keys |
-| `remote_port` | number | `7787` | Port the phone connects to |
-| `remote_github_logins` | list of text | empty | GitHub accounts allowed to use remote access. Empty means your own account from `gh` |
+| `cloud_url` | text | empty | The cloud service this Mac syncs through, such as `https://<id>.cloudfront.net`. Empty means sync is off. Set it in Settings > Cloud sync; see [Cloud sync](cloud-sync.md) |
+| `cloud_github_client_id` | text | `Iv23liRJvDpNLEYhmX3p` | Client id of the GitHub App used to sign in. Public. Empty means the default |
+| `cloud_repos` | list of text | empty | Names of the local projects that sync with the cloud. Sync is off for every other project, and only for github.com origins |
 
-Validation: `tool` must be `auto`, `claude` or `grok`; `session_view` must be `chat` or `terminal`; `embedder` must be `auto`, `hash` or `onnx`; `tools` may only hold `claude` and `grok`; budgets and `timesheet_idle_min` cannot be negative. A budget of 0 means no limit. `POST /v1/settings` refuses the `remote_*` keys; change them in Settings > Remote access or with `POST /v1/remote`.
+Validation: `tool` must be `auto`, `claude` or `grok`; `session_view` must be `chat` or `terminal`; `embedder` must be `auto`, `hash` or `onnx`; `tools` may only hold `claude` and `grok`; budgets and `timesheet_idle_min` cannot be negative. A budget of 0 means no limit. `POST /v1/settings` refuses the `cloud_*` keys; change them in Settings > Cloud sync or with the `/v1/cloud` routes.
 
 ## Color schemes
 
@@ -187,4 +187,4 @@ guild config set claude_fallback sonnet
 
 ## Related
 
-[Models and budget](models-and-budget.md) for the budget keys, [Memory](memory.md) for the memory keys, [Remote access](remote-access.md) for the phone.
+[Models and budget](models-and-budget.md) for the budget keys, [Memory](memory.md) for the memory keys, [Cloud sync](cloud-sync.md) for sharing and the phone.

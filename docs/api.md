@@ -4,7 +4,7 @@ The Mac app and the command line are both clients of one local HTTP API served b
 
 ## Transport and auth
 
-The API listens on a Unix socket, `~/.guild/daemon/daemon.sock` (`$GUILD_HOME/daemon/daemon.sock`). The folder is mode 0700 and the socket 0600, so only your user can connect. On this socket there are no tokens or passwords; file permissions are the whole access model. Nothing listens on a network port unless you turn on [remote access](remote-access.md), which serves a limited set of routes over TLS (see [Remote access](#remote-access) below). Requests are ordinary HTTP/1.1 with JSON bodies (limited to 2 MB). Errors are `{"error": "message"}` with a 4xx or 5xx status.
+The API listens on a Unix socket, `~/.guild/daemon/daemon.sock` (`$GUILD_HOME/daemon/daemon.sock`). The folder is mode 0700 and the socket 0600, so only your user can connect. On this socket there are no tokens or passwords; file permissions are the whole access model. Guild listens on no network port. [Cloud sync](cloud-sync.md) goes through a hosted service, and the Mac and iPhone talk to that service, not to this socket. Requests are ordinary HTTP/1.1 with JSON bodies (limited to 2 MB). Errors are `{"error": "message"}` with a 4xx or 5xx status.
 
 ```bash
 curl --unix-socket ~/.guild/daemon/daemon.sock http://guild/v1/health
@@ -15,41 +15,55 @@ curl --unix-socket ~/.guild/daemon/daemon.sock http://guild/v1/health
 
 The socket path must fit in 103 bytes on macOS, see [Troubleshooting](troubleshooting.md).
 
-## Remote access
+## Cloud sync
 
-Off by default. When `remote_enabled` is on, the daemon also serves HTTPS (TLS 1.3, self-signed certificate) on `remote_port` (default 7787). Only an allowlist of routes is served; a route that is not on it, or that uses the wrong method, gets 404 before any auth check. Agent routes (`/v1/work/call`, `/v1/work/tools`), settings, tools, setup and skills are never served.
+Off until `cloud_url` is set (see [Cloud sync](cloud-sync.md)). These routes are local socket only; nothing listens on the network.
 
-The routes served remotely (the same list as `remoteRoutes` in `internal/daemon/remote_auth.go`):
+| Route | What it does |
+| --- | --- |
+| `GET /v1/cloud` | Status: `cloud_url`, whether this Mac is signed in and as whom, its machine id and name, a sign-in in progress, and each repo with whether it can sync and whether sync is on. Reads nothing remote |
+| `POST /v1/cloud/signin` | Start GitHub's device flow: enter `user_code` at `verification_uri`, then poll. 409 without a `cloud_url`; 502 when GitHub cannot be reached |
+| `POST /v1/cloud/signin/poll` | Ask once whether the code was entered. `status` is `pending`, `signed_in`, `expired` or `denied`. 409 when no sign-in is in progress |
+| `POST /v1/cloud/signout` | Remove the tokens from the Keychain, close the feeds and forget the mirror. Returns the status |
+| `POST /v1/cloud/repos` | Turn sync on or off for a repo by name. 400 for a repo without a github.com origin; 404 for an unknown repo. Turning it off deletes its records from the cloud |
+| `GET /v1/cloud/records` | The mirrored records of the synced repos that are not deleted, every machine's. Filter with `repo` (`owner/repo`) and `kind` (`work`, `session`, `chat`, `todo`, `memory`, `repo_settings`). `mine` marks this Mac's own |
+| `POST /v1/cloud/commands` | Send a command to the machine that owns its target (`kind` `machine` for one of your own machines). Returns the command; poll it for its result. 409 when this Mac does not sync the repo or `cloud_url` is empty |
+| `GET /v1/cloud/commands/{owner}/{name}/{cid}` | A sent command and its status: `pending`, `done`, `rejected` or `failed`, with a message once the owning Mac has run it |
+| `GET /v1/cloud/approvals` | Every rubric, skill and memory rule the synced repos share, with its state on this Mac (`ready`, `needs_secret`, `needs_approval`, `local_wins` or `invalid`) and the `content` to read before approving |
+| `POST /v1/cloud/approvals` | Approve (`approved: true`) or withdraw the approval of shared content, by its `sha256`. Changed content has a new sha256 and needs approving again. 404 when nothing needing approval has that sha256 |
+| `POST /v1/cloud/share` | Put one of your rubrics (`use` and `file`), skills (`id`, secret references only) or the repo's memory rule into the repo's shared settings, or take it out with `remove`. 409 when the repo does not sync |
 
-- Daemon: `GET /v1/health`, `GET /v1/events`, `POST /v1/viewing`, `POST /v1/remote/pair`.
-- Sessions: `GET /v1/sessions`, `POST /v1/sessions`, `POST /v1/sessions/preflight`, `GET /v1/sessions/{id}`.
-- Session chat: `GET /v1/sessions/{id}/chat`, `GET /v1/sessions/{id}/chat/messages`, `POST /v1/sessions/{id}/chat/send`, `POST /v1/sessions/{id}/chat/interrupt`, `POST /v1/sessions/{id}/chat/permission`.
-- Repos and models: `GET /v1/repos`, `GET /v1/models`.
-- Work (reading): `GET /v1/work`, `GET /v1/work/summaries`, `GET /v1/work/questions`, `GET /v1/work/policy`, `GET /v1/work/{id}`.
-- Work (reading, one item): `GET /v1/work/{id}/` followed by `entries`, `plans`, `plans/{version}`, `graph`, `questions`, `chat` or `pr`.
-- Work (acting): `POST /v1/work`, and `POST /v1/work/{id}/` followed by `answer`, `approve`, `reject`, `message`, `pause`, `resume`, `cancel` or `chat/read`.
+Two related routes:
 
-Every remote request except `GET /v1/health` carries two headers (`POST /v1/remote/pair` carries only the second):
+- `POST /v1/sessions/{id}/private` marks a session private (or not). A private session is never uploaded.
+- `PUT /v1/skills/{id}/secrets/{name}` and `DELETE /v1/skills/{id}/secrets/{name}` take a `repo` query (`?repo=owner/repo`) to set or remove a shared skill's secret. Without `repo` they act on your own skill's secret.
 
-- `Authorization: Bearer <device token>`: the token from pairing.
-- `X-GitHub-Token: <github token>`: a GitHub token for an allowed account. The daemon checks it with `GET https://api.github.com/user`, and the login must be in `remote_github_logins` and match the device's.
+**Errors.** Refusals keep their status and code from the cloud: `403` (`repo` or `machine`), `404` (no such record), `400` (bad arguments). A `401` means you are not signed in. The body is `{"error": "message"}`.
 
-Errors:
+## The cloud service API
 
-| Status | Body | Meaning |
-| --- | --- | --- |
-| 401 | `{"error","part":"device"}` | Unknown or revoked device token (also when `part` is missing) |
-| 401 | `{"error","part":"github"}` | GitHub token rejected, or its account is not allowed |
-| 403 | `{"error","part":"code"}` | Pairing: wrong, expired or used code |
-| 503 | `{"error":"cannot reach GitHub to check your sign-in"}` | GitHub unreachable and no cached pass; clients retry |
+The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](cloud-sync.md#running-the-service-on-aws)) is a separate HTTP API that the Mac and iPhone call. Its wire types live in `internal/cloud/wire`.
 
-The error never repeats a token. Clients that get a 401 stop retrying until the user signs in or pairs again.
+- Routes are under `/v1`, plus an unauthenticated `GET /healthz` that answers `ok`.
+- Every `/v1` request carries `Authorization: Bearer <GitHub App user token>`. Bodies are at most 1 MiB. Errors are `{"error", "code"}`.
+- Access is checked with GitHub and cached for 5 minutes. It fails closed: `401` with code `github` when the token is rejected, `403` with code `repo` when the user lacks access, `503` with code `github_unreachable` when GitHub cannot be reached.
 
-**Pairing.** `POST /v1/remote/pairing` (local socket only) makes a one-time code and returns `{code, expires_at, fingerprint, port, hosts, url}`. The `url` is `guild://pair?v=1&code=…&fp=…&port=…&h=host1,host2`; `fp` is the SHA-256 of the certificate as 64 lowercase hex characters. A phone calls `POST /v1/remote/pair` with `{code, device_name}` and only the `X-GitHub-Token` header, and gets `{device_id, token, github_login}`; the token is shown once. A failed GitHub check (401, part `github`) counts as an attempt; 5 failed attempts use up the code. GitHub being unreachable (503) does not count. On the local socket this route is 404.
+| Route | What it does |
+| --- | --- |
+| `GET /v1/me` | The signed-in GitHub account |
+| `POST /v1/machines`, `GET /v1/machines` | Bind a Mac or phone, and list the machines of the account |
+| `PUT /v1/repos/{o}/{r}/records/{kind}/{id}` | Write a record. Owned kinds (`work`, `session`, `chat`, `todo`) can be written only by the first writer's machine. Shared kinds (`memory`, `repo_settings`) keep the highest version |
+| `GET /v1/repos/{o}/{r}/records?after=&limit=` | Page through the records, in order |
+| `GET /v1/repos/{o}/{r}/feed` | Server-sent events with `Last-Event-ID`: `record`, `command` and `command_result`, with a ping every 15 seconds |
+| `POST /v1/repos/{o}/{r}/commands` | Send a command to the owning machine |
+| `POST /v1/repos/{o}/{r}/commands/{cid}/result` | The owning machine reports a command's result |
+| `GET /v1/repos/{o}/{r}/commands/{cid}` | A command and its status |
 
-**Managing it (local socket only).** `GET /v1/remote` returns `{enabled, port, listening, listen_error, fingerprint, hosts, allowed_logins}`. `POST /v1/remote` with `{enabled, port, github_logins}` changes it; with no allowed accounts while `gh` is not logged in it returns 400 "Log in to GitHub with gh first". `GET /v1/remote/devices` lists paired phones, and `DELETE /v1/remote/devices/{id}` revokes one. `POST /v1/settings` refuses the `remote_*` keys; use `/v1/remote`.
+**Record kinds.** `work` (commissions), `session` (sessions and errands; `pending_permissions` lists the waiting permission requests that can be answered with Allow or Deny), `chat` (one record per message, keyed `<session>/<index>`), `todo`, `memory` (keyed by a hash of label and key) and `repo_settings` (rubrics, skills and memory rules).
 
-**Events.** Remote `GET /v1/events` streams write a `: ping` comment every 30 seconds; clients treat 90 seconds of silence as a dropped connection. Remote streams do not count as the Mac app, so desktop notifications keep working. Revoking a device, or a failed 5-minute GitHub re-check, ends that device's open requests. A `remote_devices` event (no data) fires when a device pairs or is revoked.
+**Record actions** sent as commands: `work.answer`, `work.approve`, `work.reject`, `work.message`, `chat.send`, `chat.permission` (`{id, allow}`) and `todo.update`. A machine action is `work.create`.
+
+Bodies are snapshots. They never contain local absolute paths, secrets or Keychain values. Times are RFC 3339. Missing keys read as defaults, unknown keys are ignored, and a deleted record has a `null` body.
 
 ## Events
 
