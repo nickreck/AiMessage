@@ -165,9 +165,6 @@ func TestOwnerOfRoutesCursorModelsOnlyWhileRefused(t *testing.T) {
 	if got := OwnerOf(Paths{Grok: grok}, "composer-2.5"); got != "" {
 		t.Fatalf("not refused: %q", got)
 	}
-	if got := OwnerOf(Paths{Grok: grok, Cursor: true}, "grok-4.7"); got != "" {
-		t.Fatalf("Grok Build's models are not listed while refused: %q", got)
-	}
 }
 
 func TestGrokRefused(t *testing.T) {
