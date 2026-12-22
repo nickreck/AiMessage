@@ -148,3 +148,42 @@ type CommandResult struct {
 	Message string `json:"message"`
 	WorkID  string `json:"work_id,omitempty"`
 }
+
+// EventPresence is the feed event that carries the repo's Presence. It has no id and is not
+// replayed: a feed sends the current snapshot when it starts and again whenever it changes.
+const EventPresence = "presence"
+
+// MaxPresenceItems is the most items one machine may say it is looking at in one repo.
+const MaxPresenceItems = 16
+
+// PresencePut is the body of PUT /v1/repos/{o}/{r}/presence: everything the machine shows of
+// the repo now. It replaces what the machine said before; an empty Items means nothing.
+type PresencePut struct {
+	MachineID string         `json:"machine_id"`
+	Items     []PresenceItem `json:"items"`
+}
+
+// PresenceItem is one work item or session on screen. Active means its viewer is typing or
+// sending in it, not only watching.
+type PresenceItem struct {
+	Kind   string `json:"kind"`
+	ID     string `json:"id"`
+	Active bool   `json:"active"`
+}
+
+// Presence is who is looking at what in a repo: the presence feed event and the answer to a
+// presence PUT. Viewers are sorted by kind, id, login and machine.
+type Presence struct {
+	Viewers []Viewer `json:"viewers"`
+}
+
+// Viewer is one account's machine looking at one item. Since is when that machine started
+// looking at it, kept across heartbeats while the item stays on its screen.
+type Viewer struct {
+	Login     string    `json:"login"`
+	MachineID string    `json:"machine_id"`
+	Kind      string    `json:"kind"`
+	ID        string    `json:"id"`
+	Active    bool      `json:"active"`
+	Since     time.Time `json:"since"`
+}

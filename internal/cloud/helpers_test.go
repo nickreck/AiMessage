@@ -200,12 +200,15 @@ type event struct {
 type feed struct {
 	t      *testing.T
 	status int
+	// start is the presence the feed sent first.
+	start  wire.Presence
 	events chan event
 	closed chan struct{}
 }
 
 // openFeed opens the repo's feed as token, with the query (say "machine_id=m1") and the
-// Last-Event-ID header when they are not empty. It is closed when the test ends.
+// Last-Event-ID header when they are not empty, and reads the presence it sends first into
+// start. It is closed when the test ends.
 func (e *testEnv) openFeed(token, query, lastEventID string) *feed {
 	e.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -281,6 +284,7 @@ func (e *testEnv) openFeed(token, query, lastEventID string) *feed {
 		resp.Body.Close()
 		<-f.closed
 	})
+	f.start = f.nextPresence()
 	return f
 }
 
@@ -317,6 +321,14 @@ func (f *feed) nextCommand(name string) wire.Command {
 	var c wire.Command
 	f.decode(name, &c)
 	return c
+}
+
+// nextPresence returns the next event, which must be a presence.
+func (f *feed) nextPresence() wire.Presence {
+	f.t.Helper()
+	var p wire.Presence
+	f.decode(wire.EventPresence, &p)
+	return p
 }
 
 func (f *feed) decode(name string, v any) event {
