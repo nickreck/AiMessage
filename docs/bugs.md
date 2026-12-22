@@ -88,9 +88,11 @@ The commission's page sets the severity. Through the API, `PATCH /v1/bugs/{id}` 
 
 A closed bug (fixed, won't fix, duplicate) can be reopened when the problem is back; each reopen is counted. A bug waiting for a deploy can be reopened or closed as won't fix or a duplicate too.
 
+In the Mac app, a bug card has the same controls: the **Kind of bug** and **Who it hits** menus, and a text field for the **Area**. The card says who set each value ("Set by you" or "Suggested by the assistant"), and the menus mark the value the assistant suggested with "(suggested)". Typing an area and pressing Return, or clicking **Save**, sends it to the daemon in the cleaned form above.
+
 ## Listing bugs
 
-The **Bugs** list (from the palette) shows every bug, newest first. `GET /v1/bugs` narrows the list with `repo`, `status` (`open`, `fixing`, `awaiting_deploy`, `fixed`, `wont_fix`, `duplicate`) and `category`:
+The **Bugs** list (from the palette) shows every bug, newest first. In the Mac app, the same list has a **Kind of bug** menu that shows one kind at a time, so deployment bugs can be read apart from user-facing ones. `GET /v1/bugs` narrows the list with `repo`, `status` (`open`, `fixing`, `awaiting_deploy`, `fixed`, `wont_fix`, `duplicate`) and `category`:
 
 ```text
 GET /v1/bugs?category=deployment
@@ -129,5 +131,7 @@ Only runs that contain the fix's merge commit count: runs on that commit or a la
 **Mark deployed** (`POST /v1/bugs/{id}/deployed`) fixes a waiting bug by hand. It is the only way when the project names no deploy workflow, or when GitHub did not give the fix's merge commit. Its history says you marked it.
 
 Changing the category of a bug that already waits for a deploy does not end the wait: mark it deployed. Reopening a waiting bug clears its wait, and its next fix starts over.
+
+In the Mac app, a bug waiting for its deploy shows the fix's pull request, a link to the last deploy run, how many deploys have failed, and **Mark deployed**. Each project's deploy workflow is set in **Settings > Projects**, with a **Deploy workflow** field that says what it does; it is the same setting as `guild repo deploy`.
 
 The bug's history records each step: `merged_awaiting_deploy` (the pull request and its merge commit), `deploy_failed` and `deployed` (the run, or that you marked it). The bug also keeps `deploy_sha` (the merge commit), `deploy_waiting_at`, `deployed_at`, `deploy_run_url` (the page of the last run, or re-run, seen with the fix) and `deploy_failures`.

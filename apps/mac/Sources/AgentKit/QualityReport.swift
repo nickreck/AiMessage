@@ -42,6 +42,22 @@ public struct QualityReport: Sendable {
         init(_ j: JSON) { key = j.str("key"); label = j.str("label"); groups = j.list("groups").map(Group.init) }
     }
 
+    public struct Category: Equatable, Sendable {
+        public let category: String
+        public let label: String
+        public let found: Int
+        public let fixed: Int
+        /// Still to fix: open, being fixed or waiting for a deploy.
+        public let open: Int
+        public let foundToFixed: Spread
+        public let severities: [Group]
+        init(_ j: JSON) {
+            category = j.str("category"); label = j.str("label"); found = Int(j.int("found") ?? 0)
+            fixed = Int(j.int("fixed") ?? 0); open = Int(j.int("open") ?? 0)
+            foundToFixed = Spread(j.obj("found_to_fixed")); severities = j.list("severities").map(Group.init)
+        }
+    }
+
     public struct Week: Equatable, Sendable {
         public let start: String
         public let found: Int
@@ -77,6 +93,8 @@ public struct QualityReport: Sendable {
         public let found: Int
         public let fixed: Int
         public let fixing: Int
+        /// The fix merged and the bug waits for its deploy: not fixed yet, and not counted in the fix rate.
+        public let awaitingDeploy: Int
         public let open: Int
         public let wontFix: Int
         public let duplicate: Int
@@ -89,8 +107,11 @@ public struct QualityReport: Sendable {
         public let escapeRatePct: Double?
         public let bugsPerMergedCommission: Double?
         public let bugsPerThousandLines: Double?
+        /// Bugs not fixed yet: open, being fixed or waiting for a deploy.
+        public var stillToFix: Int { open + fixing + awaitingDeploy }
         init(_ j: JSON) {
             found = Int(j.int("found") ?? 0); fixed = Int(j.int("fixed") ?? 0); fixing = Int(j.int("fixing") ?? 0)
+            awaitingDeploy = Int(j.int("awaiting_deploy") ?? 0)
             open = Int(j.int("open") ?? 0); wontFix = Int(j.int("wont_fix") ?? 0); duplicate = Int(j.int("duplicate") ?? 0)
             reopens = Int(j.int("reopens") ?? 0); reopenedBugs = Int(j.int("reopened_bugs") ?? 0)
             mergedCommissions = Int(j.int("merged_commissions") ?? 0); commissionsWithBugs = Int(j.int("commissions_with_bugs") ?? 0)
@@ -103,10 +124,13 @@ public struct QualityReport: Sendable {
         public let mergeToFound: Spread
         public let foundToFixStarted: Spread
         public let foundToFixed: Spread
+        /// From a fix merging to its deploy, for the deployment bugs that deployed.
+        public let mergeToDeployed: Spread
         public let inStatus: [StatusTime]
         init(_ j: JSON) {
             mergeToFound = Spread(j.obj("merge_to_found")); foundToFixStarted = Spread(j.obj("found_to_fix_started"))
-            foundToFixed = Spread(j.obj("found_to_fixed")); inStatus = j.list("in_status").map(StatusTime.init)
+            foundToFixed = Spread(j.obj("found_to_fixed")); mergeToDeployed = Spread(j.obj("merge_to_deployed"))
+            inStatus = j.list("in_status").map(StatusTime.init)
         }
     }
 
@@ -129,10 +153,16 @@ public struct QualityReport: Sendable {
         public let kindAgreementPct: Double?
         public let severityCompared: Int
         public let severityAgreementPct: Double?
+        public let categoryCompared: Int
+        public let categoryAgreementPct: Double?
+        public let impactCompared: Int
+        public let impactAgreementPct: Double?
         init(_ j: JSON) {
             triaged = Int(j.int("triaged") ?? 0); failed = Int(j.int("failed") ?? 0)
             kindCompared = Int(j.int("kind_compared") ?? 0); kindAgreementPct = j.double("kind_agreement_pct")
             severityCompared = Int(j.int("severity_compared") ?? 0); severityAgreementPct = j.double("severity_agreement_pct")
+            categoryCompared = Int(j.int("category_compared") ?? 0); categoryAgreementPct = j.double("category_agreement_pct")
+            impactCompared = Int(j.int("impact_compared") ?? 0); impactAgreementPct = j.double("impact_agreement_pct")
         }
     }
 
@@ -169,6 +199,8 @@ public struct QualityReport: Sendable {
     public let cost: Cost
     public let triage: Triage
     public let breakdowns: [Breakdown]
+    /// One row per kind of bug that has bugs in the period, so deployment bugs read apart from the rest.
+    public let byCategory: [Category]
     public let weekly: [Week]
     public let topCommissions: [Commission]
     public let prFlow: PRFlow
@@ -178,6 +210,7 @@ public struct QualityReport: Sendable {
         period = j.str("period"); from = j.str("from"); to = j.str("to")
         counts = Counts(j.obj("counts")); times = Times(j.obj("times")); cost = Cost(j.obj("cost")); triage = Triage(j.obj("triage"))
         breakdowns = j.list("breakdowns").map(Breakdown.init)
+        byCategory = j.list("by_category").map(Category.init)
         weekly = j.list("weekly").map(Week.init)
         topCommissions = j.list("top_commissions").map(Commission.init)
         prFlow = PRFlow(j.obj("pr_flow"))
@@ -190,7 +223,7 @@ public struct QualityReport: Sendable {
     /// The headline figures, in the order they show.
     public var tiles: [Tile] {
         [
-            Tile(label: "Bugs found", value: "\(counts.found)", note: counts.found == 0 ? "none in this period" : "\(counts.open + counts.fixing) still to fix"),
+            Tile(label: "Bugs found", value: "\(counts.found)", note: counts.found == 0 ? "none in this period" : "\(counts.stillToFix) still to fix"),
             Tile(label: "Bugs fixed", value: "\(counts.fixed)", note: counts.wontFix + counts.duplicate > 0
                  ? "\(counts.wontFix + counts.duplicate) closed without a fix" : (counts.fixed == 0 ? "none yet" : "fixed so far")),
             Tile(label: "Fix rate", value: QualityFormat.percent(counts.fixRatePct), note: "of the bugs found"),
