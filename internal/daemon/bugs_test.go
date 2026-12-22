@@ -279,7 +279,7 @@ func TestFilingABugIsValidated(t *testing.T) {
 	if code := h.call("GET", "/v1/work/nope/bugs", nil, nil); code != 404 {
 		t.Fatalf("an unknown commission's bugs: %d", code)
 	}
-	if code := h.call("GET", "/v1/bugs?status=gone", nil, nil); code != 400 || !strings.Contains(h.lastBody, "open, fixing, fixed, wont_fix or duplicate") {
+	if code := h.call("GET", "/v1/bugs?status=gone", nil, nil); code != 400 || !strings.Contains(h.lastBody, "open, fixing, awaiting_deploy, fixed, wont_fix or duplicate") {
 		t.Fatalf("an unknown status: %d %s", code, h.lastBody)
 	}
 	for _, c := range []string{"gone", "Deployment", "user facing"} {

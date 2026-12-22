@@ -516,6 +516,23 @@
             "format": "date-time",
             "type": "string"
           },
+          "deploy_failures": {
+            "type": "integer"
+          },
+          "deploy_run_url": {
+            "type": "string"
+          },
+          "deploy_sha": {
+            "type": "string"
+          },
+          "deploy_waiting_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deployed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "description": {
             "type": "string"
           },
@@ -5621,6 +5638,9 @@
       },
       "Repo": {
         "properties": {
+          "deploy_workflow": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },
@@ -5670,6 +5690,17 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "RepoDeployRequest": {
+        "properties": {
+          "workflow": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow"
+        ],
         "type": "object"
       },
       "RepoList": {
@@ -10310,7 +10341,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Every bug, newest first, with its audit trail; repo, status (open, fixing, fixed, wont_fix, duplicate) and category (user_facing, deployment, data, security, performance, developer) narrow the list, and an unknown status or category is 400. It includes bugs filed on their own (POST /v1/bugs): work_id names the commission a bug was found in and session_id the errand, both empty for a bug linked to nothing; link_state is empty for a bug filed in a commission, else pending, linked, none or failed, with link_reason and link_model."
+        "summary": "Every bug, newest first, with its audit trail; repo, status (open, fixing, awaiting_deploy, fixed, wont_fix, duplicate) and category (user_facing, deployment, data, security, performance, developer) narrow the list, and an unknown status or category is 400. It includes bugs filed on their own (POST /v1/bugs): work_id names the commission a bug was found in and session_id the errand, both empty for a bug linked to nothing; link_state is empty for a bug filed in a commission, else pending, linked, none or failed, with link_reason and link_model."
       },
       "post": {
         "requestBody": {
@@ -10392,7 +10423,44 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Change a bug, all fields in one change: title; severity, category, impact and area (each becomes the owner's: its _source is owner, and a category_changed, impact_changed or area_changed event like severity_changed records from and to; an area is trimmed with its spaces collapsed); status wont_fix, or duplicate with duplicate_of another bug's id that is not itself a duplicate. Each change but the title is an event. 400 for an empty patch, an unknown severity, category, impact or status, an empty area or one over 60 characters, or a duplicate_of that is missing, the bug itself, a duplicate (the message names its original) or without status duplicate; 409, with nothing changed, when the bug is no longer open or being fixed."
+        "summary": "Change a bug, all fields in one change: title; severity, category, impact and area (each becomes the owner's: its _source is owner, and a category_changed, impact_changed or area_changed event like severity_changed records from and to; an area is trimmed with its spaces collapsed); status wont_fix, or duplicate with duplicate_of another bug's id that is not itself a duplicate. Each change but the title is an event. 400 for an empty patch, an unknown severity, category, impact or status, an empty area or one over 60 characters, or a duplicate_of that is missing, the bug itself, a duplicate (the message names its original) or without status duplicate; 409, with nothing changed, when the bug is no longer open, being fixed or waiting for a deploy. A category change leaves a bug waiting for a deploy waiting (mark it deployed)."
+      }
+    },
+    "/v1/bugs/{id}/deployed": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BugView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The owner says a deployment bug's fix deployed: the fallback when the repo has no deploy workflow or the merge commit is unknown. The bug becomes fixed (fixed_at, closed_at and deployed_at now) with a deployed event whose data is by owner. 404 for an unknown bug; 409 unless it is awaiting_deploy."
       }
     },
     "/v1/bugs/{id}/reopen": {
@@ -10429,7 +10497,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Reopen a bug that was fixed, won't be fixed or was a duplicate: it is open again and its reopen_count goes up. 409 when it is open or being fixed."
+        "summary": "Reopen a bug that was fixed, won't be fixed, was a duplicate or waits for its fix to deploy: it is open again, its reopen_count goes up, and its fix and deploy wait (deploy_sha, deploy_waiting_at, deployed_at, deploy_run_url, deploy_failures) are cleared. 409 when it is open or being fixed."
       }
     },
     "/v1/bugs/{id}/start": {
@@ -10476,7 +10544,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Start an open bug's fix as the owner chose (as errand or commission): an errand is a quick session in the bug's repository (with the commission's work_id for a bug of a commission), whose prompt is the fix; a commission is a new work item whose objective carries the bug, the feature's objective, its pull request and branch, linked to the original in both ledgers. A bug of an errand starts from the errand's base branch and its fix is told what the errand was asked and its pull request or branch; a bug linked to nothing starts from the default branch. An issue's fix is asked to write Fixes #N in its pull request. The bug becomes fixing, and fixed when the fix's pull request is merged; a fix that ends any other way returns it to open. 400 for another as; 409 unless the bug is open, or with budget_warning when over budget (resend with confirm_budget true)."
+        "summary": "Start an open bug's fix as the owner chose (as errand or commission): an errand is a quick session in the bug's repository (with the commission's work_id for a bug of a commission), whose prompt is the fix; a commission is a new work item whose objective carries the bug, the feature's objective, its pull request and branch, linked to the original in both ledgers. A bug of an errand starts from the errand's base branch and its fix is told what the errand was asked and its pull request or branch; a bug linked to nothing starts from the default branch. An issue's fix is asked to write Fixes #N in its pull request. The bug becomes fixing, and fixed when the fix's pull request is merged; a deployment bug (category deployment) becomes awaiting_deploy instead (deploy_sha the merge commit, deploy_waiting_at, a merged_awaiting_deploy event) and fixed (fixed_at, closed_at and deployed_at the deploy's time, a deployed event) once a run of the repo's deploy workflow that contains the merge commit succeeds on the default branch, or the owner marks it deployed; a failed run is a deploy_failed event (deploy_failures counts them) and the bug keeps waiting. A fix that ends any other way returns it to open. 400 for another as; 409 unless the bug is open, or with budget_warning when over budget (resend with confirm_budget true)."
       }
     },
     "/v1/cloud": {
@@ -11465,6 +11533,53 @@
           }
         ],
         "summary": "GET /v1/repos/{name}/branches"
+      }
+    },
+    "/v1/repos/{name}/deploy": {
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepoDeployRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Repo"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Set the GitHub Actions workflow that deploys a repo (workflow: its file name, like cloud-deploy.yml, or its name; trimmed, at most 200 characters); an empty workflow clears it. A deployment bug's fix counts as fixed once a run of it succeeds on the fix's merge commit or a later commit of the default branch. A repo found under repos_dir is saved to the list. 400 for a workflow over 200 characters; 404 for an unknown repo."
       }
     },
     "/v1/repos/{name}/prs": {

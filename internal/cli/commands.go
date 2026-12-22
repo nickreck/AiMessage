@@ -654,11 +654,28 @@ func repoCmd(args []string) error {
 		return withDaemonErr(func() error {
 			return printJSON("PATCH", "/v1/repos/"+url.PathEscape(args[1]), map[string]string{"title": title})
 		})
+	case "deploy":
+		return repoDeploy(args[1:])
 	case "use":
 		return repoUse(args[1:])
 	default:
-		return usageErr("repo ls|add PATH [NAME]|clone URL [NAME]|rename NAME TITLE|rm NAME|use NAME|--none")
+		return usageErr("repo ls|add PATH [NAME]|clone URL [NAME]|rename NAME TITLE|deploy NAME WORKFLOW|rm NAME|use NAME|--none")
 	}
+}
+
+// repoDeploy sets the GitHub Actions workflow that deploys a repo, or clears it with --clear.
+func repoDeploy(args []string) error {
+	var workflow string
+	switch {
+	case len(args) == 2 && args[1] == "--clear":
+	case len(args) >= 2:
+		workflow = strings.Join(args[1:], " ")
+	default:
+		return usageErr("repo deploy NAME WORKFLOW | repo deploy NAME --clear")
+	}
+	return withDaemonErr(func() error {
+		return printJSON("PATCH", "/v1/repos/"+url.PathEscape(args[0])+"/deploy", map[string]string{"workflow": workflow})
+	})
 }
 
 // repoUse sets the current repo after checking NAME against the known repos.

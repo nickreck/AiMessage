@@ -520,4 +520,11 @@ var migrations = []string{
 	 ALTER TABLE bugs ADD COLUMN area TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE bugs ADD COLUMN area_source TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE bugs ADD COLUMN suggested_area TEXT NOT NULL DEFAULT ''`,
+	// A deployment bug's wait for its fix to deploy: the fix's merge commit, when it merged and when it
+	// deployed (unix ms), the last deploy run seen with the fix, and how many such runs failed.
+	`ALTER TABLE bugs ADD COLUMN deploy_sha TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN deploy_waiting_at INTEGER;
+	 ALTER TABLE bugs ADD COLUMN deployed_at INTEGER;
+	 ALTER TABLE bugs ADD COLUMN deploy_run_url TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN deploy_failures INTEGER NOT NULL DEFAULT 0`,
 }

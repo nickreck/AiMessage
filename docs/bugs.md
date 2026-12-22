@@ -7,7 +7,7 @@ A bug is a problem found after the work was delivered: in a commission, in an er
 1. Attach a bug: describe what went wrong, or pick a GitHub issue of the project.
 2. An assistant (the cheap model) names it and rates it: how serious it is, what kind of bug it is, how far it reaches and where it is. It also suggests how to fix it.
 3. Change anything it got wrong. What you set stays yours.
-4. Start the fix as an errand or a commission. The bug is fixed when the fix's pull request is merged.
+4. Start the fix as an errand or a commission. The bug is fixed when the fix's pull request is merged, or, for a deployment bug, once the fix has deployed.
 
 ## Filing a bug
 
@@ -86,11 +86,11 @@ The commission's page sets the severity. Through the API, `PATCH /v1/bugs/{id}` 
 {"category": "deployment", "impact": "everyone", "area": "Release workflow"}
 ```
 
-A closed bug (fixed, won't fix, duplicate) can be reopened when the problem is back; each reopen is counted.
+A closed bug (fixed, won't fix, duplicate) can be reopened when the problem is back; each reopen is counted. A bug waiting for a deploy can be reopened or closed as won't fix or a duplicate too.
 
 ## Listing bugs
 
-The **Bugs** list (from the palette) shows every bug, newest first. `GET /v1/bugs` narrows the list with `repo`, `status` (`open`, `fixing`, `fixed`, `wont_fix`, `duplicate`) and `category`:
+The **Bugs** list (from the palette) shows every bug, newest first. `GET /v1/bugs` narrows the list with `repo`, `status` (`open`, `fixing`, `awaiting_deploy`, `fixed`, `wont_fix`, `duplicate`) and `category`:
 
 ```text
 GET /v1/bugs?category=deployment
@@ -104,3 +104,28 @@ An unknown status or category is refused with the allowed values.
 Start the fix as an **errand** (one agent fixes it straight away) or as a **commission** (a new commission with its own plan and pieces). The suggested way is the main button. The fix is told the bug, its severity, category, impact and area, what the original work was asked to do, and its pull request and branch. For a GitHub issue, the fix's pull request ends with "Fixes #N", so GitHub closes the issue when it merges.
 
 The bug is **Being fixed** while the fix runs and **Fixed** when the fix's pull request is merged. A fix that ends any other way (closed without merging, cancelled) returns the bug to **Open**, ready for another try.
+
+## Deployment bugs wait for a deploy
+
+A merged fix does not help a deployment bug until it is running. So when the fix of a bug whose category is **Deployment** merges, the bug is **Waiting for a deploy** (`awaiting_deploy`), not fixed. Every other category, and a bug with no category, is fixed when the fix merges, as above.
+
+Each project can name the GitHub Actions workflow that deploys it, by its file name (`cloud-deploy.yml`) or its name (`Deploy to production`):
+
+```text
+guild repo deploy shop cloud-deploy.yml
+guild repo deploy shop --clear
+```
+
+Or `PATCH /v1/repos/{name}/deploy` with `{"workflow": "cloud-deploy.yml"}`; an empty workflow clears it. The setting is `deploy_workflow` on the project in [Settings](settings.md).
+
+While a bug waits, Guild reads that workflow's finished runs on the default branch every two minutes, and only then: with nothing waiting, it asks GitHub nothing.
+
+- When the newest run succeeded and its commit contains the fix's merge commit (the run is on that commit or a later one), the bug is **Fixed**. Its fixed time is when the run finished, so the quality report counts it fixed when it deployed, not when it merged.
+- When that run failed, was cancelled or timed out, the failure is written once to the bug's history (`deploy_failed`, with a link to the run) and counted, and the bug keeps waiting for a run that succeeds.
+- A run that does not contain the fix, or that started more than ten minutes before Guild saw the fix merge, changes nothing. When GitHub cannot be asked, Guild tries again two minutes later.
+
+**Mark deployed** (`POST /v1/bugs/{id}/deployed`) fixes a waiting bug by hand. It is the only way when the project names no deploy workflow, or when GitHub did not give the fix's merge commit. Its history says you marked it.
+
+Changing the category of a bug that already waits for a deploy does not end the wait: mark it deployed. Reopening a waiting bug clears its wait, and its next fix starts over.
+
+The bug's history records each step: `merged_awaiting_deploy` (the pull request and its merge commit), `deploy_failed` and `deployed` (the run, or that you marked it). The bug also keeps `deploy_sha` (the merge commit), `deploy_waiting_at`, `deployed_at`, `deploy_run_url` (the last run seen with the fix) and `deploy_failures`.

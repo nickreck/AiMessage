@@ -147,6 +147,50 @@ func TestRepoTitleRoundTrip(t *testing.T) {
 	}
 }
 
+func TestDeployWorkflowValidation(t *testing.T) {
+	if got, err := CleanDeployWorkflow("  cloud-deploy.yml  "); err != nil || got != "cloud-deploy.yml" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if got, err := CleanDeployWorkflow("   "); err != nil || got != "" {
+		t.Fatalf("blank clears: %q %v", got, err)
+	}
+	if _, err := CleanDeployWorkflow(strings.Repeat("é", MaxDeployWorkflow)); err != nil {
+		t.Fatalf("%d characters is allowed: %v", MaxDeployWorkflow, err)
+	}
+	if _, err := CleanDeployWorkflow(strings.Repeat("é", MaxDeployWorkflow+1)); err == nil {
+		t.Fatalf("%d characters must fail", MaxDeployWorkflow+1)
+	}
+	c := Default()
+	c.Repos = []Repo{{Name: "a", Path: "/a", DeployWorkflow: " Deploy to production "}}
+	if err := Validate(&c); err != nil || c.Repos[0].DeployWorkflow != "Deploy to production" {
+		t.Fatalf("%v %+v", err, c.Repos)
+	}
+	c.Repos[0].DeployWorkflow = strings.Repeat("x", MaxDeployWorkflow+1)
+	if err := Validate(&c); err == nil || !strings.Contains(err.Error(), "repos[0].deploy_workflow") {
+		t.Fatalf("a long deploy workflow must fail validation: %v", err)
+	}
+}
+
+// A repo saved before deploy workflows existed loads without one, and a repo without one saves
+// without the key.
+func TestDeployWorkflowRoundTrip(t *testing.T) {
+	c := Default()
+	if err := json.Unmarshal([]byte(`{"repos":[{"name":"a","path":"/a","title":"Alpha"}]}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	if err := Validate(&c); err != nil || len(c.Repos) != 1 || c.Repos[0].DeployWorkflow != "" || c.Repos[0].Title != "Alpha" {
+		t.Fatalf("%v %+v", err, c.Repos)
+	}
+	if b, _ := json.Marshal(c.Repos[0]); strings.Contains(string(b), "deploy_workflow") {
+		t.Fatalf("an empty deploy workflow is omitted: %s", b)
+	}
+	b, _ := json.Marshal(Repo{Name: "a", Path: "/a", DeployWorkflow: "cloud-deploy.yml"})
+	var back Repo
+	if err := json.Unmarshal(b, &back); err != nil || back.DeployWorkflow != "cloud-deploy.yml" || !strings.Contains(string(b), `"deploy_workflow":"cloud-deploy.yml"`) {
+		t.Fatalf("%s %+v %v", b, back, err)
+	}
+}
+
 // A config saved while remote access existed still loads, validates and saves: its remote_ keys
 // are dropped, and SetKey no longer knows them.
 func TestStoredRemoteAccessKeysAreIgnored(t *testing.T) {

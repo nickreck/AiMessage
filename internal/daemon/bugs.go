@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,8 +27,9 @@ import (
 // repo) in a commission, or on its own in a project (bug_link.go: the cheap model links it to the
 // commission or errand it came from, or to nothing). The cheap model triages it, and the owner starts
 // its fix as an errand (a quick session, with the commission's work id when it has one) or as a new
-// commission. The fix's pull request merging marks it fixed; a fix that ends any other way returns it
-// to open. The bug's own tables hold its audit trail, and the commission's ledger (when it has one)
+// commission. The fix's pull request merging marks it fixed, or for a deployment bug starts its wait
+// for a successful deploy (bug_deploy.go); a fix that ends any other way returns it to open. The bug's
+// own tables hold its audit trail, and the commission's ledger (when it has one)
 // points at it.
 
 // Ledger kinds the daemon writes for bugs and the quality metrics.
@@ -362,15 +364,20 @@ func (s *Server) recordPRSize(workID string, d github.Detail) {
 	}
 }
 
+// systemBugEvents are the bug events the daemon writes on its own, not on the owner's word: a fix
+// that ended, and a deployment bug's wait.
+var systemBugEvents = []string{store.BugEventFixed, store.BugEventFixAbandoned, store.BugEventMergedAwaitingDeploy,
+	store.BugEventDeployFailed, store.BugEventDeployed}
+
 // pointLedgerAt writes the commission's ledger entry for an event of one of its bugs, for the audit:
-// from the owner, or from the system for a fix that ended. A bug of no commission has no ledger to
-// point at.
+// from the system for an event it saw (systemBugEvents, unless data says by owner), else from the
+// owner. A bug of no commission has no ledger to point at.
 func (s *Server) pointLedgerAt(b store.Bug, event, title, body string, data map[string]any) {
 	if b.WorkID == "" {
 		return
 	}
 	from := work.RoleOwner
-	if event == store.BugEventFixed || event == store.BugEventFixAbandoned {
+	if slices.Contains(systemBugEvents, event) && data["by"] != store.SetByOwner {
 		from = work.RoleSystem
 	}
 	d := map[string]any{"bug_id": b.ID, "event": event}
@@ -630,8 +637,8 @@ func cleanBugArea(area string) string { return strings.Join(strings.Fields(area)
 
 // applyBugPatch makes a checked patch's changes to x, the bug as loaded in the change's transaction,
 // and returns its events: a change each of severity, category, impact and area (from x's value), then
-// the status change. Ending a bug that is no longer open or being fixed is a conflict, and changes
-// nothing.
+// the status change. Ending a bug that is no longer open, being fixed or waiting for a deploy is a
+// conflict, and changes nothing. A category change leaves a deploy wait alone.
 func applyBugPatch(x *store.Bug, req BugPatchRequest) ([]store.BugNote, error) {
 	if req.Status != nil && !endable(x.Status) {
 		return nil, bugConflict("the bug is %s; reopen it first", x.Status)
@@ -660,17 +667,25 @@ func applyBugPatch(x *store.Bug, req BugPatchRequest) ([]store.BugNote, error) {
 	return notes, nil
 }
 
-// endable reports whether a bug in status may end as won't fix or a duplicate: it is open or being fixed.
-func endable(status string) bool { return status == store.BugOpen || status == store.BugFixing }
+// endable reports whether a bug in status may end as won't fix or a duplicate: it is open, being fixed
+// or waiting for its fix to deploy.
+func endable(status string) bool {
+	return status == store.BugOpen || status == store.BugFixing || status == store.BugAwaitingDeploy
+}
 
-// reopenBug opens a bug that was fixed, won't be fixed or was a duplicate again, and counts it.
+// reopenable reports whether a bug in status may be reopened: it ended, or its fix waits for a deploy.
+func reopenable(status string) bool { return status != store.BugOpen && status != store.BugFixing }
+
+// reopenBug opens a bug that was fixed, won't be fixed, was a duplicate or waits for its fix to deploy
+// again, and counts it. The fix and its deploy wait are cleared; the events keep them.
 func (s *Server) reopenBug(w http.ResponseWriter, r *http.Request) {
 	b, err := s.store.UpdateBug(r.PathValue("id"), func(x *store.Bug) ([]store.BugNote, error) {
-		if endable(x.Status) {
+		if !reopenable(x.Status) {
 			return nil, bugConflict("the bug is %s already", x.Status)
 		}
 		x.Status, x.ReopenCount, x.ClosedAt, x.DuplicateOf = store.BugOpen, x.ReopenCount+1, nil, ""
 		x.FixSessionID, x.FixWorkID, x.FixPRNumber, x.FixPRURL = "", "", 0, ""
+		x.DeploySHA, x.DeployWaitingAt, x.DeployedAt, x.DeployRunURL, x.DeployFailures = "", nil, nil, "", 0
 		return []store.BugNote{{Kind: store.BugEventReopened}}, nil
 	})
 	if err != nil {
@@ -871,16 +886,18 @@ func (s *Server) featureBranch(wk store.Work) string {
 
 // --- the fix's end ---
 
-// fixedBy is the pull request that fixed a bug.
+// fixedBy is the pull request that fixed a bug, with its merge commit ("" until known).
 type fixedBy struct {
 	number int
 	url    string
+	sha    string
 }
 
-// settleFix ends a bug's fix: fixed by pr, or (pr nil) abandoned, which returns the bug to open. A bug
-// no longer fixing (the owner ended it meanwhile) is left alone.
+// settleFix ends a bug's fix: fixed by pr, or (pr nil) abandoned, which returns the bug to open. A
+// deployment bug fixed by pr waits for its fix to deploy instead, so pr's merge commit is looked up
+// when it is not known. A bug no longer fixing (the owner ended it meanwhile) is left alone.
 func (s *Server) settleFix(b store.Bug, pr *fixedBy) {
-	kind, data := store.BugEventFixAbandoned, map[string]any{}
+	data := map[string]any{}
 	if b.FixSessionID != "" {
 		data["session_id"] = b.FixSessionID
 	}
@@ -888,20 +905,21 @@ func (s *Server) settleFix(b store.Bug, pr *fixedBy) {
 		data["work_id"] = b.FixWorkID
 	}
 	if pr != nil {
-		kind, data["pr_number"], data["pr_url"] = store.BugEventFixed, pr.number, pr.url
+		if b.Category == store.CategoryDeployment && pr.sha == "" {
+			pr.sha = s.mergeCommit(b, *pr)
+		}
+		data["pr_number"], data["pr_url"] = pr.number, pr.url
 	}
-	notes := []store.BugNote{{Kind: kind, Data: data}}
+	var kind string
 	got, err := s.store.UpdateBug(b.ID, func(x *store.Bug) ([]store.BugNote, error) {
 		if x.Status != store.BugFixing || x.FixSessionID != b.FixSessionID || x.FixWorkID != b.FixWorkID {
 			return nil, errBugConflict
 		}
-		if pr == nil {
-			x.Status, x.FixSessionID, x.FixWorkID = store.BugOpen, "", ""
-			return notes, nil
+		kind = settleOutcome(x, pr, time.Now())
+		if kind == store.BugEventMergedAwaitingDeploy {
+			data["sha"] = pr.sha
 		}
-		now := time.Now()
-		x.Status, x.FixedAt, x.ClosedAt, x.FixPRNumber, x.FixPRURL = store.BugFixed, &now, &now, pr.number, pr.url
-		return notes, nil
+		return []store.BugNote{{Kind: kind, Data: data}}, nil
 	})
 	if errors.Is(err, errBugConflict) {
 		return
@@ -911,11 +929,33 @@ func (s *Server) settleFix(b store.Bug, pr *fixedBy) {
 		return
 	}
 	title := "A bug's fix ended without merging; the bug is open again: " + got.Title
-	if pr != nil {
+	switch kind {
+	case store.BugEventFixed:
 		title = fmt.Sprintf("A bug was fixed by pull request #%d: %s", pr.number, got.Title)
+	case store.BugEventMergedAwaitingDeploy:
+		title = fmt.Sprintf("A deployment bug's fix merged in pull request #%d and waits for a deploy: %s", pr.number, got.Title)
+		if pr.sha == "" {
+			slog.Warn("bugs: a deployment bug's fix merged but its merge commit is unknown, so only Mark deployed ends its wait", "bug", b.ID)
+		}
 	}
 	s.pointLedgerAt(got, kind, title, "", data)
 	s.bugsChanged(got)
+}
+
+// settleOutcome makes the end of x's fix at now and returns its event: abandoned (pr nil) returns it
+// to open; fixed by pr makes it fixed, or for a deployment bug starts its wait for a deploy.
+func settleOutcome(x *store.Bug, pr *fixedBy, now time.Time) string {
+	if pr == nil {
+		x.Status, x.FixSessionID, x.FixWorkID = store.BugOpen, "", ""
+		return store.BugEventFixAbandoned
+	}
+	x.FixPRNumber, x.FixPRURL = pr.number, pr.url
+	if x.Category == store.CategoryDeployment {
+		x.Status, x.DeploySHA, x.DeployWaitingAt = store.BugAwaitingDeploy, pr.sha, &now
+		return store.BugEventMergedAwaitingDeploy
+	}
+	x.Status, x.FixedAt, x.ClosedAt = store.BugFixed, &now, &now
+	return store.BugEventFixed
 }
 
 // settleErrandBugs ends the fixes a session made, once it ended: a bug is fixed when one of the
@@ -968,6 +1008,9 @@ func (s *Server) settleCommissionBugs(workID string) {
 		pr = &fixedBy{}
 		if d, ok := s.workPRDeliverable(workID); ok {
 			pr.number, pr.url = d.Number, d.URL
+		}
+		if last, _ := s.prWatch.poll(workID); pr.number > 0 && last.detail.Number == pr.number {
+			pr.sha = last.detail.MergeSHA
 		}
 	}
 	for _, b := range bugs {
