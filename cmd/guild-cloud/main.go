@@ -23,14 +23,16 @@ import (
 // githubAPIEnv overrides the GitHub REST API the service checks tokens with.
 const githubAPIEnv = "GUILD_CLOUD_GITHUB_API"
 
-// The settings of Apple push notifications. Push is off until the first three are set: the .p8
-// key's contents, its id and the Apple team's id. The topic is the iPhone app's bundle id.
+// The settings of Apple push notifications. Push is off until the key, its id and the Apple team's
+// id are set. The key is the .p8 file's contents, or the path of the file when apnsKeyFileEnv is
+// set, which wins. The topic is the iPhone app's bundle id.
 const (
-	apnsKeyEnv    = "GUILD_CLOUD_APNS_KEY"
-	apnsKeyIDEnv  = "GUILD_CLOUD_APNS_KEY_ID"
-	apnsTeamIDEnv = "GUILD_CLOUD_APNS_TEAM_ID"
-	apnsTopicEnv  = "GUILD_CLOUD_APNS_TOPIC"
-	defaultTopic  = "dev.guild.mobile"
+	apnsKeyEnv     = "GUILD_CLOUD_APNS_KEY"
+	apnsKeyFileEnv = "GUILD_CLOUD_APNS_KEY_FILE"
+	apnsKeyIDEnv   = "GUILD_CLOUD_APNS_KEY_ID"
+	apnsTeamIDEnv  = "GUILD_CLOUD_APNS_TEAM_ID"
+	apnsTopicEnv   = "GUILD_CLOUD_APNS_TOPIC"
+	defaultTopic   = "dev.guild.mobile"
 )
 
 // shutdownGrace is how long requests get to finish once the service is told to stop.
@@ -52,8 +54,8 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 		fmt.Fprintf(fs.Output(), "Usage: guild-cloud [flags]\n\n"+
 			"Runs the Guild cloud service, which keeps teammates' Guild apps in step per GitHub repo.\n"+
 			"Set %s to check sign-ins against another GitHub API.\n"+
-			"Set %s, %s and %s to send push notifications (%s defaults to %s).\n\nFlags:\n",
-			githubAPIEnv, apnsKeyEnv, apnsKeyIDEnv, apnsTeamIDEnv, apnsTopicEnv, defaultTopic)
+			"Set %s (or %s), %s and %s to send push notifications (%s defaults to %s).\n\nFlags:\n",
+			githubAPIEnv, apnsKeyEnv, apnsKeyFileEnv, apnsKeyIDEnv, apnsTeamIDEnv, apnsTopicEnv, defaultTopic)
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -80,8 +82,16 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 // when it lacks a setting or its key is not usable. It logs which, once, and never the key.
 func apnsPusher(getenv func(string) string, log *slog.Logger) cloud.Pusher {
 	key, keyID, teamID := getenv(apnsKeyEnv), getenv(apnsKeyIDEnv), getenv(apnsTeamIDEnv)
+	if path := getenv(apnsKeyFileEnv); path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			log.Error("push notifications are off: the APNs key file is not readable", "err", err)
+			return nil
+		}
+		key = string(data)
+	}
 	if key == "" || keyID == "" || teamID == "" {
-		log.Info("push notifications are off: " + apnsKeyEnv + ", " + apnsKeyIDEnv + " and " + apnsTeamIDEnv + " are not all set")
+		log.Info("push notifications are off: the APNs key, " + apnsKeyIDEnv + " and " + apnsTeamIDEnv + " are not all set")
 		return nil
 	}
 	topic := cmp.Or(getenv(apnsTopicEnv), defaultTopic)

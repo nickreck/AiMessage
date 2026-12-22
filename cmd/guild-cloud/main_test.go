@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -25,7 +26,7 @@ func TestHelpPrintsTheFlags(t *testing.T) {
 	if code := run(context.Background(), []string{"--help"}, &out); code != 0 {
 		t.Fatalf("--help exited %d", code)
 	}
-	for _, want := range []string{"-addr", `":8080"`, "-db", githubAPIEnv, apnsKeyEnv, apnsKeyIDEnv, apnsTeamIDEnv, apnsTopicEnv} {
+	for _, want := range []string{"-addr", `":8080"`, "-db", githubAPIEnv, apnsKeyEnv, apnsKeyFileEnv, apnsKeyIDEnv, apnsTeamIDEnv, apnsTopicEnv} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("help has no %q:\n%s", want, out.String())
 		}
@@ -130,6 +131,21 @@ func TestAPNsPusherFromTheEnvironment(t *testing.T) {
 	}
 	badKey := maps.Clone(all)
 	badKey[apnsKeyEnv] = "-----BEGIN PRIVATE KEY-----\nc2VjcmV0\n-----END PRIVATE KEY-----\n"
+	keyFile := filepath.Join(t.TempDir(), "apns.p8")
+	if err := os.WriteFile(keyFile, []byte(key), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fromFile := without(apnsKeyEnv)
+	fromFile[apnsKeyFileEnv] = keyFile
+	fileWins := maps.Clone(badKey)
+	fileWins[apnsKeyFileEnv] = keyFile
+	missingFile := maps.Clone(all)
+	missingFile[apnsKeyFileEnv] = filepath.Join(t.TempDir(), "none.p8")
+	badFile := without(apnsKeyEnv)
+	badFile[apnsKeyFileEnv] = filepath.Join(t.TempDir(), "bad.p8")
+	if err := os.WriteFile(badFile[apnsKeyFileEnv], []byte(badKey[apnsKeyEnv]), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		name string
 		env  map[string]string
@@ -142,6 +158,10 @@ func TestAPNsPusherFromTheEnvironment(t *testing.T) {
 		{"no team id", without(apnsTeamIDEnv), false, "push notifications are off"},
 		{"a bad key", badKey, false, "the APNs key is not usable"},
 		{"all set", all, true, "push notifications are on"},
+		{"the key from its file", fromFile, true, "push notifications are on"},
+		{"the file wins over the contents", fileWins, true, "push notifications are on"},
+		{"a missing key file", missingFile, false, "the APNs key file is not readable"},
+		{"a bad key file", badFile, false, "the APNs key is not usable"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var logs bytes.Buffer
