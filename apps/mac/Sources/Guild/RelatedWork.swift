@@ -44,9 +44,14 @@ struct RelatedWorkSection: View {
     }
 
     private var actions: some View {
-        Button("Link to…") { linking = true }
-            .buttonStyle(.borderless)
-            .help(model.tip("Link this to another commission or errand"))
+        HStack(spacing: AppSpacing.xl) {
+            Button("Show work map") { model.present(.workMap(repo)) }
+                .buttonStyle(.borderless)
+                .help(model.tip("Draw how the work in this project builds on itself"))
+            Button("Link to…") { linking = true }
+                .buttonStyle(.borderless)
+                .help(model.tip("Link this to another commission or errand"))
+        }
     }
 
     private func rowView(_ row: RelatedRow) -> some View {
