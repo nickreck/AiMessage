@@ -131,24 +131,31 @@ public enum LinkRequests {
     private static let queryValueAllowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+#/?"))
 }
 
-/// What the Related work section shows: the links, and the last message about a refused action or a failed load.
+/// What the Related work section shows: the links, and one message about a refused action or a failed load.
 public struct RelatedState: Equatable, Sendable {
     public private(set) var links: [ItemLink] = []
-    public private(set) var error = ""
+    private var actionError = ""
+    private var loadError = ""
 
     public init() {}
 
+    /// The message to show: a refused action's, else a failed load's; empty when there is none.
+    public var error: String { actionError.isEmpty ? loadError : actionError }
+
     /// The owner starts an action: the message of the last one goes.
-    public mutating func begin() { error = "" }
+    public mutating func begin() { actionError = "" }
 
     /// An action was refused; its message stays through the reload that follows.
-    public mutating func refused(_ message: String) { error = message }
+    public mutating func refused(_ message: String) { actionError = message }
 
-    /// A reload brought the links. A message from a refused action is kept.
-    public mutating func loaded(_ links: [ItemLink]) { self.links = links }
+    /// A reload brought the links: a failed load's message goes, a refused action's stays.
+    public mutating func loaded(_ links: [ItemLink]) {
+        self.links = links
+        loadError = ""
+    }
 
     /// A reload failed.
-    public mutating func loadFailed(_ message: String) { error = message }
+    public mutating func loadFailed(_ message: String) { loadError = message }
 }
 
 /// A commission the Link to… sheet may offer.

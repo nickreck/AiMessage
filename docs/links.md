@@ -59,6 +59,6 @@ A commission's overview and an errand's overview have a **Related work** section
 - Click a row to open that commission or errand.
 - On a suggestion, **Keep** confirms it and **Not related** deletes it.
 - On a link you kept or made, **Remove link** (also in the row's context menu) deletes it. The two items stay.
-- **Link to…** opens a small sheet: pick another commission or errand of the project, then "This builds on it" or "Related to". A refusal, such as "these two are already linked", shows in the sheet in the daemon's words.
+- **Link to…** opens a small sheet: pick another commission or errand of the project, then "Builds on" (this item builds on the other) or "Related to". A refusal, such as "these two are already linked", shows in the sheet in the daemon's words; a refused Keep, Not related or Remove link shows under the section.
 
-The section reloads when a `links` event arrives. A commission's own manager, worker and reviewer sessions have no section.
+The section reloads when a `links` event arrives. A commission's own manager, worker and reviewer sessions have no section, and neither has a commission that is closed and read-only.

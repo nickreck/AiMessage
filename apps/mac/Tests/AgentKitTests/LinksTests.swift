@@ -116,6 +116,13 @@ final class LinksTests: XCTestCase {
         XCTAssertEqual(state.error, "")
     }
 
+    func testAFailedLoadIsClearedByTheNextGoodLoad() {
+        var state = RelatedState()
+        state.loadFailed("daemon down")
+        state.loaded([])
+        XCTAssertEqual(state.error, "")
+    }
+
     func testAFailedLoadShowsItsMessage() {
         var state = RelatedState()
         state.loadFailed("daemon down")
