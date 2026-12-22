@@ -22,6 +22,18 @@ type pushEvent struct {
 	byCommand bool
 }
 
+// Push event names.
+const (
+	eventPlan       = "plan"
+	eventQuestion   = "question"
+	eventPermission = "permission"
+	eventDelivered  = "delivered"
+)
+
+// lifelongEvents happen once in an item's life, so they stay remembered as pushed; the others
+// are forgotten pushMemory after they were pushed.
+var lifelongEvents = []string{eventDelivered}
+
 // pushDeriver reads the body a record had and the one it has now, and returns the title of its
 // notifications and what newly happened.
 type pushDeriver func(prev, next []byte) (title string, events []pushEvent, err error)
@@ -73,7 +85,7 @@ func workEvents(prevBody, nextBody []byte) (string, []pushEvent, error) {
 	}
 	var events []pushEvent
 	if v := next.planWaiting(); v > 0 && v != prev.planWaiting() {
-		events = append(events, pushEvent{name: "plan", ref: strconv.Itoa(v), body: "Plan ready for your approval"})
+		events = append(events, pushEvent{name: eventPlan, ref: strconv.Itoa(v), body: "Plan ready for your approval"})
 	}
 	asked := make(map[int64]bool, len(prev.Questions))
 	for _, q := range prev.Questions {
@@ -82,11 +94,11 @@ func workEvents(prevBody, nextBody []byte) (string, []pushEvent, error) {
 	for _, q := range next.Questions {
 		if !asked[q.Entry] {
 			asked[q.Entry] = true
-			events = append(events, pushEvent{name: "question", ref: strconv.FormatInt(q.Entry, 10), body: "Needs your decision"})
+			events = append(events, pushEvent{name: eventQuestion, ref: strconv.FormatInt(q.Entry, 10), body: "Needs your decision"})
 		}
 	}
 	if deliveredPhases[next.Phase] && !deliveredPhases[prev.Phase] {
-		events = append(events, pushEvent{name: "delivered", body: "Delivered", byCommand: true})
+		events = append(events, pushEvent{name: eventDelivered, body: "Delivered", byCommand: true})
 	}
 	return pushTitle(next.Title, "Commission"), events, nil
 }
@@ -109,7 +121,7 @@ func sessionEvents(prevBody, nextBody []byte) (string, []pushEvent, error) {
 	}
 	var events []pushEvent
 	if next.WorkID == "" && len(prev.PendingPermissions) == 0 && len(next.PendingPermissions) > 0 {
-		events = append(events, pushEvent{name: "permission", ref: next.PendingPermissions[0].ID, body: "Needs your approval"})
+		events = append(events, pushEvent{name: eventPermission, ref: next.PendingPermissions[0].ID, body: "Needs your approval"})
 	}
 	return pushTitle(next.Name, "Errand"), events, nil
 }

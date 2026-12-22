@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/nickreck/guild/internal/cloud/wire"
@@ -95,27 +96,41 @@ type pushKey struct {
 	repo, kind, recordID, event, ref string
 }
 
-// firstPush records that the event is pushed at now and reports whether it is the first time.
-// Events pushed more than pushMemory before now are forgotten first.
-func (s *store) firstPush(ctx context.Context, k pushKey, now time.Time) (bool, error) {
-	var first bool
+// pruneStale forgets what is too old to keep as of now: the events pushed more than pushMemory
+// before, except the lifelong ones, and the phones not registered again within pushDeviceLife. A
+// phone registers again whenever its app starts, which needs read access, so a teammate who lost
+// access stops being told once their registration ages out.
+func (s *store) pruneStale(ctx context.Context, now time.Time) error {
+	args := []any{nanos(now.Add(-pushMemory))}
+	for _, e := range lifelongEvents {
+		args = append(args, e)
+	}
+	lifelong := strings.TrimSuffix(strings.Repeat("?, ", len(lifelongEvents)), ", ")
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM push_sent WHERE sent_at < ?`, nanos(now.Add(-pushMemory))); err != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM push_sent WHERE sent_at < ? AND event NOT IN (`+lifelong+`)`, args...); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO push_sent (repo, kind, record_id, event, ref, sent_at)
-			VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, k.repo, k.kind, k.recordID, k.event, k.ref, nanos(now))
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		first = n == 1
+		_, err := tx.ExecContext(ctx, `DELETE FROM push_devices WHERE updated_at < ?`, nanos(now.Add(-pushDeviceLife)))
 		return err
 	})
 	if err != nil {
+		return fmt.Errorf("forgetting old pushes and phones: %w", err)
+	}
+	return nil
+}
+
+// firstPush records that the event is pushed at now and reports whether it is the first time.
+func (s *store) firstPush(ctx context.Context, k pushKey, now time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `INSERT INTO push_sent (repo, kind, record_id, event, ref, sent_at)
+		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`, k.repo, k.kind, k.recordID, k.event, k.ref, nanos(now))
+	if err != nil {
 		return false, fmt.Errorf("recording the push of %s %s %s: %w", k.kind, k.recordID, k.event, err)
 	}
-	return first, nil
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("recording the push of %s %s %s: %w", k.kind, k.recordID, k.event, err)
+	}
+	return n == 1, nil
 }
 
 // recentSender returns the account that sent the newest command on the record which its machine

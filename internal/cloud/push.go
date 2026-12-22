@@ -49,8 +49,10 @@ const (
 	// pushCauseWindow is how soon after a person's command finished a record change counts as
 	// that command's doing, so the person is not told about what they did themselves.
 	pushCauseWindow = 30 * time.Second
-	// pushMemory is how long an event is remembered as pushed.
+	// pushMemory is how long an event that is not lifelong is remembered as pushed.
 	pushMemory = 7 * 24 * time.Hour
+	// pushDeviceLife is how long a phone's registration lasts unless it registers again.
+	pushDeviceLife = 30 * 24 * time.Hour
 )
 
 // pushJob is one record change that calls for notifications.
@@ -140,6 +142,10 @@ func (n *notifier) close() {
 func (n *notifier) run(ctx context.Context) {
 	defer close(n.done)
 	for j := range n.jobs {
+		if err := n.store.pruneStale(ctx, j.at); err != nil {
+			slog.Warn("cloud push skipped", "repo", j.repo, "kind", j.kind, "id", j.id, "err", err)
+			continue // a stale phone could be told
+		}
 		for _, ev := range j.events {
 			if err := n.pushEvent(ctx, j, ev); err != nil {
 				slog.Warn("cloud push failed", "repo", j.repo, "kind", j.kind, "id", j.id, "event", ev.name, "err", err)

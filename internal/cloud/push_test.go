@@ -3,6 +3,7 @@ package cloud
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -42,13 +43,6 @@ func (p *fakePusher) notifications() []Notification {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.sent)
-}
-
-// waitFor waits until n notifications in all were sent and returns them.
-func (p *fakePusher) waitFor(t *testing.T, n int) []Notification {
-	t.Helper()
-	cloudtest.WaitUntil(t, fmt.Sprintf("%d notifications are sent", n), func() bool { return len(p.notifications()) >= n })
-	return p.notifications()
 }
 
 // Device tokens: 64 hex characters each.
@@ -122,7 +116,7 @@ func TestAPlanWaitingIsPushed(t *testing.T) {
 	e.mustPut(alice, "m1", wire.KindWork, "w1", 1, `{"title":"Ship it","phase":"planning"}`)
 	e.mustPut(alice, "m1", wire.KindWork, "w1", 2, `{"title":"Ship it","phase":"awaiting_approval",`+
 		`"plan":{"version":1,"body":"secret plan text"},"plan_waiting":1,"questions":[]}`)
-	sent := p.waitFor(t, 2)
+	sent := e.marker(p, "s-mark")
 	if got, want := tokensOf(sent), []string{aliceToken, bobToken}; !slices.Equal(got, want) {
 		t.Fatalf("sent to %v, want Alice and Bob (Carol has teammates' work off)", got)
 	}
@@ -200,7 +194,10 @@ func TestAnErrandWaitingForPermissionIsPushed(t *testing.T) {
 	e.mustPut(alice, "m1", wire.KindSession, "s1", 1, `{"name":"Fix the build","work_id":"","pending_permissions":[]}`)
 	e.mustPut(alice, "m1", wire.KindSession, "s1", 2,
 		`{"name":"Fix the build","work_id":"","pending_permissions":[{"id":"p1","tool":"Bash","summary":"rm -rf /tmp/x"}]}`)
-	sent := p.waitFor(t, 2)
+	sent := e.marker(p, "s-mark")
+	if got, want := tokensOf(sent), []string{aliceToken, bobToken}; !slices.Equal(got, want) {
+		t.Fatalf("sent to %v, want Alice and Bob", got)
+	}
 	for _, n := range sent {
 		if n.Title != "Fix the build" || n.Body != "Needs your approval" || n.Kind != wire.KindSession || n.ID != "s1" {
 			t.Errorf("notification %+v", n)
@@ -383,22 +380,75 @@ func TestFirstPushForgetsAfterAWeek(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.close() })
-	ctx, k, at := context.Background(), pushKey{repo, wire.KindWork, "w1", "delivered", ""}, time.Unix(1_700_000_000, 0)
+	ctx, at := context.Background(), time.Unix(1_700_000_000, 0)
+	keys := map[string]pushKey{}
+	for _, event := range []string{eventPlan, eventQuestion, eventPermission, eventDelivered} {
+		keys[event] = pushKey{repo, wire.KindWork, "w1", event, "1"}
+	}
+	firstAt := func(when time.Time) map[string]bool {
+		t.Helper()
+		if err := st.pruneStale(ctx, when); err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for event, k := range keys {
+			first, err := st.firstPush(ctx, k, when)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[event] = first
+		}
+		return out
+	}
+	all := func(v bool) map[string]bool {
+		return map[string]bool{eventPlan: v, eventQuestion: v, eventPermission: v, eventDelivered: v}
+	}
 	for _, c := range []struct {
-		at   time.Time
-		want bool
+		after time.Duration
+		want  map[string]bool
 	}{
-		{at, true},
-		{at.Add(time.Hour), false},
-		{at.Add(pushMemory), false},
-		{at.Add(pushMemory + time.Second), true},
+		{0, all(true)},
+		{time.Hour, all(false)},
+		{pushMemory, all(false)},
+		// A week on, what can happen again is new; a delivery happens once in a life.
+		{pushMemory + time.Second, map[string]bool{eventPlan: true, eventQuestion: true, eventPermission: true, eventDelivered: false}},
+		{10 * pushMemory, map[string]bool{eventPlan: true, eventQuestion: true, eventPermission: true, eventDelivered: false}},
 	} {
-		if got, err := st.firstPush(ctx, k, c.at); err != nil || got != c.want {
-			t.Errorf("firstPush at +%v = %v, %v; want %v", c.at.Sub(at), got, err, c.want)
+		if got := firstAt(at.Add(c.after)); !maps.Equal(got, c.want) {
+			t.Errorf("first at +%v = %v, want %v", c.after, got, c.want)
 		}
 	}
-	if got, err := st.firstPush(ctx, pushKey{repo, wire.KindWork, "w1", "delivered", "x"}, at); err != nil || !got {
+	if got, err := st.firstPush(ctx, pushKey{repo, wire.KindWork, "w1", eventDelivered, "x"}, at); err != nil || !got {
 		t.Errorf("another ref: %v, %v", got, err)
+	}
+}
+
+// A phone that has not registered again within pushDeviceLife is forgotten, so a teammate who
+// lost read access, and so cannot register again, stops being told.
+func TestAStaleRegistrationIsForgotten(t *testing.T) {
+	e, p := pushEnv(t)
+	e.mustPut(alice, "m1", wire.KindWork, "w1", 1, `{"title":"T","phase":"verifying"}`)
+	e.clock.Add(pushDeviceLife)
+	e.register(alice, "alice-phone", aliceToken, false) // Alice's phone started again; Bob's did not
+	e.mustPut(alice, "m1", wire.KindWork, "w1", 2, `{"title":"T","phase":"done"}`)
+	if got := tokensOf(e.marker(p, "s-mark")); !slices.Equal(got, []string{aliceToken, bobToken}) {
+		t.Fatalf("at pushDeviceLife sent to %v, want Alice and Bob", got)
+	}
+	e.clock.Add(time.Second)
+	e.mustPut(alice, "m1", wire.KindWork, "w2", 1, `{"title":"T","phase":"verifying"}`)
+	e.mustPut(alice, "m1", wire.KindWork, "w2", 2, `{"title":"T","phase":"done"}`)
+	var got []string
+	for _, n := range e.marker(p, "s-mark2") {
+		if n.ID == "w2" {
+			got = append(got, n.Token)
+		}
+	}
+	if !slices.Equal(got, []string{aliceToken}) {
+		t.Errorf("after pushDeviceLife sent to %v, want only Alice", got)
+	}
+	to, err := e.srv.store.pushRecipients(context.Background(), repo, 1, 0)
+	if err != nil || len(to) != 1 {
+		t.Errorf("recipients %v, %v; want Bob's and Carol's phones deleted", to, err)
 	}
 }
 
