@@ -626,7 +626,7 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 	if s.sizer != nil {
 		s.triages.run(func(ctx context.Context) { s.estimatePlanning(ctx, workID, title, objective) })
 	}
-	s.suggestLinksSoon(LinkItem{Kind: naming.LinkCommission, ID: workID, Title: title, Repo: wk.Repo}, title+"\n\n"+objective)
+	s.suggestLinksSoon(LinkItem{Kind: naming.LinkCommission, ID: workID, Title: title, Repo: wk.Repo}, s.workRepoKey(wk), title+"\n\n"+objective)
 	return out, err
 }
 

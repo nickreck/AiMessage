@@ -95,8 +95,9 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	if unnamed {
 		go s.nameSession(row.ID, row.Name, req.Prompt)
 	}
-	if linkableErrand(row.Session) && strings.TrimSpace(req.Prompt) != "" {
-		s.suggestLinksSoon(LinkItem{Kind: naming.LinkErrand, ID: row.ID, Title: row.Name, Repo: row.Repo}, row.Name+"\n\n"+req.Prompt)
+	if suggestsLinks(row.Session, req.Prompt) {
+		s.suggestLinksSoon(LinkItem{Kind: naming.LinkErrand, ID: row.ID, Title: row.Name, Repo: row.Repo},
+			repoKey{name: row.Repo, path: canonPath(row.RepoPath)}, row.Name+"\n\n"+req.Prompt)
 	}
 	writeJSON(w, http.StatusOK, row)
 }

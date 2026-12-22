@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/nickreck/guild/internal/id"
 	"github.com/nickreck/guild/internal/naming"
@@ -22,19 +23,26 @@ func (s *Server) suggestRelatedWithClaude(ctx context.Context, subject string, c
 	return naming.SuggestRelated(ctx, s.bin("claude"), subject, cands, linkTimeout)
 }
 
-// suggestLinksSoon suggests, in the background, links for a new item described by subject.
-func (s *Server) suggestLinksSoon(item LinkItem, subject string) {
+// suggestLinksSoon suggests, in the background, links for a new item of the project key, described
+// by subject.
+func (s *Server) suggestLinksSoon(item LinkItem, key repoKey, subject string) {
 	if s.relatedSuggester == nil {
 		return
 	}
-	s.triages.run(func(ctx context.Context) { s.suggestLinks(ctx, item, subject) })
+	s.triages.run(func(ctx context.Context) { s.suggestLinks(ctx, item, key, subject) })
 }
 
-// suggestLinks asks the suggester which of the project's other items the new item links to, and
-// stores each suggestion as a suggested link from the item. A project with nothing else in it asks
-// nothing; a quit (ctx ended) writes nothing.
-func (s *Server) suggestLinks(ctx context.Context, item LinkItem, subject string) {
-	cands, targets, err := s.linkCandidatesExcept(item.Repo, item.ID)
+// suggestsLinks reports whether a new session asks for suggested links: an errand (not a
+// commission's agent) started with a prompt.
+func suggestsLinks(rec store.Session, prompt string) bool {
+	return linkableErrand(rec) && strings.TrimSpace(prompt) != ""
+}
+
+// suggestLinks asks the suggester which of the other items of the project key the new item links
+// to, and stores each suggestion as a suggested link from the item. A project with nothing else in it
+// asks nothing; a quit (ctx ended) writes nothing.
+func (s *Server) suggestLinks(ctx context.Context, item LinkItem, key repoKey, subject string) {
+	cands, targets, err := s.linkCandidatesExcept(key, item.ID)
 	if err == nil && len(cands) == 0 {
 		return
 	}
