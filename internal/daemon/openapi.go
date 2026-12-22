@@ -241,6 +241,9 @@ func (g *schemaGen) schema(t reflect.Type) map[string]any {
 			pkg = pkg[strings.LastIndex(pkg, "/")+1:]
 			name = strings.ToUpper(pkg[:1]) + pkg[1:] + name
 		}
+		if t == reflect.TypeFor[wire.Command]() {
+			name = "CloudCommand" // chat.Command, a slash command, is "Command"
+		}
 		if _, done := g.defs[name]; !done {
 			g.defs[name] = nil // placeholder against recursion
 			g.defs[name] = g.object(t)

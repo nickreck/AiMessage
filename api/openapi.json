@@ -1247,6 +1247,59 @@
         ],
         "type": "object"
       },
+      "CloudCommand": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "args": {
+            "format": "byte",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "target_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "args",
+          "created_at",
+          "id",
+          "kind",
+          "login",
+          "message",
+          "status",
+          "target_id",
+          "updated_at"
+        ],
+        "type": "object"
+      },
       "CloudCommandRequest": {
         "properties": {
           "action": {
@@ -10386,7 +10439,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Command"
+                  "$ref": "#/components/schemas/CloudCommand"
                 }
               }
             },
@@ -10439,7 +10492,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Command"
+                  "$ref": "#/components/schemas/CloudCommand"
                 }
               }
             },

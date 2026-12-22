@@ -336,11 +336,16 @@ public struct CloudSession: Decodable, Equatable, Sendable {
     /// The work item the session belongs to, if any.
     public let workID: String
     public let updatedAt: Date?
+    /// The tool calls the session waits on, each answered with allow or deny (a chat.permission
+    /// command). A question to the person (Claude's AskUserQuestion) is never listed: it is
+    /// answered on the Mac running the session.
+    public let pendingPermissions: [CloudPermission]
 
     enum CodingKeys: String, CodingKey {
         case id, name, status, agent, model
         case workID = "work_id"
         case updatedAt = "updated_at"
+        case pendingPermissions = "pending_permissions"
     }
 
     public init(from decoder: Decoder) throws {
@@ -352,6 +357,25 @@ public struct CloudSession: Decodable, Equatable, Sendable {
         model = try c.lenient(.model, "")
         workID = try c.lenient(.workID, "")
         updatedAt = try c.time(.updatedAt)
+        pendingPermissions = try c.lenient(.pendingPermissions, [])
+    }
+}
+
+/// A tool call a session waits on: which tool, and what it would do, cleaned of secrets and
+/// local folders on the Mac that sent it. Its input is never sent.
+public struct CloudPermission: Decodable, Equatable, Sendable, Identifiable {
+    /// What a chat.permission command names.
+    public let id: String
+    public let tool: String
+    public let summary: String
+
+    enum CodingKeys: String, CodingKey { case id, tool, summary }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        tool = try c.lenient(.tool, "")
+        summary = try c.lenient(.summary, "")
     }
 }
 

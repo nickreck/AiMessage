@@ -130,6 +130,30 @@ final class CloudWireTests: XCTestCase {
         XCTAssertEqual(session.model, "opus")
         XCTAssertEqual(session.workID, "w1")
         XCTAssertEqual(session.updatedAt, time("2026-12-21T10:00:00Z"))
+        XCTAssertEqual(session.pendingPermissions, [], "a session that waits on nothing")
+    }
+
+    func testASessionCarriesThePermissionsItWaitsOn() throws {
+        let rec = try record("session", "s1", body: """
+            {"id":"s1","pending_permissions":[{"id":"p1","tool":"Bash","summary":"go test ./..."},{"id":"p2"}]}
+            """)
+        guard case .session(let session) = rec.body else { return XCTFail("got \(String(describing: rec.body))") }
+        XCTAssertEqual(session.pendingPermissions.map(\.id), ["p1", "p2"])
+        XCTAssertEqual(session.pendingPermissions[0].tool, "Bash")
+        XCTAssertEqual(session.pendingPermissions[0].summary, "go test ./...")
+        XCTAssertEqual(session.pendingPermissions[1].tool, "", "missing keys decode to defaults")
+        XCTAssertEqual(try decodeSession(#"{"id":"s1","pending_permissions":null}"#).pendingPermissions, [])
+    }
+
+    func testAPermissionWithoutAnIDOrOfTheWrongTypeMakesTheBodyUndecodable() throws {
+        for bad in [#"{"id":"s1","pending_permissions":[{"tool":"Bash"}]}"#, #"{"id":"s1","pending_permissions":{"id":"p1"}}"#] {
+            guard case .undecodable = try record("session", "s1", body: bad).body else { return XCTFail("\(bad) decoded") }
+        }
+    }
+
+    private func decodeSession(_ body: String) throws -> CloudSession {
+        guard case .session(let session) = try record("session", "s1", body: body).body else { throw CocoaError(.coderReadCorrupt) }
+        return session
     }
 
     func testChat() throws {

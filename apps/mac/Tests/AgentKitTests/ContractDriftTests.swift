@@ -80,6 +80,11 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/work/{id}/bugs"), ("POST", "/v1/work/{id}/bugs"), ("PATCH", "/v1/bugs/{id}"),
         ("POST", "/v1/bugs/{id}/start"), ("POST", "/v1/bugs/{id}/reopen"), ("GET", "/v1/analytics/quality"),
         ("GET", "/v1/bugs"), ("POST", "/v1/bugs"),
+        // Cloud sync (CloudSync.swift, CloudTeammates.swift): the daemon talks to the cloud for the app.
+        ("GET", "/v1/cloud"), ("POST", "/v1/cloud/signin"), ("POST", "/v1/cloud/signin/poll"), ("POST", "/v1/cloud/signout"),
+        ("POST", "/v1/cloud/repos"), ("GET", "/v1/cloud/records"), ("POST", "/v1/cloud/commands"),
+        ("GET", "/v1/cloud/commands/{o}/{r}/{cid}"), ("GET", "/v1/cloud/approvals"), ("POST", "/v1/cloud/approvals"),
+        ("POST", "/v1/cloud/share"), ("POST", "/v1/sessions/{id}/private"),
     ]
 
     /// Calls whose daemon side is being built on another branch and is not in api/openapi.json yet. Move them into `calls`
@@ -189,7 +194,8 @@ final class ContractDriftTests: XCTestCase {
                                  "sessions[].status", "sessions[].activity", "sessions[].worktree", "sessions[].prompt",
                                  "sessions[].pr_number", "sessions[].pr_url", "sessions[].pr_state",
                                  "sessions[].git.summary", "sessions[].git.tone", "sessions[].exited",
-                                 "sessions[].exit_code", "sessions[].actions", "sessions[].started_at", "sessions[].mode"]),
+                                 "sessions[].exit_code", "sessions[].actions", "sessions[].started_at", "sessions[].mode",
+                                 "sessions[].private"]),
         ("GET", "/v1/sessions/{id}/chat", ["seq", "epoch", "status", "cost_usd", "model", "exited", "code",
                                            "messages[].id", "messages[].role", "messages[].parts", "messages[].streaming",
                                            "messages[].delivered", "messages[].at", "usage", "context", "context_window", "permission_mode",
@@ -280,10 +286,36 @@ final class ContractDriftTests: XCTestCase {
                                                   "reviews[].findings[].line", "reviews[].findings[].what", "reviews[].findings[].fix", "reviews[].summary"]),
         ("GET", "/v1/work/w1/questions", questionKeys),
         ("GET", "/v1/work/questions", questionKeys),
+        ("GET", "/v1/cloud", cloudStatusKeys),
+        ("POST", "/v1/cloud/repos", cloudStatusKeys),
+        ("POST", "/v1/cloud/signout", cloudStatusKeys),
+        ("POST", "/v1/cloud/signin", ["user_code", "verification_uri", "expires_at", "interval"]),
+        ("POST", "/v1/cloud/signin/poll", ["status", "login", "interval"]),
+        ("GET", "/v1/cloud/approvals", cloudSharedKeys),
+        ("POST", "/v1/cloud/approvals", cloudSharedKeys),
+        ("GET", "/v1/cloud/records", ["records[].repo", "records[].mine", "records[].kind", "records[].id", "records[].machine_id",
+                                      "records[].login", "records[].version", "records[].deleted", "records[].seq",
+                                      "records[].updated_at", "records[].body"]),
+        ("POST", "/v1/cloud/commands", cloudCommandKeys),
+        ("GET", "/v1/cloud/commands/octo/app/c1", cloudCommandKeys),
         ("POST", "/v1/work/routing/simulate", ["grade.final", "grade.risk", "grade.categories[].id", "grade.categories[].score", "tier", "tier_steps", "status", "model", "effort", "reason", "est_low_usd", "est_high_usd",
                                                "candidates[].model", "candidates[].effort", "candidates[].eligible",
                                                "candidates[].rejected", "candidates[].chosen"]),
     ]
+
+    /// What Settings > Cloud sync reads from the state of sync.
+    static let cloudStatusKeys = ["url", "signed_in", "login", "machine_name", "error",
+                                  "sign_in.user_code", "sign_in.verification_uri", "sign_in.expires_at", "sign_in.interval",
+                                  "repos[].name", "repos[].slug", "repos[].syncable", "repos[].reason", "repos[].on",
+                                  "repos[].connected", "repos[].error"]
+
+    /// What a teammate page reads from a command it sent (CloudCommand).
+    static let cloudCommandKeys = ["id", "kind", "target_id", "action", "args", "login", "status", "message", "work_id",
+                                   "created_at", "updated_at"]
+
+    /// What the pane reads from each shared item.
+    static let cloudSharedKeys = ["repo", "slug", "kind", "use", "file", "id", "name", "content", "sha256", "needs_approval",
+                                  "approved", "state", "reason", "login"].map { "items[]." + $0 }
 
     /// What the pull request page reads from GET /v1/work/{id}/pr and from the actions that answer with it.
     static let pullRequestKeys = ["number", "url", "title", "body", "state", "draft", "ci", "review", "phase", "labels",
@@ -409,6 +441,12 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/bugs/{id}/start", ["as", "model", "confirm_budget"]),
         ("POST", "/v1/work/routing", ["table", "weights", "estimates", "sensitive_paths", "reset"]),
         ("POST", "/v1/work/routing/simulate", ["kind", "grade", "risk", "context", "facts", "budget_usd"]),
+        ("POST", "/v1/cloud/repos", ["repo", "on"]),
+        ("POST", "/v1/cloud/commands", ["repo", "kind", "id", "action", "args", "idem_key"]),
+        ("POST", "/v1/cloud/approvals", ["sha256", "approved"]),
+        ("POST", "/v1/cloud/share", ["repo", "kind", "use", "file", "id", "remove"]),
+        ("POST", "/v1/sessions/{id}/private", ["private"]),
+        ("PUT", "/v1/skills/{id}/secrets/{name}", ["value"]),
     ]
 
     func testResponseKeysTheAppReadsExist() {
