@@ -57,7 +57,7 @@ final class LinksTests: XCTestCase {
         XCTAssertEqual(a.map(\.title), ["Builds on", "Built on by", "Related to"])
         XCTAssertEqual(a[0].rows.map(\.item.id), ["b"])
         XCTAssertEqual(a[1].rows.map(\.item.id), ["c"])
-        XCTAssertEqual(a[2].rows.map(\.item.id), ["e", "d"])
+        XCTAssertEqual(a[2].rows.map(\.item.id), ["d", "e"])
 
         let b = RelatedWork.groups(links: all, selfID: "b")
         XCTAssertEqual(b.map(\.title), ["Built on by"])
