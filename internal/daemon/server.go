@@ -103,6 +103,8 @@ type Server struct {
 	sizer func(ctx context.Context, title, objective string) (int, error)
 	// triages runs bug triage in the background; shutdown stops it.
 	triages bgTasks
+	// deploys runs the watcher of the deploys deployment bugs wait for; shutdown stops it.
+	deploys bgTasks
 	// cloud syncs the repos turned on for it with the Guild cloud (internal/daemon/cloud.go); nil
 	// until Run starts it, and in tests that do not.
 	cloud *cloudsync.Agent
@@ -160,7 +162,7 @@ func Run() error {
 	go srv.notifyLoop(osascriptNotify)
 	go srv.historyLoop()
 	go srv.usageBackfillLoop()
-	srv.retriagePending()
+	srv.startBugTasks()
 	go srv.prLoop(prPollEvery)
 	go srv.prWatchLoop()
 	go srv.overlapLoop(overlapTick, overlapSettle)
@@ -242,6 +244,7 @@ func (s *Server) shutdown() {
 		close(s.quit)
 		s.triages.stop() // a triage cut short leaves its bug pending, triaged again at the next start
 		s.issueTasks.stop()
+		s.deploys.stop()
 		<-s.loopDone
 		if o := s.orch.Load(); o != nil {
 			o.Wait() // quit is closed, so its goroutines are finishing
@@ -341,6 +344,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/history/{id}/forget", s.forget},
 		{"GET /v1/repos", s.repos},
 		{"PATCH /v1/repos/{name}", s.patchRepo},
+		{"PATCH /v1/repos/{name}/deploy", s.setRepoDeploy},
 		{"POST /v1/repos", s.addRepo},
 		{"DELETE /v1/repos/{name}", s.removeRepo},
 		{"GET /v1/repos/{name}/branches", s.branches},
@@ -436,6 +440,7 @@ func (s *Server) routeTable() []route {
 		{"PATCH /v1/bugs/{id}", s.patchBug},
 		{"POST /v1/bugs/{id}/start", s.startBugFix},
 		{"POST /v1/bugs/{id}/reopen", s.reopenBug},
+		{"POST /v1/bugs/{id}/deployed", s.markDeployed},
 		{"GET /v1/work/{id}", s.getWork},
 		{"GET /v1/work/{id}/entries", s.workEntries},
 		{"GET /v1/work/{id}/chat", s.workChat},

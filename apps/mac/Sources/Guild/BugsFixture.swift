@@ -4,9 +4,10 @@ import Foundation
 /// Bugs and a quality report for the preview pages "fixture:request:bugs" and "fixture:analytics:quality" of Snapshot (preview
 /// builds only), so both can be looked at without a daemon.
 extension SnapshotFixture {
-    /// The commission's bugs, newest first: one still being sorted, one with a suggestion, one with a suggested commission,
-    /// one whose sorting failed, one being fixed, one fixed after a reopen (from a GitHub issue), one closed as a duplicate and one
-    /// that will not be fixed.
+    /// The commission's bugs, newest first: one deployment bug waiting for its deploy, one still being sorted, one with a
+    /// suggestion, one with a suggested commission, one whose sorting failed, one being fixed, one fixed after a reopen (from a
+    /// GitHub issue), one closed as a duplicate and one that will not be fixed. Most carry the kind, impact and area triage gave
+    /// them, and the owner has changed one.
     static var bugs: JSON {
         func bug(_ id: String, _ title: String, _ description: String, status: String = "open", severity: String = "", source: String = "owner",
                  triage: String = "done", kind: String = "", reason: String = "", extra: JSON = [:]) -> JSON {
@@ -18,7 +19,13 @@ extension SnapshotFixture {
             for (k, v) in extra { j[k] = v }
             return j
         }
-        let list: [JSON] = [
+        var list: [JSON] = [
+            bug("b8", "Deploy leaves the old build running", "After the release the storefront still serves yesterday's build until a restart.",
+                status: "awaiting_deploy", severity: "high", kind: "errand", reason: "A workflow step that restarts the service.",
+                extra: ["fix_kind": "errand", "fix_session_id": "fx-d", "fix_pr_number": 61,
+                        "fix_pr_url": "https://github.com/acme/storefront/pull/61", "deploy_failures": 1,
+                        "deploy_run_url": "https://github.com/acme/storefront/actions/runs/88", "deploy_waiting_at": "2026-12-17T12:00:00Z",
+                        "deploy_sha": "3f9c2a1"]),
             bug("b7", "", "The cart page shows the price without tax after a coupon is applied, and the total at checkout is higher.",
                 triage: "pending"),
             bug("b6", "Coupon total ignores tax", "The cart shows the price without tax after a coupon is applied.", severity: "medium",
@@ -39,6 +46,27 @@ extension SnapshotFixture {
             bug("b0", "Checkout button label is cut off", "The label is clipped in German.", status: "wont_fix", severity: "low",
                 kind: "errand", reason: "A text change."),
         ]
+        let classes: [String: JSON] = [
+            "b8": ["category": "deployment", "category_source": "haiku", "suggested_category": "deployment",
+                   "impact": "everyone", "impact_source": "haiku", "suggested_impact": "everyone",
+                   "area": "Release workflow", "area_source": "haiku", "suggested_area": "Release workflow"],
+            "b6": ["category": "user_facing", "category_source": "haiku", "suggested_category": "user_facing",
+                   "impact": "some", "impact_source": "haiku", "suggested_impact": "some",
+                   "area": "Checkout: coupons", "area_source": "haiku", "suggested_area": "Checkout: coupons"],
+            "b5": ["category": "security", "category_source": "owner", "suggested_category": "user_facing",
+                   "impact": "everyone", "impact_source": "haiku", "suggested_impact": "everyone",
+                   "area": "Sign-in", "area_source": "haiku", "suggested_area": "Sign-in"],
+            "b3": ["category": "user_facing", "category_source": "haiku", "suggested_category": "user_facing",
+                   "impact": "one", "impact_source": "haiku", "suggested_impact": "one",
+                   "area": "Password reset", "area_source": "haiku", "suggested_area": "Password reset"],
+            "b2": ["category": "performance", "category_source": "haiku", "suggested_category": "performance",
+                   "impact": "some", "impact_source": "haiku", "suggested_impact": "some",
+                   "area": "Orders", "area_source": "haiku", "suggested_area": "Orders"],
+        ]
+        for i in list.indices {
+            guard let id = list[i]["id"] as? String, let c = classes[id] else { continue }
+            for (k, v) in c { list[i][k] = v }
+        }
         return ["bugs": list]
     }
 
@@ -53,22 +81,35 @@ extension SnapshotFixture {
         let hour = 3600.0, day = 86_400.0
         return [
             "period": "month", "from": "2026-12-01", "to": "2026-12-31",
-            "counts": ["found": 9, "fixed": 5, "fixed_in_window": 4, "fixing": 1, "open": 2, "wont_fix": 1, "duplicate": 0, "reopens": 1, "reopened_bugs": 1,
+            "counts": ["found": 9, "fixed": 5, "fixed_in_window": 4, "fixing": 1, "awaiting_deploy": 1, "open": 2, "wont_fix": 1, "duplicate": 0, "reopens": 1, "reopened_bugs": 1,
                        "merged_commissions": 12, "commissions_with_bugs": 4, "bugs_in_merged": 9, "changed_lines": 7400,
                        "fix_rate_pct": 55.6, "reopen_rate_pct": 11.1, "escape_rate_pct": 33.3,
                        "bugs_per_merged_commission": 0.75, "bugs_per_thousand_lines": 1.2] as JSON,
             "times": ["merge_to_found": spread(9, 2 * day, 9 * day), "found_to_fix_started": spread(6, 5 * hour, 2 * day),
-                      "found_to_fixed": spread(5, 1.5 * day, 4 * day),
+                      "found_to_fixed": spread(5, 1.5 * day, 4 * day), "merge_to_deployed": spread(2, 2 * hour, 5 * hour),
                       "in_status": [["status": "open", "label": "Waiting to be fixed", "count": 9, "median_sec": 5 * hour, "p90_sec": 2 * day] as JSON,
                                     ["status": "fixing", "label": "Being fixed", "count": 6, "median_sec": 20 * hour, "p90_sec": 3 * day] as JSON]] as JSON,
             "cost": ["total_usd": 38.4, "median_usd": 6.2, "bugs_with_fix": 5, "feature_cost_usd": 412.0, "fix_share_pct": 9.3] as JSON,
             "triage": ["triaged": 8, "failed": 1, "kind_compared": 6, "kind_agreed": 5, "kind_agreement_pct": 83.3,
-                       "severity_compared": 6, "severity_agreed": 4, "severity_agreement_pct": 66.7] as JSON,
+                       "severity_compared": 6, "severity_agreed": 4, "severity_agreement_pct": 66.7,
+                       "category_compared": 5, "category_agreed": 4, "category_agreement_pct": 80.0,
+                       "impact_compared": 5, "impact_agreed": 4, "impact_agreement_pct": 80.0] as JSON,
             "breakdowns": [
-                breakdown("severity", "How serious", [group("critical", 1, 1, 14.2), group("high", 2, 1, 9.8), group("medium", 4, 2, 11.0), group("low", 2, 1, 3.4)]),
+                breakdown("severity", "How serious", [group("Critical", 1, 1, 14.2), group("High", 2, 1, 9.8), group("Medium", 4, 2, 11.0), group("Low", 2, 1, 3.4)]),
                 breakdown("source", "Where it was reported", [group("owner", 7, 4, 33.0), group("github_issue", 2, 1, 5.4)]),
                 breakdown("project", "Project", [group("Storefront", 6, 4, 30.1), group("Billing", 3, 1, 8.3)]),
                 breakdown("fix_kind", "How it was fixed", [group("errand", 6, 4, 22.4), group("commission", 1, 1, 16.0)]),
+                breakdown("category", "Kind of bug", [group("User-facing", 5, 3, 20.1), group("Deployment", 1, 0, 0), group("Security", 1, 1, 5.0),
+                                                      group("Performance", 1, 1, 13.3)]),
+                breakdown("impact", "Who it hits", [group("One person", 2, 1, 6.0), group("Some people", 4, 3, 22.0), group("Everyone", 2, 1, 10.4)]),
+            ] as [JSON],
+            "by_category": [
+                ["category": "user_facing", "label": "User-facing", "found": 5, "fixed": 3, "open": 2,
+                 "found_to_fixed": spread(3, 1.2 * day, 3 * day), "severities": [group("High", 1, 1, 9.8), group("Medium", 2, 1, 11.0)]] as JSON,
+                ["category": "deployment", "label": "Deployment", "found": 1, "fixed": 0, "open": 1,
+                 "found_to_fixed": none, "severities": [group("High", 1, 0, 0)]] as JSON,
+                ["category": "security", "label": "Security", "found": 1, "fixed": 1, "open": 0,
+                 "found_to_fixed": spread(1, 0.5 * day, 0.5 * day), "severities": [group("Critical", 1, 1, 14.2)]] as JSON,
             ] as [JSON],
             "weekly": [["week_start": "2026-12-01", "found": 2, "fixed": 1], ["week_start": "2026-12-08", "found": 4, "fixed": 2],
                        ["week_start": "2026-12-15", "found": 3, "fixed": 2]] as [JSON],

@@ -30,6 +30,9 @@ const (
 // them by, in the order they are shown.
 var bugDims = []Dim{
 	{"severity", "Severity", false},
+	{"category", "Kind of bug", false},
+	{"impact", "Who it hits", false},
+	{"area", "Area", false},
 	{"source", "Where it came from", false},
 	{"project", "Project", false},
 	{"type", "Request type", false},
@@ -164,6 +167,9 @@ func bugDimValues(st *store.Store, bf *bugFact, sessByID map[string]store.Sessio
 	one := func(v string) []string { return []string{v} }
 	m := map[string][]string{
 		"severity": one(orLabel(severityLabel(b.Severity), labelNotSet)),
+		"category": one(orLabel(categoryLabels[b.Category], labelNotSet)),
+		"impact":   one(orLabel(impactLabels[b.Impact], labelNotSet)),
+		"area":     one(orLabel(b.Area, labelNotSet)),
 		"source":   one(sourceLabel(b.Source)),
 		"project":  one(b.Repo),
 		"fix_kind": one(fixKindLabel(b.FixKind)),
@@ -231,6 +237,33 @@ func severityLabel(s string) string {
 		return ""
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// categoryLabels and impactLabels name the store's bug categories and impacts in plain words.
+var (
+	categoryLabels = map[string]string{
+		store.CategoryUserFacing: "User-facing", store.CategoryDeployment: "Deployment", store.CategoryData: "Data",
+		store.CategorySecurity: "Security", store.CategoryPerformance: "Performance", store.CategoryDeveloper: "Developer",
+	}
+	impactLabels = map[string]string{store.ImpactOne: "One person", store.ImpactSome: "Some people", store.ImpactEveryone: "Everyone"}
+)
+
+// stillToFix says a bug in status is not fixed yet and not given up on: open, being fixed or waiting
+// for its fix to deploy.
+func stillToFix(status string) bool {
+	switch status {
+	case store.BugOpen, store.BugFixing, store.BugAwaitingDeploy:
+		return true
+	}
+	return false
+}
+
+// deployWait is how long a deployed bug's fix waited from merging to deploying.
+func deployWait(b store.Bug) (time.Duration, bool) {
+	if b.DeployWaitingAt == nil || b.DeployedAt == nil {
+		return 0, false
+	}
+	return b.DeployedAt.Sub(*b.DeployWaitingAt), true
 }
 
 func sourceLabel(s string) string {

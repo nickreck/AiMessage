@@ -3,6 +3,7 @@ package daemon
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -115,6 +116,7 @@ func newHarness(t *testing.T) *harness {
 		h.http.Close()
 		srv.triages.stop()
 		srv.issueTasks.stop()
+		srv.deploys.stop()
 		srv.sess.Shutdown()
 		_ = mem.Close()
 		_ = st.Close()
@@ -993,6 +995,11 @@ func TestQuitPublishesEventToSSE(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("daemon did not finish shutting down")
 	}
+	for name, tasks := range map[string]*bgTasks{"triages": &h.srv.triages, "issue tasks": &h.srv.issueTasks, "deploy watcher": &h.srv.deploys} {
+		if tasks.run(func(context.Context) { t.Errorf("a %s task ran after shutdown", name) }) {
+			t.Fatalf("the %s started a task after shutdown: shutdown did not stop it", name)
+		}
+	}
 }
 
 func quitHarness(t *testing.T) *harness {
@@ -1384,5 +1391,47 @@ func TestRepoTitle(t *testing.T) {
 	h.want(200, "GET", "/v1/repos", nil, &list)
 	if got.Title != "" || list.Repos[0].Title != "" {
 		t.Fatalf("%+v %+v", got, list)
+	}
+}
+
+func TestRepoDeployWorkflow(t *testing.T) {
+	h := newHarness(t)
+	dir := gitRepo(t)
+	h.want(200, "POST", "/v1/repos", RepoAddRequest{Path: dir, Title: "My app"}, nil)
+	var got config.Repo
+	h.want(200, "PATCH", "/v1/repos/proj/deploy", RepoDeployRequest{Workflow: "  cloud-deploy.yml  "}, &got)
+	if got.Name != "proj" || got.DeployWorkflow != "cloud-deploy.yml" || got.Title != "My app" {
+		t.Fatalf("%+v", got)
+	}
+	// Renaming keeps the workflow, and setting the workflow kept the title.
+	h.want(200, "PATCH", "/v1/repos/proj", RepoPatchRequest{Title: "Shop"}, nil)
+	var list RepoList
+	h.want(200, "GET", "/v1/repos", nil, &list)
+	if len(list.Repos) != 1 || list.Repos[0].DeployWorkflow != "cloud-deploy.yml" || list.Repos[0].Title != "Shop" {
+		t.Fatalf("%+v", list)
+	}
+	h.want(400, "PATCH", "/v1/repos/proj/deploy", RepoDeployRequest{Workflow: strings.Repeat("x", config.MaxDeployWorkflow+1)}, nil)
+	h.want(404, "PATCH", "/v1/repos/ghost/deploy", RepoDeployRequest{Workflow: "deploy.yml"}, nil)
+	// An empty workflow clears it.
+	got, list = config.Repo{}, RepoList{}
+	h.want(200, "PATCH", "/v1/repos/proj/deploy", RepoDeployRequest{}, &got)
+	h.want(200, "GET", "/v1/repos", nil, &list)
+	if got.DeployWorkflow != "" || list.Repos[0].DeployWorkflow != "" || list.Repos[0].Title != "Shop" {
+		t.Fatalf("%+v %+v", got, list)
+	}
+}
+
+// A repo found under repos_dir is saved to the list when its deploy workflow is set.
+func TestRepoDeployWorkflowUnderReposDir(t *testing.T) {
+	h := newHarness(t)
+	cfg, _ := h.srv.store.LoadConfig()
+	cfg.ReposDir = filepath.Dir(gitRepo(t))
+	if err := h.srv.store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	h.want(200, "PATCH", "/v1/repos/proj/deploy", RepoDeployRequest{Workflow: "Deploy to production"}, nil)
+	saved, _ := h.srv.store.LoadConfig()
+	if len(saved.Repos) != 1 || saved.Repos[0].Name != "proj" || saved.Repos[0].DeployWorkflow != "Deploy to production" {
+		t.Fatalf("%+v", saved.Repos)
 	}
 }

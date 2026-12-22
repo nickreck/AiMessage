@@ -74,6 +74,7 @@ guild analytics explore prs --by labels --measure prs,avg_time_to_merge_sec,merg
 | `prs` | A pull request recorded against a session | repo, session, agent, state, draft, review, ci, author, base, labels | size, commits, comments, failing checks, time to merge, merge rate |
 | `todos` | A to-do created in the window | repo, priority, state, tag, has_session | to-dos, done, time to finish |
 | `meetings` | An imported meeting | repo, category, kind, title | meetings, time, average length |
+| `bugs` | A bug found in the window, with the status it has now | status, commission, and the quality report's bug dimensions (severity, category, impact, area, source, project, type, models, autonomy, plan grade, tasks, needed Mend, fix kind) | bugs found, fixed, still to fix (`open`: open, being fixed or waiting for a deploy), won't fix, duplicates, reopens, triage failures, fix spend, found to fixed, fix merged to deployed (`deploy_wait_sec`), fix rate, average time to fix, fix spend per bug |
 | `memory` | One time memory was consulted: a hook's recall, or a search, graph lookup or save by an agent | repo, session, kind, source (hook or agent), event, result, query | lookups, recalls, agent searches, saves, items returned, lookups that found nothing, tokens handed to the agent, hit rate, saves per search |
 
 Notes on the numbers:
@@ -122,6 +123,24 @@ The same Report sheet has a second view for a project manager: "Delivery" (the d
 - `flow.weekly` is requests started and finished per Monday week; `flow.wip_daily` is how many requests were in each stage at the end of each day (planning, waiting on you, building, checking, from `StageTimeline`).
 - `cycle_by_type`: delivered count, p50 and p85 time to finish per type. `bottlenecks`: for requests delivered in the window, each stage's average time and share of the time to finish (planning, waiting for your approval, building, checking, waiting on your answers); `blocked_task_sec` is the time errands sat blocked on an open `piece_blocked` question.
 - `scope_quality`: average errands per request, errands added after approval (errands in the latest plan that were not in the plan version first approved), review rounds per errand, and the window's merge conflicts, failed errands, escalated errands and plan revisions (version 2 onwards).
+
+### Quality report
+
+The Analytics window's Quality tab shows how many [bugs](bugs.md) the delivered work let through and how they were handled. `GET /v1/analytics/quality?period=day|week|month|quarter|year&page=N` takes the same window as the business report. Bugs are counted in the window they were found in, with the status they have now. A rate, median or percentile with nothing to measure is `null`. The parts:
+
+- `counts`: bugs `found`, split by status now into `fixed`, `fixing`, `awaiting_deploy`, `open`, `wont_fix` and `duplicate`; `fixed_in_window`; `fix_rate_pct`; reopens; and the escape rate, bugs per merged commission and per thousand changed lines of the commissions merged in the window. A deployment bug whose fix merged is `awaiting_deploy` until the fix deploys (see [Bugs](bugs.md#deployment-bugs-wait-for-a-deploy)). It is not fixed yet, so it is not in `fix_rate_pct`.
+- `times`: the median and 90th percentile of feature merge to found, found to fix started, found to fixed, `merge_to_deployed` (from a deployment bug's fix merging to it deploying) and `in_status`, the time spent waiting for a fix, being fixed and waiting for a deploy. A deployment bug's fixed time is when its fix deployed, so found to fixed includes the deploy wait.
+- `cost`: what the fixes cost, every attempt included, against what the features cost.
+- `triage`: how often the cheap model's suggestions were kept: the way to fix, severity, kind of bug (`category_*`) and impact (`impact_*`). A value counts as kept when it is still the suggested one.
+- `breakdowns`: the bugs found grouped by severity, kind of bug ("Kind of bug": User-facing, Deployment, Data, Security, Performance, Developer), impact ("Who it hits": One person, Some people, Everyone), area, source, project, request type, planner and builder model, autonomy, plan grade, number of tasks, whether the feature needed Mend and how it was fixed. A bug with no value reads "Not set" (bugs filed before kinds were recorded, or whose triage failed).
+- `by_category`: the kinds of bug side by side, so deployment bugs can be looked at apart from user-facing ones. One row per kind with bugs found (the store's order, "Not set" last): `found`, `fixed`, `open` (open, being fixed or waiting for a deploy), `found_to_fixed` and `severities`, the severity split.
+- `weekly`, `top_commissions` (their `open` includes bugs waiting for a deploy), `pr_flow` and `notes`.
+
+The explorer's `bugs` dataset has the same dimensions, so any number in the report can be traced:
+
+```bash
+guild analytics explore bugs --by category,severity --measure bugs,fixed,open,deploy_wait_sec --month
+```
 
 ## Commission events
 

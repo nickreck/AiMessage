@@ -106,15 +106,7 @@ func qualityFixture(t *testing.T) *bizEnv {
 
 	cost := int64(10e6)
 	f1Merged, f4Merged := bt(12, 3, 10, 0), bt(11, 20, 12, 0)
-	type ev struct {
-		kind, to string
-		at       time.Time
-		data     map[string]any
-	}
-	bugs := []struct {
-		bug    store.Bug
-		events []ev
-	}{
+	fileBugs(t, b, []fixtureBug{
 		{store.Bug{ID: "B1", WorkID: "F1", Repo: "api", FoundAt: bt(12, 5, 10, 0), FeatureMergedAt: &f1Merged, FeatureCostMicros: &cost,
 			Severity: "high", SeveritySource: "haiku", SuggestedSeverity: "high", TriageKind: "errand", FixKind: "errand"},
 			[]ev{{"triaged", "open", bt(12, 5, 10, 0), nil}, {"fix_started", "fixing", bt(12, 5, 11, 0), map[string]any{"session_id": "S1"}}, {"fixed", "fixed", bt(12, 6, 10, 0), nil}}},
@@ -128,7 +120,26 @@ func qualityFixture(t *testing.T) *bizEnv {
 		{store.Bug{ID: "B5", WorkID: "F1", Repo: "api", FoundAt: bt(12, 8, 10, 0), FeatureMergedAt: &f1Merged, FeatureCostMicros: &cost,
 			Severity: "medium", SeveritySource: "haiku", SuggestedSeverity: "medium", TriageKind: "commission"},
 			[]ev{{"triaged", "open", bt(12, 8, 10, 0), nil}, {"duplicate", "duplicate", bt(12, 8, 11, 0), nil}}},
-	}
+	})
+	return b
+}
+
+// ev is one event of a fixture bug: its kind, the status it leaves the bug in and when it happened.
+type ev struct {
+	kind, to string
+	at       time.Time
+	data     map[string]any
+}
+
+type fixtureBug struct {
+	bug    store.Bug
+	events []ev
+}
+
+// fileBugs files the bugs and writes their events at the times they happened, setting the times the
+// daemon sets with each (fix started, fixed, fix merged and deployed).
+func fileBugs(t *testing.T, b *bizEnv, bugs []fixtureBug) {
+	t.Helper()
 	for _, x := range bugs {
 		if _, err := b.st.FileBug(x.bug); err != nil {
 			t.Fatal(err)
@@ -145,6 +156,12 @@ func qualityFixture(t *testing.T) *bizEnv {
 				case "fixed":
 					at := e.at
 					bg.FixedAt, bg.ClosedAt = &at, &at
+				case "merged_awaiting_deploy":
+					at := e.at
+					bg.DeployWaitingAt = &at
+				case "deployed":
+					at := e.at
+					bg.FixedAt, bg.ClosedAt, bg.DeployedAt = &at, &at, &at
 				case "reopened":
 					bg.ReopenCount++
 				}
@@ -167,7 +184,6 @@ func qualityFixture(t *testing.T) *bizEnv {
 			}
 		}
 	}
-	return b
 }
 
 func f(v float64) *float64 { return &v }
@@ -239,12 +255,14 @@ func TestQualityReportTimes(t *testing.T) {
 	wantSpread(t, "merge to found", tm.MergeToFound, 4, hours(108), hours(360))
 	wantSpread(t, "found to fix started", tm.FoundToFixStarted, 2, hours(1.5), hours(2))
 	wantSpread(t, "found to fixed", tm.FoundToFixed, 1, hours(24), hours(24))
-	if len(tm.InStatus) != 2 || tm.InStatus[0].Status != store.BugOpen || tm.InStatus[1].Status != store.BugFixing {
+	wantSpread(t, "merge to deployed", tm.MergeToDeployed, 0, nil, nil)
+	if len(tm.InStatus) != 3 || tm.InStatus[0].Status != store.BugOpen || tm.InStatus[1].Status != store.BugFixing || tm.InStatus[2].Status != store.BugAwaitingDeploy {
 		t.Fatalf("in status = %+v", tm.InStatus)
 	}
 	// Open: B1 1h, B2 2h, B3 1h + 22h, B5 1h. Fixing: B1 23h, B2 from Dec 7 noon to now (264h).
 	wantSpread(t, "time open", tm.InStatus[0].Spread, 4, hours(1.5), hours(23))
 	wantSpread(t, "time fixing", tm.InStatus[1].Spread, 2, hours(143.5), hours(264))
+	wantSpread(t, "time waiting for a deploy", tm.InStatus[2].Spread, 0, nil, nil)
 }
 
 func TestQualityReportCostAndTriage(t *testing.T) {
@@ -261,6 +279,9 @@ func TestQualityReportCostAndTriage(t *testing.T) {
 	if tr.Triaged != 3 || tr.Failed != 1 || tr.KindCompared != 2 || tr.KindAgreed != 1 || !same(tr.KindAgreementPct, f(50)) ||
 		tr.SeverityCompared != 3 || tr.SeverityAgreed != 2 || !same(tr.SeverityAgreementPct, f(66.7)) {
 		t.Fatalf("triage = %+v (kind %s, severity %s)", tr, show(tr.KindAgreementPct), show(tr.SeverityAgreementPct))
+	}
+	if tr.CategoryCompared != 0 || tr.CategoryAgreementPct != nil || tr.ImpactCompared != 0 || tr.ImpactAgreementPct != nil {
+		t.Fatalf("no bug has a suggested kind or impact, triage = %+v", tr)
 	}
 }
 
@@ -281,6 +302,9 @@ func TestQualityReportBreakdowns(t *testing.T) {
 	}
 	want := map[string]string{
 		"severity":      "High 1/1 $2; Low 1/0 $4; Medium 1/0 $0; Not set 1/0 $0",
+		"category":      "Not set 4/1 $6",
+		"impact":        "Not set 4/1 $6",
+		"area":          "Not set 4/1 $6",
 		"source":        "Described by you 3/1 $6; GitHub issue 1/0 $0",
 		"project":       "Billing API 3/1 $6; web 1/0 $0",
 		"type":          store.WorkTypeLabel("feature") + " 3/1 $6; " + store.WorkTypeLabel("fix") + " 1/0 $0",
@@ -393,7 +417,8 @@ func assertEmpty(t *testing.T, rep QualityReport) {
 				t.Fatalf("%s = %v in an empty window, want 0 or absent", path, x)
 			}
 		case nil:
-			if strings.HasSuffix(path, "groups") || strings.HasSuffix(path, "top_commissions") || strings.HasSuffix(path, "breakdowns") || strings.HasSuffix(path, "weekly") {
+			if strings.HasSuffix(path, "groups") || strings.HasSuffix(path, "top_commissions") || strings.HasSuffix(path, "breakdowns") || strings.HasSuffix(path, "weekly") ||
+				strings.HasSuffix(path, "by_category") || strings.HasSuffix(path, "severities") {
 				t.Fatalf("%s is null, want an empty list", path)
 			}
 		}
@@ -403,6 +428,7 @@ func assertEmpty(t *testing.T, rep QualityReport) {
 	for name, v := range map[string]*float64{"fix rate": c.FixRatePct, "reopen rate": c.ReopenRatePct, "escape rate": c.EscapeRatePct,
 		"bugs per merged": c.BugsPerMergedCommission, "bugs per 1k lines": c.BugsPerThousandLines, "median cost": rep.Cost.MedianUSD,
 		"fix share": rep.Cost.FixSharePct, "kind agreement": rep.Triage.KindAgreementPct, "severity agreement": rep.Triage.SeverityAgreementPct,
+		"category agreement": rep.Triage.CategoryAgreementPct, "impact agreement": rep.Triage.ImpactAgreementPct,
 		"CI per commission": rep.PRFlow.CIFailuresPerCommission, "auto Mend": rep.PRFlow.AutoMend.SuccessPct, "owner Mend": rep.PRFlow.ManualMend.SuccessPct,
 		"not merged": rep.PRFlow.NotMergedPct} {
 		if v != nil {
@@ -410,14 +436,15 @@ func assertEmpty(t *testing.T, rep QualityReport) {
 		}
 	}
 	for name, sp := range map[string]Spread{"merge to found": rep.Times.MergeToFound, "to fix started": rep.Times.FoundToFixStarted, "to fixed": rep.Times.FoundToFixed,
-		"open": rep.Times.InStatus[0].Spread, "fixing": rep.Times.InStatus[1].Spread, "done to draft ready": rep.PRFlow.DoneToDraftReady,
+		"open": rep.Times.InStatus[0].Spread, "fixing": rep.Times.InStatus[1].Spread, "waiting for a deploy": rep.Times.InStatus[2].Spread,
+		"merge to deployed": rep.Times.MergeToDeployed, "done to draft ready": rep.PRFlow.DoneToDraftReady,
 		"draft ready to ready": rep.PRFlow.DraftReadyToReady, "ready to merged": rep.PRFlow.ReadyToMerged, "merge wait": rep.PRFlow.MergeWait} {
 		if sp.Count != 0 || sp.MedianSec != nil || sp.P90Sec != nil {
 			t.Fatalf("%s = %+v in an empty window, want absent", name, sp)
 		}
 	}
-	if len(rep.Breakdowns) != len(bugDims) {
-		t.Fatalf("breakdowns = %+v", rep.Breakdowns)
+	if len(rep.Breakdowns) != len(bugDims) || len(rep.ByCategory) != 0 {
+		t.Fatalf("breakdowns = %+v, by category = %+v", rep.Breakdowns, rep.ByCategory)
 	}
 }
 
