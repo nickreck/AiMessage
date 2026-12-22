@@ -2,6 +2,8 @@
 
 Analytics answers "where did my time go, what did it cost, and what did it produce?" from four sources: activity Guild recorded live, history it imports from before Guild (including the tokens, tools and edits in Claude Code transcripts), the commits, pull requests and to-dos Guild tracks, and meetings you import. Anything it collects can be sliced by anything else with [Explore](#explore).
 
+![Every Analytics tab, from Overview to Explore](https://raw.githubusercontent.com/nickreck/Guild/master/assets/analytics.gif)
+
 ```bash
 guild analytics [--day|--week|--month|--quarter|--year] [-p|--previous N] [--from DATE --to DATE]
                    [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
@@ -49,7 +51,7 @@ Live recording needs `activity_log` on (the default). Pauses of up to `idle` min
 - **Sessions**: each session with repo, tool, and its typing, watching and agent time, largest first.
 - **Trends**: per day, then busy hours of the day and days of the week as bars.
 
-In the Mac app (`t`) the same data is in tabs: Overview, Time, Repos, Branches, Pull requests, Agents, Sessions, Trends and Spend, for a day, week or month.
+In the Mac app (`ga`) the data is in tabs: Overview (what was delivered, what it cost and where your time went), Delivery (what is in flight and what waits on you), Quality (bugs found after delivery and how pull requests reach a merge), Costs, Agents, Code (commits, pull requests, branches, reviews and issues), Memory, Questions (what builders and reviewers asked the master) and Explore, for a day, week, month, quarter or year.
 
 ## Explore
 
@@ -144,7 +146,7 @@ guild analytics explore bugs --by category,severity --measure bugs,fixed,open,de
 
 ## Commission events
 
-Every commission (see [Work](work.md)) leaves one time-ordered stream of events: what the master, the builders and the reviewers did, what you were asked and how you answered, and every work tool call an agent made. It is meant to be exported and fed to predictive analytics or an eval engine, so it is generous and its format is stable. Nothing is written twice: the stream is read from the ledger, the session history, the tool-call log and the usage rows, and a deleted session keeps its model and role because the ledger records them.
+Every commission (see [Work](work.md)) leaves one time-ordered stream of events: what the master, the builders and the reviewers did, what you were asked and how you answered, and every work tool call an agent made. It is meant to be exported and analysed elsewhere, so it is generous and its format is stable. Nothing is written twice: the stream is read from the ledger, the session history, the tool-call log and the usage rows, and a deleted session keeps its model and role because the ledger records them.
 
 Read it with `GET /v1/work/events` (every commission, paged), `GET /v1/work/{id}/events` (one commission, whole) and `GET /v1/work/summaries` (one row per commission), or `guild work events` and `guild work summaries` ([Command line](command-line.md)). `since` is RFC3339 or a duration such as `30d`. `limit` is 1 to 5000 (default 1000); `next_cursor` is opaque, empty on the last page, and goes back as `cursor`. Message text is left out unless you ask for it (`text=1`, `--text`).
 

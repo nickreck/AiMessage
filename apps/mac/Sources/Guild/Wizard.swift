@@ -193,10 +193,10 @@ struct NewSessionSheet: View {
         case (.model, .other), (.second, .other): return "Type a model id. Leave it empty to use the default."
         case (.model, .effort), (.second, .effort):
             return "More effort means more thinking: better on hard work, slower, and it costs more."
-        case (.model, _), (.second, _): return "Press / to search."
+        case (.model, _), (.second, _): return model.caption("Choose from the list.", keys: "Press / to search.")
         case (.run, _): return "In the background it works on a prompt without opening a terminal. Open it to work with it yourself."
         case (.prompt, _): return compare ? "Both agents get the same prompt." : "Required: what it should work on in the background."
-        case (.name, _): return "Optional. Leave it empty and the daemon names it from the prompt."
+        case (.name, _): return "Optional. Leave it empty and Guild names it from the prompt."
         }
     }
 

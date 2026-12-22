@@ -156,3 +156,41 @@ func TestWireGlobalSkipsPreview(t *testing.T) {
 		t.Fatal("a non-preview build was skipped")
 	}
 }
+
+// firstTextBlock returns the body of the first ```text fence in a markdown file.
+func firstTextBlock(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const open = "```text\n"
+	start := strings.Index(string(raw), open)
+	if start < 0 {
+		t.Fatalf("%s has no ```text block", path)
+	}
+	body := string(raw)[start+len(open):]
+	end := strings.Index(body, "\n```")
+	if end < 0 {
+		t.Fatalf("%s: the ```text block is not closed", path)
+	}
+	return body[:end]
+}
+
+func TestHelpMatchesCommandLineDoc(t *testing.T) {
+	doc := firstTextBlock(t, "../../docs/command-line.md")
+	if strings.TrimRight(doc, " \n") != strings.TrimRight(helpText, " \n") {
+		t.Fatalf("the first text block of docs/command-line.md differs from helpText in internal/cli/cli.go; "+
+			"paste the output of `go run ./cmd/guild --help` into the block\n--- docs/command-line.md ---\n%s\n--- helpText ---\n%s", doc, helpText)
+	}
+}
+
+func TestFirstTextBlockReadsOnlyTheFirstFence(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "p.md")
+	if err := os.WriteFile(path, []byte("# x\n\n```text\none\ntwo\n```\n\n```text\nother\n```\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := firstTextBlock(t, path); got != "one\ntwo" {
+		t.Fatalf("got %q", got)
+	}
+}
