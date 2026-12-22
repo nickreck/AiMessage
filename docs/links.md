@@ -51,3 +51,14 @@ guild link rm LINK
 ```
 
 `ITEM` and `OTHER` are ids of commissions or errands; `LINK` is a link's id. See [Command line](command-line.md).
+
+## In the Mac app
+
+A commission's overview and an errand's overview have a **Related work** section, below the overlapping work on a commission and below the analytics on an errand. It groups the links as **Builds on**, **Built on by** and **Related to**; a group with no links is left out, and "No related work yet." shows when there are none. Suggested links come first in their group, marked "Suggested", with the reason the assistant gave.
+
+- Click a row to open that commission or errand.
+- On a suggestion, **Keep** confirms it and **Not related** deletes it.
+- On a link you kept or made, **Remove link** (also in the row's context menu) deletes it. The two items stay.
+- **Link to…** opens a small sheet: pick another commission or errand of the project, then "Builds on" (this item builds on the other) or "Related to". A refusal, such as "these two are already linked", shows in the sheet in the daemon's words; a refused Keep, Not related or Remove link shows under the section.
+
+The section reloads when a `links` event arrives. A commission's own manager, worker and reviewer sessions have no section, and neither has a commission that is closed and read-only.
