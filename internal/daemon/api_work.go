@@ -569,7 +569,7 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 		return store.Work{}, badWork("%s", err)
 	}
 	model := firstNonEmptyStr(req.PlannerModel, req.ManagerModel, cfg.PlannerModel())
-	if model != "" && agents.OwnerOf(cfg.AgentPaths(), model) == agents.Grok {
+	if model != "" && agents.OwnerOf(s.agentPaths(cfg), model) == agents.Grok {
 		return store.Work{}, badWork("planner_model %q is not a Claude model: the planner must be a Claude chat model, because its read-only limits are enforced by Claude Code", model)
 	}
 	title := strings.TrimSpace(req.Title)

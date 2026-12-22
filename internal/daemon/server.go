@@ -25,6 +25,7 @@ import (
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/events"
 	"github.com/nickreck/guild/internal/frames"
+	"github.com/nickreck/guild/internal/grokaccess"
 	"github.com/nickreck/guild/internal/ipc"
 	"github.com/nickreck/guild/internal/memory"
 	"github.com/nickreck/guild/internal/paths"
@@ -140,6 +141,7 @@ func Run() error {
 	srv.namer = srv.nameWithClaude
 	srv.sizer = srv.sizeWithClaude
 	srv.sess.OnRateLimit = srv.reportRateLimitEvent
+	srv.sess.GrokAccess = grokaccess.New(st, time.Now)
 	srv.sess.Profile = srv.profileFor // before Restore, which relaunches through it
 	srv.sess.SharedSkills = srv.sharedSkills
 	srv.watchTripwire() // before the tick loop, which reads srv.tw

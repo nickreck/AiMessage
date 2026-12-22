@@ -346,7 +346,7 @@ func (s *Server) describeScheme(w http.ResponseWriter, r *http.Request) {
 	if tool == "" {
 		tool = agents.Claude
 	}
-	text, err := issues.HeadlessJSON(tool, s.bin(tool), "Return only JSON with keys background, foreground, accent, warning, danger, muted as #RRGGBB colors for: "+body.Prompt)
+	text, err := s.ask(configOf(s.store), tool, "Return only JSON with keys background, foreground, accent, warning, danger, muted as #RRGGBB colors for: "+body.Prompt, 0)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
