@@ -40,6 +40,9 @@ const (
 	// kindPRSize is the size of a commission's pull request when it was merged (data.additions,
 	// data.deletions, data.changed_files): the denominator of bugs per changed line.
 	kindPRSize = "pr_size"
+	// kindLinksSuggested is what the cheap model suggested a new commission links to (data.model,
+	// data.links: the suggested links' ids; data.failed and data.error when it could not).
+	kindLinksSuggested = "links_suggested"
 )
 
 // triageTimeout bounds the cheap model's triage of a bug, which runs after filing replies.

@@ -28,6 +28,7 @@ import (
 	"github.com/nickreck/guild/internal/grokaccess"
 	"github.com/nickreck/guild/internal/ipc"
 	"github.com/nickreck/guild/internal/memory"
+	"github.com/nickreck/guild/internal/naming"
 	"github.com/nickreck/guild/internal/paths"
 	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/skills"
@@ -102,7 +103,11 @@ type Server struct {
 	// sizer guesses how many build pieces a commission's plan will have, for the planning
 	// estimate; nil records no planning estimate (tests that do not set it).
 	sizer func(ctx context.Context, title, objective string) (int, error)
-	// triages runs bug triage in the background; shutdown stops it.
+	// relatedSuggester suggests which of the candidates a new commission or errand (subject) builds
+	// on or relates to; nil suggests no links (tests that do not set it).
+	relatedSuggester func(ctx context.Context, subject string, cands []naming.LinkCandidate) ([]naming.SuggestedLink, error)
+	// triages runs bug triage, planning estimates and link suggestions in the background; shutdown
+	// stops it.
 	triages bgTasks
 	// deploys runs the watcher of the deploys deployment bugs wait for; shutdown stops it.
 	deploys bgTasks
@@ -140,6 +145,7 @@ func Run() error {
 	}
 	srv.namer = srv.nameWithClaude
 	srv.sizer = srv.sizeWithClaude
+	srv.relatedSuggester = srv.suggestRelatedWithClaude
 	srv.sess.OnRateLimit = srv.reportRateLimitEvent
 	srv.sess.GrokAccess = grokaccess.New(st, time.Now)
 	srv.sess.Profile = srv.profileFor // before Restore, which relaunches through it
@@ -440,6 +446,11 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/mend", s.mend},
 		{"GET /v1/work/{id}/bugs", s.workBugs},
 		{"POST /v1/work/{id}/bugs", s.fileBug},
+		{"GET /v1/links", s.listLinks},
+		{"GET /v1/links/graph", s.linkGraph},
+		{"POST /v1/links", s.createLink},
+		{"POST /v1/links/{id}/confirm", s.confirmLink},
+		{"DELETE /v1/links/{id}", s.deleteLink},
 		{"GET /v1/bugs", s.listBugs},
 		{"POST /v1/bugs", s.reportBug},
 		{"PATCH /v1/bugs/{id}", s.patchBug},

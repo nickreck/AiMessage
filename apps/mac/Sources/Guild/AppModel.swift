@@ -43,6 +43,10 @@ final class AppModel: ObservableObject {
     @Published var todosRevision = 0
     /// Counts the `bugs` events, so the all-bugs sheet reloads when a bug changes.
     @Published var bugsRevision = 0
+    /// Counts the `links` events once a burst has settled, so each Related work section reloads when a link changes.
+    @Published var linksRevision = 0
+    /// The pending bump of `linksRevision`, so a burst of link changes reloads the sections once.
+    var linksReload: Task<Void, Never>?
     /// Teammates' commissions and errands in the projects that sync (CloudTeammates), for the one list.
     @Published var teammates: [CloudTeammateItem] = []
     /// Counts the `cloud` events, so the Cloud sync pane and teammates' pages read the mirror again.
@@ -617,6 +621,8 @@ final class AppModel: ObservableObject {
                 case "bugs":
                     bugsRevision += 1
                     workControllers[ev.obj("data").str("work_id")]?.receiveBugs()
+                case "links":
+                    scheduleLinksReload()
                 case "session", "git":
                     scheduleReload()
                 case "todos":
@@ -1182,6 +1188,16 @@ final class AppModel: ObservableObject {
         let text = value.map { settingText($0) } ?? ""
         let obj = try await client.json("POST", "/v1/settings", ["key": key, "value": text]) as? JSON
         if let obj, !obj.isEmpty { settings = obj }
+    }
+
+    /// Tells the Related work sections to reload once a burst of link changes has settled.
+    func scheduleLinksReload() {
+        linksReload?.cancel()
+        linksReload = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            if Task.isCancelled { return }
+            linksRevision += 1
+        }
     }
 
     func getJSON(_ path: String) async throws -> JSON {

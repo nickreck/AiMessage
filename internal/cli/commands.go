@@ -83,6 +83,8 @@ func dispatch(cmd string, args []string) int {
 		err = withDaemonErr(func() error { return todosCmd(args) })
 	case "work":
 		err = withDaemonErr(func() error { return workCmd(args) })
+	case "link":
+		err = withDaemonErr(func() error { return linkCmd(args) })
 	case "skill", "skills":
 		err = withDaemonErr(func() error { return skillCmd(args) })
 	case "attach", "open":

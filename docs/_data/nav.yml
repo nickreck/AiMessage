@@ -50,6 +50,8 @@
       page: sessions.md
     - title: Bugs
       page: bugs.md
+    - title: Linked work
+      page: links.md
     - title: Models and budget
       page: models-and-budget.md
     - title: Analytics

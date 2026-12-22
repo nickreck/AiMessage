@@ -527,6 +527,26 @@ var migrations = []string{
 	 ALTER TABLE bugs ADD COLUMN deployed_at INTEGER;
 	 ALTER TABLE bugs ADD COLUMN deploy_run_url TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE bugs ADD COLUMN deploy_failures INTEGER NOT NULL DEFAULT 0`,
+	// Links between work items (commissions and errands): one builds on the other, or the two are
+	// related. pair is the two ids sorted and joined with "|", so a pair links once whatever the kind
+	// or direction.
+	`CREATE TABLE IF NOT EXISTS item_links (
+	   id TEXT PRIMARY KEY,
+	   kind TEXT NOT NULL,
+	   from_kind TEXT NOT NULL,
+	   from_id TEXT NOT NULL,
+	   to_kind TEXT NOT NULL,
+	   to_id TEXT NOT NULL,
+	   pair TEXT NOT NULL UNIQUE,
+	   state TEXT NOT NULL,
+	   source TEXT NOT NULL,
+	   reason TEXT NOT NULL DEFAULT '',
+	   model TEXT NOT NULL DEFAULT '',
+	   created_at INTEGER NOT NULL,
+	   confirmed_at INTEGER
+	 );
+	 CREATE INDEX IF NOT EXISTS item_links_from ON item_links(from_id);
+	 CREATE INDEX IF NOT EXISTS item_links_to ON item_links(to_id)`,
 	// The program running a grok session: '' for Grok Build, 'cursor-agent' for the fallback used
 	// while Grok Build refuses the account.
 	`ALTER TABLE sessions ADD COLUMN agent_cli TEXT NOT NULL DEFAULT ''`,

@@ -243,14 +243,14 @@ func txSaveWork(tx *sql.Tx, w Work) error {
 	return err
 }
 
-// DeleteWork removes a work item with its plans and ledger.
+// DeleteWork removes a work item with its plans, ledger and links.
 func (s *Store) DeleteWork(id string) error {
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`DELETE FROM work_entries WHERE work_id = ?`, `DELETE FROM work_tool_calls WHERE work_id = ?`, `DELETE FROM work_pieces WHERE work_id = ?`, `DELETE FROM work_graphs WHERE work_id = ?`, `DELETE FROM work_plans WHERE work_id = ?`, `DELETE FROM work WHERE id = ?`} {
+	for _, q := range []string{`DELETE FROM work_entries WHERE work_id = ?`, `DELETE FROM work_tool_calls WHERE work_id = ?`, `DELETE FROM work_pieces WHERE work_id = ?`, `DELETE FROM work_graphs WHERE work_id = ?`, `DELETE FROM work_plans WHERE work_id = ?`, `DELETE FROM work WHERE id = ?`, deleteLinksOf} {
 		if _, err := tx.Exec(q, id); err != nil {
 			return err
 		}

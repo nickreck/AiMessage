@@ -81,6 +81,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/bugs/{id}/start"), ("POST", "/v1/bugs/{id}/reopen"), ("POST", "/v1/bugs/{id}/deployed"),
         ("PATCH", "/v1/repos/{x}/deploy"), ("GET", "/v1/analytics/quality"),
         ("GET", "/v1/bugs"), ("POST", "/v1/bugs"),
+        ("GET", "/v1/links"), ("POST", "/v1/links"), ("POST", "/v1/links/{id}/confirm"), ("DELETE", "/v1/links/{id}"),
         // Cloud sync (CloudSync.swift, CloudTeammates.swift): the daemon talks to the cloud for the app.
         ("GET", "/v1/cloud"), ("POST", "/v1/cloud/signin"), ("POST", "/v1/cloud/signin/poll"), ("POST", "/v1/cloud/signout"),
         ("POST", "/v1/cloud/repos"), ("GET", "/v1/cloud/records"), ("POST", "/v1/cloud/commands"),
@@ -278,6 +279,9 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/w1/bugs", bugKeys),
         ("GET", "/v1/bugs", bugListKeys),
         ("POST", "/v1/bugs", bugKeys),
+        ("GET", "/v1/links", linkListKeys),
+        ("POST", "/v1/links", linkKeys),
+        ("POST", "/v1/links/l1/confirm", linkKeys),
         ("PATCH", "/v1/bugs/b1", bugKeys),
         ("POST", "/v1/bugs/b1/start", bugKeys),
         ("POST", "/v1/bugs/b1/reopen", bugKeys),
@@ -335,6 +339,13 @@ final class ContractDriftTests: XCTestCase {
                           "issue_number", "issue_url", "reopen_count", "duplicate_of", "triage_state", "triage_kind", "triage_reason",
                           "fix_kind", "fix_session_id", "fix_work_id", "fix_pr_number", "fix_pr_url", "deploy_failures", "deploy_run_url",
                           "found_at", "feature_pr_number", "session_id", "link_state", "link_reason"]
+
+    /// What the Related work section reads from a link.
+    static let linkKeys = ["id", "kind", "state", "reason", "from.kind", "from.id", "from.title", "from.repo", "from.status", "from.closed",
+                           "from.pr_number", "from.pr_url", "to.kind", "to.id", "to.title", "to.repo", "to.status", "to.closed",
+                           "to.pr_number", "to.pr_url"]
+
+    static let linkListKeys = linkKeys.map { "links[]." + $0 }
 
     static let bugListKeys = bugKeys.map { "bugs[]." + $0 }
 
@@ -442,6 +453,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/mend", ["repo", "pr", "model", "fix", "note", "confirm_budget"]),
         ("POST", "/v1/work/{id}/bugs", ["description", "issue_number"]),
         ("POST", "/v1/bugs", ["description", "repo"]),
+        ("POST", "/v1/links", ["from", "to", "kind"]),
         ("PATCH", "/v1/bugs/{id}", ["title", "severity", "status", "duplicate_of", "category", "impact", "area"]),
         ("PATCH", "/v1/repos/{name}/deploy", ["workflow"]),
         ("POST", "/v1/bugs/{id}/start", ["as", "model", "confirm_budget"]),
