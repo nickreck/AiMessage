@@ -39,9 +39,6 @@ type LinkItem struct {
 	// PRNumber and PRURL are the item's pull request, when it has one.
 	PRNumber int    `json:"pr_number,omitempty"`
 	PRURL    string `json:"pr_url,omitempty"`
-
-	// key is the project the item is in, for telling projects apart.
-	key repoKey
 }
 
 // LinkView is a link with both of its ends.
@@ -74,7 +71,7 @@ type LinkCreateRequest struct {
 func (s *Server) linkItem(itemID string) (LinkItem, error) {
 	wk, err := s.store.GetWork(itemID)
 	if err == nil {
-		it := LinkItem{Kind: naming.LinkCommission, ID: wk.ID, Title: wk.Title, Repo: wk.Repo, Status: wk.Phase, Closed: wk.Closed, key: s.workRepoKey(wk)}
+		it := LinkItem{Kind: naming.LinkCommission, ID: wk.ID, Title: wk.Title, Repo: wk.Repo, Status: wk.Phase, Closed: wk.Closed}
 		if d, ok := s.workPRDeliverable(wk.ID); ok {
 			it.PRNumber, it.PRURL = d.Number, d.URL
 		}
@@ -94,7 +91,7 @@ func (s *Server) linkItem(itemID string) (LinkItem, error) {
 		return LinkItem{}, errNotLinkable
 	}
 	return LinkItem{Kind: naming.LinkErrand, ID: rec.ID, Title: rec.Name, Repo: rec.Repo, Status: errandStatus(rec), Closed: rec.Closed,
-		PRNumber: rec.PRNumber, PRURL: rec.PRURL, key: repoKey{name: rec.Repo, path: canonPath(rec.RepoPath)}}, nil
+		PRNumber: rec.PRNumber, PRURL: rec.PRURL}, nil
 }
 
 // buildsOnCycle reports whether adding "from builds on to" would close a loop of builds_on links
@@ -239,24 +236,30 @@ func (s *Server) linkGraph(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	links, err := s.store.ListLinks()
+	inRepo, err := s.projectItemIDs(s.workRepoKey(store.Work{Repo: repo}))
 	if err != nil {
 		linkErr(w, err)
 		return
 	}
-	views, items, err := s.linkViews(links)
+	all, err := s.store.ListLinks()
 	if err != nil {
 		linkErr(w, err)
 		return
 	}
-	key := s.workRepoKey(store.Work{Repo: repo})
-	graph := LinkGraph{Items: []LinkItem{}, Links: []LinkView{}}
+	var links []store.ItemLink
+	for _, l := range all {
+		if inRepo[l.FromID] || inRepo[l.ToID] {
+			links = append(links, l)
+		}
+	}
+	views, _, err := s.linkViews(links)
+	if err != nil {
+		linkErr(w, err)
+		return
+	}
+	graph := LinkGraph{Items: []LinkItem{}, Links: views}
 	listed := map[string]bool{}
 	for _, v := range views {
-		if !items[v.FromID].key.matches(key) && !items[v.ToID].key.matches(key) {
-			continue
-		}
-		graph.Links = append(graph.Links, v)
 		for _, it := range []LinkItem{v.From, v.To} {
 			if !listed[it.ID] {
 				listed[it.ID] = true
@@ -268,6 +271,32 @@ func (s *Server) linkGraph(w http.ResponseWriter, r *http.Request) {
 		return cmp.Or(strings.Compare(a.Kind, b.Kind), strings.Compare(a.Title, b.Title), strings.Compare(a.ID, b.ID))
 	})
 	writeJSON(w, http.StatusOK, graph)
+}
+
+// projectItemIDs are the ids of the commissions and linkable errands of a project.
+func (s *Server) projectItemIDs(key repoKey) (map[string]bool, error) {
+	ids := map[string]bool{}
+	works, err := s.store.ListWork(true)
+	if err != nil {
+		return nil, fmt.Errorf("reading the commissions: %w", err)
+	}
+	for _, wk := range works {
+		if s.workRepoKey(wk).matches(key) {
+			ids[wk.ID] = true
+		}
+	}
+	for _, closed := range []bool{false, true} {
+		recs, err := s.store.ListSessions(closed)
+		if err != nil {
+			return nil, fmt.Errorf("reading the errands: %w", err)
+		}
+		for _, rec := range recs {
+			if linkableErrand(rec) && key.matches(repoKey{name: rec.Repo, path: canonPath(rec.RepoPath)}) {
+				ids[rec.ID] = true
+			}
+		}
+	}
+	return ids, nil
 }
 
 func (s *Server) createLink(w http.ResponseWriter, r *http.Request) {

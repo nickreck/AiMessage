@@ -22,7 +22,7 @@ func linkCmd(args []string) error {
 	}
 	verb, rest := args[0], args[1:]
 	switch {
-	case verb == "ls" && len(rest) >= 1 && (len(rest) == 1 || len(rest) == 2 && rest[1] == "--json"):
+	case verb == "ls" && (len(rest) == 1 || len(rest) == 2 && rest[1] == "--json"):
 		return linkList(rest[0], len(rest) == 2)
 	case verb == "add" && len(rest) == 3 && linkKinds[rest[1]] != "":
 		return linkPrint(http.MethodPost, "/v1/links", daemon.LinkCreateRequest{From: rest[0], To: rest[2], Kind: linkKinds[rest[1]]})

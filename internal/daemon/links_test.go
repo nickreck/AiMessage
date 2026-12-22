@@ -200,6 +200,11 @@ func TestLinkGraph(t *testing.T) {
 	inside := h.link(b, a, store.LinkBuildsOn)
 	cross := h.link(a, "w-o", store.LinkRelatedTo)
 	h.link("e-p", "e-q", store.LinkRelatedTo) // both ends in another project
+	h.errandIn("e-r", "Elsewhere 3", "other", other)
+	h.link("e-p", "e-r", store.LinkRelatedTo)
+	if _, err := h.srv.store.DB.Exec(`DELETE FROM sessions WHERE id = ?`, "e-r"); err != nil {
+		t.Fatal(err) // a link of another project whose end is gone must not break this project's map
+	}
 
 	var g LinkGraph
 	h.want(200, "GET", "/v1/links/graph?repo="+url.QueryEscape(h.repo), nil, &g)
