@@ -59,10 +59,8 @@ func (h *hub) notify(repo string) {
 // caller's machine named by ?machine_id=, the commands it is to run, pending ones first. A ping
 // comment keeps an idle stream open, and each ping re-checks the caller's access.
 func (s *Server) feed(w http.ResponseWriter, r *http.Request) error {
-	c, slug, err := s.inRepo(r, needPull)
-	if err != nil {
-		return err
-	}
+	c, slug := callerOf(r), repoOf(r)
+	var err error
 	ctx := r.Context()
 	machineID := r.URL.Query().Get("machine_id")
 	if machineID != "" {
