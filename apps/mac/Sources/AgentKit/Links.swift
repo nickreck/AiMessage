@@ -1,0 +1,132 @@
+import Foundation
+
+/// One end of a link: a commission or an errand, as GET /v1/links describes it.
+public struct LinkItem: Equatable, Sendable {
+    /// "commission" or "errand".
+    public let kind: String
+    public let id: String
+    public let title: String
+    public let repo: String
+    public let status: String
+    public let closed: Bool
+    public let prNumber: Int?
+    public let prURL: String
+
+    public init(_ j: JSON) {
+        kind = j.str("kind")
+        id = j.str("id")
+        title = j.str("title")
+        repo = j.str("repo")
+        status = j.str("status")
+        closed = j.bool("closed")
+        prNumber = j.int("pr_number").map(Int.init).flatMap { $0 > 0 ? $0 : nil }
+        prURL = j.str("pr_url")
+    }
+
+    public var isCommission: Bool { kind == "commission" }
+
+    /// "Commission" or "Errand".
+    public var kindText: String { isCommission ? "Commission" : "Errand" }
+}
+
+/// One link between two items, as the daemon sends it.
+public struct ItemLink: Identifiable, Equatable, Sendable {
+    public let id: String
+    /// "builds_on" (from builds on to) or "related_to".
+    public let kind: String
+    public let from: LinkItem
+    public let to: LinkItem
+    /// True until the owner keeps it.
+    public let suggested: Bool
+    /// Why the assistant suggested it; empty for a link the owner made.
+    public let reason: String
+
+    public init?(_ j: JSON) {
+        guard !j.str("id").isEmpty, ["builds_on", "related_to"].contains(j.str("kind")) else { return nil }
+        id = j.str("id")
+        kind = j.str("kind")
+        from = LinkItem(j.obj("from"))
+        to = LinkItem(j.obj("to"))
+        suggested = j.str("state") == "suggested"
+        reason = j.str("reason")
+    }
+
+    /// The other end of the link as seen from `itemID`; nil when `itemID` is neither end.
+    public func other(than itemID: String) -> LinkItem? {
+        if from.id == itemID { return to }
+        return to.id == itemID ? from : nil
+    }
+}
+
+/// What GET /v1/links answers.
+public enum LinkList {
+    /// The links of the answer; one that cannot be read is left out.
+    public static func decode(_ j: JSON) -> [ItemLink] { j.list("links").compactMap(ItemLink.init) }
+}
+
+/// One row of the Related work section: the other item and how it is linked.
+public struct RelatedRow: Identifiable, Equatable, Sendable {
+    public let link: ItemLink
+    public let item: LinkItem
+    public var id: String { link.id }
+    public var suggested: Bool { link.suggested }
+    public var reason: String { link.reason }
+}
+
+/// A titled group of rows: "Builds on", "Built on by" or "Related to".
+public struct RelatedGroup: Identifiable, Equatable, Sendable {
+    public let title: String
+    public let rows: [RelatedRow]
+    public var id: String { title }
+}
+
+/// The Related work section of one item.
+public enum RelatedWork {
+    /// The groups of `links` as seen from `itemID`, in the order Builds on, Built on by, Related to; an empty group is
+    /// left out. Within a group the suggested rows come first, then by title. O(n log n) for n links.
+    public static func groups(links: [ItemLink], selfID itemID: String) -> [RelatedGroup] {
+        var buildsOn: [RelatedRow] = [], builtOnBy: [RelatedRow] = [], related: [RelatedRow] = []
+        for link in links {
+            guard let item = link.other(than: itemID) else { continue }
+            let row = RelatedRow(link: link, item: item)
+            if link.kind == "related_to" { related.append(row) }
+            else if link.from.id == itemID { buildsOn.append(row) }
+            else { builtOnBy.append(row) }
+        }
+        return [("Builds on", buildsOn), ("Built on by", builtOnBy), ("Related to", related)]
+            .filter { !$0.1.isEmpty }
+            .map { RelatedGroup(title: $0.0, rows: $0.1.sorted(by: order)) }
+    }
+
+    private static func order(_ a: RelatedRow, _ b: RelatedRow) -> Bool {
+        if a.suggested != b.suggested { return a.suggested }
+        let byTitle = a.item.title.localizedCaseInsensitiveCompare(b.item.title)
+        return byTitle == .orderedSame ? a.id < b.id : byTitle == .orderedAscending
+    }
+}
+
+/// The requests of the Related work section.
+public enum LinkRequests {
+    /// The links of one commission or errand.
+    public static func list(item: String) -> String {
+        "/v1/links?item=" + (item.addingPercentEncoding(withAllowedCharacters: queryValueAllowed) ?? item)
+    }
+
+    /// Makes a confirmed link: POST this path with `create`.
+    public static let create = "/v1/links"
+    public static func confirm(_ link: String) -> String { path(link) + "/confirm" }
+    /// Declines a suggestion or removes a link: DELETE this path.
+    public static func remove(_ link: String) -> String { path(link) }
+
+    /// The body of a new link: `from` builds on `to`, or the two are related. `related` ignores the order.
+    public static func body(from: String, to: String, buildsOn: Bool) -> JSON {
+        ["from": from, "to": to, "kind": buildsOn ? "builds_on" : "related_to"]
+    }
+
+    private static func path(_ link: String) -> String {
+        "/v1/links/" + (link.addingPercentEncoding(withAllowedCharacters: segmentAllowed) ?? link)
+    }
+
+    private static let segmentAllowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+    private static let queryValueAllowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+#/?"))
+}
