@@ -23,7 +23,10 @@ type QualityReport struct {
 	Cost       QualityCost        `json:"cost"`
 	Triage     QualityTriage      `json:"triage"`
 	Breakdowns []QualityBreakdown `json:"breakdowns"`
-	Weekly     []QualityWeek      `json:"weekly"`
+	// ByCategory sets the kinds of bug side by side (deployment bugs apart from user-facing ones), in
+	// the store's order with the bugs of no kind last; only kinds with bugs found in the window.
+	ByCategory []QualityCategory `json:"by_category"`
+	Weekly     []QualityWeek     `json:"weekly"`
 	// TopCommissions are the commissions with the most bugs found in the window, most first (at most 10).
 	TopCommissions []QualityCommission `json:"top_commissions"`
 	PRFlow         QualityPRFlow       `json:"pr_flow"`
@@ -33,17 +36,18 @@ type QualityReport struct {
 // QualityCounts counts the bugs found in the window by where they are now, and sets them against the
 // commissions merged in the window.
 type QualityCounts struct {
-	// Found is the bugs found in the window; Fixed, Fixing, Open, WontFix and Duplicate split them by
-	// their status now.
-	Found     int `json:"found"`
-	Fixed     int `json:"fixed"`
-	Fixing    int `json:"fixing"`
-	Open      int `json:"open"`
-	WontFix   int `json:"wont_fix"`
-	Duplicate int `json:"duplicate"`
+	// Found is the bugs found in the window; Fixed, Fixing, AwaitingDeploy (fix merged, not deployed
+	// yet), Open, WontFix and Duplicate split them by their status now.
+	Found          int `json:"found"`
+	Fixed          int `json:"fixed"`
+	Fixing         int `json:"fixing"`
+	AwaitingDeploy int `json:"awaiting_deploy"`
+	Open           int `json:"open"`
+	WontFix        int `json:"wont_fix"`
+	Duplicate      int `json:"duplicate"`
 	// FixedInWindow is the bugs fixed in the window, whenever they were found.
 	FixedInWindow int `json:"fixed_in_window"`
-	// FixRatePct is Fixed over Found.
+	// FixRatePct is Fixed over Found: a bug waiting for its fix to deploy is not fixed yet.
 	FixRatePct *float64 `json:"fix_rate_pct"`
 	// Reopens is how many times the bugs found were reopened; ReopenedBugs how many were, at least
 	// once, and ReopenRatePct that over Found.
@@ -81,8 +85,11 @@ type QualityTimes struct {
 	FoundToFixStarted Spread `json:"found_to_fix_started"`
 	// FoundToFixed is from found to fixed (bugs fixed now).
 	FoundToFixed Spread `json:"found_to_fixed"`
-	// InStatus is the time a bug spent waiting (open) and being fixed (fixing), over every time it was.
-	// Only these two: fixed, wont_fix and duplicate are ends, whose time only grows until a reopen.
+	// MergeToDeployed is from a deployment bug's fix merging to it deploying (bugs deployed).
+	MergeToDeployed Spread `json:"merge_to_deployed"`
+	// InStatus is the time a bug spent waiting (open), being fixed (fixing) and waiting for its fix to
+	// deploy (awaiting_deploy), over every time it was. Only these: fixed, wont_fix and duplicate are
+	// ends, whose time only grows until a reopen.
 	InStatus []StatusTime `json:"in_status"`
 }
 
@@ -120,6 +127,14 @@ type QualityTriage struct {
 	SeverityCompared     int      `json:"severity_compared"`
 	SeverityAgreed       int      `json:"severity_agreed"`
 	SeverityAgreementPct *float64 `json:"severity_agreement_pct"`
+	// CategoryCompared and ImpactCompared are the bugs with a suggested kind of bug and impact;
+	// CategoryAgreed and ImpactAgreed those whose value is still the suggested one.
+	CategoryCompared     int      `json:"category_compared"`
+	CategoryAgreed       int      `json:"category_agreed"`
+	CategoryAgreementPct *float64 `json:"category_agreement_pct"`
+	ImpactCompared       int      `json:"impact_compared"`
+	ImpactAgreed         int      `json:"impact_agreed"`
+	ImpactAgreementPct   *float64 `json:"impact_agreement_pct"`
 }
 
 // QualityBreakdown is the bugs found in the window grouped by one dimension.
@@ -135,6 +150,20 @@ type QualityGroup struct {
 	Bugs       int     `json:"bugs"`
 	Fixed      int     `json:"fixed"`
 	FixCostUSD float64 `json:"fix_cost_usd"`
+}
+
+// QualityCategory is one kind of bug's bugs found in the window: Open counts those still to fix (open,
+// being fixed or waiting for a deploy), FoundToFixed the time its fixed bugs took, and Severities
+// splits its bugs by severity like a breakdown, most bugs first.
+type QualityCategory struct {
+	// Category is the store's value, empty for bugs of no kind; Label says it in words.
+	Category     string         `json:"category"`
+	Label        string         `json:"label"`
+	Found        int            `json:"found"`
+	Fixed        int            `json:"fixed"`
+	Open         int            `json:"open"`
+	FoundToFixed Spread         `json:"found_to_fixed"`
+	Severities   []QualityGroup `json:"severities"`
 }
 
 // QualityWeek is the bugs found and fixed in one calendar week (Monday start) of the window.
@@ -223,6 +252,7 @@ func (d qualityData) report(period string, from, to, now time.Time) QualityRepor
 	rep.Cost = d.cost(found)
 	rep.Triage = triage(found)
 	rep.Breakdowns = breakdowns(found)
+	rep.ByCategory = byCategory(found)
 	for _, ws := range weekStarts(from, to, now) {
 		lo, hi := maxTime(ws, from), minTime(ws.AddDate(0, 0, 7), to)
 		w := QualityWeek{WeekStart: ws.Format(day)}
@@ -242,6 +272,7 @@ func (d qualityData) report(period string, from, to, now time.Time) QualityRepor
 		"Bugs are counted in the window they were found in; their status is the one they have now.",
 		"Escape rate and bugs per commission set the commissions merged in the window against all their bugs, found at any time.",
 		"Fix cost counts every fix that was started, also the ones abandoned.",
+		"Deployment bugs count as fixed when their fix deployed, not when it merged.",
 	}
 	return rep
 }
@@ -254,6 +285,8 @@ func (d qualityData) counts(c *QualityCounts, found []*bugFact, from, to time.Ti
 			c.Fixed++
 		case store.BugFixing:
 			c.Fixing++
+		case store.BugAwaitingDeploy:
+			c.AwaitingDeploy++
 		case store.BugOpen:
 			c.Open++
 		case store.BugWontFix:
@@ -298,7 +331,7 @@ func (d qualityData) counts(c *QualityCounts, found []*bugFact, from, to time.Ti
 
 // bugTimes are the durations of the bugs found; time in a status runs to now for a bug still in it.
 func bugTimes(found []*bugFact, now time.Time) QualityTimes {
-	var toFound, toStart, toFixed []time.Duration
+	var toFound, toStart, toFixed, toDeployed []time.Duration
 	inStatus := map[string][]time.Duration{}
 	for _, bf := range found {
 		b := bf.b
@@ -311,12 +344,15 @@ func bugTimes(found []*bugFact, now time.Time) QualityTimes {
 		if b.Status == store.BugFixed && b.FixedAt != nil {
 			toFixed = append(toFixed, b.FixedAt.Sub(b.FoundAt))
 		}
+		if wait, ok := deployWait(b); ok {
+			toDeployed = append(toDeployed, wait)
+		}
 		for status, dur := range statusTimes(bf.events, now) {
 			inStatus[status] = append(inStatus[status], dur)
 		}
 	}
-	t := QualityTimes{MergeToFound: spreadOf(toFound), FoundToFixStarted: spreadOf(toStart), FoundToFixed: spreadOf(toFixed)}
-	for _, s := range []struct{ status, label string }{{store.BugOpen, "Waiting for a fix"}, {store.BugFixing, "Being fixed"}} {
+	t := QualityTimes{MergeToFound: spreadOf(toFound), FoundToFixStarted: spreadOf(toStart), FoundToFixed: spreadOf(toFixed), MergeToDeployed: spreadOf(toDeployed)}
+	for _, s := range []struct{ status, label string }{{store.BugOpen, "Waiting for a fix"}, {store.BugFixing, "Being fixed"}, {store.BugAwaitingDeploy, "Waiting for a deploy"}} {
 		t.InStatus = append(t.InStatus, StatusTime{Status: s.status, Label: s.label, Spread: spreadOf(inStatus[s.status])})
 	}
 	return t
@@ -385,51 +421,97 @@ func triage(found []*bugFact) QualityTriage {
 				t.KindAgreed++
 			}
 		}
-		if b.SuggestedSeverity != "" {
-			t.SeverityCompared++
-			if b.Severity == b.SuggestedSeverity {
-				t.SeverityAgreed++
-			}
-		}
+		compareSuggestion(b.SuggestedSeverity, b.Severity, &t.SeverityCompared, &t.SeverityAgreed)
+		compareSuggestion(b.SuggestedCategory, b.Category, &t.CategoryCompared, &t.CategoryAgreed)
+		compareSuggestion(b.SuggestedImpact, b.Impact, &t.ImpactCompared, &t.ImpactAgreed)
 	}
 	t.KindAgreementPct = pctOf(t.KindAgreed, t.KindCompared)
 	t.SeverityAgreementPct = pctOf(t.SeverityAgreed, t.SeverityCompared)
+	t.CategoryAgreementPct = pctOf(t.CategoryAgreed, t.CategoryCompared)
+	t.ImpactAgreementPct = pctOf(t.ImpactAgreed, t.ImpactCompared)
 	return t
 }
 
-// breakdowns group the bugs found by every bug dimension, most bugs first.
+// compareSuggestion counts a bug triage suggested a value for, and whether the value is still it.
+func compareSuggestion(suggested, value string, compared, agreed *int) {
+	if suggested == "" {
+		return
+	}
+	*compared++
+	if value == suggested {
+		*agreed++
+	}
+}
+
+// byCategory sets the bugs found side by side by kind of bug.
+func byCategory(found []*bugFact) []QualityCategory {
+	bugsOf := map[string][]*bugFact{}
+	for _, bf := range found {
+		bugsOf[bf.b.Category] = append(bugsOf[bf.b.Category], bf)
+	}
+	out := []QualityCategory{}
+	for _, c := range append(append([]string{}, store.Categories...), "") {
+		bugs := bugsOf[c]
+		if len(bugs) == 0 {
+			continue
+		}
+		row := QualityCategory{Category: c, Label: orLabel(categoryLabels[c], labelNotSet), Found: len(bugs), Severities: groupsOf(bugs, "severity")}
+		var toFixed []time.Duration
+		for _, bf := range bugs {
+			switch b := bf.b; {
+			case b.Status == store.BugFixed:
+				row.Fixed++
+				if b.FixedAt != nil {
+					toFixed = append(toFixed, b.FixedAt.Sub(b.FoundAt))
+				}
+			case stillToFix(b.Status):
+				row.Open++
+			}
+		}
+		row.FoundToFixed = spreadOf(toFixed)
+		out = append(out, row)
+	}
+	return out
+}
+
+// breakdowns group the bugs found by every bug dimension.
 func breakdowns(found []*bugFact) []QualityBreakdown {
 	out := make([]QualityBreakdown, 0, len(bugDims))
 	for _, dim := range bugDims {
-		groups := map[string]*QualityGroup{}
-		for _, bf := range found {
-			for _, v := range bf.dims[dim.Key] {
-				g := groups[v]
-				if g == nil {
-					g = &QualityGroup{Value: v}
-					groups[v] = g
-				}
-				g.Bugs++
-				if bf.b.Status == store.BugFixed {
-					g.Fixed++
-				}
-				g.FixCostUSD += bf.fixCost
-			}
-		}
-		bd := QualityBreakdown{Key: dim.Key, Label: dim.Label, Groups: []QualityGroup{}}
-		for _, g := range groups {
-			g.FixCostUSD = round(g.FixCostUSD, 2)
-			bd.Groups = append(bd.Groups, *g)
-		}
-		sort.Slice(bd.Groups, func(i, j int) bool {
-			a, b := bd.Groups[i], bd.Groups[j]
-			if a.Bugs != b.Bugs {
-				return a.Bugs > b.Bugs
-			}
-			return a.Value < b.Value
-		})
-		out = append(out, bd)
+		out = append(out, QualityBreakdown{Key: dim.Key, Label: dim.Label, Groups: groupsOf(found, dim.Key)})
 	}
+	return out
+}
+
+// groupsOf groups bugs by their values of one bug dimension, most bugs first.
+func groupsOf(bugs []*bugFact, key string) []QualityGroup {
+	groups := map[string]*QualityGroup{}
+	for _, bf := range bugs {
+		for _, v := range bf.dims[key] {
+			g := groups[v]
+			if g == nil {
+				g = &QualityGroup{Value: v}
+				groups[v] = g
+			}
+			g.Bugs++
+			if bf.b.Status == store.BugFixed {
+				g.Fixed++
+			}
+			g.FixCostUSD += bf.fixCost
+		}
+	}
+	out := []QualityGroup{}
+	for _, g := range groups {
+		g.FixCostUSD = round(g.FixCostUSD, 2)
+		out = append(out, *g)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Bugs != b.Bugs {
+			return a.Bugs > b.Bugs
+		}
+		return a.Value < b.Value
+	})
 	return out
 }
 
@@ -451,7 +533,7 @@ func (d qualityData) topCommissions(found []*bugFact) []QualityCommission {
 			by[bf.b.WorkID] = c
 		}
 		c.Bugs++
-		if bf.b.Status == store.BugOpen || bf.b.Status == store.BugFixing {
+		if stillToFix(bf.b.Status) {
 			c.Open++
 		}
 		c.FixCostUSD += bf.fixCost

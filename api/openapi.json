@@ -5019,6 +5019,44 @@
         ],
         "type": "object"
       },
+      "QualityCategory": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "fixed": {
+            "type": "integer"
+          },
+          "found": {
+            "type": "integer"
+          },
+          "found_to_fixed": {
+            "$ref": "#/components/schemas/Spread"
+          },
+          "label": {
+            "type": "string"
+          },
+          "open": {
+            "type": "integer"
+          },
+          "severities": {
+            "items": {
+              "$ref": "#/components/schemas/QualityGroup"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "category",
+          "fixed",
+          "found",
+          "found_to_fixed",
+          "label",
+          "open",
+          "severities"
+        ],
+        "type": "object"
+      },
       "QualityCommission": {
         "properties": {
           "bugs": {
@@ -5077,6 +5115,9 @@
       },
       "QualityCounts": {
         "properties": {
+          "awaiting_deploy": {
+            "type": "integer"
+          },
           "bugs_in_merged": {
             "type": "integer"
           },
@@ -5133,6 +5174,7 @@
           }
         },
         "required": [
+          "awaiting_deploy",
           "bugs_in_merged",
           "changed_lines",
           "commissions_with_bugs",
@@ -5233,6 +5275,12 @@
             },
             "type": "array"
           },
+          "by_category": {
+            "items": {
+              "$ref": "#/components/schemas/QualityCategory"
+            },
+            "type": "array"
+          },
           "cost": {
             "$ref": "#/components/schemas/QualityCost"
           },
@@ -5278,6 +5326,7 @@
         },
         "required": [
           "breakdowns",
+          "by_category",
           "cost",
           "counts",
           "from",
@@ -5306,6 +5355,9 @@
             },
             "type": "array"
           },
+          "merge_to_deployed": {
+            "$ref": "#/components/schemas/Spread"
+          },
           "merge_to_found": {
             "$ref": "#/components/schemas/Spread"
           }
@@ -5314,13 +5366,32 @@
           "found_to_fix_started",
           "found_to_fixed",
           "in_status",
+          "merge_to_deployed",
           "merge_to_found"
         ],
         "type": "object"
       },
       "QualityTriage": {
         "properties": {
+          "category_agreed": {
+            "type": "integer"
+          },
+          "category_agreement_pct": {
+            "type": "number"
+          },
+          "category_compared": {
+            "type": "integer"
+          },
           "failed": {
+            "type": "integer"
+          },
+          "impact_agreed": {
+            "type": "integer"
+          },
+          "impact_agreement_pct": {
+            "type": "number"
+          },
+          "impact_compared": {
             "type": "integer"
           },
           "kind_agreed": {
@@ -5346,7 +5417,11 @@
           }
         },
         "required": [
+          "category_agreed",
+          "category_compared",
           "failed",
+          "impact_agreed",
+          "impact_compared",
           "kind_agreed",
           "kind_compared",
           "severity_agreed",
@@ -10251,7 +10326,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The quality report for a day, week, month, quarter or year (period, default month; page 0 is the current one, 1 the one before): the bugs found in the window by status, fix rate, reopens, escape rate (commissions merged in the window with a bug), bugs per merged commission and per thousand changed lines; the median and 90th percentile of feature merge to found, found to fix started, found to fixed and time waiting or being fixed; fix cost against the feature's cost; how often triage's suggested way to fix and severity were kept; the bugs broken down by severity, source, project, request type, planner and builder model, autonomy, plan grade, number of tasks, whether the feature needed Mend and how it was fixed; bugs found and fixed per week; the commissions with the most bugs; and the pull request flow (done to draft ready, CI failures, automatic and owner Mend runs and their success, draft ready to ready, ready to merged, merge wait, not merged). A rate, median or percentile with nothing to measure is null."
+        "summary": "The quality report for a day, week, month, quarter or year (period, default month; page 0 is the current one, 1 the one before): the bugs found in the window by status (a deployment bug whose fix merged waits for a deploy and is not fixed until it deploys), fix rate, reopens, escape rate (commissions merged in the window with a bug), bugs per merged commission and per thousand changed lines; the median and 90th percentile of feature merge to found, found to fix started, found to fixed, fix merged to deployed and time waiting, being fixed or waiting for a deploy; fix cost against the feature's cost; how often triage's suggested way to fix, severity, kind of bug and impact were kept; the bugs broken down by severity, kind of bug, who it hits, area, source, project, request type, planner and builder model, autonomy, plan grade, number of tasks, whether the feature needed Mend and how it was fixed; the kinds of bug side by side (found, fixed, still open, found to fixed and the severity split); bugs found and fixed per week; the commissions with the most bugs; and the pull request flow (done to draft ready, CI failures, automatic and owner Mend runs and their success, draft ready to ready, ready to merged, merge wait, not merged). A rate, median or percentile with nothing to measure is null."
       }
     },
     "/v1/analytics/schema": {
