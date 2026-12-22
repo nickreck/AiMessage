@@ -303,9 +303,16 @@ enum Samples {
     }
 
     static func session(_ id: String, seq: Int64, name: String = "Fix the footer", status: String = "working",
-                        workID: String = "", updated: String = "2026-12-21T10:00:00Z") -> RawRecord {
+                        workID: String = "", updated: String = "2026-12-21T10:00:00Z",
+                        permissions: [[String: Any]] = []) -> RawRecord {
         record("session", id, seq: seq, body: ["id": id, "name": name, "status": status, "agent": "claude",
-                                               "model": "sonnet", "work_id": workID, "updated_at": updated])
+                                               "model": "sonnet", "work_id": workID, "updated_at": updated,
+                                               "pending_permissions": permissions])
+    }
+
+    /// A step a session waits to be allowed, as its Mac lists it.
+    static func permission(_ id: String, tool: String = "Bash", summary: String = "ls") -> [String: Any] {
+        ["id": id, "tool": tool, "summary": summary]
     }
 
     static func chat(_ session: String, _ index: Int, seq: Int64, role: String = "assistant",

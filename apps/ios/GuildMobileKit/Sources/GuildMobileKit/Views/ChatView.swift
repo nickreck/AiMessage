@@ -17,12 +17,16 @@ struct ChatView: View {
                                            description: Text("This errand is no longer shared with the repo."))
                 }
                 ForEach(model.messages, id: \.index) { MessageRow(message: $0) }
-                if model.waitsForPermission {
-                    Label("The agent asks to run a step. Allow or deny it in Guild on the Mac that runs it.",
+                ForEach(model.permissions) { permission in
+                    PermissionRow(permission: permission, answering: model.isAnswering(permission)) { allow in
+                        Task { await model.answer(permission, allow: allow) }
+                    }
+                    .waitingCard()
+                }
+                if model.answersOnTheMac {
+                    Label("The agent waits for an answer. Give it in Guild on the Mac that runs it.",
                           systemImage: "hand.raised")
-                        .padding(10)
-                        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                        .listRowSeparator(.hidden)
+                        .waitingCard()
                 }
                 if let command = model.lastCommand {
                     SentRow(command: command).listRowSeparator(.hidden)
@@ -52,6 +56,43 @@ struct ChatView: View {
         }
         .padding(8)
         .background(.bar)
+    }
+}
+
+/// A step the agent waits to be allowed: the tool, what it would do, and Allow and Deny, which
+/// wait while an answer is on its way.
+private struct PermissionRow: View {
+    let permission: CloudPermission
+    let answering: Bool
+    let answer: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("The agent asks to run a step", systemImage: "hand.raised").font(.subheadline.bold())
+            if !permission.tool.isEmpty { Text(permission.tool).font(.headline) }
+            if !permission.summary.isEmpty {
+                Text(permission.summary).font(.callout.monospaced()).textSelection(.enabled)
+            }
+            HStack {
+                Button("Allow") { answer(true) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityLabel(ChatModel.answerTitle(permission, allow: true))
+                Button("Deny", role: .destructive) { answer(false) }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel(ChatModel.answerTitle(permission, allow: false))
+            }
+            .disabled(answering)
+        }
+    }
+}
+
+private extension View {
+    /// The card something the agent waits on is shown in.
+    func waitingCard() -> some View {
+        padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            .listRowSeparator(.hidden)
     }
 }
 

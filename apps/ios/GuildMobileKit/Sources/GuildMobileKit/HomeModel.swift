@@ -28,6 +28,8 @@ public struct SentCommand: Identifiable, Equatable, Sendable {
     public let targetID: String
     /// What it was about, in a few words, such as "Approve the plan of Checkout".
     public let title: String
+    /// What it asks the Mac to do.
+    public let action: CloudAction
     public let idemKey: String
     public private(set) var status: CloudCommandStatus
     /// The Mac's answer, such as why it turned the command down.
@@ -35,11 +37,12 @@ public struct SentCommand: Identifiable, Equatable, Sendable {
     /// What a work.create started, once it has.
     public private(set) var workID: String
 
-    init(_ command: CloudCommand, repo: CloudRepo, title: String, idemKey: String) {
+    init(_ command: CloudCommand, repo: CloudRepo, title: String, action: CloudAction, idemKey: String) {
         id = command.id
         self.repo = repo
         targetID = command.targetID
         self.title = title
+        self.action = action
         self.idemKey = idemKey
         status = command.status
         message = command.message
@@ -420,7 +423,7 @@ public final class HomeModel {
         }
         do {
             let command = try await link.call { try await $0.send(action, to: target, in: repo, idemKey: key) }
-            let entry = SentCommand(command, repo: repo, title: title, idemKey: key)
+            let entry = SentCommand(command, repo: repo, title: title, action: action, idemKey: key)
             sent.removeAll { $0.id == entry.id }
             sent.insert(entry, at: 0)
             // A command no longer listed is no longer asked after, so its key is not kept either.
