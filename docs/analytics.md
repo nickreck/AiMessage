@@ -276,6 +276,15 @@ guild config set timesheet_categories.my-repo "Pricing (1006802)"
 
 A repo with no entry is its own category. A meeting uses its own `category`, else its repo's category, else `Meetings (no category)`. A repo's work excludes its meeting time, which is counted under the meeting's category.
 
+## On your iPhone
+
+The iPhone app has Analytics too, with the same nine tabs as the Mac, in the Mac's order: Overview, Delivery, Quality, Costs, Agents, Code, Memory, Questions and Explore. The period picker has Day, Week, Month, Quarter and Year.
+
+- **For one of your Macs.** Pick the Mac. Each tab asks that Mac live with an `analytics.report` command. Explore first asks for its `schema`, and Questions asks for `questions`. The answer comes back in your personal space, so only you can read it (see [Cloud sync](cloud-sync.md#the-personal-space)).
+- **Paging.** Beside the period picker are three controls: **Earlier** (back one window), **Later** (forward one window, disabled on the current window) and **Now** (back to the current window, shown only when you are looking at an earlier one).
+- **Age and last figures.** Each tab says how old its figures are: "just now", or "3 min ago" style. When the Mac did not answer in time, the tab says "Your Mac didn't answer, so these are the last figures fetched, <age>." and shows the last figures the phone kept for each question.
+- **Copy.** Overview has **Copy hours CSV** (it copies the hours table). Explore has **Copy CSV** (it copies the answer as CSV). After a tap, the button reads "Copied".
+
 ## Known gaps
 
 Cursor and memory history are not imported: history comes from Claude Code transcripts, Grok prompt logs and git, and only for repos you added with `repo add` or `repo clone`. A grok session on the Cursor Agent fallback is still a Guild session, but Cursor's own history is not imported.
