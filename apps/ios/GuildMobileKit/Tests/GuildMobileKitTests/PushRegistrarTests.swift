@@ -185,7 +185,8 @@ final class PushRegistrarTests: XCTestCase {
     private func makeApp(_ rig: Rig, centre: StubCentre) -> GuildApp {
         GuildApp(credentials: rig.credentials, settings: SettingsModel(defaults: rig.defaults),
                  configuration: AppConfiguration(info: ["GuildGitHubClientID": "Ov23liOfjQH7D9QrL8J9"]),
-                 auth: rig.auth, makeClient: rig.cloud.makeClient, centre: centre, defaults: rig.defaults)
+                 auth: rig.auth, makeClient: rig.cloud.makeClient, pulls: StubPulls(), centre: centre,
+                 defaults: rig.defaults)
     }
 
     func testSigningOutPutsTheFaceAwayAndUnregistersBeforeTheTokensGo() async throws {
