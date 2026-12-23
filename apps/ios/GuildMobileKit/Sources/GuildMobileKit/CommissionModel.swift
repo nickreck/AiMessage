@@ -165,9 +165,11 @@ public final class CommissionModel {
     private var phase: String { work?.phase ?? "" }
     private var pullRequestOpen: Bool { work?.pullRequest.map { $0.state.lowercased() == "open" || $0.state.isEmpty } ?? false }
 
-    /// The pull request is a draft until it goes to review.
+    /// The draft can be marked ready while the commission waits on the owner; a Mac too old to say whether it is a
+    /// draft leaves it to the phase.
     public var canMarkReady: Bool {
-        pullRequestOpen && !isReadOnly && [WorkPhase.prOpen, .draftReady].map(\.rawValue).contains(phase)
+        pullRequestOpen && !isReadOnly && work?.pullRequest?.draft != false
+            && [WorkPhase.prOpen, .draftReady].map(\.rawValue).contains(phase)
     }
 
     /// What to ask before marking it ready when its checks are not green; nil when there is nothing to warn about.
@@ -179,8 +181,10 @@ public final class CommissionModel {
         }
     }
 
-    /// A merge asked for from this phone as its latest command, not rejected and not cancelled from here.
+    /// A merge waits on GitHub, as the Mac says, whichever device asked for it. From a Mac too old to say, a merge
+    /// asked for from this phone as its latest command, not rejected and not cancelled from here.
     public var mergeWaiting: Bool {
+        if let waiting = work?.pullRequest?.mergeWaiting { return waiting }
         guard pullRequestOpen, phase == WorkPhase.inReview.rawValue, let last = lastCommand else { return false }
         return last.action == .workPRMerge && last.status != .rejected
     }
@@ -191,8 +195,18 @@ public final class CommissionModel {
     /// The pull request failed to open: the work is done and has none.
     public var canRetryPullRequest: Bool { !isReadOnly && phase == WorkPhase.done.rawValue && work?.pullRequest == nil }
 
-    /// Mend works on an open pull request that no tweak round is building on.
-    public var canMend: Bool { pullRequestOpen && !isReadOnly && phase != WorkPhase.tweaking.rawValue }
+    /// Why the pull request cannot be mended now, in the Mac's words and order; nil when it can, or when there is no
+    /// pull request or the commission is closed.
+    public var mendBlockedText: String? {
+        guard let pr = work?.pullRequest, !isReadOnly else { return nil }
+        if !pullRequestOpen { return "The pull request is no longer open." }
+        if phase == WorkPhase.tweaking.rawValue { return "Changes are being made to this pull request." }
+        if pr.mendRunning == true { return "A Mend run is already working on it." }
+        return nil
+    }
+
+    /// Mend works on an open pull request that no tweak round and no other Mend run is working on.
+    public var canMend: Bool { work?.pullRequest != nil && !isReadOnly && mendBlockedText == nil }
 
     /// A bug's state, then its severity for engineers or who it hits for domain experts.
     public func bugLine(_ bug: CloudBug) -> String {

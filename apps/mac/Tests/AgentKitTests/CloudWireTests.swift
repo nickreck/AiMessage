@@ -168,6 +168,20 @@ final class CloudWireTests: XCTestCase {
         XCTAssertEqual(work.entries.first?.data, ["approved": .bool(true), "version": .number(3), "kind": .string("handoff")])
     }
 
+    func testPullRequestCarriesTheMacsState() throws {
+        let pr = try decode(CloudPullRequest.self, #"{"number":9,"draft":true,"merge_waiting":false,"mend_running":true}"#)
+        XCTAssertEqual(pr.draft, true)
+        XCTAssertEqual(pr.mergeWaiting, false)
+        XCTAssertEqual(pr.mendRunning, true)
+    }
+
+    func testPullRequestFromAMacTooOldToSayItsState() throws {
+        let pr = try decode(CloudPullRequest.self, #"{"number":9,"state":"open","checks":"passing"}"#)
+        XCTAssertNil(pr.draft, "missing, not false, so the phone falls back to the phase")
+        XCTAssertNil(pr.mergeWaiting)
+        XCTAssertNil(pr.mendRunning)
+    }
+
     func testWorkFromAMacThatSendsNoCommissionPage() throws {
         let work = try decode(CloudWork.self, #"{"id":"w1","pull_request":null,"budget_waiting":null,"final_report":null,"health":null}"#)
         XCTAssertFalse(work.paused)

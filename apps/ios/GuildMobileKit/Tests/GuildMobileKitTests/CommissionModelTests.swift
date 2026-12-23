@@ -414,9 +414,13 @@ final class CommissionModelTests: XCTestCase {
         ["id": id, "title": "Bug \(id)", "state": state, "severity": severity, "impact": impact, "fix_kind_suggested": suggested]
     }
 
-    private static func pr(_ state: String = "open") -> [String: Any] {
-        ["pull_request": ["url": "https://github.com/octo/shop/pull/7", "number": 7, "state": state, "checks": "passing"]]
+    /// A pull request as an old Mac sends it, or with the state a current Mac publishes when `flags` are given.
+    private static func pr(_ state: String = "open", _ flags: [String: Bool] = [:]) -> [String: Any] {
+        let fields: [String: Any] = ["url": "https://github.com/octo/shop/pull/7", "number": 7, "state": state, "checks": "passing"]
+        return ["pull_request": fields.merging(flags) { $1 }]
     }
+
+    private static let current: [String: Bool] = ["draft": false, "merge_waiting": false, "mend_running": false]
 
     func testEachBugOffersWhatTheMacOffersForItsState() async {
         let bugs = ["open", "fixing", "awaiting_deploy", "fixed", "wont_fix", "duplicate"].map { Self.bug($0, state: $0) }
@@ -505,8 +509,10 @@ final class CommissionModelTests: XCTestCase {
         func withChecks(_ checks: String) async -> CommissionModel {
             await page(["pull_request": ["url": "u", "number": 7, "state": "open", "checks": checks]], phase: "draft_ready")
         }
-        let passing = await withChecks("passing")
-        XCTAssertNil(passing.readyWarning)
+        for green in ["passing", "none", ""] {
+            let model = await withChecks(green)
+            XCTAssertNil(model.readyWarning, green)
+        }
         let failing = await withChecks("failing")
         XCTAssertEqual(failing.readyWarning, "Its checks are failing. Mark it ready for review anyway?")
         let pending = await withChecks("pending")
@@ -517,7 +523,69 @@ final class CommissionModelTests: XCTestCase {
         XCTAssertEqual(rig.cloud.sent.map(\.action), [.workPRReady])
     }
 
-    func testMergeShowsInReviewAndWaitsOnceAsked() async {
+    func testADraftShowsReadyAndANonDraftDoesNot() async {
+        let draft = await page(Self.pr("open", Self.current.merging(["draft": true]) { $1 }), phase: "pr_open")
+        XCTAssertTrue(draft.canMarkReady)
+        let notDraft = await page(Self.pr("open", Self.current), phase: "pr_open")
+        XCTAssertFalse(notDraft.canMarkReady, "the Mac read it out of draft, so the phase alone does not show Ready")
+        let inReview = await page(Self.pr("open", Self.current.merging(["draft": true]) { $1 }), phase: "in_review")
+        XCTAssertFalse(inReview.canMarkReady, "as on the Mac, only while the commission waits on the owner")
+    }
+
+    func testAMergeAskedForOnTheMacShowsCancelMergeOnThePhone() async {
+        let model = await page(Self.pr("open", Self.current.merging(["merge_waiting": true]) { $1 }), phase: "in_review")
+        XCTAssertNil(model.lastCommand, "this phone asked for nothing")
+        XCTAssertTrue(model.mergeWaiting)
+        XCTAssertFalse(model.canMerge)
+        let cancelled = await model.cancelMerge()
+        XCTAssertTrue(cancelled)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workPRMergeCancel])
+    }
+
+    func testTheMacsMergeStateWinsOverThisPhonesLastCommand() async {
+        let model = await page(Self.pr("open", Self.current), phase: "in_review")
+        let merged = await model.mergePullRequest()
+        XCTAssertTrue(merged)
+        await eventually("the merge is this phone's last command") { model.lastCommand?.action == .workPRMerge }
+        XCTAssertFalse(model.mergeWaiting, "the Mac says no merge waits, so it was cancelled or done elsewhere")
+        XCTAssertTrue(model.canMerge)
+    }
+
+    func testARunningMendHidesMendAndSaysWhy() async {
+        let mending = Self.current.merging(["mend_running": true]) { $1 }
+        let running = await page(Self.pr("open", mending), phase: "in_review")
+        XCTAssertEqual(running.mendBlockedText, "A Mend run is already working on it.")
+        XCTAssertFalse(running.canMend)
+        let idle = await page(Self.pr("open", Self.current), phase: "in_review")
+        XCTAssertNil(idle.mendBlockedText)
+        XCTAssertTrue(idle.canMend)
+    }
+
+    func testMendSaysWhyItIsBlockedInTheMacsOrder() async {
+        let mending = Self.current.merging(["mend_running": true]) { $1 }
+        let merged = await page(Self.pr("merged", mending), phase: "tweaking")
+        XCTAssertEqual(merged.mendBlockedText, "The pull request is no longer open.")
+        XCTAssertFalse(merged.canMend)
+        let tweaking = await page(Self.pr("open", mending), phase: "tweaking")
+        XCTAssertEqual(tweaking.mendBlockedText, "Changes are being made to this pull request.")
+        let closed = await page(Self.pr("open", mending), phase: "in_review", status: "closed")
+        XCTAssertNil(closed.mendBlockedText, "a closed commission offers no Mend to explain")
+        let none = await page([:], phase: "done")
+        XCTAssertNil(none.mendBlockedText)
+        XCTAssertFalse(none.canMend)
+    }
+
+    func testAnOldMacWithoutThePullRequestStateFallsBackToThePhase() async {
+        let draftReady = await page(Self.pr(), phase: "draft_ready")
+        XCTAssertTrue(draftReady.canMarkReady)
+        XCTAssertNil(draftReady.mendBlockedText)
+        XCTAssertTrue(draftReady.canMend)
+        let inReview = await page(Self.pr(), phase: "in_review")
+        XCTAssertFalse(inReview.mergeWaiting)
+        XCTAssertTrue(inReview.canMerge)
+    }
+
+    func testMergeShowsInReviewAndWaitsOnceAskedOnAnOldMac() async {
         let model = await page(Self.pr(), phase: "in_review")
         XCTAssertTrue(model.canMerge)
         XCTAssertFalse(model.mergeWaiting)
