@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A page Home's toolbar opens as a sheet.
 enum ToolPage: String, Hashable, Identifiable {
-    case todos, search, history, settings
+    case todos, search, history, memory, settings
 
     var id: String { rawValue }
 }
@@ -16,6 +16,7 @@ struct HomeView: View {
     let home: HomeModel
     @State private var path: [Destination] = []
     @State private var creating: NewRequestSheet?
+    @State private var mending = false
     @State private var tool: ToolPage?
 
     var body: some View {
@@ -92,6 +93,7 @@ struct HomeView: View {
                     Menu("New", systemImage: "plus") {
                         Button("New commission", systemImage: "list.bullet.rectangle") { creating = NewRequestSheet(kind: .commission) }
                         Button("Quick errand", systemImage: "bolt") { creating = NewRequestSheet(kind: .errand) }
+                        Button("Mend a PR", systemImage: "bandage") { mending = true }
                     }
                     .disabled(home.machines.isEmpty)
                 }
@@ -99,11 +101,15 @@ struct HomeView: View {
                     Button("To-dos", systemImage: "checklist") { tool = .todos }
                     Button("Search", systemImage: "magnifyingglass") { tool = .search }
                     Button("History", systemImage: "clock.arrow.circlepath") { tool = .history }
+                    Button("Memory", systemImage: "brain") { tool = .memory }
                     Button("Settings", systemImage: "gearshape") { tool = .settings }
                 }
             }
             .sheet(item: $creating) { sheet in
                 NewRequestView(kind: sheet.kind, home: home) { creating = nil }
+            }
+            .sheet(isPresented: $mending) {
+                MendView(home: home, pulls: app.pulls) { mending = false }
             }
             .sheet(item: $tool, content: toolPage)
             .task { await home.reload() }
@@ -130,6 +136,7 @@ struct HomeView: View {
                 tool = nil
                 path = [destination]
             }
+        case .memory: MemoryView(home: home)
         case .settings: SettingsView(app: app, home: home)
         }
     }

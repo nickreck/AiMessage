@@ -37,6 +37,8 @@ public final class GuildApp {
     public let push: PushRegistrar
     /// The item a tapped notification names, until Home opens it.
     public var opening: Destination?
+    /// Where Mend a PR reads a repo's open pull requests: GitHub, asked by the phone itself.
+    @ObservationIgnored let pulls: any GitHubPulls
 
     @ObservationIgnored let credentials: CredentialStore
     @ObservationIgnored private let configuration: AppConfiguration
@@ -46,9 +48,11 @@ public final class GuildApp {
     @ObservationIgnored private let cloud: HomePushCloud
 
     init(credentials: CredentialStore, settings: SettingsModel, configuration: AppConfiguration, auth: (any GitHubAuth)?,
-         makeClient: @escaping ClientMaker, centre: any NotificationCentre = NoNotifications(),
-         defaults: UserDefaults = .standard, now: @escaping @Sendable () -> Date = { Date() }) {
+         makeClient: @escaping ClientMaker, pulls: any GitHubPulls = GitHubGraphQLPulls(),
+         centre: any NotificationCentre = NoNotifications(), defaults: UserDefaults = .standard,
+         now: @escaping @Sendable () -> Date = { Date() }) {
         self.credentials = credentials
+        self.pulls = pulls
         self.settings = settings
         self.configuration = configuration
         self.auth = auth
@@ -70,7 +74,7 @@ public final class GuildApp {
         return GuildApp(credentials: CredentialStore(secrets: KeychainStore(), defaults: .standard),
                         settings: SettingsModel(defaults: .standard), configuration: configuration, auth: configuration.auth,
                         makeClient: { url, token in CloudClient(baseURL: url.absoluteString, token: token) },
-                        centre: SystemNotifications())
+                        pulls: GitHubGraphQLPulls(), centre: SystemNotifications())
     }
 
     /// Moves to the screen that fits what is stored. notice says why the person is back.

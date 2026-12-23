@@ -43,6 +43,18 @@ final class RepoMirrorTests: XCTestCase {
         XCTAssertNotNil(mirror.work("t1"), "the work of the same id stays")
     }
 
+    func testMemoriesListTheLiveOnesAndADeletedOneDropsOut() {
+        var mirror = RepoMirror(repo: Samples.shop)
+        mirror.apply(Samples.memory("k1", seq: 1, name: "Use SQLite").record)
+        mirror.apply(Samples.memory("k2", seq: 2, name: "Squash merges").record)
+        mirror.apply(Samples.todo("k1", seq: 3).record)
+        XCTAssertEqual(mirror.memories.map(\.body.name).sorted(), ["Squash merges", "Use SQLite"], "only memory records")
+
+        mirror.apply(Samples.record("memory", "k1", seq: 4, body: nil).record)
+        XCTAssertEqual(mirror.memories.map(\.body.key), ["k2"], "a deleted one is left out")
+        XCTAssertNotNil(mirror.todo("k1"), "the to-do of the same id stays")
+    }
+
     func testChatMessagesAreFiledBySessionInOrder() {
         var mirror = RepoMirror(repo: Samples.shop)
         mirror.apply(Samples.chat("s1", 10, seq: 1, parts: [["type": "text", "text": "ten"]]).record)

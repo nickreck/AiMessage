@@ -309,6 +309,47 @@ final class StubAuth: GitHubAuth, @unchecked Sendable {
     }
 }
 
+/// GitHub's open pull requests, answered from a table: what each repo lists, or why it can't. It
+/// records every ask with its token, and holds a repo's asks until the test lets them go.
+final class StubPulls: GitHubPulls, @unchecked Sendable {
+    private let lock = NSLock()
+    private var answers: [CloudRepo: Result<[MendPR], Error>] = [:]
+    private var held: [CloudRepo: [CheckedContinuation<Void, Never>]] = [:]
+    private var log: [String] = []
+
+    /// What repo lists; nothing until set.
+    func answer(_ repo: CloudRepo, _ prs: [MendPR]) { lock.withLock { answers[repo] = .success(prs) } }
+    /// Every ask for repo fails with error.
+    func fail(_ repo: CloudRepo, _ error: Error) { lock.withLock { answers[repo] = .failure(error) } }
+
+    /// Every ask, as "<repo> <token>".
+    var asks: [String] { lock.withLock { log } }
+
+    /// Holds every ask for repo that arrives until release.
+    func hold(_ repo: CloudRepo) { lock.withLock { held[repo] = [] } }
+
+    func release(_ repo: CloudRepo) {
+        let waiting = lock.withLock { held.removeValue(forKey: repo) ?? [] }
+        waiting.forEach { $0.resume() }
+    }
+
+    /// Lets every held ask go, so none is left waiting when the test ends.
+    func releaseAll() { lock.withLock { Array(held.keys) }.forEach(release) }
+
+    func openPulls(in repo: CloudRepo, token: String) async throws -> [MendPR] {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let waits = lock.withLock {
+                log.append("\(repo) \(token)")
+                guard held[repo] != nil else { return false }
+                held[repo]!.append(continuation)
+                return true
+            }
+            if !waits { continuation.resume() }
+        }
+        return try lock.withLock { answers[repo] ?? .success([]) }.get()
+    }
+}
+
 /// A clock for waits that never pass by themselves: each wait is held until the test ticks, and
 /// ends at once when its task is cancelled.
 final class StubTicker: @unchecked Sendable {
@@ -437,6 +478,16 @@ enum Samples {
                                             "session_id": sessionID, "updated_at": updated], login: login)
     }
 
+    /// A memory record of the repo's project, as a Mac shares it; recorded by login.
+    static func memory(_ id: String, seq: Int64, label: String = "Decision", name: String, summary: String = "",
+                       aliases: [String] = [], status: String = "active", login: String = "alice",
+                       updated: String = "2026-12-21T10:00:00Z") -> RawRecord {
+        record("memory", id, seq: seq, body: ["label": label, "key": id, "name": name, "summary": summary,
+                                              "aliases": aliases, "props": [:] as [String: Any], "status": status,
+                                              "confidence": 0.9, "created_at": updated, "updated_at": updated,
+                                              "login": login], login: login)
+    }
+
     /// A step a session waits to be allowed, as its Mac lists it.
     static func permission(_ id: String, tool: String = "Bash", summary: String = "ls") -> [String: Any] {
         ["id": id, "tool": tool, "summary": summary]
@@ -506,6 +557,7 @@ final class Rig {
     let credentials: CredentialStore
     let cloud = StubCloud()
     let auth = StubAuth()
+    let pulls = StubPulls()
     /// The pause between presence puts; tests tick it.
     let ticker = StubTicker()
     /// The clock the link reads; tests move it.
@@ -526,6 +578,7 @@ final class Rig {
             cloud.endFeeds()
             auth.releaseRefreshes()
             cloud.releaseSends()
+            pulls.releaseAll()
         }
     }
 
