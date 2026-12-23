@@ -584,17 +584,14 @@ func (l cloudLocal) compare(r cloudsync.Repo, c wire.Command) (string, error) {
 			return "", err
 		}
 		// %v, not %w: a refusal of the second side after the first started is a failure, not a refusal.
-		return compareResult(ids), fmt.Errorf("%s could not start: %v. The %s errand started", toolTitle(side.Tool), err, toolTitle(agents.Claude))
+		return compareResult(ids), fmt.Errorf("Grok could not start: %v. The Claude errand started.", err)
 	}
 	return compareResult(ids), nil
 }
 
-// toolTitle is a tool's name as a sentence shows it ("Claude").
-func toolTitle(tool string) string { return strings.ToUpper(tool[:1]) + tool[1:] }
-
 // CloudMachineOptions is the reply to a machine.options: what the Mac's new-errand wizard offers.
-// Its JSON is {"tools": ["claude", "grok"], "models": [{"id", "name", "tool", "default"?}],
-// "efforts": {"claude": ["low", …], "grok": […]}, "branches": ["main", …]}.
+// Its JSON is {"tools": ["claude", "grok"], "models": [the models as GET /v1/models lists them
+// (agents.Model)], "efforts": {"claude": ["low", …], "grok": […]}, "branches": ["main", …]}.
 type CloudMachineOptions struct {
 	// Tools are the tools of this Mac's models, in the order of Models.
 	Tools []string `json:"tools"`

@@ -744,7 +744,7 @@ func TestCloudCompareWhoseGrokCannotStart(t *testing.T) {
 	removeAgent(t, h, "grok")
 	made, err := cloudRun(h, "proj", wire.KindMachine, "this-mac", wire.ActionWorkCompare, `{"objective":"Fix the totals"}`)
 	if err == nil || cloudsync.IsRejected(err) || !strings.HasPrefix(err.Error(), "Grok could not start: ") ||
-		!strings.HasSuffix(err.Error(), ". The Claude errand started") {
+		!strings.HasSuffix(err.Error(), ". The Claude errand started.") {
 		t.Fatalf("work.compare: %v", err)
 	}
 	if got := compareSessions(t, h, made); len(got) != 1 || got[0].Tool != "claude" {
