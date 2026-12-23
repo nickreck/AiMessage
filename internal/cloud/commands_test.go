@@ -191,6 +191,17 @@ func TestSkipIsTheOwnersOnly(t *testing.T) {
 	send(alice, "w2", wire.ActionWorkPieceSkip, "s2", piece).refused(t, http.StatusForbidden, wire.CodeOwnerOnly)
 }
 
+// A record whose machine is no longer bound has no owner to skip its pieces: even the account that
+// bound the machine is refused.
+func TestSkipOfARecordWithoutItsMachineIs403(t *testing.T) {
+	e := commandEnv(t)
+	if _, err := e.srv.store.db.Exec(`DELETE FROM machines WHERE machine_id = ?`, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	e.send(alice, wire.CommandPost{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkPieceSkip,
+		Args: json.RawMessage(`{"piece":"p1"}`), IdemKey: "s1"}).refused(t, http.StatusForbidden, wire.CodeOwnerOnly)
+}
+
 // An analytics.report, like every machine command, goes only to one of the sender's own machines.
 func TestAnalyticsReportGoesOnlyToYourOwnMachine(t *testing.T) {
 	e := commandEnv(t)
