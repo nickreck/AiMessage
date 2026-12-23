@@ -103,7 +103,7 @@ The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](clou
 | `work.piece.retry` | `piece` (string) | the commission's Mac |
 | `work.piece.skip` | `piece` (string). Only the commission's owner may send it; anyone else is refused | the commission's Mac |
 | `work.restart` | `role` (`manager` or `worker`), `piece` (only with `worker`, to restart that piece's builder) | the commission's Mac |
-| `work.autonomy` | `level` (1 to 9; 0 is allowed only with `dials`, and keeps the commission's level), `dials` (optional: any of the eight dials, each 1 to 5 or 0 for the preset's value) | the commission's Mac |
+| `work.autonomy` | `level` (1 to 9; 0 is allowed only with `dials`, and keeps the commission's level), `dials` (optional: any of the eight dials, each 1 to 5 or 0 for the preset's value; `code_review` and `test_level` are accepted but have no effect, as the Mac keeps them at the strictest) | the commission's Mac |
 | `work.create` | `kind` (`commission` or `errand`), `objective` (string), `title` (optional). An errand also takes `tool`, `model`, `effort`, `branch`, `new_branch` and `mode` (`chat` or `terminal`); a commission takes none of these | one of your own Macs |
 | `work.compare` | `objective` (string), `title` and `branch` (each optional), `claude_model`, `claude_effort`, `grok_model`, `grok_effort` (each optional; a model of the other tool is refused). Starts a Claude and a Grok errand in chat, each on a new branch | one of your own Macs |
 | `session.forget` | no args (`{}`); refused while the errand is open | the errand's Mac |
