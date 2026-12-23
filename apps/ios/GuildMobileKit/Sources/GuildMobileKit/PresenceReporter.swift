@@ -78,6 +78,9 @@ final class PresenceReporter {
         }
     }
 
+    /// Ends once the last put queued so far has been made.
+    func settled() async { await run?.value }
+
     private func restart() {
         guard !stopped else { return }
         let previous = run

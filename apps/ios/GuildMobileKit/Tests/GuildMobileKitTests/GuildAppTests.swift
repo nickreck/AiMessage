@@ -60,7 +60,7 @@ final class GuildAppTests: XCTestCase {
         let feeds = home.feeds.values.map(\.task)
         XCTAssertEqual(feeds.count, 2)
 
-        app.signOut()
+        await app.signOut()
         XCTAssertNotNil(signIn(app))
         for feed in feeds { await feed.value }
         XCTAssertTrue(home.feeds.isEmpty)
@@ -108,12 +108,12 @@ final class GuildAppTests: XCTestCase {
         XCTAssertEqual(again.audience, .engineer, "a page opened after the change")
     }
 
-    func testSigningOutKeepsThePhonesOwnSettings() throws {
+    func testSigningOutKeepsThePhonesOwnSettings() async throws {
         let rig = Rig(self)
         let app = makeApp(rig)
         app.settings.audience = .domainExpert
         app.settings.notifyTeammates = true
-        app.signOut()
+        await app.signOut()
         XCTAssertNotNil(signIn(app))
         let relaunched = SettingsModel(defaults: rig.defaults)
         XCTAssertEqual(relaunched.audience, .domainExpert)

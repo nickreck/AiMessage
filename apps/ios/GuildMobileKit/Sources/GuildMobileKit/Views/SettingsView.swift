@@ -8,6 +8,7 @@ struct SettingsView: View {
     let home: HomeModel
     @Bindable var settings: SettingsModel
     @State private var managingRepos = false
+    @State private var signingOut = false
     @Environment(\.dismiss) private var dismiss
 
     init(app: GuildApp, home: HomeModel) {
@@ -33,14 +34,28 @@ struct SettingsView: View {
                 } header: {
                     Text("Notifications")
                 } footer: {
-                    Text("Your own commissions and errands always notify you. Turn this on to hear about your teammates' too.")
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Your own commissions and errands always notify you. Turn this on to hear about your teammates' too.")
+                        if let notice = app.push.deniedNotice {
+                            Text(notice).foregroundStyle(.orange)
+                        }
+                        if app.push.canAskFromSettings {
+                            Button("Turn on notifications") { Task { await app.push.answerExplanation(allow: true) } }
+                        }
+                    }
                 }
                 Section {
                     Button("Repos") { managingRepos = true }
                 }
                 YourMacsSection(macs: home.machines.map { MacSummary($0) })
                 Section {
-                    Button("Sign out", role: .destructive) { app.signOut() }
+                    Button(role: .destructive) {
+                        signingOut = true
+                        Task { await app.signOut() }
+                    } label: {
+                        if signingOut { ProgressView() } else { Text("Sign out") }
+                    }
+                    .disabled(signingOut)
                 }
             }
             .navigationTitle("Settings")

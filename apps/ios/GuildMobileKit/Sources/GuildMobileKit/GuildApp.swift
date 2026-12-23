@@ -33,24 +33,35 @@ public final class GuildApp {
     public private(set) var screen: Screen
     /// The phone's own settings, kept through signing out.
     public let settings: SettingsModel
+    /// This phone's push registration and what a notification opens.
+    public let push: PushRegistrar
+    /// The item a tapped notification names, until Home opens it.
+    public var opening: Destination?
 
     @ObservationIgnored let credentials: CredentialStore
     @ObservationIgnored private let configuration: AppConfiguration
     @ObservationIgnored private let auth: (any GitHubAuth)?
     @ObservationIgnored private let makeClient: ClientMaker
     @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private let cloud: HomePushCloud
 
     init(credentials: CredentialStore, settings: SettingsModel, configuration: AppConfiguration, auth: (any GitHubAuth)?,
-         makeClient: @escaping ClientMaker, now: @escaping @Sendable () -> Date = { Date() }) {
+         makeClient: @escaping ClientMaker, centre: any NotificationCentre = NoNotifications(),
+         defaults: UserDefaults = .standard, now: @escaping @Sendable () -> Date = { Date() }) {
         self.credentials = credentials
         self.settings = settings
         self.configuration = configuration
         self.auth = auth
         self.makeClient = makeClient
         self.now = now
+        let cloud = HomePushCloud()
+        push = PushRegistrar(cloud: cloud, centre: centre, defaults: defaults, deviceID: { credentials.phoneID },
+                             teammates: settings.notifyTeammates)
+        self.cloud = cloud
         screen = Self.screen(credentials: credentials, configuration: configuration, auth: auth, makeClient: makeClient,
                              now: now, notice: nil)
         attach(screen)
+        wirePush()
     }
 
     /// The app on a phone: the Keychain, UserDefaults, GitHub and the cloud.
@@ -58,7 +69,8 @@ public final class GuildApp {
         let configuration = AppConfiguration(info: info)
         return GuildApp(credentials: CredentialStore(secrets: KeychainStore(), defaults: .standard),
                         settings: SettingsModel(defaults: .standard), configuration: configuration, auth: configuration.auth,
-                        makeClient: { url, token in CloudClient(baseURL: url.absoluteString, token: token) })
+                        makeClient: { url, token in CloudClient(baseURL: url.absoluteString, token: token) },
+                        centre: SystemNotifications())
     }
 
     /// Moves to the screen that fits what is stored. notice says why the person is back.
@@ -85,7 +97,36 @@ public final class GuildApp {
     private func attach(_ screen: Screen) {
         switch screen {
         case .signIn(let model): model.onSignedIn = { [weak self] in self?.route(notice: nil) }
-        case .home(let home): home.link.onSignedOut = { [weak self] in self?.route(notice: $0) }
+        case .home(let home):
+            home.link.onSignedOut = { [weak self] in self?.route(notice: $0) }
+            cloud.home = home
+            Task { await push.becameActive() }
+            followRepos(of: home)
+        }
+    }
+
+    /// Connects push to the app: what a tap opens, what is on screen, and the teammates setting.
+    private func wirePush() {
+        push.onOpen = { [weak self] destination in
+            if case .home = self?.screen { self?.opening = destination }
+        }
+        push.viewing = { [weak self] in
+            guard case .home(let home) = self?.screen, let target = home.reporter.target else { return nil }
+            return Destination(target)
+        }
+        settings.onNotifyTeammatesChange = { [push] on in Task { await push.setTeammates(on) } }
+    }
+
+    /// Puts the push registrations again whenever the repos followed change.
+    private func followRepos(of home: HomeModel) {
+        withObservationTracking {
+            _ = home.repos
+        } onChange: { [weak self, weak home] in
+            Task { @MainActor in
+                guard let self, let home, case .home(let current) = self.screen, current === home else { return }
+                await self.push.register()
+                self.followRepos(of: home)
+            }
         }
     }
 
@@ -93,11 +134,18 @@ public final class GuildApp {
     /// without knowing it, so open them again and catch up.
     public func resume() async {
         guard case .home(let home) = screen else { return }
+        async let active: Void = push.becameActive()
         await home.resume()
+        await active
     }
 
-    /// Signs out: forgets the tokens, the cloud's address and the added repos.
-    public func signOut() {
+    /// Signs out: puts away what the phone showed and stops its notifications while the sign-in
+    /// still holds, then forgets the tokens, the cloud's address and the added repos.
+    public func signOut() async {
+        if case .home(let home) = screen {
+            await home.stopAndSettle()
+            await push.unregister()
+        }
         credentials.signOut()
         route(notice: nil)
     }
@@ -118,6 +166,33 @@ extension GuildApp {
             return .commission(CommissionModel(repo: repo, id: id, home: home, audience: settings.audience))
         case .errand(let repo, let id):
             return .errand(ChatModel(repo: repo, sessionID: id, home: home, audience: settings.audience))
+        }
+    }
+}
+
+/// Push's way to the cloud: the repos of the Home on screen, and its link.
+@MainActor
+final class HomePushCloud: PushCloud {
+    weak var home: HomeModel?
+
+    var repos: [CloudRepo] { home?.repos ?? [] }
+
+    func register(_ repo: CloudRepo, _ device: CloudPushDevice) async throws {
+        try await home?.link.call { try await $0.registerPush(repo, device) }
+    }
+
+    func unregister(_ repo: CloudRepo, deviceID: String) async throws {
+        try await home?.link.call { try await $0.unregisterPush(repo, deviceID: deviceID) }
+    }
+}
+
+extension Destination {
+    /// The page a presence target names.
+    init?(_ target: PresenceReporter.Target) {
+        switch target.kind {
+        case CloudKind.work: self = .commission(repo: target.repo, id: target.id)
+        case CloudKind.session: self = .errand(repo: target.repo, id: target.id)
+        default: return nil
         }
     }
 }
