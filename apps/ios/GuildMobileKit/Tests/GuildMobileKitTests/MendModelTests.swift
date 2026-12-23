@@ -31,8 +31,12 @@ final class MendModelTests: XCTestCase {
         XCTAssertEqual(model.prs, [footer, header])
         XCTAssertFalse(model.loading)
         XCTAssertNil(model.loadError)
-        XCTAssertEqual(model.status(of: footer), "fix-footer · Checks pass · Changes requested", "the Mac's labels")
-        XCTAssertEqual(model.status(of: header), "header · CI failing")
+    }
+
+    func testOnlyEngineersSeeTheBranch() {
+        XCTAssertTrue(MendModel(home: home, pulls: rig.pulls).showsBranch, "engineer is the default")
+        XCTAssertTrue(MendModel(home: home, pulls: rig.pulls, audience: .engineer).showsBranch)
+        XCTAssertFalse(MendModel(home: home, pulls: rig.pulls, audience: .domainExpert).showsBranch)
     }
 
     func testTheSearchNarrowsTheList() async {

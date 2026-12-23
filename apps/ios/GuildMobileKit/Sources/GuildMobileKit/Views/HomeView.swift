@@ -109,7 +109,7 @@ struct HomeView: View {
                 NewRequestView(kind: sheet.kind, home: home) { creating = nil }
             }
             .sheet(isPresented: $mending) {
-                MendView(home: home, pulls: app.pulls) { mending = false }
+                MendView(home: home, pulls: app.pulls, audience: app.settings.audience) { mending = false }
             }
             .sheet(item: $tool, content: toolPage)
             .task { await home.reload() }

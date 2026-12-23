@@ -26,6 +26,8 @@ public final class MendModel {
     public var note = ""
     public private(set) var busy = false
     public private(set) var error: String?
+    /// How much technical detail the rows show: the branch is for engineers.
+    public let audience: UserAudience
 
     /// The repo prs belong to, so a pull request is never sent to another repo's Mac.
     @ObservationIgnored private var listed: CloudRepo?
@@ -35,19 +37,18 @@ public final class MendModel {
     @ObservationIgnored private let pulls: any GitHubPulls
 
     /// repo is the one to start in, when it is one of the repos offered.
-    public init(home: HomeModel, pulls: any GitHubPulls, repo: CloudRepo? = nil) {
+    public init(home: HomeModel, pulls: any GitHubPulls, audience: UserAudience = .engineer, repo: CloudRepo? = nil) {
         self.home = home
         self.pulls = pulls
+        self.audience = audience
         choice = MacChoice(home: home, repo: repo)
     }
 
     /// The pull requests the search lets through.
     public var shown: [MendPR] { prs.filter { $0.matches(query) } }
 
-    /// The line under a pull request: its branch and the Mac's status words.
-    public func status(of pr: MendPR) -> String {
-        "\(pr.head) · \(MendStatus.status(ci: pr.ci, review: pr.review, draft: pr.draft))"
-    }
+    /// Whether a row shows the pull request's branch.
+    public var showsBranch: Bool { audience != .domainExpert }
 
     /// Picks the pull request to mend, with the Mac's default fix for its state.
     public func pick(_ pr: MendPR) {

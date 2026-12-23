@@ -8,8 +8,8 @@ struct MendView: View {
     let onSent: () -> Void
     @Environment(\.dismiss) private var dismiss
 
-    init(home: HomeModel, pulls: any GitHubPulls, onSent: @escaping () -> Void) {
-        _model = State(initialValue: MendModel(home: home, pulls: pulls))
+    init(home: HomeModel, pulls: any GitHubPulls, audience: UserAudience, onSent: @escaping () -> Void) {
+        _model = State(initialValue: MendModel(home: home, pulls: pulls, audience: audience))
         self.onSent = onSent
     }
 
@@ -80,8 +80,11 @@ struct MendView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("#\(pr.number) \(pr.title)").lineLimit(2)
-                    Text(model.status(of: pr)).font(.footnote).foregroundStyle(.secondary)
-                        .lineLimit(1).truncationMode(.middle)
+                    Text(MendStatus.status(ci: pr.ci, review: pr.review, draft: pr.draft))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if model.showsBranch {
+                        Text(pr.head).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    }
                 }
                 Spacer()
                 if selected { Image(systemName: "checkmark").foregroundStyle(.tint) }
