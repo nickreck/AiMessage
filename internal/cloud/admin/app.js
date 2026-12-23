@@ -62,7 +62,7 @@ function onFailure(evt) {
   }
   if (status === 403) {
     showView("message");
-    return showNotice(`This GitHub account can't see the statistics: ${errorText(xhr)}. ` +
+    return showNotice(`This GitHub account can't see the statistics: ${text}. ` +
       "Sign out to use another account.");
   }
   if ($("dashboard").hidden) showView("message");

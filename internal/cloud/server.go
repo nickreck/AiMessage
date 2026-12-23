@@ -343,12 +343,12 @@ func readBody(w http.ResponseWriter, r *http.Request, v any, rules bodyRules) er
 	return nil
 }
 
-// bodyError answers a request body that could not be read: over max bytes is a 413, anything
+// bodyError answers a request body that could not be read: over maxBytes is a 413, anything
 // else a 400 that says what was wrong.
-func bodyError(err error, max int64, what string) error {
+func bodyError(err error, maxBytes int64, what string) error {
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		return fail(http.StatusRequestEntityTooLarge, wire.CodeTooLarge, "the request is over %d bytes", max)
+		return fail(http.StatusRequestEntityTooLarge, wire.CodeTooLarge, "the request is over %d bytes", maxBytes)
 	}
 	return fail(http.StatusBadRequest, wire.CodeBadRequest, "%s: %v", what, err)
 }

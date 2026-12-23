@@ -83,17 +83,17 @@ func shortLabel(label string) string {
 	return string(r[:maxLabelChars-1]) + "…"
 }
 
-// versionsWithOther keeps at most max versions, folding the ones with fewest machines into one
+// versionsWithOther keeps at most limit versions, folding the ones with fewest machines into one
 // "Other". versions are sorted by machines, most first.
-func versionsWithOther(versions []wire.VersionCount, max int) []wire.VersionCount {
-	if len(versions) <= max {
+func versionsWithOther(versions []wire.VersionCount, limit int) []wire.VersionCount {
+	if len(versions) <= limit {
 		return versions
 	}
 	other := wire.VersionCount{Version: "Other"}
-	for _, v := range versions[max-1:] {
+	for _, v := range versions[limit-1:] {
 		other.Machines += v.Machines
 	}
-	return append(versions[:max-1:max-1], other)
+	return append(versions[:limit-1:limit-1], other)
 }
 
 // niceStep is a round tick step (1, 2 or 5 times a power of ten) that splits peak into about
