@@ -272,10 +272,12 @@ public struct CloudWork: Decodable, Equatable, Sendable {
     public let agents: [CloudAgent]
     /// The bugs found in it, newest first, at most 50.
     public let bugs: [CloudBug]
+    /// The eight dials it runs on, as the Mac's commission page reads them; nil from a Mac too old to say.
+    public let dials: WorkDials?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, title, objective, kind, phase, status, autonomy, plan, questions, entries, paused, pieces, overlaps, consults,
-             health, agents, bugs
+             health, agents, bugs, dials
         case repoSlug = "repo_slug"
         case spendUSD = "spend_usd"
         case updatedAt = "updated_at"
@@ -317,6 +319,7 @@ public struct CloudWork: Decodable, Equatable, Sendable {
         finalReport = try c.decodeIfPresent(CloudFinalReport.self, forKey: .finalReport)
         agents = try c.lenient(.agents, [])
         bugs = try c.lenient(.bugs, [])
+        dials = try c.decodeIfPresent([String: JSONValue].self, forKey: .dials).flatMap { WorkDials($0.mapValues(\.any)) }
     }
 }
 
@@ -365,10 +368,13 @@ public struct CloudPiece: Decodable, Equatable, Sendable, Identifiable {
     public let state: String
     public let model: String
     public let costUSD: Double
+    /// The ids of the pieces it waits for; empty when it waits for none, or from a Mac too old to say.
+    public let dependsOn: [String]
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, title, state, model
         case costUSD = "cost_usd"
+        case dependsOn = "depends_on"
     }
 
     public init(from decoder: Decoder) throws {
@@ -378,6 +384,7 @@ public struct CloudPiece: Decodable, Equatable, Sendable, Identifiable {
         state = try c.lenient(.state, "")
         model = try c.lenient(.model, "")
         costUSD = try c.lenient(.costUSD, 0)
+        dependsOn = try c.lenient(.dependsOn, [])
     }
 }
 
@@ -1663,8 +1670,11 @@ public struct CloudMachineOptions: Decodable, Equatable, Sendable {
     public let efforts: [String: [String]]
     /// The branches of the repo the command named; empty when it named none.
     public let branches: [String]
+    /// The Mac's autonomy presets and job dials, as its GET /v1/work/policy gives them; nil from a Mac too old to send
+    /// them, or when what it sent is not an object.
+    public let policy: WorkPolicySet?
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case tools, models, efforts, branches }
+    enum CodingKeys: String, CodingKey, CaseIterable { case tools, models, efforts, branches, policy }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1672,6 +1682,7 @@ public struct CloudMachineOptions: Decodable, Equatable, Sendable {
         models = try c.lenient(.models, [])
         efforts = try c.lenient(.efforts, [:])
         branches = try c.lenient(.branches, [])
+        policy = (try? c.decodeIfPresent([String: JSONValue].self, forKey: .policy)).map { WorkPolicySet($0.mapValues(\.any)) }
     }
 
     /// The options an ok machine.options reply carries; nil for an error reply or a reply of another kind. A body that
