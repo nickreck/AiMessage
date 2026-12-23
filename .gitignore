@@ -7,4 +7,6 @@ dist/
 /guild-cloud
 .DS_Store
 apps/mac/.build/
+/.build/
+/.swiftpm/
 *.sock

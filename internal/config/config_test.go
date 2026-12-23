@@ -375,20 +375,36 @@ func TestShippedCloudAddressIsValid(t *testing.T) {
 	}
 }
 
-// The iPhone app ships the same cloud address in its Info.plist; one test keeps the two equal, so a
-// deploy's address is set in both places or the build fails.
-func TestShippedCloudAddressMatchesTheIPhoneApp(t *testing.T) {
-	raw, err := os.ReadFile("../../apps/ios/GuildMobile/Info.plist")
+// AgentKit ships the same cloud address and client id for apps with no daemon to ask (the iPhone
+// app); one test keeps them equal, so a change is made on both sides or the build fails.
+func TestShippedCloudDefaultsMatchAgentKit(t *testing.T) {
+	raw, err := os.ReadFile("../../apps/mac/Sources/AgentKit/CloudDefaults.swift")
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`(?s)<key>GuildCloudURL</key>\s*<string>([^<]*)</string>`).FindSubmatch(raw)
+	for _, c := range []struct{ swift, goName, want string }{
+		{"address", "DefaultCloudURL", DefaultCloudURL},
+		{"gitHubClientID", "DefaultCloudGitHubClientID", DefaultCloudGitHubClientID},
+	} {
+		got, ok := swiftStringConstant(raw, c.swift)
+		if !ok {
+			t.Errorf("CloudDefaults.swift has no `static let %s = \"...\"`", c.swift)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("CloudDefaults.%s = %q, %s = %q: the Go constant is the shipped value, so set CloudDefaults.%s in "+
+				"apps/mac/Sources/AgentKit/CloudDefaults.swift to it (to ship a new value, change both)",
+				c.swift, got, c.goName, c.want, c.swift)
+		}
+	}
+}
+
+func swiftStringConstant(src []byte, name string) (string, bool) {
+	m := regexp.MustCompile(`static let ` + regexp.QuoteMeta(name) + `\s*=\s*"([^"]*)"`).FindSubmatch(src)
 	if m == nil {
-		t.Fatal("Info.plist has no GuildCloudURL")
+		return "", false
 	}
-	if got := strings.TrimSpace(string(m[1])); got != DefaultCloudURL {
-		t.Errorf("Info.plist GuildCloudURL = %q, DefaultCloudURL = %q: set both to the deploy's address", got, DefaultCloudURL)
-	}
+	return string(m[1]), true
 }
 
 // Sign-in must not use the release automation app of the workflows: its tokens can push to master,

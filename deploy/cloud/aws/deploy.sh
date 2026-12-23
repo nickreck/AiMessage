@@ -148,7 +148,7 @@ public=$(output public_url)
 	if [ "$shipped" = "$public" ]; then
 		echo "Guild already ships this address, so nobody has to enter it."
 	else
-		echo "**Guild does not ship this address yet.** Set \`DefaultCloudURL\` in \`internal/config/config.go\` and \`GuildCloudURL\` in \`apps/ios/GuildMobile/Info.plist\` to \`$public\` (a test keeps the two equal), then release. Until then, enter it on each Mac (Settings, Cloud sync) and on the phone's sign-in screen."
+		echo "**Guild does not ship this address yet.** Set \`DefaultCloudURL\` in \`internal/config/config.go\` and \`CloudDefaults.address\` in \`apps/mac/Sources/AgentKit/CloudDefaults.swift\` to \`$public\` (a test keeps the two equal), and \`GuildCloudURL\` in \`apps/ios/GuildMobile/Info.plist\` until the iPhone app reads CloudDefaults, then release. Until then, enter it on each Mac (Settings, Cloud sync) and on the phone's sign-in screen."
 	fi
 	domain_summary "$(output domain)"
 } >>"$summary"
