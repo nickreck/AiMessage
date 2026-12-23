@@ -21,7 +21,8 @@ The full guide is [CONTRIBUTING.md](https://github.com/nickreck/Guild/blob/maste
 
 ```bash
 go build ./...
-go test ./internal/analytics/   # the packages you changed
+go test ./internal/analytics/   # the packages you changed (unit tests, no database)
+go test -tags integration ./internal/analytics/   # the same package with its real-database tests
 gofmt -l .                      # must print nothing
 ```
 

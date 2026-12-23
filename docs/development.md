@@ -28,7 +28,8 @@
 ```bash
 gofmt -l .                       # must print nothing
 go vet ./...
-go test ./...
+go test ./...                     # unit tests: no database
+go test -tags integration ./... # tests that use a real SQLite database
 CGO_ENABLED=0 go build ./...     # must build without cgo
 go run ./cmd/guild --help
 ```
@@ -212,7 +213,9 @@ It runs `demo-env.sh` with stand-ins for `rm` and `pkill`, checks that `down` re
 | `cask` | macos-latest | `brew style` on `Casks/guild.rb` from inside a temporary tap |
 | `vuln` | ubuntu | `govulncheck` |
 | `changes` | ubuntu | Decides whether a PR touched Swift or API files, for `swift-test` |
-| `test` | ubuntu | `gofmt`, OpenAPI drift, `go vet`, build with `CGO_ENABLED=0`, a darwin vet and build, then `go test` |
+| `test` | ubuntu | `gofmt`, OpenAPI drift, `go vet`, build with `CGO_ENABLED=0`, mocks are current (`go generate ./internal/store`), then `go test` (unit tests) |
+| `build-darwin` | ubuntu, in parallel with `test` | `go vet` and build for darwin/arm64 |
+| `integration` | ubuntu, three groups (daemon, work, rest) in parallel | `go test -tags integration`: the tests that need a real SQLite database |
 | `swift-test` | macos-latest | `swift test` (includes the contract test). On a PR it runs only if `apps/mac/`, `api/` or `ci.yml` changed (decided by the `changes` job); always on `master` |
 | `bundle` | macos-latest, in parallel with `test` | On a push, `release-decide.sh` plans the version (no commit). Builds the bundle once (with ONNX), verifies it and runs `scripts/smoke-test.sh`. On `master` it uploads `release-bundle`; on a PR it builds the preview and uploads `Guild-Preview-pr<N>` |
 | `preview-comment` | ubuntu, same-repo PRs, after `bundle` | Posts or updates the sticky preview comment (`pull-requests: write`) |

@@ -100,8 +100,37 @@ jobs:
         run: go vet ./...
       - name: Build without cgo
         run: CGO_ENABLED=0 go build ./...
-      - name: Go tests
+      - name: Generated mocks are current
+        run: |
+          go generate ./internal/store
+          git diff --exit-code -- internal/store
+      # Unit tests: none of them opens a database (see "Tests" in CLAUDE.md).
+      - name: Go unit tests
         run: go test ./...
+
+  # The tests that need a real SQLite database (files tagged `integration`), split into three
+  # groups that run side by side.
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [daemon, work, rest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+      - name: Go integration tests (${{ matrix.group }})
+        run: |
+          case "${{ matrix.group }}" in
+            daemon) pkgs=./internal/daemon ;;
+            work) pkgs="./internal/work ./internal/cloudsync" ;;
+            rest) pkgs=$(go list ./... | grep -v '/internal/daemon$\|/internal/work$\|/internal/cloudsync$') ;;
+          esac
+          go vet -tags integration $pkgs
+          go test -tags integration $pkgs
 
   # The app only ships on macOS, so make sure the darwin build still compiles. A separate job so it
   # runs beside the tests instead of before them.
