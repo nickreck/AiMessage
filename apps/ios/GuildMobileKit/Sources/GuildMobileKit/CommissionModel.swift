@@ -195,11 +195,18 @@ public final class CommissionModel {
     /// The pull request failed to open: the work is done and has none.
     public var canRetryPullRequest: Bool { !isReadOnly && phase == WorkPhase.done.rawValue && work?.pullRequest == nil }
 
-    /// A Mend run is working on the pull request, as the Mac says.
-    public var mendRunning: Bool { work?.pullRequest?.mendRunning == true }
+    /// Why the pull request cannot be mended now, in the Mac's words and order; nil when it can, or when there is no
+    /// pull request or the commission is closed.
+    public var mendBlockedText: String? {
+        guard let pr = work?.pullRequest, !isReadOnly else { return nil }
+        if !pullRequestOpen { return "The pull request is no longer open." }
+        if phase == WorkPhase.tweaking.rawValue { return "Changes are being made to this pull request." }
+        if pr.mendRunning == true { return "A Mend run is already working on it." }
+        return nil
+    }
 
     /// Mend works on an open pull request that no tweak round and no other Mend run is working on.
-    public var canMend: Bool { pullRequestOpen && !isReadOnly && phase != WorkPhase.tweaking.rawValue && !mendRunning }
+    public var canMend: Bool { work?.pullRequest != nil && !isReadOnly && mendBlockedText == nil }
 
     /// A bug's state, then its severity for engineers or who it hits for domain experts.
     public func bugLine(_ bug: CloudBug) -> String {

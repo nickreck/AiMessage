@@ -551,19 +551,34 @@ final class CommissionModelTests: XCTestCase {
         XCTAssertTrue(model.canMerge)
     }
 
-    func testARunningMendHidesMend() async {
-        let running = await page(Self.pr("open", Self.current.merging(["mend_running": true]) { $1 }), phase: "in_review")
-        XCTAssertTrue(running.mendRunning)
+    func testARunningMendHidesMendAndSaysWhy() async {
+        let mending = Self.current.merging(["mend_running": true]) { $1 }
+        let running = await page(Self.pr("open", mending), phase: "in_review")
+        XCTAssertEqual(running.mendBlockedText, "A Mend run is already working on it.")
         XCTAssertFalse(running.canMend)
         let idle = await page(Self.pr("open", Self.current), phase: "in_review")
-        XCTAssertFalse(idle.mendRunning)
+        XCTAssertNil(idle.mendBlockedText)
         XCTAssertTrue(idle.canMend)
+    }
+
+    func testMendSaysWhyItIsBlockedInTheMacsOrder() async {
+        let mending = Self.current.merging(["mend_running": true]) { $1 }
+        let merged = await page(Self.pr("merged", mending), phase: "tweaking")
+        XCTAssertEqual(merged.mendBlockedText, "The pull request is no longer open.")
+        XCTAssertFalse(merged.canMend)
+        let tweaking = await page(Self.pr("open", mending), phase: "tweaking")
+        XCTAssertEqual(tweaking.mendBlockedText, "Changes are being made to this pull request.")
+        let closed = await page(Self.pr("open", mending), phase: "in_review", status: "closed")
+        XCTAssertNil(closed.mendBlockedText, "a closed commission offers no Mend to explain")
+        let none = await page([:], phase: "done")
+        XCTAssertNil(none.mendBlockedText)
+        XCTAssertFalse(none.canMend)
     }
 
     func testAnOldMacWithoutThePullRequestStateFallsBackToThePhase() async {
         let draftReady = await page(Self.pr(), phase: "draft_ready")
         XCTAssertTrue(draftReady.canMarkReady)
-        XCTAssertFalse(draftReady.mendRunning)
+        XCTAssertNil(draftReady.mendBlockedText)
         XCTAssertTrue(draftReady.canMend)
         let inReview = await page(Self.pr(), phase: "in_review")
         XCTAssertFalse(inReview.mergeWaiting)
