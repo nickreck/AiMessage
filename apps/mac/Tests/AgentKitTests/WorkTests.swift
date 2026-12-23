@@ -476,6 +476,20 @@ final class WorkTests: XCTestCase {
         XCTAssertFalse(entry(4, "approval_request", data: ["kind": "handoff", "version": 1]).isBudgetRequest)
     }
 
+    func testErrandRequestIsAnApprovalCardWithItsReason() {
+        let e = entry(5, "approval_request", data: ["kind": "errand", "version": -1, "title": "README typo", "prompt": "Fix the typo.", "reason": "Unrelated."], from: "manager")
+        XCTAssertTrue(e.isErrandRequest)
+        XCTAssertTrue(e.needsOwner)
+        XCTAssertFalse(e.isBudgetRequest)
+        XCTAssertEqual(e.errandTitle, "README typo")
+        XCTAssertEqual(e.errandPrompt, "Fix the typo.")
+        XCTAssertEqual(DecisionText.headline(e), "Start an errand: README typo?")
+        XCTAssertEqual(WorkFeedView.row(e).detail, "Unrelated.")
+        XCTAssertFalse(entry(6, "approval_request", data: ["kind": "handoff", "version": 1]).isErrandRequest)
+        let done = entry(7, "approval", data: ["kind": "errand", "approved": false, "reason": "Not now."])
+        XCTAssertEqual(WorkFeedView.row(done).headline, "You declined the errand")
+    }
+
     func testSessionClosedQuestionKeepsItsOptions() {
         let q: JSON = ["question": "A session was closed. Resume, restart it, or close the work?", "header": "Session closed",
                        "options": [["label": "Resume"], ["label": "Restart the session"], ["label": "Close the work"]]]
