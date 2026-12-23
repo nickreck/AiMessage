@@ -5,6 +5,9 @@ import SwiftUI
 struct ChatView: View {
     @State private var model: ChatModel
     @State private var confirmingClose = false
+    @State private var confirmingMerge = false
+    /// The Ship sheet, while it is open.
+    @State private var shipping: ShipModel?
 
     init(model: ChatModel) { _model = State(initialValue: model) }
 
@@ -41,8 +44,15 @@ struct ChatView: View {
         .safeAreaInset(edge: .top, spacing: 0) { StatusStrip(items: model.strip, pullRequest: model.pullRequest) }
         .safeAreaInset(edge: .bottom) {
             if model.isReadOnly {
-                Text(model.session?.closed == true ? "This errand is closed." : "A master directs this agent. You can read along.")
-                    .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(8).background(.bar)
+                HStack {
+                    Text(model.session?.closed == true ? "This errand is closed." : "A master directs this agent. You can read along.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    if model.canReopen {
+                        Button("Reopen", systemImage: "arrow.uturn.backward.circle") { Task { await model.reopen() } }
+                            .buttonStyle(.bordered).font(.footnote)
+                    }
+                }
+                .frame(maxWidth: .infinity).padding(8).background(.bar)
             } else {
                 composer
             }
@@ -55,6 +65,10 @@ struct ChatView: View {
                 ToolbarItem(placement: .primaryAction) {
                     Menu("More", systemImage: "ellipsis.circle") {
                         if model.canStop { Button("Stop", systemImage: "stop.circle") { Task { await model.stop() } } }
+                        if model.canShip { Button("Ship…", systemImage: "arrow.up.circle") { shipping = model.shipSheet() } }
+                        if model.canMerge {
+                            Button("Merge pull request", systemImage: "arrow.triangle.merge") { confirmingMerge = true }
+                        }
                         Button("Close", systemImage: "xmark.circle", role: .destructive) { confirmingClose = true }
                     }
                 }
@@ -66,6 +80,13 @@ struct ChatView: View {
         } message: {
             Text("It stays here to read, but the agent stops and nothing more can be sent.")
         }
+        .confirmationDialog("Merge the pull request?", isPresented: $confirmingMerge, titleVisibility: .visible) {
+            Button("Merge") { Task { await model.merge() } }
+            Button("Not yet", role: .cancel) {}
+        } message: {
+            Text("The Mac that runs this errand merges it on GitHub.")
+        }
+        .sheet(item: $shipping) { ShipView(model: $0) }
     }
 
     private static let bottom = "bottom"

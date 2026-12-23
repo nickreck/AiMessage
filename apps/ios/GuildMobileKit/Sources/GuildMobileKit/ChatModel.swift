@@ -64,14 +64,38 @@ public final class ChatModel {
 
     /// Asks the Mac to stop what the agent is doing.
     @discardableResult
-    public func stop() async -> Bool { await control(.chatInterrupt, "Stop \(name)") }
+    public func stop() async -> Bool { await control(.chatInterrupt, "Stop \(name)", allowed: !isReadOnly) }
 
     /// Asks the Mac to close the errand; it stays shared, read-only.
     @discardableResult
-    public func close() async -> Bool { await control(.sessionClose, "Close \(name)") }
+    public func close() async -> Bool { await control(.sessionClose, "Close \(name)", allowed: !isReadOnly) }
 
-    private func control(_ action: CloudAction, _ title: String) async -> Bool {
-        guard !isReadOnly else { return false }
+    /// Whether Reopen shows: the errand is closed, and is not a commission's agent.
+    public var canReopen: Bool { session.map { $0.closed && $0.workID.isEmpty } ?? false }
+
+    /// Asks the Mac to reopen the closed errand, so it can be directed again.
+    @discardableResult
+    public func reopen() async -> Bool { await control(.sessionReopen, "Reopen \(name)", allowed: canReopen) }
+
+    /// Whether Ship shows: the errand is the person's to direct.
+    public var canShip: Bool { !isReadOnly }
+
+    /// The Ship sheet of this errand.
+    public func shipSheet() -> ShipModel { ShipModel(repo: repo, sessionID: sessionID, name: name, home: home) }
+
+    /// Whether Merge pull request shows: the errand is the person's to direct and its pull
+    /// request is open, as the Mac offers Merge for a session's pull request.
+    public var canMerge: Bool {
+        guard let session, !isReadOnly, pullRequest != nil else { return false }
+        return session.prState.caseInsensitiveCompare("open") == .orderedSame
+    }
+
+    /// Asks the Mac to merge the errand's pull request.
+    @discardableResult
+    public func merge() async -> Bool { await control(.sessionMerge, "Merge the pull request of \(name)", allowed: canMerge) }
+
+    private func control(_ action: CloudAction, _ title: String, allowed: Bool) async -> Bool {
+        guard allowed else { return false }
         do {
             try await home.send(action, to: sessionID, in: repo, about: title)
             error = nil
@@ -84,7 +108,13 @@ public final class ChatModel {
 
     public var session: CloudSession? { home.mirrors[repo]?.session(sessionID)?.body }
     public var messages: [CloudChatMessage] { home.mirrors[repo]?.messages(sessionID) ?? [] }
-    public var name: String { session?.name.isEmpty == false ? session!.name : "Errand" }
+    public var name: String { Self.errandName(session) }
+
+    /// What an errand is called: its name, or "Errand" when it has none or is no longer shared.
+    nonisolated static func errandName(_ session: CloudSession?) -> String {
+        guard let name = session?.name, !name.isEmpty else { return "Errand" }
+        return name
+    }
     public var statusText: String { session.map { StatusGlyph.words($0.status) } ?? "" }
     /// The steps the agent waits to be allowed, each answered from here with Allow or Deny.
     public var permissions: [CloudPermission] { session?.pendingPermissions ?? [] }

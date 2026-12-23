@@ -349,4 +349,103 @@ final class ChatModelTests: XCTestCase {
         await eventually("the next put") { self.rig.cloud.presencePuts.count == 2 }
         XCTAssertEqual(rig.cloud.presencePuts.last?.items, [CloudPresenceItem(kind: CloudKind.session, id: "s1", active: true)])
     }
+    // MARK: Reopen, Ship and Merge
+
+    private func prSession(state: String, closed: Bool = false, workID: String = "") -> RawRecord {
+        Samples.session("s1", seq: 9, status: "idle", workID: workID, closed: closed,
+                        extra: ["pr_url": "https://github.com/octo/shop/pull/7", "pr_state": state])
+    }
+
+    func testAClosedErrandOffersReopenAndSendsSessionReopen() async throws {
+        XCTAssertFalse(model.canReopen, "an open errand has nothing to reopen")
+        let early = await model.reopen()
+        XCTAssertFalse(early)
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
+
+        try await show(richSession(status: "finished", closed: true))
+        await eventually("closed") { self.model.canReopen }
+        XCTAssertTrue(model.isReadOnly)
+        XCTAssertFalse(model.canShip)
+        let reopened = await model.reopen()
+        XCTAssertTrue(reopened)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.sessionReopen])
+        XCTAssertEqual(Samples.args(rig.cloud.sent[0].action) as NSDictionary, [:])
+        XCTAssertEqual(rig.cloud.sent.first?.target, "s1")
+        XCTAssertEqual(model.lastCommand?.title, "Reopen Fix the footer")
+    }
+
+    func testAnErrandWithNoNameIsCalledErrand() {
+        let unnamed: CloudSession = Samples.decode(["id": "s9", "name": "", "status": "idle"])
+        XCTAssertEqual(ChatModel.errandName(unnamed), "Errand")
+        XCTAssertEqual(ChatModel.errandName(nil), "Errand")
+        XCTAssertEqual(HistoryEntry(repo: Samples.shop, session: unnamed).name, "Errand")
+    }
+
+    func testAClosedCommissionAgentCannotBeReopened() async throws {
+        try await show(richSession(status: "finished", closed: true, workID: "w1"))
+        await eventually("an agent") { self.model.session?.closed == true }
+        XCTAssertFalse(model.canReopen)
+        let reopened = await model.reopen()
+        XCTAssertFalse(reopened)
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
+    }
+
+    func testARefusedReopenSaysWhy() async throws {
+        try await show(richSession(status: "finished", closed: true))
+        await eventually("closed") { self.model.canReopen }
+        rig.cloud.failNextSend(CloudError.machineRefused("That Mac is offline."))
+        let reopened = await model.reopen()
+        XCTAssertFalse(reopened)
+        XCTAssertEqual(model.error, "That Mac is offline.")
+    }
+
+    func testShipShowsOnlyOnAnErrandThePersonDirects() async throws {
+        XCTAssertTrue(model.canShip)
+        XCTAssertEqual(model.shipSheet().sessionID, "s1")
+        XCTAssertEqual(model.shipSheet().name, "Fix the footer")
+        try await show(richSession(workID: "w1"))
+        await eventually("an agent") { self.model.isReadOnly }
+        XCTAssertFalse(model.canShip)
+    }
+
+    func testMergeShowsForAnOpenPullRequestAndSendsSessionMerge() async throws {
+        XCTAssertFalse(model.canMerge, "no pull request, no Merge")
+        try await show(prSession(state: "OPEN"))
+        await eventually("the pull request") { self.model.canMerge }
+        let merged = await model.merge()
+        XCTAssertTrue(merged)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.sessionMerge])
+        XCTAssertEqual(Samples.args(rig.cloud.sent[0].action) as NSDictionary, [:])
+        XCTAssertEqual(model.lastCommand?.title, "Merge the pull request of Fix the footer")
+    }
+
+    func testMergeIsHiddenWhenThePullRequestIsNotOpenOrTheErrandIsReadOnly() async throws {
+        let feed = try await unwrap(rig.openFeed())
+        let cases: [(RawRecord, String)] = [
+            (prSession(state: "MERGED"), "merged"),
+            (prSession(state: "CLOSED"), "closed without merging"),
+            (prSession(state: "OPEN", closed: true), "a closed errand"),
+            (prSession(state: "OPEN", workID: "w1"), "a commission's agent"),
+        ]
+        for (seq, (record, why)) in cases.enumerated() {
+            var json = record.json
+            json["seq"] = Int64(20 + seq)
+            json["version"] = Int64(20 + seq)
+            feed.continuation.yield(.record(RawRecord(json: json).record))
+            await eventually(why) { self.home.mirrors[Samples.shop]?.seq == Int64(20 + seq) }
+            XCTAssertFalse(model.canMerge, why)
+            let merged = await model.merge()
+            XCTAssertFalse(merged, why)
+        }
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
+    }
+
+    func testARefusedMergeSaysWhy() async throws {
+        try await show(prSession(state: "OPEN"))
+        await eventually("the pull request") { self.model.canMerge }
+        rig.cloud.failNextSend(CloudError.machineRefused("The pull request has conflicts."))
+        let merged = await model.merge()
+        XCTAssertFalse(merged)
+        XCTAssertEqual(model.error, "The pull request has conflicts.")
+    }
 }
