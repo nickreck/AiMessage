@@ -53,11 +53,24 @@ public struct UsageReportPreview: Equatable, Sendable {
         try UsageReportPreview(json: await daemon.get(UsageStatisticsPaths.preview))
     }
 
+    /// What to show besides the rows, to `audience`.
+    public func sections(audience: UserAudience) -> UsageReportSections {
+        UsageReportSections(showsLastSent: signedIn, showsExactReport: audience == .engineer)
+    }
+
     /// When the cloud last took a report, in words.
     public func lastSentText(now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
         guard let lastSentAt else { return "Not yet" }
         return RequestList.relativeTime(lastSentAt, now: now, calendar: calendar, locale: locale)
     }
+}
+
+/// What the usage report view shows besides its rows.
+public struct UsageReportSections: Equatable, Sendable {
+    /// When the cloud last took a report: only while signed in, since nothing is sent otherwise.
+    public let showsLastSent: Bool
+    /// The report as exact JSON: for engineers only.
+    public let showsExactReport: Bool
 }
 
 /// The body of PUT /v1/telemetry (wire.Telemetry): counts, names of agent tools, version numbers and cost estimates.

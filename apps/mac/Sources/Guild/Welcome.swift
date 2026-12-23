@@ -68,10 +68,7 @@ struct OnboardingSheet: View {
         }
         .zoomedFrame(width: 620, height: 520)
         .task { await load(initial: true) }
-        .task {
-            await cloud.load()
-            await cloud.pollSignIn() // a sign-in started before the wizard was opened
-        }
+        .task { await cloud.load() }
     }
 
     // MARK: chrome

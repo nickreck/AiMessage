@@ -35,7 +35,6 @@ struct CloudSyncPane: View {
         .task {
             await cloud.load()
             url = customURL
-            await cloud.pollSignIn() // a sign-in started before the pane was opened
         }
         .task(id: model.cloudRevision) { if status != nil { await cloud.load() } }
     }
@@ -47,7 +46,7 @@ struct CloudSyncPane: View {
             Section {
                 DisclosureGroup("Use a different cloud") { addressField }
             } header: { Text("Cloud") } footer: {
-                Text("Guild's own cloud is used. Nothing leaves this Mac until you sign in: then it sends the usage counts below, and a project's work only once you switch that project on.")
+                Text("Guild's own cloud is used. Nothing leaves this Mac until you sign in: then it sends the usage report below, and a project's work only once you switch that project on.")
             }
         } else {
             Section {
@@ -55,7 +54,7 @@ struct CloudSyncPane: View {
             } header: { Text("Cloud") } footer: {
                 Text(status?.custom == true
                      ? "Your own cloud is used. Leave the address empty to go back to Guild's own cloud."
-                     : "The address of your team's Guild cloud, from its deploy summary. Nothing leaves this Mac until you sign in: then it sends the usage counts below, and a project's work only once you switch that project on.")
+                     : "The address of your team's Guild cloud, from its deploy summary. Nothing leaves this Mac until you sign in: then it sends the usage report below, and a project's work only once you switch that project on.")
             }
         }
     }

@@ -8,7 +8,7 @@ struct UsageStatisticsView: View {
     /// Whose eyes: an engineer also gets the exact report.
     let audience: UserAudience
     /// What is sent, when, why, and what never is: the text around the view.
-    static let explanation = "While you are signed in, this Mac sends these counts to the Guild project every 5 minutes, so it can see how many people use Guild, which versions they run and roughly what it costs. Nothing you write, no project or file names, no code and no secrets. Signing out stops it."
+    static let explanation = "While you are signed in, this Mac sends the Guild project a few facts about how you use Guild every 5 minutes: counts, version numbers, the agents you use and estimated spend, as listed here. They show how many people use Guild, which versions they run and roughly what it costs. Nothing you write, no project or file names, no code and no secrets. Signing out stops it."
     @EnvironmentObject var model: AppModel
     @ObservedObject private var cloud = AppModel.shared.cloudSync
     @State private var preview: UsageReportPreview?
@@ -17,11 +17,12 @@ struct UsageStatisticsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             if let preview {
+                let sections = preview.sections(audience: audience)
                 rows(preview)
-                if preview.signedIn {
+                if sections.showsLastSent {
                     LabeledContent("Last sent", value: preview.lastSentText())
                 }
-                if audience == .engineer {
+                if sections.showsExactReport {
                     DisclosureGroup("Exact report") {
                         MonoText(text: preview.exactReport).frame(minHeight: 120, maxHeight: 240)
                     }
@@ -53,6 +54,7 @@ struct UsageStatisticsView: View {
             error = ""
         } catch {
             if Task.isCancelled { return }
+            preview = nil // an old report would read as what is sent now
             self.error = CloudSyncModel.words(error)
         }
     }
