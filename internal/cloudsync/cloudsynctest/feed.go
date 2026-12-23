@@ -154,7 +154,7 @@ func (f *fakeCloud) feedCatchUpLocked(s *feedStream, repo *fakeRepo) (string, er
 
 // writeRecords writes every record after s.seq.
 func (s *feedStream) writeRecords(b *strings.Builder, repo *fakeRepo) error {
-	for _, rec := range repo.recordsAfter(s.seq, len(repo.log)) {
+	for _, rec := range repo.recordsAfter(s.seq, int64(len(repo.log))) {
 		if err := writeEvent(b, wire.EventRecord, strconv.FormatInt(rec.Seq, 10), rec); err != nil {
 			return err
 		}

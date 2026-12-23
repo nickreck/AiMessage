@@ -403,7 +403,7 @@ func (f *fakeCloud) records(w http.ResponseWriter, r *http.Request, _ caller, sl
 		return badRequest(fmt.Errorf("limit: %w", err))
 	}
 	f.mu.Lock()
-	recs := f.repoLocked(slug).recordsAfter(after, int(limit))
+	recs := f.repoLocked(slug).recordsAfter(after, limit)
 	f.mu.Unlock()
 	page := wire.RecordPage{Records: recs, Next: after}
 	if len(recs) > 0 {
@@ -427,9 +427,9 @@ func queryInt(v string, def, min, max int64) (int64, error) {
 
 // recordsAfter is up to limit of the repo's records with a seq above after, in seq order: a walk
 // of the log from after, O(limit plus the stale entries passed). The caller holds mu.
-func (r *fakeRepo) recordsAfter(after int64, limit int) []wire.Record {
+func (r *fakeRepo) recordsAfter(after, limit int64) []wire.Record {
 	out := []wire.Record{}
-	for i := after; i < int64(len(r.log)) && len(out) < limit; i++ {
+	for i := after; i < int64(len(r.log)) && int64(len(out)) < limit; i++ {
 		if rec := r.records[r.log[i]]; rec.Seq == i+1 {
 			out = append(out, rec)
 		}
