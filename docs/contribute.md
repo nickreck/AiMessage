@@ -1,6 +1,6 @@
 # Join the guild
 
-Guild is a guild of AI craftsmen, and it is built the same way it works: plan before you build, keep each piece small, have the work reviewed, and test what you make. If that is how you like to work, you are welcome here, whether you fix a typo in these docs or build a feature.
+Guild helps organizations govern AI coding, and it is built the same way it works: plan before you build, keep each piece small, have the work reviewed, and test what you make. If that is how you like to work, you are welcome here, whether you fix a typo in these docs or build a feature.
 
 The full guide is [CONTRIBUTING.md](https://github.com/nickreck/Guild/blob/master/CONTRIBUTING.md). This page is the short version.
 

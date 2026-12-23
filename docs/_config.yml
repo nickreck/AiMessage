@@ -12,10 +12,11 @@
 
 title: Guild
 description: >-
-  A guild of AI craftsmen for your codebase. A planner plans, builders build
-  in their own worktrees, reviewers check every piece, and you stay the
-  master who approves.
-tagline: Careful work, in small pieces, checked before it counts.
+  AI coding your organization can govern. Guild gives business teams one easy
+  app for getting software built by AI agents, keeps the work and the spend
+  under control, pairs them with engineering, and works the same when you
+  switch coding agent plans.
+tagline: AI coding your whole organization can govern.
 url: https://nickreck.github.io
 baseurl: /Guild
 repository: nickreck/Guild
