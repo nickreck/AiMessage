@@ -120,7 +120,7 @@ final class CloudWireTests: XCTestCase {
     func testWorkCarriesTheCommissionPage() throws {
         let work = try decode(CloudWork.self, """
             {"id":"w1","phase":"implementing","status":"paused","paused":true,
-             "pieces":[{"id":"p1","title":"Store","state":"merged","model":"opus","cost_usd":1.5},{"id":"p2"}],
+             "pieces":[{"id":"p1","title":"Store","state":"merged","model":"opus","cost_usd":1.5,"depends_on":["p0","p2"]},{"id":"p2"}],
              "pieces_done":1,"pieces_total":2,"cap_usd":5,
              "pull_request":{"url":"https://github.com/acme/app/pull/9","number":9,"state":"open","checks":"failing"},
              "overlaps":[{"name":"Fix login","kind":"errand","files":["a.go","b.go"]}],
@@ -137,7 +137,9 @@ final class CloudWireTests: XCTestCase {
         XCTAssertEqual(work.pieces[0].state, "merged")
         XCTAssertEqual(work.pieces[0].model, "opus")
         XCTAssertEqual(work.pieces[0].costUSD, 1.5)
+        XCTAssertEqual(work.pieces[0].dependsOn, ["p0", "p2"])
         XCTAssertEqual(work.pieces[1].state, "", "missing keys decode to defaults")
+        XCTAssertEqual(work.pieces[1].dependsOn, [], "a piece from a Mac too old to say waits for none")
         XCTAssertEqual(work.piecesDone, 1)
         XCTAssertEqual(work.piecesTotal, 2)
         XCTAssertEqual(work.capUSD, 5)
@@ -195,7 +197,24 @@ final class CloudWireTests: XCTestCase {
         XCTAssertNil(work.budgetWaiting)
         XCTAssertNil(work.finalReport)
         XCTAssertEqual(work.agents, [])
+        XCTAssertNil(work.dials, "a Mac too old to publish the dials")
         XCTAssertNil(try decode(CloudWork.self, #"{"id":"w1","health":{}}"#).health, "an empty health says nothing")
+    }
+
+    func testWorkCarriesTheDialsItRunsOn() throws {
+        let work = try decode(CloudWork.self, """
+            {"id":"w1","autonomy":6,"dials":{"discovery":5,"requirements":4,"planner_freedom":1,"plan_detail":2,
+             "supervision":4,"consult_rights":3,"code_review":5,"test_level":5}}
+            """)
+        XCTAssertEqual(work.dials, WorkDials(values: ["discovery": 5, "requirements": 4, "planner_freedom": 1, "plan_detail": 2,
+                                                     "supervision": 4, "consult_rights": 3, "code_review": 5, "test_level": 5]))
+    }
+
+    func testWorkWithoutAllEightDialsHasNone() throws {
+        for dials in ["null", #"{"discovery":5}"#, "{}"] {
+            XCTAssertNil(try decode(CloudWork.self, #"{"id":"w1","dials":\#(dials)}"#).dials, dials)
+        }
+        XCTAssertThrowsError(try decode(CloudWork.self, #"{"id":"w1","dials":[5]}"#), "dials that are not an object do not fit")
     }
 
     func testWorkCarriesItsBugs() throws {
@@ -547,6 +566,15 @@ final class CloudWireTests: XCTestCase {
         (.workCompare(objective: "Speed up the build"), "work.compare", "machine", #"{"objective":"Speed up the build"}"#),
         (.workCompare(objective: "Speed up the build", title: "Faster build", branch: "main"), "work.compare", "machine",
          #"{"branch":"main","objective":"Speed up the build","title":"Faster build"}"#),
+        (.workCompare(objective: "Speed up", claude: CloudModelChoice(model: "opus", effort: "high"),
+                      grok: CloudModelChoice(model: "grok-4", effort: "low")), "work.compare", "machine",
+         #"{"claude_effort":"high","claude_model":"opus","grok_effort":"low","grok_model":"grok-4","objective":"Speed up"}"#),
+        (.workCompare(objective: "Speed up", grok: CloudModelChoice(model: "grok-4")), "work.compare", "machine",
+         #"{"grok_model":"grok-4","objective":"Speed up"}"#),
+        (.workCompare(objective: "Speed up", claude: CloudModelChoice(effort: "low")), "work.compare", "machine",
+         #"{"claude_effort":"low","objective":"Speed up"}"#),
+        (.workCompare(objective: "Speed up", claude: CloudModelChoice(model: "opus")), "work.compare", "machine",
+         #"{"claude_model":"opus","objective":"Speed up"}"#),
         (.workPieceRoute(piece: "p1", model: "opus"), "work.piece.route", "work", #"{"model":"opus","piece":"p1"}"#),
         (.workPieceRoute(piece: "p1", model: "opus", effort: "high"), "work.piece.route", "work",
          #"{"effort":"high","model":"opus","piece":"p1"}"#),
@@ -611,6 +639,8 @@ final class CloudWireTests: XCTestCase {
             ("work.create", "machine", #"{"kind":"errand","objective":"fix","mode":"tmux"}"#),
             ("work.create", "machine", #"{"kind":"errand","objective":"fix","new_branch":"yes"}"#),
             ("work.compare", "machine", #"{"title":"No objective"}"#),
+            ("work.compare", "machine", #"{"objective":"x","claude_model":7}"#),
+            ("work.compare", "machine", #"{"objective":"x","grok_effort":["high"]}"#),
             ("work.piece.route", "work", #"{"piece":"p1"}"#),
             ("work.piece.retry", "work", "{}"),
             ("work.piece.skip", "work", #"{"piece":7}"#),
@@ -676,6 +706,50 @@ final class CloudWireTests: XCTestCase {
         let options = try XCTUnwrap(try CloudMachineOptions(reply))
         XCTAssertEqual(options.branches, [])
         XCTAssertEqual(options.models, [])
+        XCTAssertNil(options.policy, "a Mac too old to send its policy")
+    }
+
+    func testAMachineOptionsReplyCarriesTheMacsPolicy() throws {
+        let reply = try decode(CloudReply.self, """
+            {"command_id":"c3","kind":"machine.options","status":"ok","body":{"tools":[],"models":[],"efforts":{},"policy":{
+             "default":5,
+             "presets":[{"level":6,"name":"Careful","groups":{"asks_first":["The plan"]},
+                         "policy":{"discovery":"thorough","dials":{"discovery":4,"requirements":4,"planner_freedom":2,
+                                   "plan_detail":4,"supervision":4,"consult_rights":3,"code_review":5,"test_level":5}}},
+                        {"level":5,"name":"Balanced"}],
+             "dials":[{"id":"discovery","label":"Investigation","description":"How much the planner looks first",
+                       "levels":[{"level":5,"label":"Exhaustive","description":"Reads everything"},
+                                 {"level":1,"label":"Minimal","description":"Starts at once"}]}]}}}
+            """)
+        let policy = try XCTUnwrap(try CloudMachineOptions(reply)?.policy, "read as the Mac reads GET /v1/work/policy")
+        XCTAssertEqual(policy.defaultLevel, 5)
+        XCTAssertEqual(policy.presets.map(\.level), [5, 6])
+        XCTAssertEqual(policy.presets.map(\.name), ["Balanced", "Careful"])
+        XCTAssertEqual(policy.preset(6)?.asksFirst, ["The plan"])
+        XCTAssertEqual(policy.dialDefinitions.map(\.id), ["discovery"])
+        let dial = try XCTUnwrap(policy.dialDefinitions.first)
+        XCTAssertEqual(dial.label, "Investigation")
+        XCTAssertEqual(dial.description, "How much the planner looks first")
+        XCTAssertEqual(dial.positions.map(\.label), ["Minimal", "Exhaustive"])
+        XCTAssertEqual(dial.position(5)?.description, "Reads everything")
+
+        let preset = try XCTUnwrap(policy.presetDials(6))
+        XCTAssertEqual(policy.title(6, preset), "Careful")
+        var tuned = preset
+        tuned["discovery"] = 5
+        XCTAssertEqual(policy.title(6, tuned), "Custom (from Careful)")
+        XCTAssertNil(policy.customDials(6, preset), "dials at the preset are not sent")
+    }
+
+    func testAPolicyThatIsNotAnObjectLeavesTheOtherOptions() throws {
+        let reply = try decode(CloudReply.self, """
+            {"command_id":"c3","kind":"machine.options","status":"ok","body":{"tools":["claude"],"models":[],"efforts":{},
+             "branches":["main"],"policy":"Balanced"}}
+            """)
+        let options = try XCTUnwrap(try CloudMachineOptions(reply))
+        XCTAssertNil(options.policy)
+        XCTAssertEqual(options.tools, ["claude"])
+        XCTAssertEqual(options.branches, ["main"])
     }
 
     func testOnlyAnOkMachineOptionsReplyCarriesOptions() throws {
@@ -708,6 +782,13 @@ final class CloudWireTests: XCTestCase {
             """)
         XCTAssertEqual(claudeOnly.comparedSessions?.claude, "s1")
         XCTAssertNil(claudeOnly.comparedSessions?.grok)
+    }
+
+    func testAWorkIDAloneNamesTheComparedErrands() {
+        XCTAssertEqual(CloudComparedSessions(workID: "s1,s2")?.grok, "s2")
+        XCTAssertEqual(CloudComparedSessions(workID: "s1")?.claude, "s1")
+        XCTAssertNil(CloudComparedSessions(workID: "s1")?.grok)
+        XCTAssertNil(CloudComparedSessions(workID: ""))
     }
 
     func testOnlyAnAnsweredCompareNamesErrands() throws {

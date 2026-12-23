@@ -59,19 +59,28 @@ func saveSession(t *testing.T, h *harness, s store.Session) {
 	}
 }
 
-// seedCommissionPage gives h a commission of the repo app with everything its page shows: two
-// pieces (one merged, its builder and reviewer priced), a pull request the watcher read, an
-// overlap, an open consult, a plan and a cost cap waiting for approval, and a final report.
+// seedCommissionPage gives h a commission of the repo app with everything its page shows: its dials
+// fine-tuned, two pieces (one merged, its builder and reviewer priced, the other depending on it),
+// a pull request the watcher read, an overlap, an open consult, a plan and a cost cap waiting for
+// approval, and a final report.
 func seedCommissionPage(t *testing.T, h *harness) store.Work {
 	t.Helper()
+	tuned := work.PresetDials(3)
+	tuned.Discovery, tuned.Supervision = 4, 5
 	wk := store.Work{ID: "w1", Title: "Cloud", Repo: "app", Objective: "Sync it", Phase: work.PhaseDone, Paused: true, ApprovedVersion: 1,
-		PlanVersion: 1, CostCapMicros: 5_000_000, ManagerSession: "m1", UpdatedAt: time.Now()}
+		PlanVersion: 1, CostCapMicros: 5_000_000, ManagerSession: "m1", UpdatedAt: time.Now(), Autonomy: 3,
+		PolicyJSON: work.PolicyFor(3, &tuned).Marshal()}
 	saveWork(t, h, wk)
-	saveGraph(t, h, wk.ID, map[string][]string{"p1": {"a.go"}, "p2": {"b.go"}}, func(p *store.WorkPiece) {
-		if p.ID == "p1" {
-			p.Status, p.Model, p.SessionID = store.PieceStatusMerged, "opus", "b1"
-		}
-	})
+	graph := `{"pieces":[{"id":"p1","title":"p1","kind":"backend","scope":["a.go"]},` +
+		`{"id":"p2","title":"p2","kind":"backend","scope":["b.go"],"depends_on":["p1"]}]}`
+	rows := []store.WorkPiece{{ID: "p1", Kind: "backend", Status: store.PieceStatusMerged, Model: "opus"},
+		{ID: "p2", Kind: "backend", Status: store.PieceStatusPlanned}}
+	if err := h.srv.store.SaveGraph(store.WorkGraph{WorkID: wk.ID, Version: 1, GraphJSON: graph}, rows); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.srv.store.ChangePiece(wk.ID, 1, "p1", nil, func(p *store.WorkPiece) bool { p.SessionID = "b1"; return true }); err != nil {
+		t.Fatal(err)
+	}
 	saveSession(t, h, store.Session{ID: "m1", Name: "Master", Repo: "app", Status: "idle", Role: "manager", Model: "opus", WorkID: wk.ID})
 	saveSession(t, h, store.Session{ID: "b1", Name: "Builder", Repo: "app", Status: "idle", Role: "worker", Model: "sonnet", WorkID: wk.ID, Closed: true})
 	addCost(t, h, "m1", 250_000)
@@ -120,9 +129,16 @@ func TestCloudWorkRecordIsTheCommissionPage(t *testing.T) {
 		t.Fatalf("pieces %+v, the page's graph %+v", b.Pieces, d.Graph)
 	}
 	for i, p := range d.Graph.Pieces {
-		if want := (cloudsync.PieceBody{ID: p.ID, Title: p.Title, State: p.Status, Model: p.Model, CostUSD: p.CostUSD}); b.Pieces[i] != want {
+		want := cloudsync.PieceBody{ID: p.ID, Title: p.Title, State: p.Status, Model: p.Model, CostUSD: p.CostUSD, DependsOn: p.DependsOn}
+		if !reflect.DeepEqual(b.Pieces[i], want) {
 			t.Errorf("piece %d is %+v, the page's %+v", i, b.Pieces[i], want)
 		}
+	}
+	if !slices.Equal(b.Pieces[1].DependsOn, []string{"p1"}) {
+		t.Errorf("the second piece depends on %v, want p1", b.Pieces[1].DependsOn)
+	}
+	if b.Dials != d.Policy.Dials || !d.Policy.Custom || b.Dials.Discovery != 4 {
+		t.Errorf("dials %+v, the page's policy %+v", b.Dials, d.Policy)
 	}
 	if b.Pieces[0].CostUSD != 1.5 || b.Pieces[0].State != store.PieceStatusMerged {
 		t.Errorf("the merged piece with its builder and reviewer: %+v", b.Pieces[0])
@@ -161,6 +177,21 @@ func TestCloudWorkRecordIsTheCommissionPage(t *testing.T) {
 	}
 	if b.FinalReport == nil || b.FinalReport.Body != "Shipped the sync." || !b.Paused || b.Status != cloudsync.StatusPaused {
 		t.Errorf("report %+v, paused %v, status %q", b.FinalReport, b.Paused, b.Status)
+	}
+}
+
+// A commission never fine-tuned publishes its preset's dials, as GET /v1/work/{id} resolves them.
+func TestCloudWorkRecordOfAPresetCommissionHasThePresetDials(t *testing.T) {
+	h := newHarness(t)
+	wk := store.Work{ID: "w2", Title: "Plain", Repo: "app", Objective: "Do it", Autonomy: 7, UpdatedAt: time.Now()}
+	saveWork(t, h, wk)
+	snaps, err := cloudLocal{s: h.srv, conversation: func(string) chat.Snapshot { return chat.Snapshot{} }}.Snapshots(cloudApp(h))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, d := workBodyOf(t, snaps, wk.ID), h.srv.workDetail(getWork(t, h, wk.ID))
+	if b.Dials != d.Policy.Dials || d.Policy.Custom || b.Dials != work.PresetDials(7) {
+		t.Errorf("dials %+v, the page's policy %+v, the preset's %+v", b.Dials, d.Policy, work.PresetDials(7))
 	}
 }
 

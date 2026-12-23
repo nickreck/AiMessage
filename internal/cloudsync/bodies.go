@@ -61,6 +61,9 @@ type WorkBody struct {
 	Agents []AgentBody `json:"agents"`
 	// Bugs are the bugs found in the commission, newest first, at most MaxListed.
 	Bugs []BugBody `json:"bugs"`
+	// Dials are the commission's eight resolved job dials, as GET /v1/work/{id} gives them in
+	// policy.dials; the phone tells a fine-tuned commission from its preset by comparing them.
+	Dials work.Dials `json:"dials"`
 }
 
 // MaxListed is how many pieces, overlaps, consults, agents and bugs a work body lists at most, so
@@ -68,13 +71,15 @@ type WorkBody struct {
 const MaxListed = 50
 
 // PieceBody is one piece of a commission's plan. State is the piece's status (planned, building,
-// merged...); Model is what its builder runs on.
+// merged...); Model is what its builder runs on; DependsOn are the ids of the pieces it waits for,
+// at most MaxListed, an empty array when none.
 type PieceBody struct {
-	ID      string  `json:"id"`
-	Title   string  `json:"title"`
-	State   string  `json:"state"`
-	Model   string  `json:"model"`
-	CostUSD float64 `json:"cost_usd"`
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	State     string   `json:"state"`
+	Model     string   `json:"model"`
+	CostUSD   float64  `json:"cost_usd"`
+	DependsOn []string `json:"depends_on"`
 }
 
 // PullRequestBody is a commission's pull request. Checks is its CI as the Mac last read it
@@ -347,7 +352,7 @@ func NewWorkBody(slug string, in WorkWith) WorkBody {
 		Status: workStatus(w), SpendUSD: in.SpendUSD, Autonomy: w.Autonomy, Questions: []QuestionBody{}, Entries: []EntryBody{},
 		UpdatedAt: w.UpdatedAt, Paused: w.Paused, PiecesDone: in.PiecesDone, PiecesTotal: in.PiecesTotal, CapUSD: in.CapUSD,
 		PullRequest: pullRequestOf(in.Deliverables, in.PR), Health: in.Health, Pieces: []PieceBody{}, Overlaps: []OverlapBody{},
-		Consults: []ConsultBody{}, Agents: []AgentBody{}, Bugs: []BugBody{}}
+		Consults: []ConsultBody{}, Agents: []AgentBody{}, Bugs: []BugBody{}, Dials: work.ParsePolicy(w.PolicyJSON, w.Autonomy).Dials}
 	if in.Plan != nil {
 		b.Plan = &PlanBody{Version: in.Plan.Version, Body: in.Plan.Body}
 	}
@@ -364,7 +369,8 @@ func NewWorkBody(slug string, in WorkWith) WorkBody {
 			Title: e.Title, Class: e.Class, Body: e.Body, Data: entryData(e.Data)})
 	}
 	for _, p := range firstListed(in.Pieces) {
-		b.Pieces = append(b.Pieces, PieceBody{ID: p.ID, Title: p.Title, State: p.Status, Model: p.Model, CostUSD: p.CostUSD})
+		b.Pieces = append(b.Pieces, PieceBody{ID: p.ID, Title: p.Title, State: p.Status, Model: p.Model, CostUSD: p.CostUSD,
+			DependsOn: append([]string{}, firstListed(p.DependsOn)...)})
 	}
 	for _, o := range firstListed(in.Overlaps) {
 		b.Overlaps = append(b.Overlaps, OverlapBody{Name: o.Title, Kind: o.Kind, Files: slices.Clone(o.Paths)})

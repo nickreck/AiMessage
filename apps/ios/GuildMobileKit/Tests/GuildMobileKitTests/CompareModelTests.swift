@@ -111,4 +111,72 @@ final class CompareModelTests: XCTestCase {
         await model.loadOptions()
         XCTAssertEqual(model.branch, "", "a branch the Mac does not list is dropped")
     }
+
+    func testTheChosenModelsAndEffortsAreSent() async {
+        rig.cloud.answerOptions()
+        let model = compare()
+        await model.loadOptions()
+        model.text = "Speed up the build"
+        model.pick(model: "sonnet", of: .claude)
+        model.claude.effort = "high"
+        model.pick(model: "grok-4", of: .grok)
+        model.grok.effort = "low"
+        _ = await model.start()
+        XCTAssertEqual(rig.cloud.sent.last?.action,
+                       .workCompare(objective: "Speed up the build", claude: CloudModelChoice(model: "sonnet", effort: "high"),
+                                    grok: CloudModelChoice(model: "grok-4", effort: "low")))
+    }
+
+    func testDefaultChoicesSendNoKeys() async throws {
+        let model = compare()
+        model.text = "Speed up the build"
+        _ = await model.start()
+        let action = try XCTUnwrap(rig.cloud.sent.last?.action)
+        XCTAssertEqual(String(decoding: try action.encodedArgs(), as: UTF8.self), #"{"objective":"Speed up the build"}"#)
+    }
+
+    func testOnlyEachToolsModelsAreOffered() async {
+        rig.cloud.answerOptions()
+        let model = compare()
+        await model.loadOptions()
+        XCTAssertEqual(model.options.models(of: .claude).map(\.id), ["opus", "sonnet"])
+        XCTAssertEqual(model.options.models(of: .grok).map(\.id), ["grok-4"])
+        XCTAssertEqual(model.options.efforts(for: .grok), ["low", "high"])
+    }
+
+    func testWithoutAnAnswerBothDefaultAndCompareStarts() async {
+        let model = compare()
+        await model.loadOptions()
+        XCTAssertTrue(model.options.models(of: .claude).isEmpty)
+        model.text = "Speed up the build"
+        XCTAssertTrue(model.canStart)
+        _ = await model.start()
+        XCTAssertEqual(rig.cloud.sent.last?.action, .workCompare(objective: "Speed up the build"))
+    }
+
+    func testChoicesTheNewMacDoesNotListAreReset() async {
+        rig.cloud.answerOptions()
+        let model = compare()
+        await model.loadOptions()
+        model.pick(model: "sonnet", of: .claude)
+        model.claude.effort = "high"
+        model.pick(model: "grok-4", of: .grok)
+        model.choice.repo = tools
+        rig.cloud.answerOptions(models: [["id": "opus", "name": "Opus", "tool": "claude"]], efforts: ["claude": ["low"]])
+        await model.loadOptions()
+        XCTAssertEqual(model.claude, CloudModelChoice())
+        XCTAssertEqual(model.grok, CloudModelChoice())
+    }
+
+    func testAModelKeepsItsEffortWhileTheMacStillListsIt() async {
+        rig.cloud.answerOptions()
+        let model = compare()
+        await model.loadOptions()
+        model.pick(model: "opus", of: .claude)
+        model.claude.effort = "xhigh"
+        await model.loadOptions()
+        XCTAssertEqual(model.claude, CloudModelChoice(model: "opus", effort: "xhigh"))
+        model.pick(model: "sonnet", of: .claude)
+        XCTAssertEqual(model.claude.effort, "", "a new model starts at its default effort")
+    }
 }
