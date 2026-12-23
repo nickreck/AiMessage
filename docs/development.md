@@ -33,7 +33,7 @@ CGO_ENABLED=0 go build ./...     # must build without cgo
 go run ./cmd/guild --help
 ```
 
-Go 1.26 or later. Use `GUILD_HOME=/tmp/ac` (short path) when you run a development daemon so it does not touch your real data.
+Go 1.26 or later. Use `GUILD_HOME=/tmp/ac` (short path) when you run a development daemon so it does not touch your real data. Do the same when you run a built `Guild` binary: it shares the daemon of any other Guild app on the same home, and quitting it stops that daemon.
 
 The Mac app needs a full Xcode, so point the build at it:
 

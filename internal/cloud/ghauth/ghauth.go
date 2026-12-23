@@ -36,10 +36,12 @@ type User struct {
 	ID    int64
 }
 
-// Access is what a token may do in one repo: Pull to read it, Push to write it.
+// Access is what a token may do in one repo: Pull to read it, Push to write it, Admin to
+// administer it.
 type Access struct {
-	Pull bool
-	Push bool
+	Pull  bool
+	Push  bool
+	Admin bool
 }
 
 // Checker asks GitHub about tokens. An answer is cached for CheckTTL by a hash of the token and
@@ -234,14 +236,16 @@ func decodeRepo(resp *http.Response) answer {
 	case http.StatusOK:
 		var r struct {
 			Permissions struct {
-				Pull bool `json:"pull"`
-				Push bool `json:"push"`
+				Pull  bool `json:"pull"`
+				Push  bool `json:"push"`
+				Admin bool `json:"admin"`
 			} `json:"permissions"`
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&r); err != nil {
 			return answer{}
 		}
-		return answer{access: Access{Pull: r.Permissions.Pull, Push: r.Permissions.Push}, keep: true}
+		p := r.Permissions
+		return answer{access: Access{Pull: p.Pull, Push: p.Push, Admin: p.Admin}, keep: true}
 	case http.StatusForbidden, http.StatusNotFound:
 		return answer{keep: true}
 	default:

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/nickreck/guild/internal/cloud/ghauth"
 	"github.com/nickreck/guild/internal/cloud/wire"
 	"github.com/nickreck/guild/internal/id"
 	"github.com/nickreck/guild/internal/store"
@@ -181,25 +182,26 @@ func (a *Agent) PollSignIn(ctx context.Context) (SignInPoll, error) {
 	if err != nil {
 		return SignInPoll{}, err
 	}
-	tok, err := a.gitHub(cfg).poll(ctx, dc.DeviceCode)
-	var slow errSlowDown
-	switch {
-	case errors.Is(err, ErrPending):
-		a.pollAgain(cur, dc.Interval)
-		return SignInPoll{Status: SignInPending, Interval: interval}, nil
-	case errors.As(err, &slow):
-		a.pollAgain(cur, slow.interval)
-		return SignInPoll{Status: SignInPending, Interval: int(slow.interval / time.Second)}, nil
-	case errors.Is(err, ErrExpired):
-		a.endSignIn(cur)
-		return SignInPoll{Status: SignInExpired}, nil
-	case errors.Is(err, ErrDenied):
-		a.endSignIn(cur)
-		return SignInPoll{Status: SignInDenied}, nil
-	case err != nil:
+	p, err := a.gitHub(cfg).poll(ctx, dc.DeviceCode)
+	if err != nil {
 		return SignInPoll{}, err
 	}
-	if err := a.o.Tokens.Save(tok); err != nil {
+	switch p.Status {
+	case ghauth.DevicePending:
+		a.pollAgain(cur, dc.Interval)
+		return SignInPoll{Status: SignInPending, Interval: interval}, nil
+	case ghauth.DeviceSlowDown:
+		slow := max(p.Interval, minPollInterval)
+		a.pollAgain(cur, slow)
+		return SignInPoll{Status: SignInPending, Interval: int(slow / time.Second)}, nil
+	case ghauth.DeviceExpired:
+		a.endSignIn(cur)
+		return SignInPoll{Status: SignInExpired}, nil
+	case ghauth.DeviceDenied:
+		a.endSignIn(cur)
+		return SignInPoll{Status: SignInDenied}, nil
+	}
+	if err := a.o.Tokens.Save(tokenOf(p.Token)); err != nil {
 		return SignInPoll{}, err
 	}
 	a.endSignIn(cur)

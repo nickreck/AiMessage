@@ -65,6 +65,34 @@ var schema = []string{
 	CREATE UNIQUE INDEX commands_idem ON commands(repo, sender_id, idem_key);
 	CREATE INDEX commands_change ON commands(repo, change);
 	CREATE INDEX commands_pending ON commands(repo, target_machine, status);`,
+	// Each machine's latest usage report, and the days each machine reported on.
+	`CREATE TABLE telemetry (
+		machine_id       TEXT PRIMARY KEY,
+		owner_id         INTEGER NOT NULL, -- GitHub account id
+		login            TEXT NOT NULL,
+		received_at      INTEGER NOT NULL, -- unix nanoseconds
+		app_version      TEXT NOT NULL,
+		os_version       TEXT NOT NULL,
+		arch             TEXT NOT NULL,
+		audience         TEXT NOT NULL,
+		agents           TEXT NOT NULL,    -- JSON array of names
+		projects         INTEGER NOT NULL,
+		synced_projects  INTEGER NOT NULL,
+		open_commissions INTEGER NOT NULL,
+		open_sessions    INTEGER NOT NULL,
+		month            TEXT NOT NULL,    -- YYYY-MM the costs cover
+		cost_micros      INTEGER NOT NULL,
+		cost_by_tool     TEXT NOT NULL     -- JSON object of tool to micro-dollars
+	);
+	CREATE INDEX telemetry_received ON telemetry(received_at);
+	CREATE INDEX telemetry_owner ON telemetry(owner_id);
+	CREATE TABLE telemetry_days (
+		day         TEXT NOT NULL, -- YYYY-MM-DD, UTC
+		machine_id  TEXT NOT NULL,
+		owner_id    INTEGER NOT NULL,
+		app_version TEXT NOT NULL,
+		PRIMARY KEY (day, machine_id)
+	);`,
 	`CREATE TABLE push_devices (
 		owner_id    INTEGER NOT NULL, -- GitHub account id
 		repo        TEXT NOT NULL,

@@ -80,7 +80,8 @@ func (w *cloudWorld) newCloudDaemon(login string, tune ...func(*cloudsync.Option
 	}
 	o := cloudsync.Options{Tokens: tokens, GitHubURL: w.oauth.URL, MachineName: login + "-mac",
 		GuildHome: h.home, Home: h.home, Now: func() time.Time { return time.Now().Add(time.Duration(d.ahead.Load())) },
-		ReconcileEvery: 100 * time.Millisecond, RetryEvery: 20 * time.Millisecond, FeedIdle: 5 * time.Second}
+		ReconcileEvery: 100 * time.Millisecond, RetryEvery: 20 * time.Millisecond, FeedIdle: 5 * time.Second,
+		OSVersion: func() string { return "15.2" }}
 	for _, f := range tune {
 		f(&o)
 	}

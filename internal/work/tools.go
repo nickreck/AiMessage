@@ -172,6 +172,30 @@ func SupervisionToolsFor(r factory.Rubrics) []ToolSpec {
 			InputSchema: object(props{"piece": tStr("The piece's id."), "note": tStr("What you verified and how. Required when the review lists required items the reviewer could not check: say how you covered them (it may say you rely on the builder's reported output)."), "waive": tStr("Required when the latest review asked for changes: why you accept the piece anyway.")}, "piece"),
 		},
 		{
+			Name:        "message_reviewer",
+			Description: "Send a message to the reviewer of a piece, or of the whole change, while its review is open: a clarification, a check you want it to make, or a nudge when it went quiet. Use instruct_worker for builders. If the reviewer is stuck or gone, use manage_session.",
+			InputSchema: object(props{"message": tStr("What the reviewer should know or do."), "piece": tStr("The piece whose reviewer you are messaging."), "integration": props{"type": "boolean", "description": "true for the reviewer of the whole integrated change (instead of piece)."}}, "message"),
+		},
+		{
+			Name: "manage_session",
+			Description: "Take charge of a builder or reviewer you started when it does not work: it is stuck, gone, going in circles or on the wrong model. restart relaunches the same session on a fresh conversation built from the plan and the ledger. replace closes it (a builder's uncommitted work is saved on its branch) and starts a new one that continues on the same branch or the same open review; model and effort choose the new session. " +
+				"When the owner's policy asks first, the call returns {status: held} and puts a question to them; when they say go ahead, call it again with the same arguments. Otherwise it is queued and the daemon tells you the result as a message.",
+			InputSchema: object(props{
+				"action":      tEnum("restart or replace.", actionRestart, actionReplace),
+				"role":        tEnum("Whose session: the builder of a piece, or its reviewer.", "builder", "reviewer"),
+				"piece":       tStr("The piece the session serves."),
+				"integration": props{"type": "boolean", "description": "true with role reviewer for the reviewer of the whole integrated change (instead of piece)."},
+				"reason":      tStr("What is wrong. The owner reads it."),
+				"model":       tStr("replace only: the model of the new session."),
+				"effort":      tStr("replace only: its effort; with model."),
+			}, "action", "role", "reason"),
+		},
+		{
+			Name:        "retry_piece",
+			Description: "Run a piece that failed or is blocked again: a new builder starts on its branch, and its review rounds keep counting. model and effort choose it. The same asking rules as manage_session apply. Dropping a piece (skip) is the owner's, not yours.",
+			InputSchema: object(props{"piece": tStr("The failed or blocked piece."), "reason": tStr("Why it should run again. The owner reads it."), "model": tStr("Optional: the model of the new builder."), "effort": tStr("Optional: its effort; with model.")}, "piece", "reason"),
+		},
+		{
 			Name:        "refresh_workspace",
 			Description: "Check the worker's branch tip (or ref, a commit or branch) out into your own scratch folder, detached and clean, so you can run its tests and builds against its committed work. The daemon does it; you never run git checkout. Uncommitted changes in the worker's tree are not included: read those with read-only git in its worktree. Refused while the tripwire has an unreported change in your folder.",
 			InputSchema: object(props{"ref": tStr("A commit or branch to check out instead of the worker's branch tip."), "piece": tStr("When the work is built by pieces: a piece id, to check out that piece's branch. With no ref and no piece the INTEGRATION branch is checked out: use that to verify the integrated result.")}),
