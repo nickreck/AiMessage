@@ -34,9 +34,13 @@ final class RepoMirrorTests: XCTestCase {
         mirror.apply(Samples.todo("t2", seq: 2, title: "Call Bob").record)
         mirror.apply(Samples.work("t1", seq: 3).record)
         XCTAssertEqual(mirror.todos.map(\.body.title).sorted(), ["Buy milk", "Call Bob"], "only todo records")
+        XCTAssertEqual(mirror.todo("t1")?.body.title, "Buy milk")
+        XCTAssertNil(mirror.todo("t3"), "a missing one")
 
         mirror.apply(Samples.record("todo", "t1", seq: 4, body: nil).record)
         XCTAssertEqual(mirror.todos.map(\.body.id), ["t2"])
+        XCTAssertNil(mirror.todo("t1"), "a deleted one")
+        XCTAssertNotNil(mirror.work("t1"), "the work of the same id stays")
     }
 
     func testChatMessagesAreFiledBySessionInOrder() {

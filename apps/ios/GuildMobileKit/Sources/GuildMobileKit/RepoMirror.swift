@@ -73,6 +73,13 @@ public struct RepoMirror: Equatable, Sendable {
         return Item(record: record, body: session)
     }
 
+    public func todo(_ id: String) -> Item<CloudTodo>? {
+        guard let record = records[Key(kind: CloudKind.todo, id: id)], case .todo(let todo)? = record.body,
+              !record.deleted
+        else { return nil }
+        return Item(record: record, body: todo)
+    }
+
     /// A session's messages in order.
     public func messages(_ sessionID: String) -> [CloudChatMessage] {
         chats[sessionID]?.messages ?? []

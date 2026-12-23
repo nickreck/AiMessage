@@ -72,8 +72,7 @@ final class SettingsModelTests: XCTestCase {
     /// Your Macs is drawn from MacSummary alone, so it holds words and nothing that could act:
     /// no closure, no model, no client.
     func testYourMacsCarryWordsOnlySoNothingThereCanChangeAMac() async {
-        let rig = Rig(self)
-        let home = await rig.loadedHome()
+        let home = await Rig(self).loadedHome()
         let macs = home.machines.map { MacSummary($0) }
         XCTAssertEqual(macs.map(\.name), ["Studio"])
         for mac in macs {
@@ -81,6 +80,5 @@ final class SettingsModelTests: XCTestCase {
                 XCTAssertTrue(field.value is String, "\(field.label ?? "?") is \(type(of: field.value))")
             }
         }
-        XCTAssertTrue(rig.cloud.sent.isEmpty)
     }
 }

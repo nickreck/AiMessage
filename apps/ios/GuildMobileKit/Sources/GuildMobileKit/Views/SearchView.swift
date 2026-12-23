@@ -44,7 +44,7 @@ struct SearchView: View {
 
     var body: some View {
         NavigationStack {
-            let results = SearchResults(query: query, items: home.items, todos: TodoItem.all(home.mirrors))
+            let results = SearchResults(query: query, items: home.items, todos: todos.list.items)
             List {
                 if !results.work.isEmpty {
                     Section("Commissions and errands") {
@@ -61,7 +61,7 @@ struct SearchView: View {
                     Section("To-dos") {
                         ForEach(results.todos) { item in
                             NavigationLink { TodoDetailView(item: item, model: todos) } label: {
-                                TodoRowView(item: item, place: todos.place(item))
+                                TodoRowView(item: item, place: todos.place(item), error: todos.error(for: item))
                             }
                         }
                     }

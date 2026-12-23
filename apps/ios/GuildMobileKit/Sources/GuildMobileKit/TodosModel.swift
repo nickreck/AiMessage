@@ -4,22 +4,19 @@ import Observation
 
 /// A to-do of a followed repo, and whose it is.
 public struct TodoItem: Identifiable, Equatable, Sendable {
+    /// The repo it belongs to.
     public let repo: CloudRepo
     /// The GitHub login of the Mac that keeps it.
     public let login: String
+    /// The to-do as its Mac last wrote it.
     public let todo: CloudTodo
 
     public var id: String { "\(repo.slug)/\(todo.id)" }
 
-    /// Every live to-do the mirrors hold: open ones first, then the newest change first.
-    static func all(_ mirrors: [CloudRepo: RepoMirror]) -> [TodoItem] {
-        mirrors.values.flatMap { mirror in
-            mirror.todos.map { TodoItem(repo: mirror.repo, login: $0.record.login, todo: $0.body) }
-        }.sorted { a, b in
-            if a.todo.done != b.todo.done { return !a.todo.done }
-            let (at, bt) = (a.todo.updatedAt ?? .distantPast, b.todo.updatedAt ?? .distantPast)
-            return at != bt ? at > bt : a.id < b.id
-        }
+    init(repo: CloudRepo, _ held: RepoMirror.Item<CloudTodo>) {
+        self.repo = repo
+        login = held.record.login
+        todo = held.body
     }
 
     /// Whether it matches the search words: its title, notes, repo and owner, any case.
@@ -27,6 +24,27 @@ public struct TodoItem: Identifiable, Equatable, Sendable {
         let hay = [todo.title, todo.notes, repo.slug, login].joined(separator: " ").lowercased()
         return query.lowercased().split(whereSeparator: \.isWhitespace).allSatisfy { hay.contains($0) }
     }
+}
+
+/// Every live to-do the mirrors hold, made once per page draw: open ones first, then the newest
+/// change first.
+public struct TodoList {
+    public let items: [TodoItem]
+
+    init(_ mirrors: [CloudRepo: RepoMirror]) {
+        items = mirrors.values.flatMap { mirror in mirror.todos.map { TodoItem(repo: mirror.repo, $0) } }
+            .sorted { a, b in
+                if a.todo.done != b.todo.done { return !a.todo.done }
+                let (at, bt) = (a.todo.updatedAt ?? .distantPast, b.todo.updatedAt ?? .distantPast)
+                return at != bt ? at > bt : a.id < b.id
+            }
+    }
+
+    /// The repos that have to-dos, for the filter.
+    public var repos: [CloudRepo] { Set(items.map(\.repo)).sorted() }
+
+    /// The to-dos of repo, or of every repo for nil.
+    public func items(in repo: CloudRepo?) -> [TodoItem] { repo.map { r in items.filter { $0.repo == r } } ?? items }
 }
 
 /// The To-dos page: the to-dos of every repo followed, kept by the Macs that sync them. A new one
@@ -39,23 +57,26 @@ public final class TodosModel {
     public var repo: CloudRepo?
     /// True while a command is on its way to the cloud.
     public private(set) var acting = false
-    /// Why the last command was not sent.
-    public private(set) var error: String?
+    /// Why the last command about each to-do was not sent, by to-do id.
+    public private(set) var errors: [String: String] = [:]
 
     @ObservationIgnored private let home: HomeModel
 
     public init(home: HomeModel) { self.home = home }
 
-    /// The to-dos of the chosen repo, or of every repo.
-    public var todos: [TodoItem] {
-        TodoItem.all(home.mirrors).filter { repo == nil || $0.repo == repo }
+    /// Every to-do the mirrors hold; a page reads it once per draw.
+    public var list: TodoList { TodoList(home.mirrors) }
+
+    /// The to-do as its Mac last wrote it; nil once it is gone.
+    public func current(_ item: TodoItem) -> TodoItem? {
+        home.mirrors[item.repo]?.todo(item.todo.id).map { TodoItem(repo: item.repo, $0) }
     }
 
-    /// The repos that have to-dos, for the filter.
-    public var repos: [CloudRepo] { Set(TodoItem.all(home.mirrors).map(\.repo)).sorted() }
+    /// Why the last command about a to-do was not sent.
+    public func error(for item: TodoItem) -> String? { errors[item.id] }
 
-    /// The to-do with id as the mirrors hold it now, so a page shows the Mac's latest write.
-    public func item(_ id: String) -> TodoItem? { TodoItem.all(home.mirrors).first { $0.id == id } }
+    /// Forgets why a to-do's last command was not sent, once it is stale.
+    public func clearError(for item: TodoItem) { errors[item.id] = nil }
 
     /// Where a to-do is kept: its repo, and whose it is when it is a teammate's.
     public func place(_ item: TodoItem) -> String {
@@ -88,20 +109,14 @@ public final class TodosModel {
         return !errand.body.closed
     }
 
-    /// Asks the Mac that keeps it to change the title and the notes; only the fields that
-    /// changed are sent, and nothing when neither did. Returns whether it was sent or nothing
-    /// needed sending.
-    public func edit(_ item: TodoItem, title: String, notes: String) async -> Bool {
-        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else {
-            error = "A to-do needs a title."
+    /// Asks the Mac that keeps it to set the fields given; nil leaves one as it is. A title
+    /// cannot be emptied. Returns whether it was sent.
+    public func edit(_ item: TodoItem, title: String?, notes: String?) async -> Bool {
+        if title?.isEmpty == true {
+            errors[item.id] = "A to-do needs a title."
             return false
         }
-        let newTitle = title == item.todo.title ? nil : title
-        let newNotes = notes == item.todo.notes ? nil : notes
-        guard newTitle != nil || newNotes != nil else { return true }
-        return await send(.todoUpdate(title: newTitle, notes: newNotes), to: item, about: "Edit the to-do \(item.todo.title)")
+        return await send(.todoUpdate(title: title, notes: notes), to: item, about: "Edit the to-do \(item.todo.title)")
     }
 
     /// Marks it done, or open again.
@@ -123,12 +138,76 @@ public final class TodosModel {
         defer { acting = false }
         do {
             try await home.send(action, to: item.todo.id, in: item.repo, about: title)
-            error = nil
+            errors[item.id] = nil
             return true
         } catch {
-            self.error = CloudLink.text(error)
+            errors[item.id] = CloudLink.text(error)
             return false
         }
+    }
+}
+
+/// A to-do's page as the person edits it: a field left alone follows the Mac's newest write, and
+/// saving sends only the fields the person changed.
+@MainActor
+@Observable
+public final class TodoEditor {
+    /// The person's edits; nil for a field left alone.
+    private var titleEdit: String?
+    private var notesEdit: String?
+
+    @ObservationIgnored private let opened: TodoItem
+    @ObservationIgnored private let model: TodosModel
+
+    public init(item: TodoItem, model: TodosModel) {
+        opened = item
+        self.model = model
+    }
+
+    /// The to-do as its Mac last wrote it; as first opened once it is gone.
+    public var item: TodoItem { model.current(opened) ?? opened }
+
+    /// The title shown: the person's edit, else the newest write.
+    public var title: String {
+        get { titleEdit ?? item.todo.title }
+        set { titleEdit = newValue }
+    }
+
+    /// The notes shown: the person's edit, else the newest write.
+    public var notes: String {
+        get { notesEdit ?? item.todo.notes }
+        set { notesEdit = newValue }
+    }
+
+    /// Why the to-do's last command was not sent.
+    public var error: String? { model.error(for: opened) }
+
+    /// Whether Save can be pressed: a field differs from the newest write.
+    public var canSave: Bool {
+        let (title, notes) = changes(over: item)
+        return !model.acting && (title != nil || notes != nil)
+    }
+
+    /// The page came on screen: an error from an earlier visit is stale.
+    public func open() { model.clearError(for: opened) }
+
+    /// Sends the fields the person changed. Returns whether it was sent or nothing needed sending.
+    public func save() async -> Bool {
+        let current = item
+        let (title, notes) = changes(over: current)
+        guard title != nil || notes != nil else { return true }
+        return await model.edit(current, title: title, notes: notes)
+    }
+
+    /// The edited fields, trimmed, that differ from current; nil for one left alone or the same.
+    private func changes(over current: TodoItem) -> (title: String?, notes: String?) {
+        func changed(_ edit: String?, _ held: String) -> String? {
+            guard let edit = edit?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  edit != held.trimmingCharacters(in: .whitespacesAndNewlines)
+            else { return nil }
+            return edit
+        }
+        return (changed(titleEdit, current.todo.title), changed(notesEdit, current.todo.notes))
     }
 }
 
@@ -139,9 +218,13 @@ public final class TodosModel {
 public final class TodoDraft {
     /// The repo and the Mac it is added to.
     public let choice: MacChoice
+    /// What the to-do is, in a few words.
     public var title = ""
+    /// More about it, if anything.
     public var notes = ""
+    /// True while it is on its way to the cloud.
     public private(set) var busy = false
+    /// Why it was not added.
     public private(set) var error: String?
 
     @ObservationIgnored private let home: HomeModel

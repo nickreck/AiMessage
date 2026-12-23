@@ -275,7 +275,12 @@ func (l cloudLocal) cloudRoute(r cloudsync.Repo, c wire.Command) (cloudCall, err
 	case wire.ActionTodoUpdate:
 		var a wire.TodoUpdateArgs
 		err = json.Unmarshal(c.Args, &a)
-		call = cloudCall{path: "/v1/todos/" + target, body: TodoChange{Title: a.Title, Notes: a.Notes, Done: a.Done}}
+		change := TodoChange{Title: a.Title, Notes: a.Notes, Done: a.Done}
+		if a.Notes != nil {
+			// As the Mac's edit does: new notes drop the old prompt, so Run sends what the owner sees.
+			change.Prompt = new(string)
+		}
+		call = cloudCall{path: "/v1/todos/" + target, body: change}
 	case wire.ActionTodoCreate:
 		var a wire.TodoCreateArgs
 		err = json.Unmarshal(c.Args, &a)

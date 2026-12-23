@@ -18,7 +18,7 @@ final class TodosModelTests: XCTestCase {
     }
 
     private func item(_ model: TodosModel, _ id: String, file: StaticString = #filePath, line: UInt = #line) throws -> TodoItem {
-        try XCTUnwrap(model.item("\(Samples.shop.slug)/\(id)"), file: file, line: line)
+        try XCTUnwrap(model.list.items.first { $0.repo == Samples.shop && $0.todo.id == id }, file: file, line: line)
     }
 
     // MARK: Listing
@@ -31,28 +31,32 @@ final class TodosModelTests: XCTestCase {
             Samples.record("todo", "t4", seq: 4, body: nil),
             Samples.work("w1", seq: 5),
         ])
-        XCTAssertEqual(model.todos.map(\.todo.title), ["New", "Old", "Finished"], "a deleted one and other kinds are left out")
-        XCTAssertEqual(model.repos, [Samples.shop])
+        XCTAssertEqual(model.list.items.map(\.todo.title), ["New", "Old", "Finished"], "a deleted one and other kinds are left out")
+        XCTAssertEqual(model.list.repos, [Samples.shop])
     }
 
     func testTheRepoFilterListsOneRepoAlone() async {
         rig.cloud.store([Samples.todo("d1", seq: 1, title: "Write the guide")], in: Samples.docs)
         let (_, model) = await todos([Samples.todo("t1", seq: 1)],
                                      machines: [Samples.machine("m1", name: "Studio", repos: [Samples.shop, Samples.docs])])
-        XCTAssertEqual(model.repos, [Samples.docs, Samples.shop])
-        XCTAssertEqual(model.todos.count, 2)
-        model.repo = Samples.docs
-        XCTAssertEqual(model.todos.map(\.todo.title), ["Write the guide"])
-        model.repo = nil
-        XCTAssertEqual(model.todos.count, 2)
+        let list = model.list
+        XCTAssertEqual(list.repos, [Samples.docs, Samples.shop])
+        XCTAssertEqual(list.items(in: nil).count, 2)
+        XCTAssertEqual(list.items(in: Samples.docs).map(\.todo.title), ["Write the guide"])
+        XCTAssertEqual(list.items(in: Samples.shop).map(\.todo.title), ["Buy milk"])
     }
 
     func testAChangeOnTheFeedReachesTheList() async throws {
         let (_, model) = await todos([Samples.todo("t1", seq: 1, title: "Buy milk")])
+        let opened = try item(model, "t1")
         let feed = try await unwrap(rig.openFeed())
         feed.continuation.yield(.record(Samples.todo("t1", seq: 2, title: "Buy oat milk", done: true).record))
-        await eventually("the new title") { model.todos.first?.todo.title == "Buy oat milk" }
-        XCTAssertEqual(try item(model, "t1").todo.done, true, "the page reads the newest write too")
+        await eventually("the new title") { model.list.items.first?.todo.title == "Buy oat milk" }
+        XCTAssertEqual(model.current(opened)?.todo.done, true, "a page reads the newest write too")
+
+        feed.continuation.yield(.record(Samples.record("todo", "t1", seq: 3, body: nil).record))
+        await eventually("the to-do gone") { model.current(opened) == nil }
+        XCTAssertEqual(TodoEditor(item: opened, model: model).item, opened, "a page whose to-do is gone shows it as opened")
     }
 
     func testATeammatesTodoSaysWhoseItIs() async throws {
@@ -116,25 +120,64 @@ final class TodosModelTests: XCTestCase {
 
     func testEditingSendsOnlyTheFieldsThatChanged() async throws {
         let (home, model) = await todos([Samples.todo("t1", seq: 1, title: "Buy milk", notes: "Oat")])
-        let todo = try item(model, "t1")
-
-        let titled = await model.edit(todo, title: " Buy oat milk ", notes: "Oat")
-        XCTAssertTrue(titled)
-        let noted = await model.edit(todo, title: "Buy milk", notes: "Two litres")
-        XCTAssertTrue(noted)
+        let titled = TodoEditor(item: try item(model, "t1"), model: model)
+        titled.title = " Buy oat milk "
+        XCTAssertTrue(titled.canSave)
+        let sentTitle = await titled.save()
+        XCTAssertTrue(sentTitle)
+        let noted = TodoEditor(item: try item(model, "t1"), model: model)
+        noted.notes = "Two litres"
+        let sentNotes = await noted.save()
+        XCTAssertTrue(sentNotes)
         XCTAssertEqual(rig.cloud.sent.map(\.action), [.todoUpdate(title: "Buy oat milk"), .todoUpdate(notes: "Two litres")])
         XCTAssertEqual(rig.cloud.sent.map(\.target), ["t1", "t1"], "sent to the to-do itself")
         XCTAssertEqual(home.sent.first?.title, "Edit the to-do Buy milk")
     }
 
+    func testAFieldLeftAloneFollowsTheMacSoSavingDoesNotRevertIt() async throws {
+        let (_, model) = await todos([Samples.todo("t1", seq: 1, title: "Buy milk", notes: "Oat")])
+        let editor = TodoEditor(item: try item(model, "t1"), model: model)
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.record(Samples.todo("t1", seq: 2, title: "Buy oat milk", notes: "Oat").record))
+        await eventually("the Mac's new title") { editor.title == "Buy oat milk" }
+
+        editor.notes = "Two litres"
+        let saved = await editor.save()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.todoUpdate(notes: "Two litres")], "the notes only, not the old title")
+    }
+
+    func testAFieldThePersonEditedKeepsTheEditWhenTheMacWrites() async throws {
+        let (_, model) = await todos([Samples.todo("t1", seq: 1, title: "Buy milk", notes: "Oat")])
+        let editor = TodoEditor(item: try item(model, "t1"), model: model)
+        editor.title = "Buy bread"
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.record(Samples.todo("t1", seq: 2, title: "Buy oat milk", notes: "Soy").record))
+        await eventually("the Mac's new notes") { editor.notes == "Soy" }
+        XCTAssertEqual(editor.title, "Buy bread")
+
+        let saved = await editor.save()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.todoUpdate(title: "Buy bread")])
+    }
+
     func testAnUnchangedEditSendsNothingAndAnEmptyTitleIsRefused() async throws {
         let (_, model) = await todos([Samples.todo("t1", seq: 1, title: "Buy milk", notes: "Oat")])
         let todo = try item(model, "t1")
-        let unchanged = await model.edit(todo, title: "Buy milk ", notes: " Oat")
+        let editor = TodoEditor(item: todo, model: model)
+        XCTAssertFalse(editor.canSave, "nothing typed")
+        editor.title = "Buy milk "
+        editor.notes = " Oat"
+        XCTAssertFalse(editor.canSave, "the same words")
+        let unchanged = await editor.save()
         XCTAssertTrue(unchanged)
-        let empty = await model.edit(todo, title: "  ", notes: "Oat")
+
+        editor.title = "  "
+        XCTAssertTrue(editor.canSave)
+        let empty = await editor.save()
         XCTAssertFalse(empty)
-        XCTAssertEqual(model.error, "A to-do needs a title.")
+        XCTAssertEqual(editor.error, "A to-do needs a title.")
+        XCTAssertEqual(model.error(for: todo), "A to-do needs a title.")
         XCTAssertTrue(rig.cloud.sent.isEmpty)
     }
 
@@ -157,12 +200,23 @@ final class TodosModelTests: XCTestCase {
         XCTAssertEqual(Set(rig.cloud.sent.map(\.idemKey)).count, 1, "the same key, so the cloud keeps one command")
     }
 
-    func testARefusedUpdateSaysWhy() async throws {
-        let (_, model) = await todos([Samples.todo("t1", seq: 1)])
+    func testARefusalIsKeptForItsOwnTodoUntilItsPageOpensAgain() async throws {
+        let (_, model) = await todos([Samples.todo("t1", seq: 1), Samples.todo("t2", seq: 2, title: "Call Bob")])
+        let (milk, bob) = (try item(model, "t1"), try item(model, "t2"))
         rig.cloud.failNextSend(CloudError.machineRefused("That to-do is gone."))
-        await model.setDone(try item(model, "t1"), true)
-        XCTAssertEqual(model.error, "That to-do is gone.")
+        await model.setDone(milk, true)
+        XCTAssertEqual(model.error(for: milk), "That to-do is gone.")
+        XCTAssertNil(model.error(for: bob), "another to-do's error is its own")
         XCTAssertFalse(model.acting)
+
+        rig.cloud.failNextSend(CloudError.machineRefused("Bob's Mac is busy."))
+        await model.setDone(bob, true)
+        TodoEditor(item: milk, model: model).open()
+        XCTAssertNil(model.error(for: milk), "opening its page clears the stale error")
+        XCTAssertEqual(model.error(for: bob), "Bob's Mac is busy.")
+
+        await model.setDone(bob, true)
+        XCTAssertNil(model.error(for: bob), "a command that goes through clears it")
     }
 
     // MARK: Running

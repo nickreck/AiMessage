@@ -30,7 +30,8 @@ func TestCloudRouteOfEachAction(t *testing.T) {
 		{wire.ActionChatPermission, wire.KindSession, `{"id":"p1","allow":true}`, "/v1/sessions/T/chat/permission", `{"id":"p1","allow":true}`},
 		{wire.ActionChatInterrupt, wire.KindSession, `{}`, "/v1/sessions/T/chat/interrupt", `{}`},
 		{wire.ActionSessionClose, wire.KindSession, `{}`, "/v1/sessions/T/close", `{}`},
-		{wire.ActionTodoUpdate, wire.KindTodo, `{"notes":"n"}`, "/v1/todos/T", `{"notes":"n"}`},
+		{wire.ActionTodoUpdate, wire.KindTodo, `{"notes":"n"}`, "/v1/todos/T", `{"notes":"n","prompt":""}`},
+		{wire.ActionTodoUpdate, wire.KindTodo, `{"done":true}`, "/v1/todos/T", `{"done":true}`},
 		{wire.ActionTodoCreate, wire.KindMachine, `{"title":"t","notes":"n"}`, "/v1/todos", `"repo":"app","title":"t","notes":"n"`},
 		{wire.ActionTodoRun, wire.KindTodo, `{"as":"errand"}`, "/v1/todos/T/run", `{}`},
 		{wire.ActionWorkCreate, wire.KindMachine, `{"kind":"commission","objective":"o","title":"t"}`, "/v1/work", `"client_key":"cloud:C"`},
@@ -162,6 +163,29 @@ func TestCloudTodoCreateAndRunAsAnErrand(t *testing.T) {
 	}
 	if _, err := cloudRun(h, "app", wire.KindTodo, "ghost", wire.ActionTodoRun, `{"as":"errand"}`); err == nil || cloudsync.IsRejected(err) {
 		t.Errorf("running a missing to-do: %v", err)
+	}
+}
+
+func TestCloudTodoUpdateOfTheNotesDropsTheOldPrompt(t *testing.T) {
+	h := newHarness(t)
+	if err := h.srv.store.SaveTodo(store.Todo{ID: "t1", Repo: "app", Title: "Ship it", Notes: "old notes", Prompt: "the old prompt"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cloudRun(h, "app", wire.KindTodo, "t1", wire.ActionTodoUpdate, `{"done":false}`); err != nil {
+		t.Fatalf("todo.update of done: %v", err)
+	}
+	if td, _, _ := h.srv.findTodo("t1"); td.Prompt != "the old prompt" {
+		t.Errorf("an update without notes changed the prompt: %+v", td)
+	}
+	if _, err := cloudRun(h, "app", wire.KindTodo, "t1", wire.ActionTodoUpdate, `{"notes":"new notes"}`); err != nil {
+		t.Fatalf("todo.update of the notes: %v", err)
+	}
+	td, _, _ := h.srv.findTodo("t1")
+	if td.Prompt != "" || td.Notes != "new notes" || td.Title != "Ship it" {
+		t.Errorf("the to-do after new notes: %+v", td)
+	}
+	if got := todoPrompt(td); !strings.Contains(got, "new notes") || strings.Contains(got, "old prompt") {
+		t.Errorf("Run would send %q", got)
 	}
 }
 

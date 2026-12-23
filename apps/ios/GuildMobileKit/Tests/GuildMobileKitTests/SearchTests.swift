@@ -21,7 +21,7 @@ final class SearchTests: XCTestCase {
     }
 
     private func search(_ query: String) -> SearchResults {
-        SearchResults(query: query, items: home.items, todos: TodoItem.all(home.mirrors))
+        SearchResults(query: query, items: home.items, todos: TodoList(home.mirrors).items)
     }
 
     private func found(_ query: String) -> [String] {

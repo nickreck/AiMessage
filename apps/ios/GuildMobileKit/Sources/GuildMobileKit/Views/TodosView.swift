@@ -16,12 +16,13 @@ struct TodosView: View {
 
     var body: some View {
         NavigationStack {
-            let todos = model.todos
+            let list = model.list
+            let todos = list.items(in: model.repo)
             List {
-                if model.repos.count > 1 {
+                if list.repos.count > 1 {
                     Picker("Repo", selection: $model.repo) {
                         Text("All repos").tag(CloudRepo?.none)
-                        ForEach(model.repos, id: \.self) { Text($0.slug).tag(Optional($0)) }
+                        ForEach(list.repos, id: \.self) { Text($0.slug).tag(Optional($0)) }
                     }
                 }
                 let open = todos.filter { !$0.todo.done }
@@ -31,9 +32,6 @@ struct TodosView: View {
                 let done = todos.filter(\.todo.done)
                 if !done.isEmpty {
                     Section("Done") { rows(done) }
-                }
-                if let error = model.error {
-                    Section { Text(error).foregroundStyle(.red) }
                 }
             }
             .overlay {
@@ -57,7 +55,7 @@ struct TodosView: View {
     private func rows(_ items: [TodoItem]) -> some View {
         ForEach(items) { item in
             NavigationLink { TodoDetailView(item: item, model: model) } label: {
-                TodoRowView(item: item, place: model.place(item))
+                TodoRowView(item: item, place: model.place(item), error: model.error(for: item))
             }
             .swipeActions(edge: .leading) {
                 Button(item.todo.done ? "Open again" : "Done", systemImage: item.todo.done ? "arrow.uturn.backward" : "checkmark") {
@@ -69,11 +67,12 @@ struct TodosView: View {
     }
 }
 
-/// One to-do: its title, notes, and where it is kept.
+/// One to-do: its title, notes, where it is kept, and why its last command was not sent.
 struct TodoRowView: View {
     let item: TodoItem
     /// Its repo, and whose it is when it is a teammate's.
     let place: String
+    var error: String?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -86,36 +85,32 @@ struct TodoRowView: View {
                     Text(item.todo.notes).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                 }
                 Text(place).font(.caption).foregroundStyle(.secondary)
+                if let error { Text(error).font(.caption).foregroundStyle(.red) }
             }
         }
         .opacity(item.todo.done ? 0.55 : 1)
     }
 }
 
-/// A to-do's page: edit its title and notes, mark it done, and start work on it. It follows the
-/// to-do as its Mac changes it.
+/// A to-do's page: edit its title and notes, mark it done, and start work on it. Fields left
+/// alone follow the Mac's newest write.
 struct TodoDetailView: View {
     let model: TodosModel
-    private let opened: TodoItem
-    @State private var title: String
-    @State private var notes: String
+    @State private var editor: TodoEditor
     @State private var planning = false
 
     init(item: TodoItem, model: TodosModel) {
-        opened = item
         self.model = model
-        _title = State(initialValue: item.todo.title)
-        _notes = State(initialValue: item.todo.notes)
+        _editor = State(initialValue: TodoEditor(item: item, model: model))
     }
 
     var body: some View {
-        let item = model.item(opened.id) ?? opened
+        let item = editor.item
         Form {
             Section {
-                TextField("Title", text: $title, axis: .vertical).lineLimit(1...4)
-                TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...10)
-                Button("Save") { Task { await model.edit(item, title: title, notes: notes) } }
-                    .disabled(model.acting || (title == item.todo.title && notes == item.todo.notes))
+                TextField("Title", text: $editor.title, axis: .vertical).lineLimit(1...4)
+                TextField("Notes", text: $editor.notes, axis: .vertical).lineLimit(3...10)
+                Button("Save") { Task { await editor.save() } }.disabled(!editor.canSave)
             } footer: {
                 Text(model.place(item))
             }
@@ -133,12 +128,13 @@ struct TodoDetailView: View {
             if let command = model.latest(for: item) {
                 Section { SentRow(command: command) }
             }
-            if let error = model.error {
+            if let error = editor.error {
                 Section { Text(error).foregroundStyle(.red) }
             }
         }
         .navigationTitle("To-do")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { editor.open() }
         .confirmationDialog("Plan as commission", isPresented: $planning, titleVisibility: .visible) {
             Button("Plan as commission") { Task { await model.run(item, .planAsJob) } }
         } message: {
