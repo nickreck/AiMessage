@@ -40,7 +40,7 @@ struct CompareView: View {
                     Text("Which branch should they start from?")
                 }
                 modelSections(tool: .claude, title: "Which Claude model?", choice: $model.claude)
-                modelSections(tool: .grok, title: "Grok", choice: $model.grok)
+                modelSections(tool: .grok, title: "Which Grok model?", choice: $model.grok)
                 Section {
                     TextField("Describe it in your own words", text: $model.text, axis: .vertical).lineLimit(3...10)
                 } header: {
