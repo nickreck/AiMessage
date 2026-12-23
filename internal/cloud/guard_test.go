@@ -13,7 +13,7 @@ import (
 // concrete turns a route pattern into a request path that matches it.
 func concrete(pattern string) (method, path string) {
 	method, path, _ = strings.Cut(pattern, " ")
-	for from, to := range map[string]string{"{o}": "acme", "{r}": "app", "{kind}": "todo", "{id...}": "t1", "{cid}": "c1", "{device}": "phone1"} {
+	for from, to := range map[string]string{"{o}": "acme", "{r}": "app", "{kind}": "todo", "{id...}": "t1", "{id}": "c1", "{cid}": "c1", "{device}": "phone1"} {
 		path = strings.ReplaceAll(path, from, to)
 	}
 	return method, path

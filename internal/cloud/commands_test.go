@@ -60,6 +60,21 @@ func TestEveryActionOnItsKind(t *testing.T) {
 		{Kind: wire.KindSession, ID: "s1", Action: wire.ActionSessionClose},
 		{Kind: wire.KindMachine, ID: "m1", Action: wire.ActionTodoCreate, Args: json.RawMessage(`{"title":"Buy milk"}`)},
 		{Kind: wire.KindTodo, ID: "t1", Action: wire.ActionTodoRun, Args: json.RawMessage(`{"as":"commission"}`)},
+		{Kind: wire.KindMachine, ID: "m1", Action: wire.ActionAnalyticsReport, Args: json.RawMessage(`{"view":"quality","period":"month"}`)},
+		{Kind: wire.KindSession, ID: "s1", Action: wire.ActionSessionShip, Args: json.RawMessage(`{"commit":true,"message":"Fix"}`)},
+		{Kind: wire.KindSession, ID: "s1", Action: wire.ActionSessionShipText},
+		{Kind: wire.KindSession, ID: "s1", Action: wire.ActionSessionMerge},
+		{Kind: wire.KindSession, ID: "s1", Action: wire.ActionSessionReopen},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkPRReady},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkPRMerge},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkPRMergeCancel},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkPRRetry},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkMend, Args: json.RawMessage(`{"fix":"ci","note":"lint"}`)},
+		{Kind: wire.KindMachine, ID: "m1", Action: wire.ActionMendStart, Args: json.RawMessage(`{"pr":7}`)},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionBugFile, Args: json.RawMessage(`{"description":"It breaks"}`)},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionBugStart, Args: json.RawMessage(`{"bug_id":"b1"}`)},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionBugReopen, Args: json.RawMessage(`{"bug_id":"b1"}`)},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionBugDeployed, Args: json.RawMessage(`{"bug_id":"b1"}`)},
 	} {
 		c.IdemKey = c.Action
 		if cmd := e.mustSend(alice, c); cmd.TargetID != c.ID {
@@ -83,6 +98,10 @@ func TestBadCommandsAre400(t *testing.T) {
 		"stop on work":     {Kind: wire.KindWork, ID: "w1", Action: wire.ActionChatInterrupt},
 		"todo no title":    {Kind: wire.KindMachine, ID: "m1", Action: wire.ActionTodoCreate, Args: json.RawMessage(`{"notes":"x"}`)},
 		"run as what":      {Kind: wire.KindTodo, ID: "t1", Action: wire.ActionTodoRun, Args: json.RawMessage(`{"as":"job"}`)},
+		"unknown view":     {Kind: wire.KindMachine, ID: "m1", Action: wire.ActionAnalyticsReport, Args: json.RawMessage(`{"view":"x","period":"day"}`)},
+		"ship nothing":     {Kind: wire.KindSession, ID: "s1", Action: wire.ActionSessionShip, Args: json.RawMessage(`{"message":"m"}`)},
+		"mend no pr":       {Kind: wire.KindMachine, ID: "m1", Action: wire.ActionMendStart, Args: json.RawMessage(`{"fix":"ci"}`)},
+		"bug no id":        {Kind: wire.KindWork, ID: "w1", Action: wire.ActionBugStart, Args: json.RawMessage(`{}`)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if name != "no idem key" {
@@ -103,6 +122,30 @@ func TestMissingTargetIs404(t *testing.T) {
 	e.do(http.MethodPut, recordPath(repo, wire.KindWork, "w1"), alice, wire.RecordPut{MachineID: "m1", Version: 2, Deleted: true}).
 		ok(t, http.StatusOK, nil)
 	e.send(alice, message("w1", "k3")).refused(t, http.StatusNotFound, wire.CodeNotFound)
+}
+
+// A closed errand's session stays published, read-only, so it still takes commands: Reopen reaches
+// the Mac that owns it.
+func TestReopenReachesAClosedSession(t *testing.T) {
+	e := commandEnv(t)
+	e.mustPut(alice, "m1", wire.KindSession, "s1", 2, `{"title":"Fix the login","closed":true}`)
+	owner := e.openFeed(alice, "machine_id=m1", "")
+	cmd := e.mustSend(bob, wire.CommandPost{Kind: wire.KindSession, ID: "s1", Action: wire.ActionSessionReopen, IdemKey: "r1"})
+	if got := owner.nextCommand(wire.EventCommand); got.ID != cmd.ID || got.Action != wire.ActionSessionReopen || got.TargetID != "s1" {
+		t.Fatalf("owner got %+v", got)
+	}
+}
+
+// An analytics.report, like every machine command, goes only to one of the sender's own machines.
+func TestAnalyticsReportGoesOnlyToYourOwnMachine(t *testing.T) {
+	e := commandEnv(t)
+	args := json.RawMessage(`{"view":"overview","period":"month"}`)
+	e.send(bob, wire.CommandPost{Kind: wire.KindMachine, ID: "m1", Action: wire.ActionAnalyticsReport, Args: args, IdemKey: "a1"}).
+		refused(t, http.StatusForbidden, wire.CodeMachine)
+	if cmd := e.mustSend(bob, wire.CommandPost{Kind: wire.KindMachine, ID: "m2", Action: wire.ActionAnalyticsReport, Args: args,
+		IdemKey: "a2"}); cmd.TargetID != "m2" {
+		t.Fatalf("command %+v", cmd)
+	}
 }
 
 func TestSameIdemKeyReturnsTheSameCommand(t *testing.T) {

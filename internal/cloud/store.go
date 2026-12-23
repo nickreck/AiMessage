@@ -88,6 +88,17 @@ var schema = []string{
 	);
 	CREATE INDEX push_sent_at ON push_sent(sent_at);
 	CREATE INDEX commands_target ON commands(repo, kind, target_id, updated_at);`,
+	`CREATE TABLE personal_records (
+		owner_id   INTEGER NOT NULL, -- GitHub account id of the only account that may read it
+		kind       TEXT NOT NULL,
+		id         TEXT NOT NULL,
+		machine_id TEXT NOT NULL,    -- the machine that wrote it
+		updated_at INTEGER NOT NULL,
+		body       TEXT NOT NULL,
+		PRIMARY KEY (owner_id, kind, id)
+	);
+	CREATE INDEX personal_records_owner ON personal_records(owner_id, updated_at);
+	CREATE INDEX personal_records_updated ON personal_records(updated_at);`,
 }
 
 var (
@@ -445,6 +456,12 @@ func (s *store) addCommand(ctx context.Context, c command, now time.Time) (out c
 		return err
 	})
 	return out, created, err
+}
+
+// commandByID returns the command cid of whichever repo, or errNotFound. Command ids are unique
+// across repos.
+func (s *store) commandByID(ctx context.Context, cid string) (command, error) {
+	return oneCommand(ctx, s.db, `id = ?`, cid)
 }
 
 // command returns the repo's command cid, or errNotFound.

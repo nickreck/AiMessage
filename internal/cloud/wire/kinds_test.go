@@ -112,6 +112,28 @@ func TestCheckCommand(t *testing.T) {
 		{KindMachine, ActionTodoCreate, `{"title":"Buy milk","notes":"two"}`},
 		{KindTodo, ActionTodoRun, `{"as":"errand"}`},
 		{KindTodo, ActionTodoRun, `{"as":"commission"}`},
+		{KindSession, ActionSessionShip, `{"commit":true,"message":"Fix it"}`},
+		{KindSession, ActionSessionShip, `{"push":true}`},
+		{KindSession, ActionSessionShip, `{"open_pr":true,"title":"Fix","body":"Why","draft":true}`},
+		{KindSession, ActionSessionShip, `{"commit":true,"message":"m","push":true,"open_pr":true,"title":"t","body":"b","draft":false}`},
+		{KindSession, ActionSessionShipText, `{}`},
+		{KindSession, ActionSessionMerge, `{}`},
+		{KindSession, ActionSessionReopen, ``},
+		{KindWork, ActionWorkPRReady, `{}`},
+		{KindWork, ActionWorkPRMerge, `{}`},
+		{KindWork, ActionWorkPRMergeCancel, `{}`},
+		{KindWork, ActionWorkPRRetry, `{}`},
+		{KindWork, ActionWorkMend, `{}`},
+		{KindWork, ActionWorkMend, `{"fix":"both"}`},
+		{KindWork, ActionWorkMend, `{"fix":"ci","note":"only the lint job"}`},
+		{KindWork, ActionWorkMend, `{"fix":"comments"}`},
+		{KindMachine, ActionMendStart, `{"pr":12}`},
+		{KindMachine, ActionMendStart, `{"pr":1,"fix":"ci","note":"lint"}`},
+		{KindWork, ActionBugFile, `{"description":"Totals are off by one"}`},
+		{KindWork, ActionBugFile, `{"description":"` + strings.Repeat("é", MaxBugDescription) + `"}`},
+		{KindWork, ActionBugStart, `{"bug_id":"b1"}`},
+		{KindWork, ActionBugReopen, `{"bug_id":"b1"}`},
+		{KindWork, ActionBugDeployed, `{"bug_id":"b1"}`},
 	}
 	for _, tc := range ok {
 		if err := CheckCommand(tc.kind, tc.action, json.RawMessage(tc.args)); err != nil {
@@ -167,6 +189,48 @@ func TestCheckCommand(t *testing.T) {
 		{KindTodo, ActionTodoRun, `{"as":"Errand"}`},
 		{KindTodo, ActionTodoRun, `{"as":"errand","model":"x"}`},
 		{KindWork, ActionTodoRun, `{"as":"errand"}`},
+		{KindSession, ActionSessionShip, `{}`},
+		{KindSession, ActionSessionShip, `{"message":"m","title":"t","draft":true}`},
+		{KindSession, ActionSessionShip, `{"commit":true,"base":"main"}`},
+		{KindSession, ActionSessionShip, `{"commit":"yes"}`},
+		{KindWork, ActionSessionShip, `{"commit":true}`},
+		{KindSession, ActionSessionShipText, `{"model":"x"}`},
+		{KindWork, ActionSessionShipText, `{}`},
+		{KindSession, ActionSessionMerge, `{"method":"squash"}`},
+		{KindWork, ActionSessionMerge, `{}`},
+		{KindSession, ActionSessionReopen, `{"now":true}`},
+		{KindWork, ActionSessionReopen, `{}`},
+		{KindWork, ActionWorkPRReady, `{"draft":false}`},
+		{KindSession, ActionWorkPRReady, `{}`},
+		{KindWork, ActionWorkPRMerge, `{"confirm":true}`},
+		{KindSession, ActionWorkPRMerge, `{}`},
+		{KindWork, ActionWorkPRMergeCancel, `[]`},
+		{KindWork, ActionWorkPRRetry, `{"x":1}`},
+		{KindWork, ActionWorkMend, `{"fix":"all"}`},
+		{KindWork, ActionWorkMend, `{"fix":"CI"}`},
+		{KindWork, ActionWorkMend, `{"model":"sonnet"}`},
+		{KindWork, ActionWorkMend, `{"confirm_budget":true}`},
+		{KindMachine, ActionWorkMend, `{}`},
+		{KindMachine, ActionMendStart, `{}`},
+		{KindMachine, ActionMendStart, `{"pr":0}`},
+		{KindMachine, ActionMendStart, `{"pr":-3}`},
+		{KindMachine, ActionMendStart, `{"pr":1.5}`},
+		{KindMachine, ActionMendStart, `{"pr":2,"fix":"all"}`},
+		{KindMachine, ActionMendStart, `{"repo":"acme/app","pr":2}`},
+		{KindWork, ActionMendStart, `{"pr":2}`},
+		{KindWork, ActionBugFile, `{}`},
+		{KindWork, ActionBugFile, `{"description":" \n "}`},
+		{KindWork, ActionBugFile, `{"description":"` + strings.Repeat("é", MaxBugDescription+1) + `"}`},
+		{KindWork, ActionBugFile, `{"title":"Totals","description":"off by one"}`},
+		{KindWork, ActionBugFile, `{"description":"x","issue_number":3}`},
+		{KindSession, ActionBugFile, `{"description":"x"}`},
+		{KindWork, ActionBugStart, `{}`},
+		{KindWork, ActionBugStart, `{"bug_id":""}`},
+		{KindWork, ActionBugStart, `{"bug_id":" b1"}`},
+		{KindWork, ActionBugStart, `{"bug_id":"b1","model":"x"}`},
+		{KindWork, ActionBugReopen, `{"bug_id":"a\nb"}`},
+		{KindWork, ActionBugDeployed, `{}`},
+		{KindMachine, ActionBugDeployed, `{"bug_id":"b1"}`},
 	}
 	for _, tc := range bad {
 		if err := CheckCommand(tc.kind, tc.action, json.RawMessage(tc.args)); err == nil {
@@ -251,6 +315,154 @@ func TestCheckPushDevice(t *testing.T) {
 		"environment case": with(func(d *PushDevice) { d.Environment = "Sandbox" }),
 	} {
 		if err := CheckPushDevice(d); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+func TestCheckAnalyticsReport(t *testing.T) {
+	words := func(n, size int) string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = `"` + strings.Repeat("w", size) + `"`
+		}
+		return "[" + strings.Join(out, ",") + "]"
+	}
+	clauses := func(n int) string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = `{"dim":"repo","values":["acme/app"]}`
+		}
+		return "[" + strings.Join(out, ",") + "]"
+	}
+	word := strings.Repeat("w", MaxExploreWord)
+	ok := []string{
+		`{"view":"overview","period":"day"}`,
+		`{"view":"overview","period":"week","page":2}`,
+		`{"view":"delivery","period":"month"}`,
+		`{"view":"quality","period":"quarter","page":0}`,
+		`{"view":"business","period":"year","page":1}`,
+		`{"view":"explore","period":"month"}`,
+		`{"view":"explore","period":"month","explore":{}}`,
+		`{"view":"explore","period":"week","page":1,"explore":{"dataset":"sessions","by":["repo","model"],"measures":["cost"],` +
+			`"where":[{"dim":"repo","values":["acme/app","acme/web"]},{"dim":"model","values":["opus"],"not":true}],` +
+			`"sort":"-cost","limit":20,"facets":["model"]}}`,
+		`{"view":"explore","period":"day","explore":{"by":` + words(MaxExploreList, MaxExploreWord) + `}}`,
+		`{"view":"explore","period":"day","explore":{"measures":` + words(MaxExploreList, 1) + `}}`,
+		`{"view":"explore","period":"day","explore":{"facets":` + words(MaxExploreList, 1) + `}}`,
+		`{"view":"explore","period":"day","explore":{"where":` + clauses(MaxExploreList) + `}}`,
+		`{"view":"explore","period":"day","explore":{"where":[{"dim":"repo","values":` + words(MaxExploreList, MaxExploreWord) + `}]}}`,
+		`{"view":"explore","period":"day","explore":{"where":[{"dim":"` + word + `","values":["x"]}]}}`,
+		`{"view":"explore","period":"day","explore":{"dataset":"` + word + `","sort":"` + word + `"}}`,
+		`{"view":"explore","period":"day","explore":{"limit":` + fmt.Sprint(MaxExploreLimit) + `}}`,
+		`{"view":"explore","period":"day","explore":{"limit":0}}`,
+		`{"view":"schema"}`,
+		`{"view":"schema","period":"month"}`,
+		`{"view":"questions"}`,
+		`{"view":"questions","period":"week","page":0}`,
+	}
+	for _, args := range ok {
+		if err := CheckCommand(KindMachine, ActionAnalyticsReport, json.RawMessage(args)); err != nil {
+			t.Errorf("%.120s: %v", args, err)
+		}
+	}
+	bad := map[string]string{
+		"no view":             `{"period":"day"}`,
+		"unknown view":        `{"view":"costs","period":"day"}`,
+		"view case":           `{"view":"Overview","period":"day"}`,
+		"no period":           `{"view":"overview"}`,
+		"unknown period":      `{"view":"overview","period":"decade"}`,
+		"period case":         `{"view":"overview","period":"Month"}`,
+		"negative page":       `{"view":"overview","period":"day","page":-1}`,
+		"page on schema":      `{"view":"schema","page":1}`,
+		"page on questions":   `{"view":"questions","page":1}`,
+		"bad period schema":   `{"view":"schema","period":"decade"}`,
+		"unknown key":         `{"view":"overview","period":"day","repo":"acme/app"}`,
+		"csv":                 `{"view":"overview","period":"day","csv":"1"}`,
+		"refresh":             `{"view":"overview","period":"day","refresh":"1"}`,
+		"format":              `{"view":"business","period":"day","format":"csv"}`,
+		"params map":          `{"view":"overview","period":"day","params":{}}`,
+		"explore on overview": `{"view":"overview","period":"day","explore":{}}`,
+		"explore on business": `{"view":"business","period":"day","explore":{"dataset":"x"}}`,
+		"explore on schema":   `{"view":"schema","explore":{}}`,
+		"unknown explore key": `{"view":"explore","period":"day","explore":{"from":"2026-01-01"}}`,
+		"by too long":         `{"view":"explore","period":"day","explore":{"by":` + words(MaxExploreList+1, 1) + `}}`,
+		"measures too long":   `{"view":"explore","period":"day","explore":{"measures":` + words(MaxExploreList+1, 1) + `}}`,
+		"facets too long":     `{"view":"explore","period":"day","explore":{"facets":` + words(MaxExploreList+1, 1) + `}}`,
+		"too many clauses":    `{"view":"explore","period":"day","explore":{"where":` + clauses(MaxExploreList+1) + `}}`,
+		"too many values":     `{"view":"explore","period":"day","explore":{"where":[{"dim":"repo","values":` + words(MaxExploreList+1, 1) + `}]}}`,
+		"no values":           `{"view":"explore","period":"day","explore":{"where":[{"dim":"repo","values":[]}]}}`,
+		"no dim":              `{"view":"explore","period":"day","explore":{"where":[{"values":["x"]}]}}`,
+		"dim with =":          `{"view":"explore","period":"day","explore":{"where":[{"dim":"a=b","values":["x"]}]}}`,
+		"dim with !":          `{"view":"explore","period":"day","explore":{"where":[{"dim":"a!","values":["x"]}]}}`,
+		"long dim":            `{"view":"explore","period":"day","explore":{"where":[{"dim":"` + word + `w","values":["x"]}]}}`,
+		"long value":          `{"view":"explore","period":"day","explore":{"where":[{"dim":"repo","values":["` + word + `w"]}]}}`,
+		"long by":             `{"view":"explore","period":"day","explore":{"by":["` + word + `w"]}}`,
+		"long dataset":        `{"view":"explore","period":"day","explore":{"dataset":"` + word + `w"}}`,
+		"long sort":           `{"view":"explore","period":"day","explore":{"sort":"` + word + `w"}}`,
+		"empty word":          `{"view":"explore","period":"day","explore":{"by":[""]}}`,
+		"comma in a word":     `{"view":"explore","period":"day","explore":{"by":["repo,model"]}}`,
+		"comma in a value":    `{"view":"explore","period":"day","explore":{"where":[{"dim":"repo","values":["a,b"]}]}}`,
+		"control character":   `{"view":"explore","period":"day","explore":{"measures":["co\nst"]}}`,
+		"limit over the most": `{"view":"explore","period":"day","explore":{"limit":` + fmt.Sprint(MaxExploreLimit+1) + `}}`,
+		"negative limit":      `{"view":"explore","period":"day","explore":{"limit":-1}}`,
+	}
+	for name, args := range bad {
+		if err := CheckCommand(KindMachine, ActionAnalyticsReport, json.RawMessage(args)); err == nil {
+			t.Errorf("%s: %.120s has no error", name, args)
+		}
+	}
+	if err := CheckCommand(KindWork, ActionAnalyticsReport, json.RawMessage(`{"view":"overview","period":"day"}`)); err == nil {
+		t.Error("analytics.report on a work item has no error")
+	}
+}
+
+func TestReplyKind(t *testing.T) {
+	for action, want := range map[string]string{ActionAnalyticsReport: ReplyAnalytics, ActionSessionShipText: ReplyShipText} {
+		if got, ok := ReplyKind(action); !ok || got != want {
+			t.Errorf("ReplyKind(%s) = %q, %t", action, got, ok)
+		}
+	}
+	for _, action := range []string{ActionSessionShip, ActionWorkMessage, ""} {
+		if got, ok := ReplyKind(action); ok {
+			t.Errorf("ReplyKind(%s) = %q, want none", action, got)
+		}
+	}
+}
+
+func TestCheckReply(t *testing.T) {
+	good := Reply{CommandID: "c1", Kind: ReplyAnalytics, Status: ReplyOK, Body: json.RawMessage(`{"hours":1}`)}
+	with := func(change func(*Reply)) Reply {
+		r := good
+		change(&r)
+		return r
+	}
+	for name, r := range map[string]Reply{
+		"analytics":     good,
+		"ship text":     with(func(r *Reply) { r.Kind = ReplyShipText }),
+		"array body":    with(func(r *Reply) { r.Body = json.RawMessage(`[1]`) }),
+		"error":         with(func(r *Reply) { r.Status, r.Error, r.Body = ReplyError, "The Mac could not read it.", nil }),
+		"error no body": with(func(r *Reply) { r.Status, r.Error, r.Body = ReplyError, "no", json.RawMessage(`null`) }),
+	} {
+		if err := CheckReply("c1", r); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, r := range map[string]Reply{
+		"other command":   with(func(r *Reply) { r.CommandID = "c2" }),
+		"no command":      with(func(r *Reply) { r.CommandID = "" }),
+		"no kind":         with(func(r *Reply) { r.Kind = "" }),
+		"action as kind":  with(func(r *Reply) { r.Kind = ActionSessionShipText }),
+		"no status":       with(func(r *Reply) { r.Status = "" }),
+		"done status":     with(func(r *Reply) { r.Status = "done" }),
+		"ok without body": with(func(r *Reply) { r.Body = nil }),
+		"ok null body":    with(func(r *Reply) { r.Body = json.RawMessage(` null `) }),
+		"ok with error":   with(func(r *Reply) { r.Error = "x" }),
+		"error with body": with(func(r *Reply) { r.Status, r.Error = ReplyError, "x" }),
+		"error no reason": with(func(r *Reply) { r.Status, r.Body = ReplyError, nil }),
+		"error blank why": with(func(r *Reply) { r.Status, r.Error, r.Body = ReplyError, "  ", nil }),
+	} {
+		if err := CheckReply("c1", r); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}

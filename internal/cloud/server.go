@@ -2,7 +2,8 @@
 // sessions, chat, todos, memory, repo settings), streams them to readers, and relays commands to
 // the machine that owns their target. Agents never run here: the owning Mac runs every command.
 // Access follows GitHub: pull access to a repo lets a caller read it, push access lets them write
-// records and send commands.
+// records and send commands. Beside the repos, each account has a personal space that only it can
+// read, holding the replies its machines give to its commands.
 package cloud
 
 import (
@@ -107,6 +108,9 @@ func New(o Options) (*Server, error) {
 	s.route("POST /v1/repos/{o}/{r}/commands/{cid}/result", accessRepoWrite, s.commandResult)
 	s.route("PUT /v1/repos/{o}/{r}/push/{device}", accessRepoRead, s.putPushDevice)
 	s.route("DELETE /v1/repos/{o}/{r}/push/{device}", accessRepoRead, s.deletePushDevice)
+	// The personal space: each handler reads and writes only the caller's own records.
+	s.route("PUT /v1/me/records/reply/{id}", accessSignedIn, s.putReply)
+	s.route("GET /v1/me/records/reply/{id}", accessSignedIn, s.reply)
 	return s, nil
 }
 

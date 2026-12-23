@@ -219,3 +219,47 @@ type PushDevice struct {
 	Environment string `json:"environment"`
 	Teammates   bool   `json:"teammates"`
 }
+
+// Reply kinds: what a reply answers.
+const (
+	ReplyAnalytics = "analytics.report"
+	ReplyShipText  = "ship.text"
+)
+
+// Reply states. An error reply says why in Error and has no body.
+const (
+	ReplyOK    = "ok"
+	ReplyError = "error"
+)
+
+// ReplyLife is how long the service keeps a reply after its last write.
+const ReplyLife = 7 * 24 * time.Hour
+
+// MaxReplies is the most replies the service keeps for one account; a new one drops the oldest.
+const MaxReplies = 200
+
+// Reply is a machine's answer to a command that asks for one (analytics.report, session.ship_text).
+// Body is the answer itself: the Mac's own JSON for the asked route, unchanged.
+type Reply struct {
+	CommandID string          `json:"command_id"`
+	Kind      string          `json:"kind"`
+	Status    string          `json:"status"`
+	Error     string          `json:"error,omitempty"`
+	Body      json.RawMessage `json:"body,omitempty"`
+}
+
+// ReplyPut is the body of PUT /v1/me/records/reply/{id}, where id is the command's. Only the
+// machine that runs the command writes it, while the command is pending; the reply belongs to the
+// account that sent the command.
+type ReplyPut struct {
+	MachineID string `json:"machine_id"`
+	Body      Reply  `json:"body"`
+}
+
+// StoredReply is a reply as the service keeps it, and GET /v1/me/records/reply/{id}. Only the
+// account that sent the command may read it; to anyone else it does not exist (404).
+type StoredReply struct {
+	Reply
+	MachineID string    `json:"machine_id"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
