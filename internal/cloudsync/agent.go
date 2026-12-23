@@ -15,7 +15,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"slices"
 	"sync"
 	"time"
 
@@ -356,25 +355,43 @@ func (a *Agent) Sync(ctx context.Context) error {
 }
 
 // syncedRepos are the repos of cloud_repos that exist and have a github.com origin, one per slug
-// (the first listed wins). A repo that cannot sync is noted in its status.
+// (the first listed wins). A repo that cannot sync is logged and noted in its status.
 func (a *Agent) syncedRepos(cfg config.Config) []Repo {
+	repos, skipped := a.resolveRepos(cfg)
+	for _, s := range skipped {
+		slog.Warn(s.why, s.attrs...)
+	}
+	return repos
+}
+
+// skippedRepo is a repo of cloud_repos that does not sync: the warning that says why, and its
+// attributes.
+type skippedRepo struct {
+	why   string
+	attrs []any
+}
+
+// resolveRepos is syncedRepos without the logging: the repos that sync, and those skipped.
+func (a *Agent) resolveRepos(cfg config.Config) ([]Repo, []skippedRepo) {
 	var out []Repo
+	var skipped []skippedRepo
+	seen := map[string]bool{}
 	for _, r := range cfg.Repos {
 		if !a.syncs(cfg, r.Name) {
 			continue
 		}
 		slug, err := RepoSlug(r.Path)
-		if err != nil {
-			slog.Warn("cloud sync is on for a repo that cannot sync", "repo", r.Name, "err", err)
-			continue
+		switch {
+		case err != nil:
+			skipped = append(skipped, skippedRepo{"cloud sync is on for a repo that cannot sync", []any{"repo", r.Name, "err", err}})
+		case seen[slug]:
+			skipped = append(skipped, skippedRepo{"two repos sync the same GitHub repo; only the first is synced", []any{"repo", r.Name, "slug", slug}})
+		default:
+			seen[slug] = true
+			out = append(out, Repo{Name: r.Name, Path: r.Path, Slug: slug})
 		}
-		if slices.ContainsFunc(out, func(o Repo) bool { return o.Slug == slug }) {
-			slog.Warn("two repos sync the same GitHub repo; only the first is synced", "repo", r.Name, "slug", slug)
-			continue
-		}
-		out = append(out, Repo{Name: r.Name, Path: r.Path, Slug: slug})
 	}
-	return out
+	return out, skipped
 }
 
 func slugsOf(repos []Repo) []string {

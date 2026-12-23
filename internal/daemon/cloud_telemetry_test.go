@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,7 +19,8 @@ import (
 // this daemon's store, and calls nothing remote.
 func TestCloudTelemetryPreviewWhileSignedOut(t *testing.T) {
 	w := newCloudWorld(t)
-	d := w.newCloudDaemon("")
+	sent := &requestCounter{}
+	d := w.newCloudDaemon("", func(o *cloudsync.Options) { o.HTTP = &http.Client{Transport: sent} })
 	st := d.srv.store
 	now := time.Now()
 	for _, wk := range []store.Work{
@@ -42,8 +44,6 @@ func TestCloudTelemetryPreviewWhileSignedOut(t *testing.T) {
 	d.addUsage(store.Usage{SessionID: "s-open", Tool: "claude", Model: "sonnet", At: now, CostMicros: i64(2_500_000), DedupeKey: "a"})
 	d.addUsage(store.Usage{SessionID: "s-open2", Tool: "grok", Model: "grok-4", At: monthStart, CostMicros: i64(500_000), DedupeKey: "b"})
 	d.addUsage(store.Usage{SessionID: "s-open", Tool: "claude", Model: "sonnet", At: monthStart.Add(-time.Second), CostMicros: i64(9_000_000), DedupeKey: "c"})
-	cloudCalls := w.cloud.GitHub.Requests()
-
 	var raw map[string]json.RawMessage
 	d.want(http.StatusOK, http.MethodGet, "/v1/cloud/telemetry", nil, &raw)
 	if keys := slices.Sorted(maps.Keys(raw)); !slices.Equal(keys, []string{"report", "signed_in"}) {
@@ -67,9 +67,17 @@ func TestCloudTelemetryPreviewWhileSignedOut(t *testing.T) {
 	if !reflect.DeepEqual(r, want) || r.MachineID == "" || r.AppVersion == "" || r.Arch == "" {
 		t.Errorf("report\n got %+v\nwant %+v", r, want)
 	}
-	if n := w.cloud.GitHub.Requests() - cloudCalls; n != 0 {
-		t.Errorf("the preview called the cloud %d times", n)
+	if n := sent.n.Load(); n != 0 {
+		t.Errorf("the agent sent %d requests while signed out", n)
 	}
+}
+
+// requestCounter counts the requests sent through it, to the cloud or GitHub, and passes them on.
+type requestCounter struct{ n atomic.Int64 }
+
+func (c *requestCounter) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.n.Add(1)
+	return http.DefaultTransport.RoundTrip(r)
 }
 
 // Signed in, the preview says so and when the cloud last took the report.

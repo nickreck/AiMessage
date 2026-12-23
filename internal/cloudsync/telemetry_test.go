@@ -263,43 +263,53 @@ func TestNoUsageReportWhenSignedOutOrWithoutACloud(t *testing.T) {
 	wantReports(t, tap, 1, "after signing out")
 }
 
-// logCount counts the log records with msg until the test ends.
-func logCount(t *testing.T, msg string) func() int {
+// captureLogs keeps the message of every log record until the test ends.
+func captureLogs(t *testing.T) *logCapture {
 	t.Helper()
-	h := &countingHandler{msg: msg}
+	h := &logCapture{}
 	prev := slog.Default()
 	slog.SetDefault(slog.New(h))
 	t.Cleanup(func() { slog.SetDefault(prev) })
-	return h.count
+	return h
 }
 
-type countingHandler struct {
-	msg string
-	mu  sync.Mutex
-	n   int
+type logCapture struct {
+	mu       sync.Mutex
+	messages []string
 }
 
-func (h *countingHandler) Enabled(context.Context, slog.Level) bool { return true }
-func (h *countingHandler) WithAttrs([]slog.Attr) slog.Handler       { return h }
-func (h *countingHandler) WithGroup(string) slog.Handler            { return h }
+func (h *logCapture) Enabled(context.Context, slog.Level) bool { return true }
+func (h *logCapture) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *logCapture) WithGroup(string) slog.Handler            { return h }
 
-func (h *countingHandler) Handle(_ context.Context, r slog.Record) error {
-	if r.Message == h.msg {
-		h.mu.Lock()
-		h.n++
-		h.mu.Unlock()
-	}
+func (h *logCapture) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.messages = append(h.messages, r.Message)
 	return nil
 }
 
-func (h *countingHandler) count() int {
+// logged returns the messages logged so far.
+func (h *logCapture) logged() []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.n
+	return slices.Clone(h.messages)
+}
+
+// count is how many records with msg were logged.
+func (h *logCapture) count(msg string) int {
+	n := 0
+	for _, m := range h.logged() {
+		if m == msg {
+			n++
+		}
+	}
+	return n
 }
 
 func TestAFailedUsageReportDoesNotFailThePass(t *testing.T) {
-	logged := logCount(t, "cloud usage report not sent")
+	logs := captureLogs(t)
+	logged := func() int { return logs.count("cloud usage report not sent") }
 	w := newWorld(t)
 	m := w.newMac("alice")
 	tap := m.tapUsage()
@@ -363,5 +373,32 @@ func TestTelemetryPreviewNeedsNoSignIn(t *testing.T) {
 	p, err = in.Telemetry()
 	if err != nil || !p.SignedIn || p.LastSentAt == nil || p.LastSentAt.After(in.o.Now()) {
 		t.Errorf("signed in, after a pass: %+v %v", p, err)
+	}
+}
+
+// The setup wizard and Settings read the preview often: a repo that cannot sync is logged by the
+// passes, never by a preview.
+func TestTelemetryPreviewLogsNothing(t *testing.T) {
+	logs := captureLogs(t)
+	w := newWorld(t)
+	m := w.newMac("")
+	m.config(func(c *config.Config) {
+		c.Repos = append(c.Repos, config.Repo{Name: "elsewhere", Path: gitInit(t, "https://gitlab.com/acme/elsewhere.git")})
+		c.CloudRepos = append(c.CloudRepos, "elsewhere")
+	})
+
+	p, err := m.Telemetry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Report.Projects != 3 || p.Report.SyncedProjects != 1 {
+		t.Errorf("projects %d, synced %d; want 3 and 1", p.Report.Projects, p.Report.SyncedProjects)
+	}
+	if got := logs.logged(); len(got) != 0 {
+		t.Errorf("the preview logged %q", got)
+	}
+	m.sync()
+	if n := logs.count("cloud sync is on for a repo that cannot sync"); n != 1 {
+		t.Errorf("a pass warned %d times about the repo that cannot sync, want once", n)
 	}
 }

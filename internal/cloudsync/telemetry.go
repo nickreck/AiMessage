@@ -174,7 +174,8 @@ func (a *Agent) Telemetry() (TelemetryPreview, error) {
 	if err != nil {
 		return TelemetryPreview{}, fmt.Errorf("reading the machine id: %w", err)
 	}
-	rep, err := a.report(cfg, machine, len(a.syncedRepos(cfg)), a.o.Now())
+	synced, _ := a.resolveRepos(cfg) // the passes log the repos that cannot sync, not every preview
+	rep, err := a.report(cfg, machine, len(synced), a.o.Now())
 	if err != nil {
 		return TelemetryPreview{}, err
 	}
