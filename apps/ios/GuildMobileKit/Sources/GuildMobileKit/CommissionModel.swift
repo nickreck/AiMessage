@@ -84,17 +84,27 @@ public final class CommissionModel {
     private var request: (level: Int, baseline: Int)?
     /// How many activity rows are shown.
     private var activityLimit = CommissionModel.activityPage
-    /// The fine-tuned dials the Mac last took; nil until one is changed from here, since a commission's own dials are
-    /// not shared.
-    private var confirmedDials: WorkDials?
-    /// The dials asked for and the command that carries them.
-    private var requestedDials: (dials: WorkDials, command: String)?
+    /// The dial changes made from here, oldest first, each with the commission's dials when it was asked and the command
+    /// that carries it (empty while it is on its way).
+    private var dialRequests: [DialRequest] = []
+
+    /// A change of dials: what was asked for, the commission's dials when it was asked, and its command (empty while it is
+    /// on its way).
+    private struct DialRequest {
+        let id = UUID()
+        let dials: WorkDials
+        let baseline: WorkDials
+        var command = ""
+    }
 
     private static let activityPage = 40
 
     /// The Mac's own choices, for the model that mends; asked of the Mac that runs this commission, when it is one of
     /// the person's own.
     public let options: MachineOptionsModel
+    /// Another of the person's own Macs, asked for its policy when the commission's Mac can't be: a teammate's Mac is not
+    /// theirs to ask.
+    @ObservationIgnored private let policyFallback: MachineOptionsModel
 
     @ObservationIgnored private let home: HomeModel
 
@@ -104,6 +114,7 @@ public final class CommissionModel {
         self.home = home
         self.audience = audience
         options = MachineOptionsModel(home: home)
+        policyFallback = MachineOptionsModel(home: home)
     }
 
     /// Asks the Mac that runs this commission for its models; with none to ask, or none that answers, the Mac's default
@@ -111,6 +122,9 @@ public final class CommissionModel {
     public func loadOptions() async {
         let mac = item.flatMap { item in home.machines.first { $0.machineID == item.record.machineID } }
         await options.load(mac: mac, repo: repo)
+        if options.options?.policy == nil {
+            await policyFallback.load(mac: home.machines.first { $0.repos.contains(repo) }, repo: repo)
+        }
     }
 
     public var item: RepoMirror.Item<CloudWork>? { home.mirrors[repo]?.work(id) }
@@ -528,8 +542,14 @@ public final class CommissionModel {
         return await act(.workPieceSkip(piece: piece.id), "Skip \(piece.title)")
     }
 
-    /// What the person is told before a piece is skipped, as the Mac's confirmation says.
-    public static let skipWarning = "What it has done so far is left behind."
+    /// What the person is told before a piece is skipped, as the Mac's confirmation says: what it has done is left behind,
+    /// and the unfinished pieces that need it go ahead without it.
+    public func skipWarning(_ piece: CloudPiece) -> String {
+        let rows = (work?.pieces ?? []).map { ["id": $0.id, "title": $0.title, "status": $0.state, "depends_on": $0.dependsOn] as JSON }
+        let others = PieceBoard(detail: ["graph": ["pieces": rows] as JSON])?.dependents(of: piece.id) ?? []
+        let left = "What it has done so far is left behind"
+        return others.isEmpty ? left + "." : left + ", and \(PieceText.list(others)) will go ahead without it."
+    }
 
     // MARK: Restart
 
@@ -550,63 +570,82 @@ public final class CommissionModel {
 
     // MARK: Dials
 
-    /// The dials the person can fine-tune, in the Mac's order; code review and testing stay at the strictest.
-    public var dialIDs: [String] { WorkDials.tunableIDs }
+    /// The Mac's presets and dial wording, from the commission's Mac or another of the person's Macs; nil until one answers.
+    public var policy: WorkPolicySet? { options.options?.policy ?? policyFallback.options?.policy }
+
+    /// The commission's level, resolved as the Mac does.
+    public var level: Int { (policy ?? WorkPolicySet()).resolve(involvement) }
+
+    /// The editor can show and change the dials only when the Mac published them and some Mac of the person's sent the
+    /// presets and wording; otherwise the page shows where it stands and sends nothing.
+    public var dialsEditable: Bool {
+        guard !isReadOnly, work?.dials != nil, let policy else { return false }
+        return !policy.presets.isEmpty && !policy.dialDefinitions.isEmpty
+    }
 
     /// How the "How involved" control is laid out for this audience, by the Mac's rules.
     public var involvementLayout: JobFormInvolvement.Layout { JobFormInvolvement.layout(for: audience) }
 
-    /// The dials shown: those asked for, unless the Mac refused them, else the last the Mac took.
-    public var dials: WorkDials { (refusedRequest ? nil : requestedDials?.dials) ?? confirmedDials ?? WorkDials() }
-
-    /// The dials were changed from here, and not refused, so they differ from the commission's preset.
-    public var dialsAreFineTuned: Bool { (refusedRequest ? nil : requestedDials) != nil || confirmedDials != nil }
-
-    /// The Mac turned down the dials last asked for.
-    private var refusedRequest: Bool {
-        guard let requested = requestedDials else { return false }
-        return home.sent.first { $0.id == requested.command }.map { [.rejected, .failed].contains($0.status) } ?? false
+    /// The dials the person can fine-tune, with the Mac's words, in the Mac's order; code review and testing stay at the
+    /// strictest.
+    public var dialDefinitions: [WorkDial] {
+        let offered = Set(WorkDials.tunableIDs)
+        return (policy?.dialDefinitions ?? []).filter { offered.contains($0.id) }
     }
 
-    /// The dials last asked for count as taken once the Mac has done them.
-    private func settleDials() {
-        guard let requested = requestedDials, home.sent.first(where: { $0.id == requested.command })?.status == .done else { return }
-        confirmedDials = requested.dials
+    /// The dials in force: the newest change from here that the Mac has not turned down and has not yet published, else
+    /// the dials the Mac published. Nil when it published none.
+    public var dials: WorkDials? {
+        guard let published = work?.dials else { return nil }
+        return dialRequests.last { $0.baseline == published && !turnedDown($0.command) }?.dials ?? published
     }
 
-    /// Moves one dial to a position, 1 to 5, and sends the dials; the page shows it at once and goes back to what the Mac
-    /// last took if it is refused. Only the dials the person can fine-tune move.
+    private func turnedDown(_ command: String) -> Bool {
+        home.sent.first { $0.id == command }.map { [.rejected, .failed].contains($0.status) } ?? false
+    }
+
+    /// The dials differ from the preset of the commission's level.
+    public var dialsAreFineTuned: Bool { policy.map { $0.isCustom(level, dials) } ?? false }
+
+    /// "Custom (from Balanced)" once the dials differ from the preset, else "Starting from Balanced".
+    public var dialsCaption: String {
+        guard let policy else { return "" }
+        return dialsAreFineTuned ? policy.title(level, dials) : "Starting from \(policy.name(level))"
+    }
+
+    /// The choice a domain expert's control opens on, by the Mac's rule.
+    public var involvementChoice: JobFormInvolvement.Choice {
+        policy.map { JobFormInvolvement.initialChoice($0, level: level, dials: dials) } ?? .preset
+    }
+
+    /// Moves one dial to a position and sends the level with the fine-tuned dials, or without them when they match the
+    /// preset. The page shows it at once; the Mac's refusal brings back the dials it published.
     @discardableResult
     public func setDial(_ id: String, to value: Int) async -> Bool {
-        guard !isReadOnly, dialIDs.contains(id) else { return false }
-        settleDials()
-        var changed = dials
+        guard dialsEditable, let policy, let published = work?.dials, let current = dials,
+              dialDefinitions.contains(where: { $0.id == id }) else { return false }
+        var changed = current
         changed[id] = value
-        guard changed != dials else { return false }
-        return await sendDials(changed)
+        guard changed != current else { return false }
+        let request = DialRequest(dials: changed, baseline: published)
+        dialRequests.append(request)
+        guard let sent = await sendCommand(.workAutonomy(level: level, dials: policy.customDials(level, changed)),
+                                           "Fine-tune how involved you are in \(name)") else {
+            dialRequests.removeAll { $0.id == request.id }
+            return false
+        }
+        if let index = dialRequests.firstIndex(where: { $0.id == request.id }) { dialRequests[index].command = sent.id }
+        return true
     }
 
     /// Goes back to the preset, dropping the fine-tuning.
     @discardableResult
     public func resetDials() async -> Bool {
-        guard !isReadOnly, dialsAreFineTuned else { return false }
-        let reset = await act(.workAutonomy(level: WorkPolicySet().resolve(involvement)), "Go back to the preset of \(name)")
-        if reset {
-            confirmedDials = nil
-            requestedDials = nil
-        }
-        return reset
-    }
-
-    private func sendDials(_ changed: WorkDials) async -> Bool {
-        var strict = changed
-        WorkDials.ids.filter { !dialIDs.contains($0) }.forEach { strict[$0] = WorkDials.maxValue }
-        requestedDials = (changed, "")
-        guard let sent = await sendCommand(.workAutonomy(level: 0, dials: strict), "Fine-tune how involved you are in \(name)") else {
-            requestedDials = nil
-            return false
-        }
-        requestedDials = (changed, sent.id)
+        guard dialsEditable, dialsAreFineTuned, let policy, let published = work?.dials,
+              let preset = policy.presetDials(level) else { return false }
+        let reset = JobFormInvolvement.reset(policy, .init(level: level, dials: dials))
+        guard await setInvolvement(reset.level) else { return false }
+        dialRequests.append(DialRequest(dials: preset, baseline: published))
         return true
     }
 

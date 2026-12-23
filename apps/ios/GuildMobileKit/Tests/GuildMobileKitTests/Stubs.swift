@@ -533,9 +533,10 @@ enum Samples {
     /// A Mac's reply to a machine.options command: its models (id, tool, name), the efforts of each tool and the repo's
     /// branches, or why it couldn't.
     static func optionsReply(_ commandID: String, models: [[String: Any]] = [], efforts: [String: [String]] = [:],
-                             branches: [String] = [], error: String? = nil) -> CloudReply {
-        let body: [String: Any] = ["tools": Array(Set(models.compactMap { $0["tool"] as? String })).sorted(), "models": models,
+                             branches: [String] = [], policy: [String: Any]? = nil, error: String? = nil) -> CloudReply {
+        var body: [String: Any] = ["tools": Array(Set(models.compactMap { $0["tool"] as? String })).sorted(), "models": models,
                                    "efforts": efforts, "branches": branches]
+        body["policy"] = policy
         return decode(["command_id": commandID, "kind": "machine.options", "status": error == nil ? "ok" : "error",
                        "error": error ?? "", "body": error == nil ? body as Any : NSNull() as Any, "machine_id": "m1"])
     }
@@ -669,16 +670,36 @@ private struct JSONList: @unchecked Sendable {
 extension StubCloud {
     /// Makes every Mac answer a machine.options at once with these lists.
     func answerOptions(models: [[String: Any]] = Samples.models, efforts: [String: [String]] = Samples.efforts,
-                       branches: [String] = ["main", "develop"]) {
-        let models = JSONList(value: models), efforts = efforts, branches = branches
+                       branches: [String] = ["main", "develop"], policy: [String: Any]? = nil) {
+        let models = JSONList(value: models), efforts = efforts, branches = branches, policy = JSONList(value: policy.map { [$0] } ?? [])
         answerEachCommand { command in
             guard case .machineOptions = command.request else { return nil }
-            return Samples.optionsReply(command.id, models: models.value, efforts: efforts, branches: branches)
+            return Samples.optionsReply(command.id, models: models.value, efforts: efforts, branches: branches, policy: policy.value.first)
         }
     }
 }
 
 extension Samples {
+    /// The eight dials at the middle but for what is given.
+    static func dials(_ changes: [String: Int] = [:]) -> [String: Int] {
+        WorkDials.ids.reduce(into: [:]) { $0[$1] = changes[$1] ?? 3 }
+    }
+
+    /// A Mac's policy list as GET /v1/work/policy gives it: a Balanced preset at the middle and a Careful one, and the six
+    /// dials with a label and a sentence for each position.
+    static var policy: [String: Any] {
+        let presets: [[String: Any]] = [
+            ["level": 5, "name": "Balanced", "policy": ["dials": dials(["code_review": 5, "test_level": 5])]],
+            ["level": 6, "name": "Careful", "policy": ["dials": dials(["discovery": 4, "requirements": 4, "plan_detail": 4,
+                                                                       "supervision": 4, "code_review": 5, "test_level": 5])]],
+        ]
+        let definitions: [[String: Any]] = WorkDials.tunableIDs.map { id in
+            ["id": id, "label": "Label of \(id)", "description": "About \(id)",
+             "levels": (1...5).map { ["level": $0, "label": "\(id) \($0)", "description": "Sentence of \(id) \($0)"] as [String: Any] }]
+        }
+        return ["default": 5, "presets": presets, "dials": definitions]
+    }
+
     /// A Mac with a Grok model listed before the Claude ones.
     static var models: [[String: Any]] { [
         ["id": "grok-4", "name": "Grok 4", "tool": "grok", "default": true],

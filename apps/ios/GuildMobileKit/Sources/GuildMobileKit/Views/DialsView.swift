@@ -1,88 +1,68 @@
 import AgentKit
 import SwiftUI
 
-/// The words for one fine-tuning dial: its name, what it controls and what its two ends mean.
-struct DialWords: Equatable {
-    let title: String
-    let help: String
-    let loosest: String
-    let strictest: String
-
-    /// The words of each dial the person can fine-tune.
-    static let all: [String: DialWords] = [
-        "discovery": DialWords(title: "Looking into it", help: "How much the master investigates before it plans.",
-                               loosest: "A quick look", strictest: "Thorough"),
-        "requirements": DialWords(title: "Questions for you", help: "How much the master asks you about what you want.",
-                                  loosest: "Rarely", strictest: "Often"),
-        "planner_freedom": DialWords(title: "Deciding alone", help: "What the master decides without asking you.",
-                                     loosest: "Most things", strictest: "Very little"),
-        "plan_detail": DialWords(title: "Plan detail", help: "How much detail the plan gives the builders.",
-                                 loosest: "Brief", strictest: "Detailed"),
-        "supervision": DialWords(title: "Watching the builders", help: "How closely the master follows the builders' work.",
-                                 loosest: "Hands off", strictest: "Close"),
-        "consult_rights": DialWords(title: "Builders' questions", help: "What the master may answer alone when a builder or reviewer asks.",
-                                    loosest: "Answers alone", strictest: "Asks you first"),
-    ]
-}
-
-/// "How involved do you want to be?": the preset level, and the fine-tuning dials. As on the Mac, an engineer sees the
-/// dials with the preset they start from; a domain expert picks the preset or fine-tunes.
+/// "How involved do you want to be?", with the Mac's words. An engineer sees the dials; a domain expert picks a preset or
+/// fine-tunes. Without the commission's dials or the Mac's wording it shows where the commission stands and changes nothing.
 struct DialsView: View {
     let model: CommissionModel
-    /// A domain expert's choice between the preset and the dials.
-    @State private var fineTuning: Bool?
+    /// A domain expert's choice between the preset and the dials; the Mac's rule decides where it opens.
+    @State private var choice: JobFormInvolvement.Choice?
 
     var body: some View {
-        switch model.involvementLayout {
-        case .dialsOnly:
-            preset
+        if !model.dialsEditable {
+            standing
+        } else if model.involvementLayout == .dialsOnly {
             dials
-        case .presetOrFineTune:
-            Picker("How involved", selection: Binding(get: { fineTuning ?? model.dialsAreFineTuned }, set: { fineTuning = $0 })) {
-                Text("Preset").tag(false)
-                Text("Fine-tune").tag(true)
+        } else {
+            Picker("How involved", selection: Binding(get: { choice ?? model.involvementChoice }, set: { choice = $0 })) {
+                Text("Preset").tag(JobFormInvolvement.Choice.preset)
+                Text("Fine-tune").tag(JobFormInvolvement.Choice.fineTune)
             }
             .pickerStyle(.segmented)
-            if fineTuning ?? model.dialsAreFineTuned { dials } else { preset }
+            if (choice ?? model.involvementChoice) == .preset { preset } else { dials }
+        }
+    }
+
+    private var standing: some View {
+        Group {
+            LabeledContent("Level", value: model.policy?.name(model.level) ?? "\(model.level) of \(WorkPolicySet.maxLevel)")
+            Text(AutonomyExamples.summary(model.level)).font(.footnote).foregroundStyle(.secondary)
         }
     }
 
     private var preset: some View {
         Group {
-            Stepper("Level \(model.involvement) of 9", value: Binding(get: { model.involvement },
-                                                                         set: { level in Task { await model.setInvolvement(level) } }),
-                    in: WorkPolicySet.minLevel...WorkPolicySet.maxLevel)
-            Text(AutonomyExamples.summary(model.involvement)).font(.footnote).foregroundStyle(.secondary)
+            Picker("Preset", selection: Binding(get: { model.level }, set: { level in Task { await model.setInvolvement(level) } })) {
+                ForEach(WorkPolicySet.minLevel...WorkPolicySet.maxLevel, id: \.self) { Text(model.policy?.name($0) ?? "") .tag($0) }
+            }
+            Text(AutonomyExamples.summary(model.level)).font(.footnote).foregroundStyle(.secondary)
         }
         .disabled(model.acting)
     }
 
     private var dials: some View {
         Group {
-            ForEach(model.dialIDs, id: \.self) { id in
-                if let words = DialWords.all[id] { dial(id, words) }
+            HStack {
+                Text(model.dialsCaption).font(.footnote).foregroundStyle(.secondary)
+                Spacer()
+                if model.dialsAreFineTuned { Button("Reset") { Task { await model.resetDials() } }.font(.footnote) }
             }
-            if model.dialsAreFineTuned {
-                Button("Reset to the preset") { Task { await model.resetDials() } }
+            ForEach(model.dialDefinitions) { dial in
+                if let value = model.dials?[dial.id] { row(dial, value) }
             }
         }
         .disabled(model.acting)
     }
 
-    private func dial(_ id: String, _ words: DialWords) -> some View {
+    private func row(_ dial: WorkDial, _ value: Int) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Stepper(words.title, value: Binding(get: { model.dials[id] }, set: { value in Task { await model.setDial(id, to: value) } }),
+            Stepper(dial.label, value: Binding(get: { value }, set: { new in Task { await model.setDial(dial.id, to: new) } }),
                     in: WorkDials.minValue...WorkDials.maxValue)
-            Text("\(model.dials[id]) of \(WorkDials.maxValue): \(position(model.dials[id], words))").font(.footnote)
-            Text(words.help).font(.footnote).foregroundStyle(.secondary)
-        }
-    }
-
-    private func position(_ value: Int, _ words: DialWords) -> String {
-        switch value {
-        case WorkDials.minValue: return words.loosest
-        case WorkDials.maxValue: return words.strictest
-        default: return "Between \(words.loosest.lowercased()) and \(words.strictest.lowercased())"
+            if let position = dial.position(value) {
+                Text(position.label).font(.footnote.weight(.semibold))
+                Text(position.description).font(.footnote).foregroundStyle(.secondary)
+            }
+            Text(dial.description).font(.footnote).foregroundStyle(.tertiary)
         }
     }
 }

@@ -64,7 +64,7 @@ struct CommissionView: View {
             }
             Button("Keep it", role: .cancel) { skipping = nil }
         } message: {
-            Text(CommissionModel.skipWarning)
+            Text(skipping.map(model.skipWarning) ?? "")
         }
         .confirmationDialog(restarting.map(model.restartQuestion) ?? "", isPresented: Binding(
             get: { restarting != nil }, set: { if !$0 { restarting = nil } }), titleVisibility: .visible) {
