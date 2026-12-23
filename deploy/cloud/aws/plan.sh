@@ -5,9 +5,9 @@
 #
 #   plan.sh <commit sha> <run url>
 #
-# AWS credentials, AWS_REGION and GUILD_CLOUD_ALERT_EMAIL are in the environment. It writes
-# plan.txt and plan-comment.md to $PLAN_OUT (default: the current folder). The repository is public,
-# so the comment never carries the AWS account id or the alert email.
+# AWS credentials, AWS_REGION, GUILD_CLOUD_ALERT_EMAIL and GUILD_CLOUD_DOMAIN are in the environment.
+# It writes plan.txt and plan-comment.md to $PLAN_OUT (default: the current folder). The repository
+# is public, so the comment never carries the AWS account id or the alert email.
 set -euo pipefail
 
 marker='<!-- guild-cloud-plan -->'
@@ -83,6 +83,7 @@ if [ -z "$email" ]; then
 fi
 export TF_VAR_alert_email="$email"
 export TF_VAR_region="$region"
+export TF_VAR_domain="${GUILD_CLOUD_DOMAIN:-}"
 
 log=$(mktemp)
 trap 'rm -f "$log" "$here/backend_override.tf" "$here/tfplan"' EXIT
