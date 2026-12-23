@@ -920,7 +920,10 @@ func (s *Service) PieceRows(w store.Work) ([]store.WorkPiece, error) {
 // --- the owner's actions on pieces ---
 
 // RetryPiece runs a failed or blocked piece again: its counters are cleared, its route is decided
-// afresh when it starts, and its branch is kept so the work already done is not lost.
+// afresh when it starts, and its branch is kept so the work already done is not lost. Its review
+// round is kept too: the ledger keys of a review (request, verdict, checks) are made from the round,
+// so counting from 1 again would collide with the reviews the piece already has and its new review
+// would never start. The reviewer is claimed afresh.
 func (s *Service) RetryPiece(workID, pieceID string) (store.WorkPiece, error) {
 	defer s.lock(workID)()
 	w, err := s.open(workID)
@@ -933,7 +936,7 @@ func (s *Service) RetryPiece(workID, pieceID string) (store.WorkPiece, error) {
 	}
 	row, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusFailed, store.PieceStatusBlocked}, func(p *store.WorkPiece) bool {
 		p.Status, p.SessionID, p.Escalations, p.Rejections, p.MergeAttempts, p.Accepted = store.PieceStatusPlanned, "", 0, 0, 0, false
-		p.ReviewRound, p.ReviewerSession = 0, ""
+		p.ReviewerSession = ""
 		p.BlockedReason, p.FailReason, p.FinishedAt, p.Worktree = "", "", nil, ""
 		return true
 	})

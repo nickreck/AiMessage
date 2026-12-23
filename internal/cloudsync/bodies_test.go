@@ -2,11 +2,13 @@ package cloudsync
 
 import (
 	"encoding/json"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/store"
@@ -67,7 +69,8 @@ func sampleWork() WorkWith {
 func TestWorkBodyKeys(t *testing.T) {
 	b := NewWorkBody("acme/app", sampleWork())
 	wantKeys(t, "work", keysOf(t, b), "id", "title", "objective", "repo_slug", "kind", "phase", "status", "spend_usd", "autonomy",
-		"plan", "questions", "entries", "updated_at")
+		"plan", "questions", "entries", "updated_at", "paused", "pieces", "pieces_done", "pieces_total", "cap_usd", "pull_request",
+		"overlaps", "consults", "health", "plan_waiting", "budget_waiting", "final_report", "agents", "bugs", "dials")
 	wantKeys(t, "plan", keysOf(t, b.Plan), "version", "body")
 	wantKeys(t, "question", keysOf(t, b.Questions[0]), "entry", "text", "context", "options", "class")
 	wantKeys(t, "entry", keysOf(t, b.Entries[0]), "id", "at", "kind", "from_role", "to_role", "title", "class", "body")
@@ -147,14 +150,52 @@ func cleaned[T any](t *testing.T, body any) T {
 
 func TestWorkBodyTruncatesLongText(t *testing.T) {
 	in := sampleWork()
-	in.Recent = []store.WorkEntry{{ID: 1, Body: strings.Repeat("é", entryCut.n+10)}}
-	in.Plan.Body = strings.Repeat("p", planCut.n+1)
+	in.Recent = []store.WorkEntry{{ID: 1, Body: strings.Repeat("é", entryCut.bytes)}}
+	in.Plan.Body = strings.Repeat("p", planCut.bytes+1)
 	b := cleaned[WorkBody](t, NewWorkBody("acme/app", in))
-	if n := len([]rune(b.Entries[0].Body)); n != entryCut.n+1 || !strings.HasSuffix(b.Entries[0].Body, "…") {
-		t.Errorf("entry body is %d runes", n)
+	if body := b.Entries[0].Body; len(body) != entryCut.bytes+len("…") || !strings.HasSuffix(body, "…") || !utf8.ValidString(body) {
+		t.Errorf("entry body is %d bytes", len(body))
 	}
-	if n := len([]rune(b.Plan.Body)); n != planCut.n+1 {
-		t.Errorf("plan body is %d runes", n)
+	if n := len(b.Plan.Body); n != planCut.bytes+len("…") {
+		t.Errorf("plan body is %d bytes", n)
+	}
+}
+
+// truncate keeps the longest whole runes that fit in n bytes, in any script, and marks the cut.
+func TestTruncateCutsBytesOnARuneBoundary(t *testing.T) {
+	for _, text := range []string{"🙂🙂🙂🙂🙂🙂", "日本語の文章です", "e\u0301e\u0301e\u0301e\u0301", "aé🙂日b"} {
+		for n := range len(text) + 2 {
+			got := truncate(text, n)
+			if n >= len(text) {
+				if got != text {
+					t.Errorf("truncate(%q, %d) = %q, want it whole", text, n, got)
+				}
+				continue
+			}
+			kept, ok := strings.CutSuffix(got, "…")
+			next, size := utf8.DecodeRuneInString(text[len(kept):])
+			if !ok || !strings.HasPrefix(text, kept) || len(kept) > n || len(kept)+size <= n || next == utf8.RuneError || !utf8.ValidString(got) {
+				t.Errorf("truncate(%q, %d) = %q", text, n, got)
+			}
+		}
+	}
+}
+
+// For ASCII text the byte cut is the rune cut it replaced, at every cut a body uses.
+func TestTruncateOfASCIIIsUnchanged(t *testing.T) {
+	runeCut := func(s string, n int) string {
+		if r := []rune(s); len(r) > n {
+			return string(r[:n]) + "…"
+		}
+		return s
+	}
+	text := strings.Repeat("Ship it, then check. ", 20_000)
+	for _, c := range []cut{entryCut, bugCut, planCut, questionCut, nameCut, textCut, thoughtCut, toolCut} {
+		for _, s := range []string{text, text[:c.bytes], text[:c.bytes+1]} {
+			if got, want := truncate(s, c.bytes), runeCut(s, c.bytes); got != want {
+				t.Errorf("cut %d of %d ASCII bytes: %d bytes, want %d", c.bytes, len(s), len(got), len(want))
+			}
+		}
 	}
 }
 
@@ -187,17 +228,23 @@ func wantKeyRedactedAtTheCut(t *testing.T, what, got string) {
 
 func TestWorkBodyTextsAreCleanedBeforeTheyAreCut(t *testing.T) {
 	in := sampleWork()
-	in.Recent = []store.WorkEntry{{ID: 1, Body: keyAtTheCut("", entryCut.n)}}
-	in.Plan.Body = keyAtTheCut("", planCut.n)
+	in.Recent = []store.WorkEntry{{ID: 1, Body: keyAtTheCut("", entryCut.bytes)}}
+	in.Plan.Body = keyAtTheCut("", planCut.bytes)
 	b := cleaned[WorkBody](t, NewWorkBody("acme/app", in))
 	wantKeyRedactedAtTheCut(t, "entry body", b.Entries[0].Body)
 	wantKeyRedactedAtTheCut(t, "plan", b.Plan.Body)
 }
 
+// sessionBody is the body of a session whose chat waits on the permissions, and says nothing else.
+func sessionBody(s store.Session, waiting []chat.Permission) SessionBody {
+	return NewSessionBody(SessionWith{Session: s, Chat: chat.Snapshot{Permissions: waiting}})
+}
+
 func TestSessionAndTodoBodyKeys(t *testing.T) {
-	s := NewSessionBody(store.Session{ID: "s1", Name: "Fix it", Status: "working", Tool: "claude", Model: "opus", WorkID: "w1",
+	s := sessionBody(store.Session{ID: "s1", Name: "Fix it", Status: "working", Tool: "claude", Model: "opus", WorkID: "w1",
 		RepoPath: "/Users/a/src/app", Worktree: "/Users/a/.guild/worktrees/x", Prompt: "secret plans", StateAt: at}, nil)
-	wantKeys(t, "session", keysOf(t, s), "id", "name", "status", "agent", "model", "work_id", "updated_at", "pending_permissions")
+	wantKeys(t, "session", keysOf(t, s), "id", "name", "status", "agent", "model", "work_id", "updated_at", "pending_permissions",
+		"cost_usd", "context_left_pct", "branch", "pr_url", "pr_state", "closed", "permission_mode")
 	if s.Agent != "claude" || s.UpdatedAt != at {
 		t.Errorf("session %+v", s)
 	}
@@ -214,7 +261,7 @@ func TestSessionAndTodoBodyKeys(t *testing.T) {
 }
 
 func TestSessionBodyPendingPermissions(t *testing.T) {
-	s := NewSessionBody(store.Session{ID: "s1"}, []chat.Permission{
+	s := sessionBody(store.Session{ID: "s1"}, []chat.Permission{
 		{ID: "p1", Tool: "Bash", Summary: "ls", Input: `{"command":"ls","token":"hunter2"}`},
 		{ID: "q1", Tool: "AskUserQuestion", Input: `{"questions":[]}`, Questions: []chat.Question{{Question: "Which color?",
 			Options: []chat.Option{{Label: "Red"}}}}},
@@ -241,7 +288,7 @@ func TestSessionBodyPendingPermissions(t *testing.T) {
 
 func TestSessionBodyWaitingOnNothingIsAnEmptyList(t *testing.T) {
 	for _, waiting := range [][]chat.Permission{nil, {}, {{ID: "q1", Tool: "AskUserQuestion", Questions: []chat.Question{{Question: "Why?"}}}}} {
-		raw, _ := json.Marshal(NewSessionBody(store.Session{ID: "s1"}, waiting))
+		raw, _ := json.Marshal(sessionBody(store.Session{ID: "s1"}, waiting))
 		if !strings.Contains(string(raw), `"pending_permissions":[]`) {
 			t.Errorf("waiting on %+v: %s", waiting, raw)
 		}
@@ -254,7 +301,7 @@ func TestSessionBodyPermissionSummaryIsCleaned(t *testing.T) {
 	resetCleanMemo()
 	t.Cleanup(resetCleanMemo)
 	summary := "cp /Volumes/build/out/deploy.sh /Users/a/src/app/bin with AKIAIOSFODNN7EXAMPLE"
-	out, _, err := testScrubber().clean(NewSessionBody(store.Session{ID: "s1", Name: "in /opt/tools/x"},
+	out, _, err := testScrubber().clean(sessionBody(store.Session{ID: "s1", Name: "in /opt/tools/x"},
 		[]chat.Permission{{ID: "p1", Tool: "Bash", Summary: summary}}))
 	if err != nil {
 		t.Fatal(err)
@@ -273,7 +320,7 @@ func TestSessionBodyPermissionSummaryIsCleaned(t *testing.T) {
 }
 
 func TestSessionBodyPermissionSummaryIsOneShortLine(t *testing.T) {
-	b := cleaned[SessionBody](t, NewSessionBody(store.Session{}, []chat.Permission{{ID: "p1", Tool: "Bash",
+	b := cleaned[SessionBody](t, sessionBody(store.Session{}, []chat.Permission{{ID: "p1", Tool: "Bash",
 		Summary: "echo a\n\techo " + strings.Repeat("b", 2*maxChatSummary)}}))
 	if got := b.PendingPermissions[0].Summary; strings.ContainsAny(got, "\n\t") || len([]rune(got)) != maxChatSummary+1 {
 		t.Errorf("summary %q", got)
@@ -288,11 +335,43 @@ func TestSessionBodyPermissionSummaryIsCleanedBeforeItIsCut(t *testing.T) {
 		{pathAtTheCut("", "/Volumes/build/out/deploy.sh", maxChatSummary), " deploy.sh"},
 		{pathAtTheCut("", "/Users/a/src/app/b.c", maxChatSummary), " [repo]/b.c"},
 	} {
-		b := cleaned[SessionBody](t, NewSessionBody(store.Session{}, []chat.Permission{{ID: "p1", Tool: "Bash", Summary: c.summary}}))
+		b := cleaned[SessionBody](t, sessionBody(store.Session{}, []chat.Permission{{ID: "p1", Tool: "Bash", Summary: c.summary}}))
 		got := b.PendingPermissions[0].Summary
 		if !strings.Contains(got, c.want) || strings.Contains(got, "AKIA") || strings.Contains(got, "/Volumes") ||
 			strings.Contains(got, "/Users") {
 			t.Errorf("summary %q, want %q in it and nothing of the key or the folder", got, c.want)
 		}
 	}
+}
+
+func TestWorkBodyEntryDataIsAllowListed(t *testing.T) {
+	in := sampleWork()
+	in.Recent = []store.WorkEntry{
+		{ID: 1, At: at, Kind: work.KindApproval, Data: map[string]any{"approved": true, "auto": false, "kind": "handoff", "version": 3.0,
+			"reason": "see /Users/a/.guild/state", "cap_micros": "sk-ant-api03-abcdefghijklmnop"}},
+		{ID: 2, At: at, Kind: "consult", Data: map[string]any{"kind": "plan_gap", "question": "Which file?", "unknown": true}},
+		{ID: 3, At: at, Kind: "checkpoint", Data: map[string]any{"checkpoint_kind": "/Users/a/secret", "completion": "yes"}},
+		{ID: 4, At: at, Kind: "plan_revised", Data: map[string]any{"state": "proposed", "disposition": "ask", "version": 2}},
+		{ID: 5, At: at, Kind: "progress", Data: map[string]any{"milestone": "Wired the store", "done": true, "pr_ended": false}},
+	}
+	b := NewWorkBody("acme/app", in)
+	want := []map[string]any{
+		{"approved": true, "auto": false, "kind": "handoff", "version": 3.0},
+		{"kind": "plan_gap"},
+		nil,
+		{"state": "proposed", "disposition": "ask", "version": 2},
+		{"done": true, "pr_ended": false},
+	}
+	for i, e := range b.Entries {
+		if !reflect.DeepEqual(e.Data, want[i]) {
+			t.Errorf("entry %d data %v, want %v", e.ID, e.Data, want[i])
+		}
+	}
+	raw, _ := json.Marshal(b)
+	for _, bad := range []string{"/Users/a", "sk-ant", "Which file?", "Wired the store", `"unknown"`, `"reason"`, `"milestone"`, `"data":null`} {
+		if strings.Contains(string(raw), bad) {
+			t.Errorf("the work body carries %s: %s", bad, raw)
+		}
+	}
+	wantKeys(t, "entry with data", keysOf(t, b.Entries[0]), "id", "at", "kind", "from_role", "to_role", "title", "class", "body", "data")
 }

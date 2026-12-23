@@ -5,7 +5,9 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/events"
 	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/naming"
 	"github.com/nickreck/guild/internal/paths"
 	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/store"
@@ -122,11 +125,65 @@ func (s *Server) workSvc() *work.Service {
 	s.workOnce.Do(func() {
 		s.workService = &work.Service{Store: s.store, Changed: s.workChanged, OwnerNeeded: s.workOwnerNeeded, Wake: s.wakeWork, Quit: s.quit, Refresh: s.refreshWorkspace, Routing: s.routingEnv, Skills: s.workSkills, RunChecks: s.runRubricChecks,
 			Activity:        s.workActivity,
+			Links:           s.workLinks,
+			StartErrand:     s.startWorkErrand,
 			OverlapScanSoon: s.overlapScanSoon,
 			RepoPath:        s.workRepoPath,
 		}
 	})
 	return s.workService
+}
+
+// linkedSummaryMax and linkedPlanMax bound the text of a linked item in related_work.
+const (
+	linkedSummaryMax = 500
+	linkedPlanMax    = 1500
+)
+
+// workLinks lists the commissions and errands linked to w, suggested or kept, finished ones included,
+// for the planner's related_work. A link whose other end is gone is left out. Each linked item is read
+// once, and a commission's current plan once more.
+func (s *Server) workLinks(w store.Work) ([]work.LinkedWork, error) {
+	links, err := s.store.LinksOf(w.ID)
+	if err != nil {
+		return nil, fmt.Errorf("reading the links: %w", err)
+	}
+	out := []work.LinkedWork{}
+	for _, l := range links {
+		otherID := l.ToID
+		if otherID == w.ID {
+			otherID = l.FromID
+		}
+		other, summary, err := s.linkItemWithSummary(otherID)
+		if errors.Is(err, errNoItem) || errors.Is(err, errNotLinkable) {
+			slog.Debug("links: left out a link whose item is gone", "link", l.ID, "item", otherID)
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("resolving the linked items: %w", err)
+		}
+		plan, err := s.linkedPlan(other)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, work.LinkedWork{LinkID: l.ID, Kind: l.Kind, State: l.State, Direction: work.LinkDirection(l.Kind, l.FromID, w.ID),
+			ItemKind: other.Kind, ItemID: other.ID, Title: other.Title, Status: other.Status, Summary: store.Excerpt(summary, linkedSummaryMax),
+			PRURL: other.PRURL, PlanExcerpt: plan})
+	}
+	return out, nil
+}
+
+// linkedPlan is a linked commission's current plan, clipped; "" for an errand or a commission
+// without one.
+func (s *Server) linkedPlan(it LinkItem) (string, error) {
+	if it.Kind != naming.LinkCommission {
+		return "", nil
+	}
+	p, _, err := s.store.PlanInState(it.ID, store.PlanCurrent)
+	if err != nil {
+		return "", fmt.Errorf("reading the plan of commission %s: %w", it.ID, err)
+	}
+	return truncateText(p.Body, linkedPlanMax), nil
 }
 
 // workChanged publishes the `work` event: the app refetches the item. A work item that closed

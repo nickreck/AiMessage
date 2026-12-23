@@ -1,3 +1,5 @@
+//go:build integration
+
 package daemon
 
 import (
@@ -21,6 +23,7 @@ import (
 	"github.com/nickreck/guild/internal/events"
 	"github.com/nickreck/guild/internal/github"
 	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/grokaccess"
 	"github.com/nickreck/guild/internal/memory"
 	"github.com/nickreck/guild/internal/paths"
 	"github.com/nickreck/guild/internal/recap"
@@ -102,6 +105,7 @@ func newHarness(t *testing.T) *harness {
 	trackMemory(mem, st)
 	bus := events.New()
 	srv := &Server{store: st, bus: bus, mem: mem, quit: make(chan struct{}), loopDone: make(chan struct{}), stopped: make(chan struct{}), sess: sessions.New(st, bus, "guild"), secrets: skills.NewMemStore()}
+	srv.sess.GrokAccess = grokaccess.New(st, time.Now)
 	cfg, _ := st.LoadConfig()
 	cfg.ClaudePath = filepath.Join(bin, "claude")
 	cfg.GrokPath = filepath.Join(bin, "grok")

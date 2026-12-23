@@ -66,13 +66,13 @@ When memory is on and you give a prompt, the daemon looks up what memory knows a
 
 ## Chat view
 
-In the Mac app a session opens as a chat: your messages in blue on the right, the agent's replies on the left, with tool calls as small expandable rows, an Allow or Deny card when a tool call needs approval, and a card with buttons when the agent asks you something. A strip across the top shows the model, the agent's permission mode, cost, tokens, how much of the context window is left, and the branch, git state and pull request. Claude, Grok and Cursor Agent all have it.
+In the Mac app a session opens as a chat: your messages in blue on the right, the agent's replies on the left, with tool calls as small expandable rows, an Allow or Deny card when a tool call needs approval, and a card with buttons when the agent asks you something. A strip across the top shows the model, the agent's permission mode, cost, tokens, how much of the context window is left, and the branch, git state and pull request. Claude and Grok have it. A grok session on the Cursor Agent fallback (see "Grok Build first" below) also opens as a chat.
 
 ![A Quick errand started from the work page, then its chat while the agent works](https://raw.githubusercontent.com/nickreck/Guild/master/assets/errand.gif)
 
 The daemon can switch a session between the chat and the agent's own terminal (`POST /v1/sessions/{id}/mode`); the Mac app has no button for it. The agent restarts on the same conversation, so nothing it knows is lost; a turn in progress is cut short. Set `session_view` to `terminal` to open new sessions in the terminal instead. The command line and compare always use the terminal.
 
-Claude runs as `claude -p` with stream-json, and Grok Build as `agent stdio` (the Agent Client Protocol). Grok Build follows its own permission mode from `~/.grok/config.toml`; with `always-approve` there is nothing to approve.
+Claude runs as `claude -p` with stream-json, Grok Build as `agent stdio` (the Agent Client Protocol), and the Cursor Agent fallback as `cursor-agent acp`, which gets its model over the protocol. Grok Build follows its own permission mode from `~/.grok/config.toml`; with `always-approve` there is nothing to approve.
 
 ## Read-only sessions
 
@@ -219,4 +219,11 @@ The app can open an editor, `lazygit` or a login shell in a session's worktree. 
 
 [Shipping](shipping.md) covers commit, push and pull requests. [Command line](command-line.md) lists every flag.
 
-**Grok Build only.** Guild runs the Grok Build CLI (`grok`) and never `cursor-agent`. At daemon start and in `guild setup` it looks for Grok Build first. If it is missing and Cursor Agent is installed, it runs `cursor-agent upgrade` to port it to Grok Build. If neither is installed, setup asks before running `brew install --cask grok-build`, and the Tools pane's Install button does the same.
+**Grok Build first, Cursor Agent when it refuses the account.** Guild runs grok sessions on the Grok Build CLI (`grok`). At daemon start and in `guild setup` it looks for Grok Build first. If it is missing and Cursor Agent is installed, it runs `cursor-agent upgrade` to port it to Grok Build. If neither is installed, setup asks before running `brew install --cask grok-build`, and the Tools pane's Install button does the same.
+
+Some organizations do not have Grok Build access yet, and Grok Build then refuses every prompt with "Permission Denied: Grok Build isn't available for this account yet." When Guild sees that refusal, it remembers the time and runs grok work on Cursor Agent (`cursor-agent`) for the next 24 hours: chats and terminal sessions, builders and reviewers on grok models, and the one-shot helpers (the handoff summary, the memory summarizer, pull request text and theme colors). There is no background check. The first grok launch after the 24 hours tries Grok Build again; if it is refused again, that session moves to Cursor Agent by itself and the 24 hours start over.
+
+- **What you see.** A chat that is refused keeps its thread: the thread shows Grok Build's refusal, and your message goes to Cursor Agent, together with the conversation so far, without being shown twice. The session's Activity line and a notification say "Grok Build isn't available for this account yet; continuing on Cursor Agent. Guild tries Grok Build again after" a local time. If the refusal could not be saved, it ends "again on the next launch." instead. If Cursor Agent cannot be started, they say "Grok Build isn't available for this account yet, and Cursor Agent could not be started." A refused terminal session starts again on Cursor Agent with its first prompt.
+- **One CLI per session.** A session stays on the program it started on, so it reopens on the same conversation: one started on Cursor Agent reopens on Cursor Agent even after Grok Build works again, and one started on Grok Build stays there until Grok Build refuses it.
+- **Models.** While on the fallback, the grok models in the picker are Cursor Agent's (`cursor-agent models`). A session whose model Cursor Agent does not have runs on Cursor Agent's default model, and its Activity line says so.
+- **Off when it cannot help.** The fallback needs a Cursor Agent that is a different program from Grok Build. When `cursor-agent` is the same file as Grok Build (for example both are links to `~/.grok/bin/agent-host`), or is not installed, nothing changes: the refusal is shown and remembered, and the session stays on Grok Build. The `guild` one-shot command on the command line always uses Grok Build.

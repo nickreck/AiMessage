@@ -369,6 +369,14 @@ extension AppModel {
         await workAction(id) { try await self.postJSON("/v1/work/\(id)/reject", ["version": version, "reason": reason]) }
     }
 
+    /// Answers the master's request to start an errand: approving starts it, declining tells the master why.
+    @discardableResult
+    func decideErrand(_ id: String, entry: Int64, approve: Bool, reason: String = "") async -> Bool {
+        var body: JSON = ["approve": approve]
+        if !reason.isEmpty { body["reason"] = reason }
+        return await workAction(id) { try await self.postJSON("/v1/work/\(id)/errand-requests/\(entry)", body) }
+    }
+
     @discardableResult
     func pauseWork(_ id: String) async -> Bool {
         await workAction(id) { try await self.postJSON("/v1/work/\(id)/pause") }

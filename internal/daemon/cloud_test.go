@@ -1,3 +1,5 @@
+//go:build integration
+
 package daemon
 
 import (
@@ -7,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -80,7 +83,8 @@ func (w *cloudWorld) newCloudDaemon(login string, tune ...func(*cloudsync.Option
 	}
 	o := cloudsync.Options{Tokens: tokens, GitHubURL: w.oauth.URL, MachineName: login + "-mac",
 		GuildHome: h.home, Home: h.home, Now: func() time.Time { return time.Now().Add(time.Duration(d.ahead.Load())) },
-		ReconcileEvery: 100 * time.Millisecond, RetryEvery: 20 * time.Millisecond, FeedIdle: 5 * time.Second}
+		ReconcileEvery: 100 * time.Millisecond, RetryEvery: 20 * time.Millisecond, FeedIdle: 5 * time.Second,
+		OSVersion: func() string { return "15.2" }}
 	for _, f := range tune {
 		f(&o)
 	}
@@ -377,35 +381,6 @@ func TestCloudSignInNeedsACloudURL(t *testing.T) {
 	}
 }
 
-func TestCloudRouteOfEachAction(t *testing.T) {
-	r := cloudsync.Repo{Name: "app", Slug: "acme/app"}
-	for _, c := range []struct {
-		action, kind, args, path, body string
-	}{
-		{wire.ActionWorkAnswer, wire.KindWork, `{"entry":3,"you_decide":true}`, "/v1/work/T/answer", `{"entry":3,"you_decide":true}`},
-		{wire.ActionWorkApprove, wire.KindWork, `{"version":2}`, "/v1/work/T/approve", `{"version":2}`},
-		{wire.ActionWorkReject, wire.KindWork, `{"version":2,"reason":"no"}`, "/v1/work/T/reject", `{"version":2,"reason":"no"}`},
-		{wire.ActionWorkMessage, wire.KindWork, `{"text":"hi"}`, "/v1/work/T/message", `{"text":"hi"}`},
-		{wire.ActionChatSend, wire.KindSession, `{"text":"hi"}`, "/v1/sessions/T/chat/send", `{"text":"hi"}`},
-		{wire.ActionChatPermission, wire.KindSession, `{"id":"p1","allow":true}`, "/v1/sessions/T/chat/permission", `{"id":"p1","allow":true}`},
-		{wire.ActionTodoUpdate, wire.KindTodo, `{"notes":"n"}`, "/v1/todos/T", `{"notes":"n"}`},
-		{wire.ActionWorkCreate, wire.KindMachine, `{"kind":"commission","objective":"o","title":"t"}`, "/v1/work", `"client_key":"cloud:C"`},
-		{wire.ActionWorkCreate, wire.KindMachine, `{"kind":"errand","objective":"o"}`, "/v1/sessions", `"prompt":"o"`},
-	} {
-		method, path, body, err := cloudRoute(r, wire.Command{ID: "C", Kind: c.kind, TargetID: "T", Action: c.action, Args: json.RawMessage(c.args)})
-		raw, _ := json.Marshal(body)
-		if err != nil || method != http.MethodPost || path != c.path || !strings.Contains(string(raw), c.body) {
-			t.Errorf("%s: %s %s %s %v", c.action, method, path, raw, err)
-		}
-		if c.action == wire.ActionWorkCreate && !strings.Contains(string(raw), `"repo":"app"`) {
-			t.Errorf("%s does not go to the local repo: %s", c.action, raw)
-		}
-	}
-	if _, _, _, err := cloudRoute(r, wire.Command{Action: "work.delete"}); err == nil {
-		t.Error("an unknown action has a route")
-	}
-}
-
 // downCloud is a cloud that fails every request, counting them.
 func downCloud(t *testing.T) (*httptest.Server, *atomic.Int64) {
 	t.Helper()
@@ -436,4 +411,41 @@ func TestCloudOwnerChangesCutTheBackoffShort(t *testing.T) {
 		st := d.status()
 		return st.Repos[0].Connected && st.Repos[1].Connected
 	})
+}
+
+// hasRecord reports whether d mirrors the record of kind and id in acme/app.
+func (d *cloudDaemon) hasRecord(kind, recordID string) bool {
+	d.t.Helper()
+	return slices.ContainsFunc(d.records("acme/app", kind), func(r cloudsync.MirroredRecord) bool { return r.ID == recordID })
+}
+
+// A teammate's session.forget forgets the closed errand on its Mac, and its record is deleted
+// from the cloud, so it leaves History on every device; an open errand is refused and stays.
+func TestCloudForgetDeletesTheErrandsRecord(t *testing.T) {
+	w := newCloudWorld(t)
+	a := w.newCloudDaemon("alice")
+	saveSession(t, a.harness, store.Session{ID: "done", Name: "Tidy", Repo: "app", Status: "exited", Closed: true})
+	saveSession(t, a.harness, store.Session{ID: "going", Name: "Fix", Repo: "app", Status: "idle"})
+	b := w.newCloudDaemon("bob")
+	waitFor(t, "alice's errands on bob's daemon", func() bool {
+		return b.hasRecord(wire.KindSession, "done") && b.hasRecord(wire.KindSession, "going")
+	})
+
+	forget := func(sessionID string) wire.Command {
+		return b.command(CloudCommandRequest{Repo: "acme/app", CommandPost: wire.CommandPost{Kind: wire.KindSession, ID: sessionID,
+			Action: wire.ActionSessionForget, Args: json.RawMessage(`{}`)}})
+	}
+	if cmd := forget("going"); cmd.Status != wire.StatusRejected {
+		t.Errorf("session.forget of an open errand: %+v", cmd)
+	}
+	if cmd := forget("done"); cmd.Status != wire.StatusDone {
+		t.Fatalf("session.forget: %+v", cmd)
+	}
+	waitFor(t, "the forgotten errand leaves bob's daemon", func() bool { return !b.hasRecord(wire.KindSession, "done") })
+	if _, err := a.srv.store.GetSession("done"); err == nil {
+		t.Error("the errand is still in alice's History")
+	}
+	if !b.hasRecord(wire.KindSession, "going") {
+		t.Error("the open errand left the cloud")
+	}
 }

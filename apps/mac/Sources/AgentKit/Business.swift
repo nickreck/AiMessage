@@ -357,6 +357,7 @@ public enum DecisionText {
     /// What a waiting item asks, in a few plain words.
     public static func headline(_ e: WorkEntry) -> String {
         if e.isBudgetRequest { return e.isCostCapRequest ? "Raise the budget?" : "Approve going over budget?" }
+        if e.isErrandRequest { return "Start an errand: \(e.errandTitle)?" }
         if e.isSessionClosed { return "Something stopped. Resume it?" }
         if e.isLoopGuard { return "Work is going in circles. How to go on?" }
         if e.kind == "approval_request" { return e.approvalKind == "plan_revision" ? "Approve a change to the plan?" : "Approve the plan?" }

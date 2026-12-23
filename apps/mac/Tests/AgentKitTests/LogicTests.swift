@@ -16,6 +16,11 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(merged["ship"], ["p"])
     }
 
+    func testQuitPolicyStopsDaemonOnlyWhenAlone() {
+        XCTAssertTrue(QuitPolicy.stopsDaemon(otherGuildApps: 0))
+        XCTAssertFalse(QuitPolicy.stopsDaemon(otherGuildApps: 1))
+    }
+
     func testQuitPolicy() {
         XCTAssertTrue(QuitPolicy.isBusy(status: "working", exited: false))
         XCTAssertTrue(QuitPolicy.isBusy(status: "approval", exited: false))

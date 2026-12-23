@@ -42,6 +42,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if model.daemonQuit { return .terminateNow }
+        // Another Guild app shares this daemon: leave it running rather than closing that app too.
+        let me = ProcessInfo.processInfo.processIdentifier
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: "com.nickreck.guild")
+            .filter { $0.processIdentifier != me && !$0.isTerminated }.count
+        if !QuitPolicy.stopsDaemon(otherGuildApps: others) { return .terminateNow }
         if prompting { return .terminateCancel }
         let busy = model.busySessions
         if busy.isEmpty {

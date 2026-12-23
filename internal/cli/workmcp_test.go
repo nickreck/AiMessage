@@ -76,7 +76,7 @@ func TestWorkMCPListsTheManagerToolsAndForwardsWithTheToken(t *testing.T) {
 	for _, tl := range rs[1]["result"].(map[string]any)["tools"].([]any) {
 		names = append(names, tl.(map[string]any)["name"].(string))
 	}
-	if strings.Join(names, ",") != "get_work_state,related_work,post_checkpoint,ask_owner,reply_owner,update_plan,submit_plan_graph,submit_plan,answer_worker,instruct_worker,accept_piece,refresh_workspace,complete_work" {
+	if strings.Join(names, ",") != "get_work_state,related_work,post_checkpoint,ask_owner,request_errand,reply_owner,update_plan,submit_plan_graph,submit_plan,answer_worker,instruct_worker,accept_piece,message_reviewer,manage_session,retry_piece,refresh_workspace,complete_work" {
 		t.Fatalf("%v", names)
 	}
 	if len(f.calls) != 1 {

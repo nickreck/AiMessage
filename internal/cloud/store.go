@@ -65,6 +65,68 @@ var schema = []string{
 	CREATE UNIQUE INDEX commands_idem ON commands(repo, sender_id, idem_key);
 	CREATE INDEX commands_change ON commands(repo, change);
 	CREATE INDEX commands_pending ON commands(repo, target_machine, status);`,
+	// Each machine's latest usage report, and the days each machine reported on.
+	`CREATE TABLE telemetry (
+		machine_id       TEXT PRIMARY KEY,
+		owner_id         INTEGER NOT NULL, -- GitHub account id
+		login            TEXT NOT NULL,
+		received_at      INTEGER NOT NULL, -- unix nanoseconds
+		app_version      TEXT NOT NULL,
+		os_version       TEXT NOT NULL,
+		arch             TEXT NOT NULL,
+		audience         TEXT NOT NULL,
+		agents           TEXT NOT NULL,    -- JSON array of names
+		projects         INTEGER NOT NULL,
+		synced_projects  INTEGER NOT NULL,
+		open_commissions INTEGER NOT NULL,
+		open_sessions    INTEGER NOT NULL,
+		month            TEXT NOT NULL,    -- YYYY-MM the costs cover
+		cost_micros      INTEGER NOT NULL,
+		cost_by_tool     TEXT NOT NULL     -- JSON object of tool to micro-dollars
+	);
+	CREATE INDEX telemetry_received ON telemetry(received_at);
+	CREATE INDEX telemetry_owner ON telemetry(owner_id);
+	CREATE TABLE telemetry_days (
+		day         TEXT NOT NULL, -- YYYY-MM-DD, UTC
+		machine_id  TEXT NOT NULL,
+		owner_id    INTEGER NOT NULL,
+		app_version TEXT NOT NULL,
+		PRIMARY KEY (day, machine_id)
+	);`,
+	`CREATE TABLE push_devices (
+		owner_id    INTEGER NOT NULL, -- GitHub account id
+		repo        TEXT NOT NULL,
+		device_id   TEXT NOT NULL,
+		token       TEXT NOT NULL,    -- APNs device token, hex
+		environment TEXT NOT NULL,    -- sandbox or production
+		teammates   INTEGER NOT NULL, -- also told about other accounts' items
+		updated_at  INTEGER NOT NULL,
+		PRIMARY KEY (owner_id, repo, device_id)
+	);
+	CREATE INDEX push_devices_repo ON push_devices(repo);
+	CREATE INDEX push_devices_token ON push_devices(token);
+	CREATE TABLE push_sent (
+		repo      TEXT NOT NULL,
+		kind      TEXT NOT NULL,
+		record_id TEXT NOT NULL,
+		event     TEXT NOT NULL,
+		ref       TEXT NOT NULL,   -- plan version or ledger entry, '' for a once-only event
+		sent_at   INTEGER NOT NULL,
+		PRIMARY KEY (repo, kind, record_id, event, ref)
+	);
+	CREATE INDEX push_sent_at ON push_sent(sent_at);
+	CREATE INDEX commands_target ON commands(repo, kind, target_id, updated_at);`,
+	`CREATE TABLE personal_records (
+		owner_id   INTEGER NOT NULL, -- GitHub account id of the only account that may read it
+		kind       TEXT NOT NULL,
+		id         TEXT NOT NULL,
+		machine_id TEXT NOT NULL,    -- the machine that wrote it
+		updated_at INTEGER NOT NULL,
+		body       TEXT NOT NULL,
+		PRIMARY KEY (owner_id, kind, id)
+	);
+	CREATE INDEX personal_records_owner ON personal_records(owner_id, updated_at);
+	CREATE INDEX personal_records_updated ON personal_records(updated_at);`,
 }
 
 var (
@@ -278,8 +340,9 @@ func scanRecord(row interface{ Scan(...any) error }) (wire.Record, error) {
 
 // putRecord writes a record from machineID on behalf of login. A write at or below the stored
 // version changes nothing and returns the stored record with written false. A record of an
-// owned kind that another machine wrote first gives errNotOwner.
-func (s *store) putRecord(ctx context.Context, repo string, in wire.Record, now time.Time) (rec wire.Record, written bool, err error) {
+// owned kind that another machine wrote first gives errNotOwner. prev is the body the write
+// replaced, nil when there was none or it was deleted.
+func (s *store) putRecord(ctx context.Context, repo string, in wire.Record, now time.Time) (rec wire.Record, prev json.RawMessage, written bool, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		old, err := scanRecord(tx.QueryRow(`SELECT `+recordColumns+` FROM records WHERE repo = ? AND kind = ? AND id = ?`,
 			repo, in.Kind, in.ID))
@@ -292,6 +355,8 @@ func (s *store) putRecord(ctx context.Context, repo string, in wire.Record, now 
 		case in.Version <= old.Version:
 			rec = old
 			return nil
+		case !old.Deleted:
+			prev = old.Body
 		}
 		seq, err := recordSeq.next(tx, repo)
 		if err != nil {
@@ -306,7 +371,7 @@ func (s *store) putRecord(ctx context.Context, repo string, in wire.Record, now 
 		rec, written = in, err == nil
 		return err
 	})
-	return rec, written, err
+	return rec, prev, written, err
 }
 
 // record returns the stored record, or errNotFound.
@@ -419,6 +484,12 @@ func (s *store) addCommand(ctx context.Context, c command, now time.Time) (out c
 		return err
 	})
 	return out, created, err
+}
+
+// commandByID returns the command cid of whichever repo, or errNotFound. Command ids are unique
+// across repos.
+func (s *store) commandByID(ctx context.Context, cid string) (command, error) {
+	return oneCommand(ctx, s.db, `id = ?`, cid)
 }
 
 // command returns the repo's command cid, or errNotFound.

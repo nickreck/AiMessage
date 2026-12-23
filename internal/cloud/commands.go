@@ -2,6 +2,7 @@ package cloud
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 
@@ -72,7 +73,24 @@ func (s *Server) commandTarget(r *http.Request, c caller, slug string, in wire.C
 	case err != nil:
 		return "", err
 	}
+	if wire.OwnerOnly(in.Action) {
+		if err := s.requireRecordOwner(r.Context(), c, rec); err != nil {
+			return "", err
+		}
+	}
 	return rec.MachineID, nil
+}
+
+// requireRecordOwner is a 403 owner_only unless c is the account of the machine that owns rec.
+func (s *Server) requireRecordOwner(ctx context.Context, c caller, rec wire.Record) error {
+	m, err := s.store.machine(ctx, rec.MachineID)
+	switch {
+	case errors.Is(err, errNotFound) || err == nil && m.OwnerID != c.ID:
+		return fail(http.StatusForbidden, wire.CodeOwnerOnly, "only %s's owner may do this", rec.ID)
+	case err != nil:
+		return err
+	}
+	return nil
 }
 
 func (s *Server) getCommand(w http.ResponseWriter, r *http.Request) error {

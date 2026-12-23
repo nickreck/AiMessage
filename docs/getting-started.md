@@ -1,8 +1,6 @@
 # Getting started
 
-Guild is a guild of AI craftsmen for your codebase. You ask for a **commission**. A master studies the repository and writes a plan, builders each make one piece in their own git worktree, reviewers check every piece, and you approve the result as one pull request. For smaller things you start a **errand**: one agent, straight away. A Mac app and a command line sit over one local daemon that runs Claude Code and Grok, gives them shared memory, tracks spend against budgets, and ships their work as pull requests. This page takes you from install to your first commission and your first errand.
-
-**The app is called Guild and its command is `guild`.** If you used it under an earlier name, see [Upgrading](upgrading.md).
+Guild is an AI coding app for organizations: business teams get one easy way to have software built, and the organization keeps control of the work and the spend. You ask for a **commission**. A master studies the repository and writes a plan, builders each make one piece in their own git worktree, reviewers check every piece, and you approve the result as one pull request. For smaller things you start a **errand**: one agent, straight away. A Mac app and a command line sit over one local daemon that runs Claude Code and Grok, gives them shared memory, tracks spend against budgets, and ships their work as pull requests. This page takes you from install to your first commission and your first errand.
 
 ## What you need
 
@@ -24,7 +22,9 @@ For each tool it tries, in order: the path in settings (`claude_path` or `grok_p
 
 ## Run setup
 
-The first time you run any Guild command in a terminal, it offers to run setup (once; say no and it won't ask again). The Mac app shows a welcome wizard on first launch instead, with no terminal: panes for agents (install and sign in with buttons; progress and any sign-in link show in the pane), your repositories folder, default model, how to track spend (money or tokens), memory, and optional steps to write [rubrics](factory.md#your-rubric-files) and [skills](skills.md#managing-skills-in-the-app) of your own. Under the hood it uses `GET /v1/setup`, background commissions on `/v1/setup/jobs` and `POST /v1/setup/finish`.
+The first time you run any Guild command in a terminal, it offers to run setup (once; say no and it won't ask again). The Mac app shows a welcome wizard on first launch instead, with no terminal: panes for agents (install and sign in with buttons; progress and any sign-in link show in the pane), your repositories folder, default model, how to track spend (money or tokens), the Guild cloud, Claude in Chrome, memory, and optional steps to write [rubrics](factory.md#your-rubric-files) and [skills](skills.md#managing-skills-in-the-app) of your own. Under the hood it uses `GET /v1/setup`, background commissions on `/v1/setup/jobs` and `POST /v1/setup/finish`.
+
+The **Cloud** pane asks whether to connect to the Guild cloud. Signing in with GitHub there is the opt-in to [usage statistics](cloud-sync.md#usage-statistics): while signed in, the Mac sends a few facts about how you use Guild every 5 minutes (a random id for this Mac made by Guild, the Guild version, macOS version, kind of chip, how Guild is set up, which agent tools are on, how many projects and open commissions and sessions there are, and this month's estimated spend). Nothing you write, no project or file names, no code and no secrets. The pane lists exactly what your Mac would send, with its current values; engineers can also open the exact report. Choose **Not now** to skip it, and sign in later in Settings, Cloud sync, which shows the same list and when the report was last sent. Signing out stops it. Projects never sync from this step: you switch each one on in Settings, Cloud sync.
 
 Every daemon start checks the memory wiring and repairs it: if the hooks or the MCP server are missing, or point at an old binary after a move or upgrade, it reinstalls them (unless memory is turned off). Opening the app or running any command starts the daemon, so memory works after the first launch even before you run setup. Setup is still where you pick agents and sign in.
 
@@ -106,8 +106,6 @@ Everything is under `~/.guild` (override the whole folder with `GUILD_HOME`).
 | `pricing.json` | Optional Grok price table, see [Models and budget](models-and-budget.md) |
 
 Settings are stored in `guild.db`. `guild config path` prints that file.
-
-Under its earlier names the data lived in a differently named folder in your home directory. The first start of Guild moves it to `~/.guild` and leaves a link behind; see [Upgrading](upgrading.md).
 
 ## Next
 

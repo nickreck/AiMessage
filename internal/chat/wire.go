@@ -108,14 +108,20 @@ type acpWire struct {
 	onSession func(string)
 	tag       string
 
+	// model, when set, is switched to once the session is open.
+	model string
+	// onPromptError is told when the agent refuses a message (see Options.OnPromptError).
+	onPromptError func(errText, prompt string)
+
 	next      int
 	initID    int
 	setupID   int
+	modelID   int
 	loading   bool
 	sessionID string
 	ready     bool
-	queued    []string
-	prompts   map[int]bool
+	queued    []queuedPrompt
+	prompts   map[int]string
 	// cur is the assistant message being written this turn.
 	cur     string
 	turn    int
@@ -126,6 +132,13 @@ type acpWire struct {
 	replay    bool
 	replayIDs []string
 	userCur   string
+}
+
+// queuedPrompt is a message held until the session exists. A silent one was retried: it goes to the
+// agent without a user message in the thread.
+type queuedPrompt struct {
+	text   string
+	silent bool
 }
 
 type acpPermission struct {
@@ -140,7 +153,7 @@ type acpOption struct {
 
 func newACPWire(cwd, resume string, onSession func(string)) *acpWire {
 	return &acpWire{cwd: cwd, resumeID: resume, onSession: onSession, tag: strconv.FormatInt(time.Now().UnixNano(), 36),
-		prompts: map[int]bool{}, toolMsg: map[string]string{}, permRPC: map[string]acpPermission{}}
+		prompts: map[int]string{}, toolMsg: map[string]string{}, permRPC: map[string]acpPermission{}}
 }
 
 func (w *acpWire) request(method string, params any) (int, map[string]any) {
@@ -169,7 +182,7 @@ func (w *acpWire) newSession() []any {
 func (w *acpWire) sendPrompt(text string) any {
 	id, req := w.request("session/prompt", map[string]any{
 		"sessionId": w.sessionID, "prompt": []any{map[string]any{"type": "text", "text": text}}})
-	w.prompts[id] = true
+	w.prompts[id] = text
 	return req
 }
 
@@ -177,10 +190,19 @@ func (w *acpWire) prompt(c *convo, text string) ([]Event, []any) {
 	if !w.ready {
 		// Held until the session exists: if the agent is about to replay an earlier conversation,
 		// that comes first, and this message follows it.
-		w.queued = append(w.queued, text)
+		w.queued = append(w.queued, queuedPrompt{text: text})
 		return nil, nil
 	}
 	return []Event{c.userSent(text, nil)}, []any{w.sendPrompt(text)}
+}
+
+// retry sends a message to the agent without adding it to the thread, which already shows it.
+func (w *acpWire) retry(text string) []any {
+	if !w.ready {
+		w.queued = append(w.queued, queuedPrompt{text: text, silent: true})
+		return nil
+	}
+	return []any{w.sendPrompt(text)}
 }
 
 func (w *acpWire) interrupt() []any {
@@ -224,10 +246,36 @@ type acpLine struct {
 	Method string          `json:"method"`
 	Params json.RawMessage `json:"params"`
 	Result json.RawMessage `json:"result"`
-	Error  *struct {
-		Code    int    `json:"code"`
-		Message string `json:"message"`
-	} `json:"error"`
+	Error  *acpError       `json:"error"`
+}
+
+// acpError is a JSON-RPC error. Grok keeps the real reason in Data, either as text or as an object
+// with a message, and leaves Message at a bare "Invalid params" or "Rate limited".
+type acpError struct {
+	Code    int             `json:"code"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data"`
+}
+
+// text is the message followed by the reason from Data, when there is one that adds something.
+func (e *acpError) text() string {
+	var detail string
+	if json.Unmarshal(e.Data, &detail) != nil {
+		var obj struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(e.Data, &obj) == nil {
+			detail = obj.Message
+		}
+	}
+	detail = strings.TrimSpace(detail)
+	if detail == "" || detail == e.Message {
+		return e.Message
+	}
+	if e.Message == "" {
+		return detail
+	}
+	return e.Message + ": " + detail
 }
 
 // acpAuthRequired is the ACP error code for "sign in first" (auth_required).
@@ -265,9 +313,20 @@ func (w *acpWire) response(c *convo, l acpLine) ([]Event, []any) {
 	id, _ := strconv.Atoi(string(l.ID))
 	failed := ""
 	if l.Error != nil {
-		failed = l.Error.Message
+		failed = l.Error.text()
 	}
 	authNeeded := l.Error != nil && l.Error.Code == acpAuthRequired
+	if text, ok := w.prompts[id]; ok {
+		delete(w.prompts, id)
+		if authNeeded {
+			failed = grokSignedOut
+		}
+		if failed != "" && w.onPromptError != nil {
+			// Its own goroutine: the caller may well act on the chat, which needs the lock this holds.
+			go w.onPromptError(failed, text)
+		}
+		return w.endTurn(c, l, failed), nil
+	}
 	switch {
 	case id == w.initID:
 		if failed != "" {
@@ -303,18 +362,25 @@ func (w *acpWire) response(c *convo, l acpLine) ([]Event, []any) {
 			go w.onSession(r.SessionID)
 		}
 		var send []any
-		for _, text := range w.queued {
-			replayed = append(replayed, c.userSent(text, nil))
-			send = append(send, w.sendPrompt(text))
+		if w.model != "" {
+			// Before any queued message, so the first turn runs on the model asked for.
+			mid, req := w.request("session/set_model", map[string]any{"sessionId": w.sessionID, "modelId": w.model})
+			w.modelID = mid
+			send = append(send, req)
+		}
+		for _, q := range w.queued {
+			if !q.silent {
+				replayed = append(replayed, c.userSent(q.text, nil))
+			}
+			send = append(send, w.sendPrompt(q.text))
 		}
 		w.queued = nil
 		return replayed, send
-	case w.prompts[id]:
-		delete(w.prompts, id)
-		if authNeeded {
-			failed = grokSignedOut
+	case w.modelID > 0 && id == w.modelID:
+		w.modelID = 0
+		if failed != "" {
+			return []Event{w.notice(c, "The agent would not switch to "+w.model+"; it is using its default model.")}, nil
 		}
-		return w.endTurn(c, l, failed), nil
 	}
 	return nil, nil
 }
@@ -354,11 +420,15 @@ func (w *acpWire) finishReplay(c *convo) []Event {
 	return evs
 }
 
-func (w *acpWire) fail(c *convo, text string) []Event {
+// notice is a line of system text in the thread.
+func (w *acpWire) notice(c *convo, text string) Event {
 	w.turn++
-	evs := []Event{c.msg(Message{ID: fmt.Sprintf("g%s-e%d", w.tag, w.turn), Role: RoleSystem, At: c.now(),
-		Parts: []Part{{Type: PartText, Text: text}}})}
-	return append(evs, c.setStatus(StatusIdle, nil)...)
+	return c.msg(Message{ID: fmt.Sprintf("g%s-e%d", w.tag, w.turn), Role: RoleSystem, At: c.now(),
+		Parts: []Part{{Type: PartText, Text: text}}})
+}
+
+func (w *acpWire) fail(c *convo, text string) []Event {
+	return append([]Event{w.notice(c, text)}, c.setStatus(StatusIdle, nil)...)
 }
 
 // endTurn closes the assistant message, withdraws any request nobody answered, and reports the turn done.
@@ -388,9 +458,7 @@ func (w *acpWire) endTurn(c *convo, l acpLine, failed string) []Event {
 		note = "The agent stopped: it reached a limit for one turn."
 	}
 	if note != "" {
-		w.turn++
-		evs = append(evs, c.msg(Message{ID: fmt.Sprintf("g%s-e%d", w.tag, w.turn), Role: RoleSystem, At: c.now(),
-			Parts: []Part{{Type: PartText, Text: note}}}))
+		evs = append(evs, w.notice(c, note))
 	}
 	idle := c.setStatus(StatusIdle, &Result{IsError: failed != ""})
 	t := c.totals()

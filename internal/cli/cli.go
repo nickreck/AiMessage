@@ -108,7 +108,7 @@ func isCommand(name string) bool {
 	case "usage", "budget", "analytics", "timesheet", "config", "models", "model", "status",
 		"repo", "worktrees", "tools", "meetings", "memory", "issue", "feedback", "bug", "prompts",
 		"todos", "todo", "attach", "open", "kill", "close", "rm", "retry", "reopen", "rename", "pin", "unpin",
-		"switch", "diff", "ship", "history", "cost", "session", "work", "skill", "skills":
+		"switch", "diff", "ship", "history", "cost", "session", "work", "link", "skill", "skills":
 		return true
 	}
 	return false
@@ -466,22 +466,8 @@ func newSession(args []string) int {
 	return withDaemon(func() error {
 		if compare {
 			cfg, _ := loadConfig()
-			for _, tool := range []string{agents.Claude, agents.Grok} {
-				r := req
-				r.Tool = tool
-				if mt := agents.OwnerOf(cfg.AgentPaths(), r.Model); mt != "" && mt != tool {
-					r.Model = ""
-				}
-				if r.Name != "" {
-					r.Name += " (" + tool + ")"
-				}
-				row, err := postSession(r)
-				if err != nil {
-					return fmt.Errorf("%s: %w", tool, err)
-				}
-				fmt.Printf("started %s on %s (%s)\n", row.Name, tool, row.ID[:8])
-			}
-			return nil
+			owner := func(model string) string { return agents.OwnerOf(cfg.AgentPaths(), model) }
+			return startCompare(req, owner, postSession)
 		}
 		row, err := postSession(req)
 		if err != nil {
@@ -493,6 +479,19 @@ func newSession(args []string) int {
 		}
 		return attach("/v1/sessions/" + row.ID + "/attach")
 	})
+}
+
+// startCompare starts req once for each side of a Compare with post, stopping at the first that
+// fails.
+func startCompare(req sessions.CreateRequest, owner func(model string) string, post func(sessions.CreateRequest) (sessions.Row, error)) error {
+	for _, r := range sessions.CompareRequests(req, owner) {
+		row, err := post(r)
+		if err != nil {
+			return fmt.Errorf("%s: %w", r.Tool, err)
+		}
+		fmt.Printf("started %s on %s (%s)\n", row.Name, r.Tool, row.ID[:8])
+	}
+	return nil
 }
 
 // postSession creates a session, asking before going over a budget.
@@ -748,6 +747,10 @@ Work (a read-only manager plans, you steer with an autonomy slider)
   guild work rubric show [grading|review|question]   the rubrics new requests are created with (JSON)
   guild work rubric set FILE    replace rubrics from a JSON file (grading_rubric, review_rubric, question_rubric; - reads stdin)
   guild work rubric reset [grading|review|question|all]   back to the shipped rubric
+  guild link ls ITEM [--json]   the work ITEM (a commission or an errand id) builds on, is built on by, or relates to
+  guild link add ITEM builds-on|related-to OTHER   link two items (builds-on has a direction, related-to does not)
+  guild link keep LINK          keep a suggested link
+  guild link rm LINK            remove a link, or decline a suggestion
 
 Setup
   guild repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME

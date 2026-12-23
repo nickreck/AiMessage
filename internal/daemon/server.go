@@ -25,8 +25,10 @@ import (
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/events"
 	"github.com/nickreck/guild/internal/frames"
+	"github.com/nickreck/guild/internal/grokaccess"
 	"github.com/nickreck/guild/internal/ipc"
 	"github.com/nickreck/guild/internal/memory"
+	"github.com/nickreck/guild/internal/naming"
 	"github.com/nickreck/guild/internal/paths"
 	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/skills"
@@ -37,7 +39,7 @@ import (
 
 // Server is one running daemon.
 type Server struct {
-	store *store.Store
+	store store.API
 	bus   *events.Bus
 	sess  *sessions.Manager
 	mem   *memory.Service
@@ -101,7 +103,11 @@ type Server struct {
 	// sizer guesses how many build pieces a commission's plan will have, for the planning
 	// estimate; nil records no planning estimate (tests that do not set it).
 	sizer func(ctx context.Context, title, objective string) (int, error)
-	// triages runs bug triage in the background; shutdown stops it.
+	// relatedSuggester suggests which of the candidates a new commission or errand (subject) builds
+	// on or relates to; nil suggests no links (tests that do not set it).
+	relatedSuggester func(ctx context.Context, subject string, cands []naming.LinkCandidate) ([]naming.SuggestedLink, error)
+	// triages runs bug triage, planning estimates and link suggestions in the background; shutdown
+	// stops it.
 	triages bgTasks
 	// deploys runs the watcher of the deploys deployment bugs wait for; shutdown stops it.
 	deploys bgTasks
@@ -139,7 +145,9 @@ func Run() error {
 	}
 	srv.namer = srv.nameWithClaude
 	srv.sizer = srv.sizeWithClaude
+	srv.relatedSuggester = srv.suggestRelatedWithClaude
 	srv.sess.OnRateLimit = srv.reportRateLimitEvent
+	srv.sess.GrokAccess = grokaccess.New(st, time.Now)
 	srv.sess.Profile = srv.profileFor // before Restore, which relaunches through it
 	srv.sess.SharedSkills = srv.sharedSkills
 	srv.watchTripwire() // before the tick loop, which reads srv.tw
@@ -204,7 +212,7 @@ var wireExe = memory.StableExe
 // upgrade). It runs on every daemon start, which the app and every command
 // trigger, so a fresh install needs no separate setup for memory to work.
 // It does nothing when memory is turned off.
-func ensureMemoryWired(st *store.Store, exe string) {
+func ensureMemoryWired(st store.API, exe string) {
 	cfg, err := st.LoadConfig()
 	if err != nil || !cfg.MemoryEnabled || exe == "" || memory.IsPreview(exe) || memory.Wired(exe) {
 		return
@@ -438,6 +446,11 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/mend", s.mend},
 		{"GET /v1/work/{id}/bugs", s.workBugs},
 		{"POST /v1/work/{id}/bugs", s.fileBug},
+		{"GET /v1/links", s.listLinks},
+		{"GET /v1/links/graph", s.linkGraph},
+		{"POST /v1/links", s.createLink},
+		{"POST /v1/links/{id}/confirm", s.confirmLink},
+		{"DELETE /v1/links/{id}", s.deleteLink},
 		{"GET /v1/bugs", s.listBugs},
 		{"POST /v1/bugs", s.reportBug},
 		{"PATCH /v1/bugs/{id}", s.patchBug},
@@ -455,6 +468,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/message", s.workMessage},
 		{"POST /v1/work/{id}/approve", s.workApprove},
 		{"POST /v1/work/{id}/reject", s.workReject},
+		{"POST /v1/work/{id}/errand-requests/{entry}", s.workErrandDecide},
 		{"POST /v1/work/{id}/pause", s.workPause},
 		{"POST /v1/work/{id}/resume", s.workResume},
 		{"POST /v1/work/{id}/cancel", s.workCancel},
@@ -463,6 +477,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/cap", s.workCap},
 		{"POST /v1/work/{id}/handoff-session", s.workHandoffSession},
 		{"GET /v1/cloud", s.cloudStatus},
+		{"GET /v1/cloud/telemetry", s.cloudTelemetry},
 		{"POST /v1/cloud/signin", s.cloudSignIn},
 		{"POST /v1/cloud/signin/poll", s.cloudSignInPoll},
 		{"POST /v1/cloud/signout", s.cloudSignOut},

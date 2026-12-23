@@ -16,6 +16,7 @@ struct DetailView: View {
                 repositorySection
                 ActivitySection(session: session)
                 SessionAnalyticsSection(session: session)
+                if RelatedWorkSection.isLinkable(session) { RelatedWorkSection(itemID: session.id, repo: session.repo) }
                 if model.isCompare(session.id), let other = model.comparePartner(of: session.id) {
                     compareSection(other)
                 }

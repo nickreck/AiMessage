@@ -62,6 +62,8 @@ type Session struct {
 	Policy string `json:"policy,omitempty"`
 	// Skills are the ids of the skill library entries the session was given.
 	Skills []string `json:"skills,omitempty"`
+	// AgentCLI is the program running a grok session: empty for Grok Build, "cursor-agent" for the fallback.
+	AgentCLI string `json:"agent_cli,omitempty"`
 	// LastPromptAt is when a prompt was last sent to the session (its start counts).
 	LastPromptAt time.Time `json:"last_prompt_at"`
 }
@@ -91,19 +93,33 @@ func (s *Store) migrate() error {
 	}
 	var v int
 	_ = s.DB.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&v)
-	for i, stmt := range migrations {
-		n := i + 1
-		if n <= v {
-			continue
-		}
-		if _, err := s.DB.Exec(stmt); err != nil && !isDuplicateColumn(err) {
-			return fmt.Errorf("migration %d: %w", n, err)
-		}
-		if _, err := s.DB.Exec(`INSERT INTO schema_migrations(version) VALUES (?)`, n); err != nil {
+	if v < len(migrations) {
+		if err := s.applyMigrations(v); err != nil {
 			return err
 		}
 	}
 	return s.repairIssueSync()
+}
+
+// applyMigrations runs the migrations after version v in one transaction, so a fresh database
+// pays for one synced commit instead of two per migration, and a failed migration leaves the
+// database as it was.
+func (s *Store) applyMigrations(v int) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for i := v; i < len(migrations); i++ {
+		n := i + 1
+		if _, err := tx.Exec(migrations[i]); err != nil && !isDuplicateColumn(err) {
+			return fmt.Errorf("migration %d: %w", n, err)
+		}
+		if _, err := tx.Exec(`INSERT INTO schema_migrations(version) VALUES (?)`, n); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // isDuplicateColumn reports whether err is SQLite refusing an ADD COLUMN for a
@@ -232,8 +248,8 @@ func (s *Store) SaveSession(sess Session) error {
 	_, err := s.DB.Exec(`INSERT INTO sessions(
 		id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy, skills, private)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy, skills, private, agent_cli)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 name=excluded.name, repo=excluded.repo, repo_path=excluded.repo_path, branch=excluded.branch,
 		 base_branch=excluded.base_branch, tool=excluded.tool, model=excluded.model,
@@ -244,18 +260,18 @@ func (s *Store) SaveSession(sess Session) error {
 		 fallback_model=excluded.fallback_model, hook_state=excluded.hook_state, status_source=excluded.status_source, effort=excluded.effort,
 		 pinned=excluded.pinned, last_prompt_at=excluded.last_prompt_at, mode=excluded.mode, chrome=excluded.chrome,
 		 role=excluded.role, work_id=excluded.work_id, policy=excluded.policy, skills=excluded.skills,
-		 private=excluded.private`,
+		 private=excluded.private, agent_cli=excluded.agent_cli`,
 		sess.ID, sess.Name, sess.Repo, sess.RepoPath, sess.Branch, sess.BaseBranch, sess.Tool, sess.Model,
 		sess.ProviderSession, sess.Worktree, sess.Prompt, sess.Status, sess.Activity,
 		sess.StartedAt.Unix(), sess.StateAt.Unix(), exit, closed, sess.PRNumber, sess.PRURL, sess.PRState,
 		sess.PRBase, sess.PRHead, sess.FallbackModel, sess.HookState, sess.StatusSource, sess.Effort,
-		pinned, sess.LastPromptAt.Unix(), sess.Mode, chrome, sess.Role, sess.WorkID, sess.Policy, skillsJSON(sess.Skills), private)
+		pinned, sess.LastPromptAt.Unix(), sess.Mode, chrome, sess.Role, sess.WorkID, sess.Policy, skillsJSON(sess.Skills), private, sess.AgentCLI)
 	return err
 }
 
 const sessionCols = `id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy, skills, private`
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy, skills, private, agent_cli`
 
 // GetSession loads one session.
 func (s *Store) GetSession(id string) (Session, error) {
@@ -273,7 +289,20 @@ func (s *Store) ListSessions(closed bool) ([]Session, error) {
 	if closed {
 		flag = 1
 	}
-	rows, err := s.DB.Query(`SELECT `+sessionCols+` FROM sessions WHERE closed = ? ORDER BY started_at DESC`, flag)
+	return s.querySessions(`SELECT `+sessionCols+` FROM sessions WHERE closed = ? ORDER BY started_at DESC`, flag)
+}
+
+// sessionsOfWorkQuery reads a work item's sessions in the order of the sessions_work_id index.
+const sessionsOfWorkQuery = `SELECT ` + sessionCols + ` FROM sessions WHERE work_id = ? ORDER BY closed, started_at DESC`
+
+// SessionsOfWork returns a work item's sessions, the open ones first, each newest first.
+func (s *Store) SessionsOfWork(workID string) ([]Session, error) {
+	return s.querySessions(sessionsOfWorkQuery, workID)
+}
+
+// querySessions runs a query of sessions; no match is an empty list.
+func (s *Store) querySessions(q string, args ...any) ([]Session, error) {
+	rows, err := s.DB.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +368,7 @@ func scanSession(sc rowScanner) (Session, error) {
 	err := sc.Scan(&sess.ID, &sess.Name, &sess.Repo, &sess.RepoPath, &sess.Branch, &sess.BaseBranch, &sess.Tool, &sess.Model,
 		&sess.ProviderSession, &sess.Worktree, &sess.Prompt, &sess.Status, &sess.Activity, &started, &state, &exit, &closed,
 		&sess.PRNumber, &sess.PRURL, &sess.PRState, &sess.PRBase, &sess.PRHead, &sess.FallbackModel, &sess.HookState, &sess.StatusSource, &sess.Effort,
-		&pinned, &prompted, &sess.Mode, &chrome, &sess.Role, &sess.WorkID, &sess.Policy, &skills, &private)
+		&pinned, &prompted, &sess.Mode, &chrome, &sess.Role, &sess.WorkID, &sess.Policy, &skills, &private, &sess.AgentCLI)
 	if err != nil {
 		return Session{}, err
 	}

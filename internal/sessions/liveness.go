@@ -37,7 +37,7 @@ func (m *Manager) Liveness(sessionID string) Liveness {
 		m.mu.Unlock()
 		return out
 	}
-	busy := m.relaunching[sessionID]
+	_, busy := m.relaunching[sessionID]
 	m.mu.Unlock()
 	rec, err := m.store.GetSession(sessionID)
 	if err != nil {

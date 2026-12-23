@@ -64,7 +64,7 @@ func ManagerToolsWith(r factory.Rubrics, skills []SkillInfo) []ToolSpec {
 		},
 		{
 			Name:        "related_work",
-			Description: "Lists the other open commissions and running errands in the same repo: what each is for, its phase, an excerpt of its plan, its declared scopes and the files it changed (committed or not), and where they overlap this work item. Call it while planning, again before submit_plan_graph, and before accept_piece and complete_work. Read-only.",
+			Description: "Lists the other open commissions and running errands in the same repo: what each is for, its phase, an excerpt of its plan, its declared scopes and the files it changed (committed or not), and where they overlap this work item. It also lists linked work (builds on, built on by, related to), including finished items, with their objective, status, pull request and plan excerpt. Call it while planning, again before submit_plan_graph, and before accept_piece and complete_work. Read-only.",
 			InputSchema: object(props{}),
 		},
 		{
@@ -97,6 +97,15 @@ func ManagerToolsWith(r factory.Rubrics, skills []SkillInfo) []ToolSpec {
 				"class":      classEnum("The decision class this question belongs to, if any."),
 				"consult_id": props{"type": "integer", "description": "When you are putting a worker's consult to the owner because it is beyond your authority: that consult's id."},
 			}, "questions", "context"),
+		},
+		{
+			Name:        "request_errand",
+			Description: "Ask the owner to start an errand: one agent, working at once on its own, for side work that is not part of this plan (an unrelated bug you found, a cleanup, a question to look into). Nothing starts until the owner approves; this returns at once and their decision arrives later as a message. Never use it for this plan's own pieces.",
+			InputSchema: object(props{
+				"prompt": tStr("What the errand's agent is asked to do, with the context it needs: it has not seen this commission."),
+				"reason": tStr("Why it is worth doing now and why it is not a piece of this plan, in plain words for the owner."),
+				"title":  tStr("A short name for the errand."),
+			}, "prompt", "reason"),
 		},
 		{
 			Name:        "reply_owner",
@@ -170,6 +179,30 @@ func SupervisionToolsFor(r factory.Rubrics) []ToolSpec {
 			Name:        "accept_piece",
 			Description: "Accept a piece after its independent review (only when work is built by pieces). It is refused until the reviewer has reported on the piece's current round. The daemon then merges the piece's branch into the integration branch; if that conflicts, the builder is told to resolve it. When the review asked for changes you may still accept, but only with waive: your reason, which is recorded and shown to the owner. If the piece is not right, use instruct_worker(piece, message) instead: a piece sent back as many times as work_review_rounds allows moves to a stronger builder.",
 			InputSchema: object(props{"piece": tStr("The piece's id."), "note": tStr("What you verified and how. Required when the review lists required items the reviewer could not check: say how you covered them (it may say you rely on the builder's reported output)."), "waive": tStr("Required when the latest review asked for changes: why you accept the piece anyway.")}, "piece"),
+		},
+		{
+			Name:        "message_reviewer",
+			Description: "Send a message to the reviewer of a piece, or of the whole change, while its review is open: a clarification, a check you want it to make, or a nudge when it went quiet. Use instruct_worker for builders. If the reviewer is stuck or gone, use manage_session.",
+			InputSchema: object(props{"message": tStr("What the reviewer should know or do."), "piece": tStr("The piece whose reviewer you are messaging."), "integration": props{"type": "boolean", "description": "true for the reviewer of the whole integrated change (instead of piece)."}}, "message"),
+		},
+		{
+			Name: "manage_session",
+			Description: "Take charge of a builder or reviewer you started when it does not work: it is stuck, gone, going in circles or on the wrong model. restart relaunches the same session on a fresh conversation built from the plan and the ledger. replace closes it (a builder's uncommitted work is saved on its branch) and starts a new one that continues on the same branch or the same open review; model and effort choose the new session. " +
+				"When the owner's policy asks first, the call returns {status: held} and puts a question to them; when they say go ahead, call it again with the same arguments. Otherwise it is queued and the daemon tells you the result as a message.",
+			InputSchema: object(props{
+				"action":      tEnum("restart or replace.", actionRestart, actionReplace),
+				"role":        tEnum("Whose session: the builder of a piece, or its reviewer.", "builder", "reviewer"),
+				"piece":       tStr("The piece the session serves."),
+				"integration": props{"type": "boolean", "description": "true with role reviewer for the reviewer of the whole integrated change (instead of piece)."},
+				"reason":      tStr("What is wrong. The owner reads it."),
+				"model":       tStr("replace only: the model of the new session."),
+				"effort":      tStr("replace only: its effort; with model."),
+			}, "action", "role", "reason"),
+		},
+		{
+			Name:        "retry_piece",
+			Description: "Run a piece that failed or is blocked again: a new builder starts on its branch, and its review rounds keep counting. model and effort choose it. The same asking rules as manage_session apply. Dropping a piece (skip) is the owner's, not yours.",
+			InputSchema: object(props{"piece": tStr("The failed or blocked piece."), "reason": tStr("Why it should run again. The owner reads it."), "model": tStr("Optional: the model of the new builder."), "effort": tStr("Optional: its effort; with model.")}, "piece", "reason"),
 		},
 		{
 			Name:        "refresh_workspace",

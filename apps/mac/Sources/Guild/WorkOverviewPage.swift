@@ -21,6 +21,7 @@ struct WorkOverviewPage: View {
             notices
             decisions(detail)
             overlaps(detail)
+            if !readOnly { RelatedWorkSection(itemID: detail.work.id, repo: detail.work.repo) }
             waitingOnPlanner(detail)
             prompt
             progress

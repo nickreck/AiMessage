@@ -202,6 +202,8 @@ enum SheetKind: Identifiable, Hashable {
     case history
     /// Every bug, grouped by the commission or errand it was found in.
     case bugs
+    /// How the commissions and errands of one project (by name) build on each other.
+    case workMap(String)
     case doctor
     case help
     case issue
@@ -227,17 +229,9 @@ enum SheetKind: Identifiable, Hashable {
 
 /// Text formatting shared across views.
 enum Fmt {
-    static func tokens(_ n: Int64) -> String {
-        let d = Double(n)
-        if d >= 1_000_000 { return String(format: "%.1fM", d / 1_000_000) }
-        if d >= 1_000 { return String(format: "%.1fk", d / 1_000) }
-        return "\(n)"
-    }
+    static func tokens(_ n: Int64) -> String { AnalyticsFormat.tokens(n) }
 
-    static func duration(_ seconds: Int64) -> String {
-        let h = seconds / 3600, m = (seconds % 3600) / 60
-        return h > 0 ? "\(h)h \(m)m" : "\(m)m"
-    }
+    static func duration(_ seconds: Int64) -> String { formatSeconds(seconds) }
 
     static func dollars(_ value: Double) -> String { Money.usd(value) }
 }

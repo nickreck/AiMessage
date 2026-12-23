@@ -19,7 +19,9 @@ import (
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/github"
 	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/grokaccess"
 	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/naming"
 	"github.com/nickreck/guild/internal/paths"
 	"github.com/nickreck/guild/internal/readonly"
 	"github.com/nickreck/guild/internal/recap"
@@ -93,6 +95,14 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	if unnamed {
 		go s.nameSession(row.ID, row.Name, req.Prompt)
+	}
+	if suggestsLinks(row.Session, req.Prompt) {
+		subject := row.Name + "\n\n" + req.Prompt
+		if unnamed { // the name is only the prompt's first words
+			subject = req.Prompt
+		}
+		s.suggestLinksSoon(LinkItem{Kind: naming.LinkErrand, ID: row.ID, Title: row.Name, Repo: row.Repo},
+			repoKey{name: row.Repo, path: canonPath(row.RepoPath)}, subject)
 	}
 	writeJSON(w, http.StatusOK, row)
 }
@@ -327,7 +337,13 @@ func (s *Server) shipText(w http.ResponseWriter, r *http.Request) {
 	}
 	dir := sessions.Workdir(row.Session)
 	cfg, _ := s.store.LoadConfig()
-	text, err := ship.DraftText(row.Tool, s.bin(row.Tool), dir, ship.ResolveBase(dir, "", row.BaseBranch), cfg.PrSummary)
+	var ask func(prompt string) (string, error)
+	if cfg.PrSummary && s.bin(row.Tool) != "" {
+		ask = func(prompt string) (string, error) {
+			return grokaccess.AskTool(r.Context(), s.sess.GrokAccess, cfg, row.Tool, prompt, 0)
+		}
+	}
+	text, err := ship.DraftText(ask, dir, ship.ResolveBase(dir, "", row.BaseBranch))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -769,7 +785,7 @@ func (s *Server) allModels(cfg config.Config) []agents.Model {
 			models = append(models, list...)
 		}
 	}
-	models = append(models, agents.GrokModelList(cfg.GrokPath)...)
+	models = append(models, s.grokModels(cfg)...)
 	if models == nil {
 		models = []agents.Model{}
 	}

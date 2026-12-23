@@ -34,7 +34,7 @@ func bugDataset() Dataset {
 
 // bugRows is one row per bug found inside the window. A feature built by several models shows them
 // together, so no bug is counted twice.
-func bugRows(st *store.Store, cfg config.Config, q Query) ([]frow, []string, error) {
+func bugRows(st store.API, cfg config.Config, q Query) ([]frow, []string, error) {
 	d, err := loadQuality(st, cfg, time.Now())
 	if err != nil {
 		return nil, nil, err

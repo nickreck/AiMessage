@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -17,10 +18,27 @@ import (
 	"time"
 
 	"github.com/nickreck/guild/internal/cloud"
+	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/internal/config"
 )
 
 // githubAPIEnv overrides the GitHub REST API the service checks tokens with.
 const githubAPIEnv = "GUILD_CLOUD_GITHUB_API"
+
+// githubURLEnv overrides where the admin sign-in relays GitHub's OAuth device flow.
+const githubURLEnv = "GUILD_CLOUD_GITHUB_URL"
+
+// The settings of Apple push notifications. Push is off until the key, its id and the Apple team's
+// id are set. The key is the .p8 file's contents, or the path of the file when apnsKeyFileEnv is
+// set, which wins. The topic is the iPhone app's bundle id.
+const (
+	apnsKeyEnv     = "GUILD_CLOUD_APNS_KEY"
+	apnsKeyFileEnv = "GUILD_CLOUD_APNS_KEY_FILE"
+	apnsKeyIDEnv   = "GUILD_CLOUD_APNS_KEY_ID"
+	apnsTeamIDEnv  = "GUILD_CLOUD_APNS_TEAM_ID"
+	apnsTopicEnv   = "GUILD_CLOUD_APNS_TOPIC"
+	defaultTopic   = "dev.guild.mobile"
+)
 
 // shutdownGrace is how long requests get to finish once the service is told to stop.
 const shutdownGrace = 10 * time.Second
@@ -37,10 +55,21 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	addr := fs.String("addr", ":8080", "address to listen on")
 	db := fs.String("db", "guild-cloud.db", "path of the SQLite database, created when missing")
+	clientID := fs.String("github-client-id", config.DefaultCloudGitHubClientID,
+		"client id of the GitHub OAuth app the admin dashboard signs in with")
+	adminRepo := cloud.DefaultAdminRepo
+	fs.Func("admin-repo", "GitHub repo `owner/repo` whose admins may read the usage statistics (default "+
+		cloud.DefaultAdminRepo+")", func(v string) (err error) {
+		adminRepo, err = wire.ParseSlug(v)
+		return err
+	})
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "Usage: guild-cloud [flags]\n\n"+
 			"Runs the Guild cloud service, which keeps teammates' Guild apps in step per GitHub repo.\n"+
-			"Set %s to check sign-ins against another GitHub API.\n\nFlags:\n", githubAPIEnv)
+			"Set %s to check sign-ins against another GitHub API, and\n"+
+			"%s to relay the admin sign-in to another GitHub.\n"+
+			"Set %s (or %s), %s and %s to send push notifications (%s defaults to %s).\n\nFlags:\n",
+			githubAPIEnv, githubURLEnv, apnsKeyEnv, apnsKeyFileEnv, apnsKeyIDEnv, apnsTeamIDEnv, apnsTopicEnv, defaultTopic)
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -55,11 +84,39 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 		return 2
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	if err := serve(ctx, *addr, cloud.Options{DB: *db, GitHubAPI: os.Getenv(githubAPIEnv)}, log); err != nil {
+	o := cloud.Options{DB: *db, GitHubAPI: os.Getenv(githubAPIEnv), GitHubURL: os.Getenv(githubURLEnv),
+		GitHubClientID: *clientID, AdminRepo: adminRepo, Pusher: apnsPusher(os.Getenv, log)}
+	if err := serve(ctx, *addr, o, log); err != nil {
 		log.Error("guild-cloud stopped", "err", err)
 		return 1
 	}
 	return 0
+}
+
+// apnsPusher returns the APNs pusher the environment configures, or nil, which turns push off,
+// when it lacks a setting or its key is not usable. It logs which, once, and never the key.
+func apnsPusher(getenv func(string) string, log *slog.Logger) cloud.Pusher {
+	key, keyID, teamID := getenv(apnsKeyEnv), getenv(apnsKeyIDEnv), getenv(apnsTeamIDEnv)
+	if path := getenv(apnsKeyFileEnv); path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			log.Error("push notifications are off: the APNs key file is not readable", "err", err)
+			return nil
+		}
+		key = string(data)
+	}
+	if key == "" || keyID == "" || teamID == "" {
+		log.Info("push notifications are off: the APNs key, " + apnsKeyIDEnv + " and " + apnsTeamIDEnv + " are not all set")
+		return nil
+	}
+	topic := cmp.Or(getenv(apnsTopicEnv), defaultTopic)
+	p, err := cloud.NewAPNs(cloud.APNsConfig{Key: []byte(key), KeyID: keyID, TeamID: teamID, Topic: topic})
+	if err != nil {
+		log.Error("push notifications are off: the APNs key is not usable", "err", err)
+		return nil
+	}
+	log.Info("push notifications are on", "topic", topic)
+	return p
 }
 
 // serve runs the service on addr until ctx ends, then ends the feeds and lets the other

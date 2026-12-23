@@ -45,6 +45,53 @@ final class CloudTeammatesTests: XCTestCase {
         return CloudTeammates.items(try await CloudTeammates.records(daemon), status: try status())
     }
 
+    // MARK: Answer keys
+
+    func testEachBugAndPullRequestIsActedOnOnceAndEachAnalyticsQuestionAskedOnce() {
+        XCTAssertEqual(CloudAction.bugStart(bugID: "b1").answerKey, CloudAction.bugStart(bugID: "b1", as: .commission).answerKey)
+        XCTAssertNotEqual(CloudAction.bugStart(bugID: "b1").answerKey, CloudAction.bugStart(bugID: "b2").answerKey)
+        XCTAssertNotEqual(CloudAction.bugReopen(bugID: "b1").answerKey, CloudAction.bugDeployed(bugID: "b1").answerKey)
+        XCTAssertNotEqual(CloudAction.bugFile(description: "A").answerKey, CloudAction.bugFile(description: "B").answerKey)
+        XCTAssertEqual(CloudAction.mendStart(pr: 3, fix: .ci).answerKey, CloudAction.mendStart(pr: 3).answerKey)
+        XCTAssertNotEqual(CloudAction.mendStart(pr: 3).answerKey, CloudAction.mendStart(pr: 4).answerKey)
+        XCTAssertEqual(CloudAction.analyticsReport(view: .overview, period: .week).answerKey,
+                       CloudAction.analyticsReport(view: .overview, period: .week).answerKey)
+        XCTAssertNotEqual(CloudAction.analyticsReport(view: .overview, period: .week).answerKey,
+                          CloudAction.analyticsReport(view: .overview, period: .week, page: 1).answerKey,
+                          "another page is another question")
+        let byRepo = ExploreQuery(by: ["repo"], wheres: [.init(dim: "model", values: ["opus"])])
+        let notOpus = ExploreQuery(by: ["repo"], wheres: [.init(dim: "model", values: ["opus"], not: true)])
+        let joined = ExploreQuery(by: ["repo model"])
+        let split = ExploreQuery(by: ["repo", "model"])
+        let keys = [byRepo, notOpus, joined, split, ExploreQuery(), ExploreQuery(dataset: "")].map {
+            CloudAction.analyticsReport(view: .explore, period: .week, explore: $0).answerKey
+        } + [CloudAction.analyticsReport(view: .explore, period: .week).answerKey]
+        XCTAssertEqual(Set(keys).count, keys.count, "every Explore question is its own")
+        XCTAssertEqual(CloudAction.analyticsReport(view: .explore, period: .week, explore: split).answerKey,
+                       CloudAction.analyticsReport(view: .explore, period: .week, explore: ExploreQuery(by: ["repo", "model"])).answerKey)
+        XCTAssertEqual(CloudAction.workPRMerge.answerKey, "work.pr.merge")
+        XCTAssertEqual(CloudAction.sessionShip(CloudShip(commit: true, push: true, openPR: false)).answerKey,
+                       CloudAction.sessionShip(CloudShip(commit: false, push: false, openPR: true)).answerKey, "one ship at a time")
+    }
+
+    func testEachPieceIsActedOnOnceAndEachRepoAskedForItsOptionsOnce() throws {
+        XCTAssertEqual(CloudAction.workPieceRoute(piece: "p1", model: "opus").answerKey,
+                       CloudAction.workPieceRoute(piece: "p1", model: "sonnet", effort: "high").answerKey, "one route of a piece at a time")
+        XCTAssertNotEqual(CloudAction.workPieceRoute(piece: "p1", model: "opus").answerKey,
+                          CloudAction.workPieceRoute(piece: "p2", model: "opus").answerKey)
+        XCTAssertNotEqual(CloudAction.workPieceRetry(piece: "p1").answerKey, CloudAction.workPieceSkip(piece: "p1").answerKey)
+        XCTAssertNotEqual(CloudAction.workPieceRetry(piece: "p1").answerKey, CloudAction.workPieceRetry(piece: "p2").answerKey)
+        let restarts = [CloudAction.workRestart(.manager), .workRestart(.worker()), .workRestart(.worker(piece: "p1")),
+                        .workRestart(.worker(piece: "p2"))].map(\.answerKey)
+        XCTAssertEqual(Set(restarts).count, restarts.count, "each role and piece restarts on its own")
+        let app = try XCTUnwrap(CloudRepo("octo/app")), web = try XCTUnwrap(CloudRepo("octo/web"))
+        let options = [CloudAction.machineOptions(), .machineOptions(repo: app), .machineOptions(repo: web)].map(\.answerKey)
+        XCTAssertEqual(Set(options).count, options.count, "each repo's options are their own question")
+        XCTAssertEqual(CloudAction.workCompare(objective: "A").answerKey, CloudAction.workCompare(objective: "B").answerKey,
+                       "one compare at a time, as one create")
+        XCTAssertEqual(CloudAction.sessionForget.answerKey, "session.forget")
+    }
+
     // MARK: The list
 
     func testTeammatesCommissionsAndErrandsComeFromTheMirror() async throws {

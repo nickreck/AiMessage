@@ -3717,6 +3717,165 @@
         ],
         "type": "object"
       },
+      "LinkCreateRequest": {
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "kind",
+          "to"
+        ],
+        "type": "object"
+      },
+      "LinkGraph": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LinkItem"
+            },
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/LinkView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "links"
+        ],
+        "type": "object"
+      },
+      "LinkItem": {
+        "properties": {
+          "closed": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "pr_number": {
+            "type": "integer"
+          },
+          "pr_url": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "closed",
+          "id",
+          "kind",
+          "repo",
+          "status",
+          "title"
+        ],
+        "type": "object"
+      },
+      "LinkList": {
+        "properties": {
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/LinkView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "links"
+        ],
+        "type": "object"
+      },
+      "LinkView": {
+        "properties": {
+          "confirmed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from": {
+            "$ref": "#/components/schemas/LinkItem"
+          },
+          "from_id": {
+            "type": "string"
+          },
+          "from_kind": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "pair": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "to": {
+            "$ref": "#/components/schemas/LinkItem"
+          },
+          "to_id": {
+            "type": "string"
+          },
+          "to_kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "from",
+          "from_id",
+          "from_kind",
+          "id",
+          "kind",
+          "model",
+          "pair",
+          "reason",
+          "source",
+          "state",
+          "to",
+          "to_id",
+          "to_kind"
+        ],
+        "type": "object"
+      },
       "MCPServer": {
         "properties": {
           "args": {
@@ -7003,6 +7162,9 @@
           "activity": {
             "type": "string"
           },
+          "agent_cli": {
+            "type": "string"
+          },
           "base_branch": {
             "type": "string"
           },
@@ -8177,6 +8339,90 @@
         ],
         "type": "object"
       },
+      "Telemetry": {
+        "properties": {
+          "agents": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "app_version": {
+            "type": "string"
+          },
+          "arch": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string"
+          },
+          "cost_by_tool": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "machine_id": {
+            "type": "string"
+          },
+          "month": {
+            "type": "string"
+          },
+          "open_commissions": {
+            "type": "integer"
+          },
+          "open_sessions": {
+            "type": "integer"
+          },
+          "os_version": {
+            "type": "string"
+          },
+          "projects": {
+            "type": "integer"
+          },
+          "synced_projects": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agents",
+          "app_version",
+          "arch",
+          "audience",
+          "cost_by_tool",
+          "cost_micros",
+          "machine_id",
+          "month",
+          "open_commissions",
+          "open_sessions",
+          "os_version",
+          "projects",
+          "synced_projects"
+        ],
+        "type": "object"
+      },
+      "TelemetryPreview": {
+        "properties": {
+          "last_sent_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/Telemetry"
+          },
+          "signed_in": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "report",
+          "signed_in"
+        ],
+        "type": "object"
+      },
       "Todo": {
         "properties": {
           "created_at": {
@@ -8595,6 +8841,9 @@
         "properties": {
           "active": {
             "type": "boolean"
+          },
+          "device": {
+            "type": "string"
           },
           "id": {
             "type": "string"
@@ -9292,6 +9541,20 @@
           "id",
           "kind",
           "work_id"
+        ],
+        "type": "object"
+      },
+      "WorkErrandDecision": {
+        "properties": {
+          "approve": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approve"
         ],
         "type": "object"
       },
@@ -11067,6 +11330,33 @@
         "summary": "Remove the cloud tokens from the Keychain, close the feeds and forget the mirror. The machine id is kept. Returns the status."
       }
     },
+    "/v1/cloud/telemetry": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryPreview"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The usage report this Mac sends the cloud every 5 minutes while signed in, made now even when signed out, so you can read exactly what is sent: report holds the machine id, app and macOS versions, architecture, audience, the agent tools switched on, how many projects are imported and how many sync, the open commissions and sessions, and the month's estimated spend in micro-dollars, in all and per tool. It names no project, path, person, code or secret. signed_in says whether it is being sent; last_sent_at is when the cloud last took it since the daemon started (absent before). Reads nothing remote."
+      }
+    },
     "/v1/cost": {
       "get": {
         "parameters": [
@@ -11249,6 +11539,182 @@
         "summary": "POST /v1/limits"
       }
     },
+    "/v1/links": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "item",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkList"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The links of one commission or errand (item, its id), newest first, each with both ends (kind commission or errand, title, project, status, closed, pull request). A link whose other end no longer exists is left out. 400 without item, or for a session that is a commission's manager, worker or reviewer; 404 for an unknown item."
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Link two items, as the owner: from and to are each a commission or an errand's id, and kind is builds_on (from builds on to, extends or continues it) or related_to (no direction). The link is confirmed at once (source owner). A link event announces it, and a commission's page reloads. 400 for another kind, a missing id, a link to itself, or a session that is a commission's manager, worker or reviewer; 404 for an unknown item; 409 when the two are already linked, whatever the kind or direction (these two are already linked), or when a builds_on link would make a loop (that would make a loop of builds-on links)."
+      }
+    },
+    "/v1/links/graph": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkGraph"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The work map of a project (repo, a known repository's name or path): every link with at least one end in the project (a link made by hand may cross projects), and the distinct items at the ends of those links, sorted by kind then title. 400 without repo or for an unknown one."
+      }
+    },
+    "/v1/links/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Remove a link: declines a suggestion (Not related) or removes a confirmed one. A link event announces it. 204; 404 for an unknown link."
+      }
+    },
+    "/v1/links/{id}/confirm": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Keep a suggested link: it becomes confirmed. Confirming a confirmed link changes nothing and is not an error. A link event announces a change. 404 for an unknown link."
+      }
+    },
     "/v1/meetings": {
       "delete": {
         "summary": "DELETE /v1/meetings"
@@ -11409,7 +11875,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Models from every installed tool."
+        "summary": "Models from every installed tool. While Grok Build refuses the account and a distinct Cursor Agent is installed, the grok models are Cursor Agent's."
       }
     },
     "/v1/models/default": {
@@ -15094,6 +15560,61 @@
           }
         },
         "summary": "The ledger, oldest first: entries with an id above after (default 0), at most limit. last is the cursor for the next call. Kinds and their data are in docs/work.md."
+      }
+    },
+    "/v1/work/{id}/errand-requests/{entry}": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "entry",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkErrandDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Answer the master's request to start an errand (an approval_request entry whose data.kind is errand; entry is its id). Approve starts a quick errand in the commission's repo on its base branch, linked to the commission as related work, and tells the master its session; decline tells the master why (reason is optional). 409 for a request that is not open or when the item is closed."
       }
     },
     "/v1/work/{id}/events": {

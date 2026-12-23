@@ -6,9 +6,9 @@ import XCTest
 @MainActor
 final class GuildAppTests: XCTestCase {
     private func makeApp(_ rig: Rig, auth: Bool = true) -> GuildApp {
-        GuildApp(credentials: rig.credentials,
+        GuildApp(credentials: rig.credentials, settings: SettingsModel(defaults: rig.defaults),
                  configuration: AppConfiguration(info: ["GuildGitHubClientID": "Ov23liOfjQH7D9QrL8J9"]),
-                 auth: auth ? rig.auth : nil, makeClient: rig.cloud.makeClient)
+                 auth: auth ? rig.auth : nil, makeClient: rig.cloud.makeClient, pulls: StubPulls())
     }
 
     private func home(_ app: GuildApp, file: StaticString = #filePath, line: UInt = #line) -> HomeModel? {
@@ -60,7 +60,7 @@ final class GuildAppTests: XCTestCase {
         let feeds = home.feeds.values.map(\.task)
         XCTAssertEqual(feeds.count, 2)
 
-        app.signOut()
+        await app.signOut()
         XCTAssertNotNil(signIn(app))
         for feed in feeds { await feed.value }
         XCTAssertTrue(home.feeds.isEmpty)
@@ -82,6 +82,42 @@ final class GuildAppTests: XCTestCase {
         XCTAssertEqual(model.cloudAddress, Samples.cloudURL.absoluteString)
         XCTAssertNil(rig.credentials.tokens)
         XCTAssertEqual(rig.auth.refreshes, ["ghr_old"], "one refresh")
+    }
+
+    func testTheAudienceSettingReachesTheCommissionAndErrandPages() throws {
+        let rig = Rig(self)
+        let app = makeApp(rig)
+        let home = try XCTUnwrap(home(app))
+        app.settings.audience = .domainExpert
+
+        guard case .commission(let commission) = app.page(.commission(repo: Samples.shop, id: "w1"), in: home) else {
+            return XCTFail("expected the commission page")
+        }
+        XCTAssertEqual(commission.audience, .domainExpert)
+        XCTAssertFalse(commission.isEngineer)
+        guard case .errand(let errand) = app.page(.errand(repo: Samples.shop, id: "s1"), in: home) else {
+            return XCTFail("expected the errand page")
+        }
+        XCTAssertEqual(errand.audience, .domainExpert)
+        XCTAssertEqual(errand.sessionID, "s1")
+
+        app.settings.audience = .engineer
+        guard case .commission(let again) = app.page(.commission(repo: Samples.shop, id: "w1"), in: home) else {
+            return XCTFail("expected the commission page")
+        }
+        XCTAssertEqual(again.audience, .engineer, "a page opened after the change")
+    }
+
+    func testSigningOutKeepsThePhonesOwnSettings() async throws {
+        let rig = Rig(self)
+        let app = makeApp(rig)
+        app.settings.audience = .domainExpert
+        app.settings.notifyTeammates = true
+        await app.signOut()
+        XCTAssertNotNil(signIn(app))
+        let relaunched = SettingsModel(defaults: rig.defaults)
+        XCTAssertEqual(relaunched.audience, .domainExpert)
+        XCTAssertTrue(relaunched.notifyTeammates)
     }
 
     func testResumingOnSignInDoesNothing() async {

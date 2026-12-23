@@ -51,6 +51,22 @@ public struct RepoMirror: Equatable, Sendable {
         }
     }
 
+    /// The live bodies of every to-do.
+    public var todos: [Item<CloudTodo>] {
+        records.values.compactMap { record in
+            guard case .todo(let todo)? = record.body, !record.deleted else { return nil }
+            return Item(record: record, body: todo)
+        }
+    }
+
+    /// The live bodies of every memory record.
+    public var memories: [Item<CloudMemory>] {
+        records.values.compactMap { record in
+            guard case .memory(let memory)? = record.body, !record.deleted else { return nil }
+            return Item(record: record, body: memory)
+        }
+    }
+
     public func work(_ id: String) -> Item<CloudWork>? {
         guard let record = records[Key(kind: CloudKind.work, id: id)], case .work(let work)? = record.body,
               !record.deleted
@@ -63,6 +79,13 @@ public struct RepoMirror: Equatable, Sendable {
               !record.deleted
         else { return nil }
         return Item(record: record, body: session)
+    }
+
+    public func todo(_ id: String) -> Item<CloudTodo>? {
+        guard let record = records[Key(kind: CloudKind.todo, id: id)], case .todo(let todo)? = record.body,
+              !record.deleted
+        else { return nil }
+        return Item(record: record, body: todo)
     }
 
     /// A session's messages in order.

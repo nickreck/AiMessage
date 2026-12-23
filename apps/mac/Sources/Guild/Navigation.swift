@@ -239,12 +239,6 @@ struct NavMenu: View {
     }
 }
 
-extension NavKind {
-    var word: String { self == .job ? "Commission" : "Errand" }
-}
-
-func navLine(_ entry: NavEntry) -> String { [entry.kind.word, entry.subtitle, entry.statusLine].filter { !$0.isEmpty }.joined(separator: " · ") }
-
 /// One row of the switcher's list.
 private struct NavRow: View {
     @Environment(\.appTheme) private var theme

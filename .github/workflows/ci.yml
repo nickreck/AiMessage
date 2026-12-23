@@ -23,17 +23,18 @@ jobs:
       - name: Version files agree
         run: scripts/check-versions.sh --cask
 
-  # The release job runs brew style on the cask after a merge; a style error
-  # there blocks the release, so catch it on the pull request.
+  # The release job does not run brew, so this is the only style check of the
+  # cask. Linux Homebrew has brew style, so it needs no Mac.
   cask:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Cask style
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
-          # Same as the release job: style the cask from inside a tap.
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          # Style the cask from inside a tap.
           brew tap-new --no-git local/ci
           dir="$(brew --repository local/ci)/Casks"
           mkdir -p "$dir"
@@ -51,9 +52,9 @@ jobs:
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
 
-  # Decides whether the Swift tests need a macOS runner. macOS runners are the
-  # scarce ones, so a PR that touches no Swift or API-contract file skips them.
-  # The bundle job still compiles the app on every run.
+  # Decides whether the Swift tests (run in the bundle job) are needed. macOS
+  # runners are the scarce ones, so a PR that touches no Swift or API-contract
+  # file skips them. The bundle job still compiles the app on every run.
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -77,7 +78,7 @@ jobs:
             echo "swift=true" >> "$GITHUB_OUTPUT"
           else
             echo "swift=false" >> "$GITHUB_OUTPUT"
-            echo "No Swift or API contract changes; skipping the macOS test job."
+            echo "No Swift or API contract changes; skipping the Swift tests."
           fi
 
   # Checks only; builds nothing that ships. Linux, so it never waits for a Mac.
@@ -100,37 +101,58 @@ jobs:
         run: go vet ./...
       - name: Build without cgo
         run: CGO_ENABLED=0 go build ./...
-      # The app only ships on macOS, so make sure the darwin build still compiles.
+      - name: Generated mocks are current
+        run: |
+          go generate ./internal/store
+          git diff --exit-code -- internal/store
+      # Unit tests: none of them opens a database (see "Tests" in CLAUDE.md).
+      - name: Go unit tests
+        run: go test ./...
+
+  # The tests that need a real SQLite database (files tagged `integration`), split into three
+  # groups that run side by side.
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [daemon, work, rest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+      - name: Go integration tests (${{ matrix.group }})
+        run: |
+          case "${{ matrix.group }}" in
+            daemon) pkgs=./internal/daemon ;;
+            work) pkgs="./internal/work ./internal/cloudsync" ;;
+            rest) pkgs=$(go list ./... | grep -v '/internal/daemon$\|/internal/work$\|/internal/cloudsync$') ;;
+          esac
+          go vet -tags integration $pkgs
+          go test -tags integration $pkgs
+
+  # The app only ships on macOS, so make sure the darwin build still compiles. A separate job so it
+  # runs beside the tests instead of before them.
+  build-darwin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
       - name: Vet and build for macOS
         run: |
           GOOS=darwin GOARCH=arm64 go vet ./...
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./...
-      - name: Go tests
-        run: go test ./...
 
-  # The only part of the checks that needs macOS (AppKit/SwiftUI). Runs in
-  # parallel with `test` and `bundle`.
-  swift-test:
-    needs: changes
-    if: needs.changes.outputs.swift == 'true'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
-        with:
-          path: apps/mac/.build
-          # SwiftPM's module cache records absolute paths, so a cache built in another checkout folder
-          # (the folder is named after the repository) cannot be reused: key it by the repository name.
-          key: swiftpm-test-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('apps/mac/Package.resolved') }}-${{ hashFiles('apps/mac/Package.swift') }}
-          restore-keys: swiftpm-test-${{ github.event.repository.name }}-${{ runner.os }}-
-      # Builds the app in debug and includes the API contract drift test against api/openapi.json.
-      - name: Swift tests
-        run: swift test --package-path apps/mac
-
-  # The one build. Builds the app bundle once and smoke tests it.
+  # The one macOS job. Runs the Swift tests (when `changes` says so), builds the app bundle once and smoke tests it.
   #   push to master: the bundle is the release (version from the dry-run decision); release.yml reuses it
   #   pull request:   the bundle is an installable preview, "Guild Preview"
   bundle:
+    needs: changes
     runs-on: macos-latest
     permissions:
       contents: read
@@ -203,6 +225,11 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "GUILD_REQUIRE_ONNX=1" >> "$GITHUB_ENV"
+
+      # Builds the app in debug and includes the API contract drift test against api/openapi.json.
+      - name: Swift tests
+        if: needs.changes.outputs.swift == 'true'
+        run: swift test --package-path apps/mac
 
       - name: Build app bundle
         run: scripts/build-mac-app.sh

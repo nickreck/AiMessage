@@ -60,7 +60,7 @@ const routingGuideFile = "Routing guide.md"
 // does nothing. Either way it runs only once: the store remembers it ran, so settings saved
 // afterwards (through the settings API) are kept. A failure undoes what it did and keeps the
 // settings, so the next start tries again from the start.
-func migrateRubrics(st *store.Store) error {
+func migrateRubrics(st store.API) error {
 	if _, done, err := st.KVGet(rubricsMigratedKey); err != nil || done {
 		return err
 	}
@@ -94,7 +94,7 @@ func migrateRubrics(st *store.Store) error {
 
 // markRubricsMigrated records that the migration ran. Failing to is only logged: the settings are
 // cleared by then, so the next start has nothing to migrate and records it then.
-func markRubricsMigrated(st *store.Store) {
+func markRubricsMigrated(st store.API) {
 	if err := st.KVSet(rubricsMigratedKey, time.Now().UTC().Format(time.RFC3339)); err != nil {
 		slog.Warn("rubrics: recording that the migration ran", "err", err)
 	}
@@ -124,7 +124,7 @@ type rubricMigration struct {
 	created [][2]string
 }
 
-func (m *rubricMigration) run(st *store.Store, cfg config.Config, old migratedRubricSettings, docs []rubrics.Legacy) error {
+func (m *rubricMigration) run(st store.API, cfg config.Config, old migratedRubricSettings, docs []rubrics.Legacy) error {
 	if err := m.makeBackup(time.Now()); err != nil {
 		return err
 	}

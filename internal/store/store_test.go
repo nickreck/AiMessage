@@ -1,7 +1,11 @@
+//go:build integration
+
 package store
 
 import (
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -233,5 +237,59 @@ func TestLoadConfigConvertsTheOldAutonomyScale(t *testing.T) {
 	again, err := s.LoadConfig()
 	if err != nil || again.WorkAutonomy != 7 {
 		t.Fatalf("a saved, converted config is not converted again: %+v %v", again, err)
+	}
+}
+
+func TestSessionsOfWork(t *testing.T) {
+	s := openTest(t)
+	base := time.Now().Truncate(time.Second)
+	for i, sess := range []Session{
+		{ID: "old-open", WorkID: "w1"}, {ID: "new-open", WorkID: "w1"}, {ID: "old-closed", WorkID: "w1", Closed: true},
+		{ID: "new-closed", WorkID: "w1", Closed: true}, {ID: "other", WorkID: "w2"}, {ID: "errand"},
+	} {
+		sess.StartedAt = base.Add(time.Duration(i%2) * time.Minute)
+		sess.StateAt = sess.StartedAt
+		if err := s.SaveSession(sess); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.SessionsOfWork("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, sess := range got {
+		ids = append(ids, sess.ID)
+	}
+	if want := []string{"new-open", "old-open", "new-closed", "old-closed"}; !slices.Equal(ids, want) {
+		t.Errorf("sessions of w1: %v, want %v", ids, want)
+	}
+	if none, err := s.SessionsOfWork("nope"); err != nil || none == nil || len(none) != 0 {
+		t.Errorf("sessions of a work item with none: %v %v", none, err)
+	}
+}
+
+// SessionsOfWork's query reads the sessions_work_id index, in its order, and sorts nothing.
+func TestSessionsOfWorkUsesItsIndex(t *testing.T) {
+	s := openTest(t)
+	rows, err := s.DB.Query(`EXPLAIN QUERY PLAN `+sessionsOfWorkQuery, "w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(plan) != 1 || !strings.Contains(plan[0], "USING INDEX sessions_work_id (work_id=?)") {
+		t.Errorf("the plan %q does not search sessions_work_id alone", plan)
 	}
 }

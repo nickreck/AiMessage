@@ -239,7 +239,7 @@ func (a *Agent) handle(ctx context.Context, c *client, machine string, r Repo, e
 			slog.Warn("cloud sent an unreadable presence", "repo", r.Slug, "err", err)
 			return nil
 		}
-		a.setPresence(r.Slug, slices.DeleteFunc(p.Viewers, func(v wire.Viewer) bool { return v.MachineID == machine }))
+		a.setPresence(r.Slug, slices.DeleteFunc(p.Viewers, func(v wire.Viewer) bool { return v.MachineID == machine && v.Device != wire.DevicePhone }))
 	case wire.EventCommandResult:
 		var cmd wire.Command
 		if err := json.Unmarshal([]byte(ev.data), &cmd); err == nil {
@@ -258,7 +258,7 @@ const interruptedRun = "the Mac restarted while running this command; check the 
 // lost reply gets the same result, and one replayed after a crash mid-run is reported failed rather
 // than run a second time.
 func (a *Agent) answer(ctx context.Context, c *client, machine string, r Repo, cmd wire.Command) error {
-	res, err := a.resultOf(machine, r, cmd)
+	res, err := a.resultOf(ctx, c, machine, r, cmd)
 	if err != nil {
 		return err
 	}
@@ -271,7 +271,7 @@ func (a *Agent) answer(ctx context.Context, c *client, machine string, r Repo, c
 }
 
 // resultOf is the kept result of a command, or else the result of running it now, saved.
-func (a *Agent) resultOf(machine string, r Repo, cmd wire.Command) (wire.CommandResult, error) {
+func (a *Agent) resultOf(ctx context.Context, c *client, machine string, r Repo, cmd wire.Command) (wire.CommandResult, error) {
 	var res wire.CommandResult
 	saved, ok, err := a.o.Store.CloudResult(cmd.ID)
 	switch {
@@ -290,7 +290,7 @@ func (a *Agent) resultOf(machine string, r Repo, cmd wire.Command) (wire.Command
 		if err := a.o.Store.MarkCloudStarted(cmd.ID); err != nil {
 			return res, err
 		}
-		res = a.run(machine, r, cmd)
+		res = a.run(ctx, c, machine, r, cmd)
 		a.Wake() // push what the command changed
 	}
 	raw, err := json.Marshal(res)
@@ -302,8 +302,8 @@ func (a *Agent) resultOf(machine string, r Repo, cmd wire.Command) (wire.Command
 
 // run carries out a command after checking it is this Mac's to run: the repo still syncs here,
 // and the target is a record this Mac pushed (and has not deleted) or, for a machine command,
-// this Mac.
-func (a *Agent) run(machine string, r Repo, cmd wire.Command) wire.CommandResult {
+// this Mac. A command that asks for a reply sends it to c before its result is sent.
+func (a *Agent) run(ctx context.Context, c *client, machine string, r Repo, cmd wire.Command) wire.CommandResult {
 	failed := func(format string, args ...any) wire.CommandResult {
 		return wire.CommandResult{Status: wire.StatusFailed, Message: fmt.Sprintf(format, args...)}
 	}
@@ -326,13 +326,21 @@ func (a *Agent) run(machine string, r Repo, cmd wire.Command) wire.CommandResult
 	if err := wire.CheckCommand(cmd.Kind, cmd.Action, cmd.Args); err != nil {
 		return failed("%v", err)
 	}
-	workID, err := a.o.Local.Run(r, cmd)
-	var rej rejection
+	if kind, ok := wire.ReplyKind(cmd.Action); ok {
+		return resultOfRun("", a.runReplying(ctx, c, machine, r, cmd, kind))
+	}
+	return resultOfRun(a.o.Local.Run(r, cmd))
+}
+
+// resultOfRun is the result of a command that ran: rejected when the item refused it, failed on
+// any other error, else done, with what it started either way (a work.compare can fail after one
+// of its sessions started).
+func resultOfRun(workID string, err error) wire.CommandResult {
 	switch {
-	case errors.As(err, &rej):
-		return wire.CommandResult{Status: wire.StatusRejected, Message: rej.Error()}
+	case IsRejected(err):
+		return wire.CommandResult{Status: wire.StatusRejected, Message: err.Error(), WorkID: workID}
 	case err != nil:
-		return failed("%v", err)
+		return wire.CommandResult{Status: wire.StatusFailed, Message: err.Error(), WorkID: workID}
 	}
 	return wire.CommandResult{Status: wire.StatusDone, WorkID: workID}
 }

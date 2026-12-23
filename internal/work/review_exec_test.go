@@ -1,3 +1,5 @@
+//go:build integration
+
 package work
 
 import (
@@ -733,5 +735,109 @@ func TestReviewVerdictSurvivesAFailureBetweenItsTwoWrites(t *testing.T) {
 	}
 	if n := len(f2.entriesOfKind(KindReview)); n != 1 || f2.piece(t, "a").Status != store.PieceStatusVerifying {
 		t.Fatalf("%d review entries, piece %+v", n, f2.piece(t, "a"))
+	}
+}
+
+// failRetryAndReportDone runs piece "a" through reviews until the review-round limit fails it, then has the
+// owner retry it and the new builder report done.
+func (f *orchFixture) failRetryAndReportDone(t *testing.T) (oldReviewer string) {
+	t.Helper()
+	f.orch.o.ReviewRounds = func() int { return 1 }
+	f.orch.Reconcile("w1")
+	f.builder(t, "a", "report_done", map[string]any{"summary": "try"})
+	f.review(t, "a", false)
+	f.manager(t, "instruct_worker", map[string]any{"piece": "a", "message": "fix it"})
+	oldReviewer = f.piece(t, "a").ReviewerSession
+	f.orch.Reconcile("w1")
+	if p := f.piece(t, "a"); p.Status != store.PieceStatusFailed {
+		t.Fatalf("the round limit fails the piece: %+v", p)
+	}
+	if _, err := f.svc.RetryPiece("w1", "a"); err != nil {
+		t.Fatal(err)
+	}
+	f.orch.Reconcile("w1")
+	f.builder(t, "a", "report_done", map[string]any{"summary": "second try"})
+	return oldReviewer
+}
+
+func TestARetriedPieceIsReviewedInANewRound(t *testing.T) {
+	f := newOrch(t)
+	f.graphWork(t, pieceSpec{"a", 3, nil})
+	old := f.failRetryAndReportDone(t)
+	p := f.piece(t, "a")
+	if p.Status != store.PieceStatusReviewing || p.ReviewRound != 2 || p.ReviewerSession != "" {
+		t.Fatalf("the retry keeps counting rounds and claims a new reviewer: %+v", p)
+	}
+	f.orch.Reconcile("w1")
+	p = f.piece(t, "a")
+	specs := f.agents.reviewerSpecs()
+	if len(specs) != 2 || p.ReviewerSession == "" || p.ReviewerSession == old || specs[1].SessionID != p.ReviewerSession ||
+		!strings.Contains(specs[1].Kickoff, "Review request, round 2") {
+		t.Fatalf("a new reviewer starts on the new round's request: %+v %+v", p, specs)
+	}
+	f.reviewer(t, p.ReviewerSession, "submit_review", f.reviewArgsFor(t, p.ReviewerSession, true))
+	rs := f.svc.Reviews("w1", "a")
+	if p = f.piece(t, "a"); p.Status != store.PieceStatusVerifying || len(rs) != 2 || rs[1].Round != 2 || rs[1].Reviewer != p.ReviewerSession {
+		t.Fatalf("%+v %+v", p, rs)
+	}
+}
+
+func TestAPieceStuckOnACollidedRoundIsRenumbered(t *testing.T) {
+	f := newOrch(t)
+	f.graphWork(t, pieceSpec{"a", 3, nil})
+	f.orch.o.ReviewRounds = func() int { return 1 }
+	f.orch.Reconcile("w1")
+	f.builder(t, "a", "report_done", map[string]any{"summary": "try"})
+	f.review(t, "a", false)
+	f.manager(t, "instruct_worker", map[string]any{"piece": "a", "message": "fix it"})
+	f.orch.Reconcile("w1")
+	if _, err := f.svc.RetryPiece("w1", "a"); err != nil {
+		t.Fatal(err)
+	}
+	// What an earlier release left: the retry restarted the count, so the new round 1 collides.
+	if _, _, err := f.st.ChangePiece("w1", 1, "a", nil, func(p *store.WorkPiece) bool { p.ReviewRound = 0; return true }); err != nil {
+		t.Fatal(err)
+	}
+	f.orch.Reconcile("w1")
+	f.builder(t, "a", "report_done", map[string]any{"summary": "second try"})
+	if p := f.piece(t, "a"); p.ReviewRound != 1 || p.Status != store.PieceStatusReviewing {
+		t.Fatalf("%+v", p)
+	}
+	f.orch.Reconcile("w1")
+	f.orch.Reconcile("w1")
+	p := f.piece(t, "a")
+	if p.ReviewRound != 2 || len(f.agents.reviewerSpecs()) != 2 || !strings.Contains(f.agents.reviewerSpecs()[1].Kickoff, "Review request, round 2") {
+		t.Fatalf("the collided round is renumbered and the reviewer starts: %+v %+v", p, f.agents.reviewerSpecs())
+	}
+	var notes int
+	for _, e := range f.entriesOfKind(KindProgress) {
+		if strings.Contains(e.Title, "starts again as round 2") {
+			notes++
+		}
+	}
+	if notes != 1 {
+		t.Fatalf("%d notes", notes)
+	}
+	f.reviewer(t, p.ReviewerSession, "submit_review", f.reviewArgsFor(t, p.ReviewerSession, true))
+	if p = f.piece(t, "a"); p.Status != store.PieceStatusVerifying {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestARoundReviewedByThePiecesOwnReviewerIsNotRenumbered(t *testing.T) {
+	f := newOrch(t)
+	f.graphWork(t, pieceSpec{"a", 3, nil})
+	f.orch.Reconcile("w1")
+	f.builder(t, "a", "report_done", map[string]any{"summary": "x"})
+	f.review(t, "a", true)
+	// The crash window: the verdict is written, the piece has not moved on yet.
+	if _, _, err := f.st.ChangePiece("w1", 1, "a", nil, func(p *store.WorkPiece) bool { p.Status = store.PieceStatusReviewing; return true }); err != nil {
+		t.Fatal(err)
+	}
+	if renumbered, err := f.svc.RenumberCollidedRound("w1", "a"); err != nil || renumbered {
+		t.Fatalf("%v %v", renumbered, err)
+	}
+	if p := f.piece(t, "a"); p.ReviewRound != 1 {
+		t.Fatalf("%+v", p)
 	}
 }

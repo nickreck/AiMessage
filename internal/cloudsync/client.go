@@ -139,6 +139,10 @@ func (c *client) bindMachine(ctx context.Context, m wire.MachineBind) error {
 	return c.do(ctx, http.MethodPost, "/v1/machines", m, nil)
 }
 
+func (c *client) putTelemetry(ctx context.Context, t wire.Telemetry) error {
+	return c.do(ctx, http.MethodPut, "/v1/telemetry", t, nil)
+}
+
 func (c *client) machines(ctx context.Context) ([]wire.Machine, error) {
 	var ms []wire.Machine
 	return ms, c.do(ctx, http.MethodGet, "/v1/machines", nil, &ms)
@@ -165,6 +169,10 @@ func (c *client) command(ctx context.Context, slug, cid string) (wire.Command, e
 
 func (c *client) commandResult(ctx context.Context, slug, cid string, res wire.CommandResult) error {
 	return c.do(ctx, http.MethodPost, repoPath(slug, "commands", cid, "result"), res, nil)
+}
+
+func (c *client) putReply(ctx context.Context, cid string, put wire.ReplyPut) error {
+	return c.do(ctx, http.MethodPut, "/v1/me/records/reply/"+url.PathEscape(cid), put, nil)
 }
 
 // feed opens the repo's event stream for the machine, replaying the records after seq. The caller

@@ -314,3 +314,39 @@ done
 		})
 	}
 }
+
+func TestACPErrorShowsTheAgentsReason(t *testing.T) {
+	for name, data := range map[string]string{
+		"object": `{"message":"reasoning effort not supported"}`,
+		"text":   `"reasoning effort not supported"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			script := `
+while IFS= read -r line; do
+  id=""; [[ $line =~ \"id\":([0-9]+) ]] && id=${BASH_REMATCH[1]}
+  case "$line" in
+  *'"method":"initialize"'*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"protocolVersion":1}}';;
+  *'"method":"session/new"'*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"sessionId":"s1"}}';;
+  *'"method":"session/prompt"'*) echo '{"jsonrpc":"2.0","id":'$id',"error":{"code":-32602,"message":"Invalid params","data":` + data + `}}';;
+  esac
+done
+`
+			ch, err := Start(fakeAgent(t, script), t.TempDir(), os.Environ(), Options{Protocol: "acp"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = ch.Kill(); <-ch.Done() })
+			if err := ch.Send("hello"); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "the agent's reason", func() bool {
+				for _, m := range ch.Snapshot().Messages {
+					if m.Role == RoleSystem && strings.Contains(m.Parts[0].Text, "Invalid params: reasoning effort not supported") {
+						return true
+					}
+				}
+				return false
+			})
+		})
+	}
+}
