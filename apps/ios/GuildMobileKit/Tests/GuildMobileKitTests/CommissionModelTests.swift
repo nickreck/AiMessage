@@ -1003,6 +1003,39 @@ final class CommissionModelTests: XCTestCase {
         XCTAssertEqual(model.dials?["discovery"], 2, "what the Mac publishes wins over the request")
     }
 
+    func testTheRequestsEndWhenTheMacPublishesItsDials() async throws {
+        let model = await dialsPage()
+        for (id, value) in [("discovery", 5), ("supervision", 1), ("plan_detail", 2)] { await model.setDial(id, to: value) }
+        XCTAssertEqual(model.dialChangesWaiting, 3, "all three wait for the Mac")
+        let feed = try await unwrap(rig.openFeed())
+        let now = Samples.dials(["discovery": 5, "supervision": 1, "plan_detail": 2, "code_review": 5, "test_level": 5])
+        feed.continuation.yield(.record(Samples.work("w1", seq: 2, extra: ["autonomy": 5, "dials": now]).record))
+        await eventually("published") { model.work?.dials?["plan_detail"] == 2 }
+        XCTAssertEqual(model.dialChangesWaiting, 0, "nothing is kept once the Mac has published")
+        XCTAssertEqual(model.dials, WorkDials(values: now))
+    }
+
+    func testARefusedResetShowsThePublishedFineTuningAgain() async throws {
+        let model = await dialsPage(published: Samples.dials(["discovery": 4, "code_review": 5, "test_level": 5]))
+        await model.resetDials()
+        XCTAssertFalse(model.dialsAreFineTuned, "shown at once")
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.commandResult(rig.cloud.finish(try XCTUnwrap(model.lastCommand).id, .rejected, message: "closed")))
+        await eventually("turned down") { model.lastCommand?.status == .rejected }
+        XCTAssertEqual(model.dials?["discovery"], 4)
+        XCTAssertTrue(model.dialsAreFineTuned)
+        XCTAssertEqual(model.dialChangesWaiting, 0)
+    }
+
+    func testAResetTheCloudRefusesShowsThePublishedFineTuningAgain() async {
+        let model = await dialsPage(published: Samples.dials(["discovery": 4, "code_review": 5, "test_level": 5]))
+        rig.cloud.failNextSend(CloudError.noRepoAccess("needs push"))
+        let reset = await model.resetDials()
+        XCTAssertFalse(reset)
+        XCTAssertEqual(model.dials?["discovery"], 4)
+        XCTAssertNotNil(model.error)
+    }
+
     func testResettingGoesBackToThePresetWithoutDials() async {
         let model = await dialsPage(published: Samples.dials(["discovery": 4, "code_review": 5, "test_level": 5]))
         let reset = await model.resetDials()

@@ -86,7 +86,7 @@ public final class CommissionModel {
     private var activityLimit = CommissionModel.activityPage
     /// The dial changes made from here, oldest first, each with the commission's dials when it was asked and the command
     /// that carries it (empty while it is on its way).
-    private var dialRequests: [DialRequest] = []
+    @ObservationIgnored private var dialRequests: [DialRequest] = []
 
     /// A change of dials: what was asked for, the commission's dials when it was asked, and its command (empty while it is
     /// on its way).
@@ -597,7 +597,14 @@ public final class CommissionModel {
     /// the dials the Mac published. Nil when it published none.
     public var dials: WorkDials? {
         guard let published = work?.dials else { return nil }
-        return dialRequests.last { $0.baseline == published && !turnedDown($0.command) }?.dials ?? published
+        dialRequests.removeAll { $0.baseline != published || turnedDown($0.command) }
+        return dialRequests.last?.dials ?? published
+    }
+
+    /// How many dial changes from here are still waiting to be published; the Mac's refusal and its own dials end them.
+    var dialChangesWaiting: Int {
+        _ = dials
+        return dialRequests.count
     }
 
     private func turnedDown(_ command: String) -> Bool {
@@ -627,25 +634,29 @@ public final class CommissionModel {
         var changed = current
         changed[id] = value
         guard changed != current else { return false }
-        let request = DialRequest(dials: changed, baseline: published)
-        dialRequests.append(request)
-        guard let sent = await sendCommand(.workAutonomy(level: level, dials: policy.customDials(level, changed)),
-                                           "Fine-tune how involved you are in \(name)") else {
-            dialRequests.removeAll { $0.id == request.id }
-            return false
-        }
-        if let index = dialRequests.firstIndex(where: { $0.id == request.id }) { dialRequests[index].command = sent.id }
-        return true
+        return await sendDials(changed, action: .workAutonomy(level: level, dials: policy.customDials(level, changed)),
+                               title: "Fine-tune how involved you are in \(name)", baseline: published)
     }
 
-    /// Goes back to the preset, dropping the fine-tuning.
+    /// Goes back to the preset, dropping the fine-tuning; a refusal brings the dials back.
     @discardableResult
     public func resetDials() async -> Bool {
         guard dialsEditable, dialsAreFineTuned, let policy, let published = work?.dials,
               let preset = policy.presetDials(level) else { return false }
         let reset = JobFormInvolvement.reset(policy, .init(level: level, dials: dials))
-        guard await setInvolvement(reset.level) else { return false }
-        dialRequests.append(DialRequest(dials: preset, baseline: published))
+        return await sendDials(preset, action: .workAutonomy(level: reset.level), title: "Go back to the preset of \(name)",
+                               baseline: published)
+    }
+
+    /// Shows the dials at once and sends the action; a failed send or a refusal ends the request.
+    private func sendDials(_ shown: WorkDials, action: CloudAction, title: String, baseline: WorkDials) async -> Bool {
+        let request = DialRequest(dials: shown, baseline: baseline)
+        dialRequests.append(request)
+        guard let sent = await sendCommand(action, title) else {
+            dialRequests.removeAll { $0.id == request.id }
+            return false
+        }
+        if let index = dialRequests.firstIndex(where: { $0.id == request.id }) { dialRequests[index].command = sent.id }
         return true
     }
 
