@@ -136,6 +136,33 @@ func TestCheckCommand(t *testing.T) {
 		{KindWork, ActionBugStart, `{"bug_id":"b1","as":"commission"}`},
 		{KindWork, ActionBugReopen, `{"bug_id":"b1"}`},
 		{KindWork, ActionBugDeployed, `{"bug_id":"b1"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","tool":"claude","model":"opus","effort":"high",` +
+			`"branch":"main","mode":"chat"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","tool":"grok","branch":"fix/login","new_branch":true,"mode":"terminal"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","tool":"auto","new_branch":false}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","model":"` + strings.Repeat("m", MaxOptionLen) + `"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"commission","objective":"ship","new_branch":false}`},
+		{KindMachine, ActionWorkCompare, `{"objective":"fix the login"}`},
+		{KindMachine, ActionWorkCompare, `{"objective":"fix the login","title":"Login","branch":"main"}`},
+		{KindWork, ActionWorkPieceRoute, `{"piece":"m3-cloud","model":"sonnet"}`},
+		{KindWork, ActionWorkPieceRoute, `{"piece":"m3-cloud","model":"grok-4","effort":"high"}`},
+		{KindWork, ActionWorkPieceRetry, `{"piece":"m3-cloud"}`},
+		{KindWork, ActionWorkPieceSkip, `{"piece":"m3-cloud"}`},
+		{KindWork, ActionWorkRestart, `{"role":"manager"}`},
+		{KindWork, ActionWorkRestart, `{"role":"worker"}`},
+		{KindWork, ActionWorkRestart, `{"role":"worker","piece":"m3-cloud"}`},
+		{KindWork, ActionWorkAutonomy, `{"level":5,"dials":{}}`},
+		{KindWork, ActionWorkAutonomy, `{"level":0,"dials":{"discovery":1}}`},
+		{KindWork, ActionWorkAutonomy, `{"dials":{"discovery":5,"requirements":1,"planner_freedom":2,"plan_detail":3,` +
+			`"supervision":4,"consult_rights":0,"code_review":5,"test_level":5}}`},
+		{KindWork, ActionWorkAutonomy, `{"level":3,"dials":null}`},
+		{KindWork, ActionWorkMend, `{"model":"sonnet"}`},
+		{KindWork, ActionWorkMend, `{"fix":"ci","model":"opus"}`},
+		{KindMachine, ActionMendStart, `{"pr":3,"model":"opus"}`},
+		{KindSession, ActionSessionForget, `{}`},
+		{KindSession, ActionSessionForget, ``},
+		{KindMachine, ActionMachineOptions, `{}`},
+		{KindMachine, ActionMachineOptions, `{"repo":"Acme/App"}`},
 	}
 	for _, tc := range ok {
 		if err := CheckCommand(tc.kind, tc.action, json.RawMessage(tc.args)); err != nil {
@@ -181,7 +208,6 @@ func TestCheckCommand(t *testing.T) {
 		{KindWork, ActionWorkAutonomy, `{"level":0}`},
 		{KindWork, ActionWorkAutonomy, `{"level":10}`},
 		{KindWork, ActionWorkAutonomy, `{"level":1.5}`},
-		{KindWork, ActionWorkAutonomy, `{"level":5,"dials":{}}`},
 		{KindMachine, ActionTodoCreate, `{}`},
 		{KindMachine, ActionTodoCreate, `{"title":"  "}`},
 		{KindMachine, ActionTodoCreate, `{"title":"x","done":true}`},
@@ -210,7 +236,6 @@ func TestCheckCommand(t *testing.T) {
 		{KindWork, ActionWorkPRRetry, `{"x":1}`},
 		{KindWork, ActionWorkMend, `{"fix":"all"}`},
 		{KindWork, ActionWorkMend, `{"fix":"CI"}`},
-		{KindWork, ActionWorkMend, `{"model":"sonnet"}`},
 		{KindWork, ActionWorkMend, `{"confirm_budget":true}`},
 		{KindMachine, ActionWorkMend, `{}`},
 		{KindMachine, ActionMendStart, `{}`},
@@ -236,6 +261,74 @@ func TestCheckCommand(t *testing.T) {
 		{KindWork, ActionBugReopen, `{"bug_id":"a\nb"}`},
 		{KindWork, ActionBugDeployed, `{}`},
 		{KindMachine, ActionBugDeployed, `{"bug_id":"b1"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"commission","objective":"ship","tool":"claude"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"commission","objective":"ship","model":"opus"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"commission","objective":"ship","effort":"high"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"commission","objective":"ship","branch":"main"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"commission","objective":"ship","new_branch":true}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"commission","objective":"ship","mode":"chat"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","tool":"cursor"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","tool":"Claude"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","mode":"tui"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","new_branch":true}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","model":" opus"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","model":"` + strings.Repeat("m", MaxOptionLen+1) + `"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","effort":"hi\ngh"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","branch":"main "}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","base":"main"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","prompt":"x"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"","tool":"claude"}`},
+		{KindMachine, ActionWorkCreate, `{"kind":"errand","objective":"fix","new_branch":"yes"}`},
+		{KindMachine, ActionWorkCompare, `{}`},
+		{KindMachine, ActionWorkCompare, `{"objective":"  "}`},
+		{KindMachine, ActionWorkCompare, `{"objective":"x","tool":"claude"}`},
+		{KindMachine, ActionWorkCompare, `{"objective":"x","model":"opus"}`},
+		{KindMachine, ActionWorkCompare, `{"objective":"x","branch":"a\tb"}`},
+		{KindWork, ActionWorkCompare, `{"objective":"x"}`},
+		{KindWork, ActionWorkPieceRoute, `{"piece":"p1"}`},
+		{KindWork, ActionWorkPieceRoute, `{"piece":"p1","model":""}`},
+		{KindWork, ActionWorkPieceRoute, `{"piece":"p1","model":"  "}`},
+		{KindWork, ActionWorkPieceRoute, `{"model":"opus"}`},
+		{KindWork, ActionWorkPieceRoute, `{"piece":"p1","model":"` + strings.Repeat("m", MaxOptionLen+1) + `"}`},
+		{KindWork, ActionWorkPieceRoute, `{"piece":"p1","model":"opus","effort":" high"}`},
+		{KindWork, ActionWorkPieceRoute, `{"piece":"p1","model":"opus","tool":"claude"}`},
+		{KindSession, ActionWorkPieceRoute, `{"piece":"p1","model":"opus"}`},
+		{KindWork, ActionWorkPieceRetry, `{}`},
+		{KindWork, ActionWorkPieceRetry, `{"piece":" p1"}`},
+		{KindWork, ActionWorkPieceRetry, `{"piece":"p1","model":"opus"}`},
+		{KindMachine, ActionWorkPieceRetry, `{"piece":"p1"}`},
+		{KindWork, ActionWorkPieceSkip, `{}`},
+		{KindWork, ActionWorkPieceSkip, `{"piece":""}`},
+		{KindWork, ActionWorkPieceSkip, `{"piece":"a\nb"}`},
+		{KindWork, ActionWorkPieceSkip, `{"piece":"p1","confirm":true}`},
+		{KindSession, ActionWorkPieceSkip, `{"piece":"p1"}`},
+		{KindWork, ActionWorkRestart, `{}`},
+		{KindWork, ActionWorkRestart, `{"role":"reviewer"}`},
+		{KindWork, ActionWorkRestart, `{"role":"Manager"}`},
+		{KindWork, ActionWorkRestart, `{"role":"manager","piece":"p1"}`},
+		{KindWork, ActionWorkRestart, `{"role":"worker","piece":" p1"}`},
+		{KindWork, ActionWorkRestart, `{"role":"worker","fresh":true}`},
+		{KindSession, ActionWorkRestart, `{"role":"manager"}`},
+		{KindWork, ActionWorkAutonomy, `{"dials":null}`},
+		{KindWork, ActionWorkAutonomy, `{"level":10,"dials":{}}`},
+		{KindWork, ActionWorkAutonomy, `{"level":-1,"dials":{}}`},
+		{KindWork, ActionWorkAutonomy, `{"level":3,"dials":{"discovery":6}}`},
+		{KindWork, ActionWorkAutonomy, `{"level":3,"dials":{"supervision":-1}}`},
+		{KindWork, ActionWorkAutonomy, `{"level":3,"dials":{"test_level":9}}`},
+		{KindWork, ActionWorkAutonomy, `{"level":3,"dials":{"bravery":3}}`},
+		{KindWork, ActionWorkAutonomy, `{"level":3,"dials":{"discovery":2.5}}`},
+		{KindWork, ActionWorkAutonomy, `{"level":3,"dials":[]}`},
+		{KindWork, ActionWorkMend, `{"model":" opus"}`},
+		{KindWork, ActionWorkMend, `{"model":"` + strings.Repeat("m", MaxOptionLen+1) + `"}`},
+		{KindMachine, ActionMendStart, `{"pr":3,"model":"op\u0000us"}`},
+		{KindSession, ActionSessionForget, `{"confirm":true}`},
+		{KindWork, ActionSessionForget, `{}`},
+		{KindMachine, ActionSessionForget, `{}`},
+		{KindMachine, ActionMachineOptions, `{"repo":"app"}`},
+		{KindMachine, ActionMachineOptions, `{"repo":"acme/app/x"}`},
+		{KindMachine, ActionMachineOptions, `{"repo":"acme/a b"}`},
+		{KindMachine, ActionMachineOptions, `{"branch":"main"}`},
+		{KindSession, ActionMachineOptions, `{}`},
 	}
 	for _, tc := range bad {
 		if err := CheckCommand(tc.kind, tc.action, json.RawMessage(tc.args)); err == nil {
@@ -423,12 +516,14 @@ func TestCheckAnalyticsReport(t *testing.T) {
 }
 
 func TestReplyKind(t *testing.T) {
-	for action, want := range map[string]string{ActionAnalyticsReport: ReplyAnalytics, ActionSessionShipText: ReplyShipText} {
+	for action, want := range map[string]string{
+		ActionAnalyticsReport: ReplyAnalytics, ActionSessionShipText: ReplyShipText, ActionMachineOptions: ReplyMachineOptions,
+	} {
 		if got, ok := ReplyKind(action); !ok || got != want {
 			t.Errorf("ReplyKind(%s) = %q, %t", action, got, ok)
 		}
 	}
-	for _, action := range []string{ActionSessionShip, ActionWorkMessage, ""} {
+	for _, action := range []string{ActionSessionShip, ActionWorkMessage, ActionWorkCompare, ActionSessionForget, ""} {
 		if got, ok := ReplyKind(action); ok {
 			t.Errorf("ReplyKind(%s) = %q, want none", action, got)
 		}
@@ -445,6 +540,7 @@ func TestCheckReply(t *testing.T) {
 	for name, r := range map[string]Reply{
 		"analytics":     good,
 		"ship text":     with(func(r *Reply) { r.Kind = ReplyShipText }),
+		"options":       with(func(r *Reply) { r.Kind = ReplyMachineOptions }),
 		"array body":    with(func(r *Reply) { r.Body = json.RawMessage(`[1]`) }),
 		"error":         with(func(r *Reply) { r.Status, r.Error, r.Body = ReplyError, "The Mac could not read it.", nil }),
 		"error no body": with(func(r *Reply) { r.Status, r.Error, r.Body = ReplyError, "no", json.RawMessage(`null`) }),
@@ -469,6 +565,17 @@ func TestCheckReply(t *testing.T) {
 	} {
 		if err := CheckReply("c1", r); err == nil {
 			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+func TestOwnerOnly(t *testing.T) {
+	if !OwnerOnly(ActionWorkPieceSkip) {
+		t.Error("work.piece.skip is not owner-only")
+	}
+	for _, action := range []string{ActionWorkPieceRoute, ActionWorkPieceRetry, ActionWorkRestart, ActionWorkCancel, "nope", ""} {
+		if OwnerOnly(action) {
+			t.Errorf("%q is owner-only", action)
 		}
 	}
 }

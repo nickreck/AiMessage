@@ -77,6 +77,13 @@ func TestEveryActionOnItsKind(t *testing.T) {
 		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionBugStart, Args: json.RawMessage(`{"bug_id":"b1"}`)},
 		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionBugReopen, Args: json.RawMessage(`{"bug_id":"b1"}`)},
 		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionBugDeployed, Args: json.RawMessage(`{"bug_id":"b1"}`)},
+		{Kind: wire.KindMachine, ID: "m1", Action: wire.ActionWorkCompare, Args: json.RawMessage(`{"objective":"fix it","branch":"main"}`)},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkPieceRoute, Args: json.RawMessage(`{"piece":"p1","model":"opus","effort":"high"}`)},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkPieceRetry, Args: json.RawMessage(`{"piece":"p1"}`)},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkPieceSkip, Args: json.RawMessage(`{"piece":"p1"}`)},
+		{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkRestart, Args: json.RawMessage(`{"role":"worker","piece":"p1"}`)},
+		{Kind: wire.KindSession, ID: "s1", Action: wire.ActionSessionForget},
+		{Kind: wire.KindMachine, ID: "m1", Action: wire.ActionMachineOptions, Args: json.RawMessage(`{"repo":"acme/app"}`)},
 	} {
 		c.IdemKey = c.Action
 		if cmd := e.mustSend(alice, c); cmd.TargetID != c.ID {
@@ -104,6 +111,14 @@ func TestBadCommandsAre400(t *testing.T) {
 		"ship nothing":     {Kind: wire.KindSession, ID: "s1", Action: wire.ActionSessionShip, Args: json.RawMessage(`{"message":"m"}`)},
 		"mend no pr":       {Kind: wire.KindMachine, ID: "m1", Action: wire.ActionMendStart, Args: json.RawMessage(`{"fix":"ci"}`)},
 		"bug no id":        {Kind: wire.KindWork, ID: "w1", Action: wire.ActionBugStart, Args: json.RawMessage(`{}`)},
+		"commission tool":  {Kind: wire.KindMachine, ID: "m1", Action: wire.ActionWorkCreate, Args: json.RawMessage(`{"kind":"commission","objective":"x","tool":"grok"}`)},
+		"route no model":   {Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkPieceRoute, Args: json.RawMessage(`{"piece":"p1"}`)},
+		"skip no piece":    {Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkPieceSkip, Args: json.RawMessage(`{}`)},
+		"restart master piece": {Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkRestart,
+			Args: json.RawMessage(`{"role":"manager","piece":"p1"}`)},
+		"dial too high":    {Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkAutonomy, Args: json.RawMessage(`{"level":3,"dials":{"discovery":6}}`)},
+		"forget with args": {Kind: wire.KindSession, ID: "s1", Action: wire.ActionSessionForget, Args: json.RawMessage(`{"now":true}`)},
+		"options bad repo": {Kind: wire.KindMachine, ID: "m1", Action: wire.ActionMachineOptions, Args: json.RawMessage(`{"repo":"app"}`)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if name != "no idem key" {
@@ -136,6 +151,55 @@ func TestReopenReachesAClosedSession(t *testing.T) {
 	if got := owner.nextCommand(wire.EventCommand); got.ID != cmd.ID || got.Action != wire.ActionSessionReopen || got.TargetID != "s1" {
 		t.Fatalf("owner got %+v", got)
 	}
+}
+
+// Forget, like Reopen, reaches the Mac that owns a closed errand's session.
+func TestForgetReachesAClosedSession(t *testing.T) {
+	e := commandEnv(t)
+	e.mustPut(alice, "m1", wire.KindSession, "s1", 2, `{"title":"Fix the login","closed":true}`)
+	owner := e.openFeed(alice, "machine_id=m1", "")
+	cmd := e.mustSend(bob, wire.CommandPost{Kind: wire.KindSession, ID: "s1", Action: wire.ActionSessionForget, IdemKey: "f1"})
+	if got := owner.nextCommand(wire.EventCommand); got.ID != cmd.ID || got.Action != wire.ActionSessionForget || got.TargetID != "s1" {
+		t.Fatalf("owner got %+v", got)
+	}
+}
+
+// Only the commission's owner skips a piece, as on the Mac: Bob, who has push access too, is
+// refused a skip of Alice's w1 but may still route and retry its pieces, and skips his own w2.
+func TestSkipIsTheOwnersOnly(t *testing.T) {
+	e := commandEnv(t)
+	piece := json.RawMessage(`{"piece":"p1"}`)
+	send := func(token, workID, action, idem string, args json.RawMessage) response {
+		return e.send(token, wire.CommandPost{Kind: wire.KindWork, ID: workID, Action: action, Args: args, IdemKey: idem})
+	}
+	send(bob, "w1", wire.ActionWorkPieceSkip, "s1", piece).refused(t, http.StatusForbidden, wire.CodeOwnerOnly)
+	for _, c := range []struct {
+		token, work, action string
+		args                json.RawMessage
+	}{
+		{alice, "w1", wire.ActionWorkPieceSkip, piece},
+		{bob, "w2", wire.ActionWorkPieceSkip, piece},
+		{bob, "w1", wire.ActionWorkPieceRoute, json.RawMessage(`{"piece":"p1","model":"opus"}`)},
+		{bob, "w1", wire.ActionWorkPieceRetry, piece},
+	} {
+		var cmd wire.Command
+		send(c.token, c.work, c.action, "ok-"+c.action, c.args).ok(t, http.StatusCreated, &cmd)
+		if cmd.Action != c.action || cmd.TargetID != c.work {
+			t.Errorf("%s on %s: %+v", c.action, c.work, cmd)
+		}
+	}
+	send(alice, "w2", wire.ActionWorkPieceSkip, "s2", piece).refused(t, http.StatusForbidden, wire.CodeOwnerOnly)
+}
+
+// A record whose machine is no longer bound has no owner to skip its pieces: even the account that
+// bound the machine is refused.
+func TestSkipOfARecordWithoutItsMachineIs403(t *testing.T) {
+	e := commandEnv(t)
+	if _, err := e.srv.store.db.Exec(`DELETE FROM machines WHERE machine_id = ?`, "m1"); err != nil {
+		t.Fatal(err)
+	}
+	e.send(alice, wire.CommandPost{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkPieceSkip,
+		Args: json.RawMessage(`{"piece":"p1"}`), IdemKey: "s1"}).refused(t, http.StatusForbidden, wire.CodeOwnerOnly)
 }
 
 // An analytics.report, like every machine command, goes only to one of the sender's own machines.

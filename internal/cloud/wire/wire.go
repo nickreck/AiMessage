@@ -24,6 +24,9 @@ const (
 	// CodeMachine: the machine is bound to another account, is not the caller's, or does not sync
 	// the repo (403 or 409).
 	CodeMachine = "machine"
+	// CodeOwnerOnly: only the account that owns the target record may send this action, as only a
+	// commission's owner may skip a piece (403).
+	CodeOwnerOnly = "owner_only"
 	// CodeNotOwner: another machine owns this record (409).
 	CodeNotOwner = "not_owner"
 	// CodeTooLarge: the request body is over MaxBody, or over the route's own smaller limit
@@ -224,8 +227,9 @@ type PushDevice struct {
 
 // Reply kinds: what a reply answers.
 const (
-	ReplyAnalytics = "analytics.report"
-	ReplyShipText  = "ship.text"
+	ReplyAnalytics      = "analytics.report"
+	ReplyShipText       = "ship.text"
+	ReplyMachineOptions = "machine.options"
 )
 
 // Reply states. An error reply says why in Error and has no body.
@@ -240,8 +244,9 @@ const ReplyLife = 7 * 24 * time.Hour
 // MaxReplies is the most replies the service keeps for one account; a new one drops the oldest.
 const MaxReplies = 200
 
-// Reply is a machine's answer to a command that asks for one (analytics.report, session.ship_text).
-// Body is the answer itself: the Mac's own JSON for the asked route, unchanged.
+// Reply is a machine's answer to a command that asks for one (analytics.report, session.ship_text,
+// machine.options). Body is the answer itself: the Mac's own JSON for the asked route, unchanged,
+// or for machine.options its tools, models, efforts by tool and the repo's branches.
 type Reply struct {
 	CommandID string          `json:"command_id"`
 	Kind      string          `json:"kind"`
