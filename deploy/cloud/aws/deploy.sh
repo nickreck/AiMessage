@@ -9,8 +9,9 @@
 # Needs tofu, aws, jq and curl. GUILD_CLOUD_ALERT_EMAIL is the address the budget alarm writes to. It is a repository variable and
 # never part of the repository. GUILD_CLOUD_APNS_KEY, GUILD_CLOUD_APNS_KEY_ID and GUILD_CLOUD_APNS_TEAM_ID, repository secrets,
 # turn push notifications on; push-keys.sh carries them to the host. GUILD_CLOUD_DOMAIN, an optional
-# repository variable, is a host name such as api.example.com to serve the service at; the job
-# summary lists the DNS records it needs.
+# repository variable, is a host name such as api.example.com to serve the service at. With it, the
+# variable GUILD_CLOUD_CLOUDFLARE_ZONE_ID and the secret CLOUDFLARE_API_TOKEN are required: the
+# apply keeps the domain's records in Cloudflare and waits for ACM to issue its certificate.
 set -euo pipefail
 
 fail() {
@@ -31,48 +32,19 @@ wait_until() {
 # answers <url> succeeds when <url>/healthz answers ok.
 answers() { [ "$(curl -fsS --max-time 10 "$1/healthz" 2>/dev/null)" = ok ]; }
 
-# dns_records <domain> <CNAME target> <validation records as JSON> prints a table of the DNS
-# records to add: the validation records, then the domain's CNAME to CloudFront.
-dns_records() {
-	echo "| Name | Type | Value |"
-	echo "| --- | --- | --- |"
-	jq -r '.[] | "| `\(.name)` | \(.type) | `\(.value)` |"' <<<"$3"
-	echo "| \`$1\` | CNAME | \`$2\` |"
-}
-
-# domain_summary <domain> <certificate status> <validation records as JSON> <CNAME target> prints
-# the job summary's section on the custom domain, or nothing when there is none. Until ACM has
-# issued the certificate it lists the DNS records to add; after, it says whether the domain
-# answers. It never fails the deploy: the domain's DNS may still point elsewhere.
+# domain_summary <domain> prints the job summary's section on the custom domain, or nothing when
+# there is none. It never fails the deploy: new DNS records can take a few minutes to spread.
 domain_summary() {
-	local domain=$1 status=$2 records=$3 target=$4
+	local domain=$1
 	[ -n "$domain" ] || return 0
 	echo
 	echo "### Custom domain"
 	echo
-	case $status in
-	ISSUED)
-		if answers "https://$domain"; then
-			echo "\`https://$domain\` answers."
-			return 0
-		fi
-		echo "**\`https://$domain\` does not answer yet.** Check this record at the domain's DNS provider:"
-		echo
-		dns_records "$domain" "$target" '[]'
+	if answers "https://$domain"; then
+		echo "\`https://$domain\` answers."
 		return 0
-		;;
-	VALIDATION_TIMED_OUT | FAILED)
-		echo "**The certificate for \`$domain\` is $status and will never be issued.** ACM gives up 72 hours after the request when the validation record is missing. Request it again: after \`tofu -chdir=deploy/cloud/aws init\` with the state's -backend-config, run \`TF_VAR_alert_email=<address> TF_VAR_domain=$domain tofu -chdir=deploy/cloud/aws apply -replace='aws_acm_certificate.domain[0]'\`, or clear the repository variable GUILD_CLOUD_DOMAIN, deploy, set it again and deploy. Then add the validation record from the new job summary."
-		return 0
-		;;
-	esac
-	echo "The certificate for \`$domain\` is ${status:-missing}, so the service does not answer there yet. Add these records at the domain's DNS provider:"
-	echo
-	dns_records "$domain" "$target" "$records"
-	echo
-	echo "If the DNS provider is Cloudflare, set both records to **DNS only** (grey cloud, not proxied); proxied, they break CloudFront's certificate check and TLS. Keep the validation record: ACM needs it to renew the certificate."
-	echo
-	echo "Once ACM shows the certificate as issued, run this workflow again by hand (Actions > Cloud deploy > Run workflow) to attach the domain."
+	fi
+	echo "**\`https://$domain\` does not answer yet.** DNS can take a few minutes to spread. Its record is managed by OpenTofu in Cloudflare, so do not change it there."
 }
 
 # Sourced by the tests, which only want the functions.
@@ -91,16 +63,19 @@ summary=${GITHUB_STEP_SUMMARY:-/dev/stdout}
 [ -f "$binary" ] || fail "no binary at $binary"
 email=${GUILD_CLOUD_ALERT_EMAIL:-}
 [ -n "$email" ] || fail "Set the repository variable GUILD_CLOUD_ALERT_EMAIL to the address the budget alarm should write to."
+if [ -n "${GUILD_CLOUD_DOMAIN:-}" ] && [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+	fail "Set the repository secret CLOUDFLARE_API_TOKEN: OpenTofu needs it to keep the records of GUILD_CLOUD_DOMAIN in Cloudflare."
+fi
 
 # The state lives in a private S3 bucket that tofu-init.sh creates on the first deploy.
 "$here/tofu-init.sh" create
 tofu_here() { tofu -chdir="$here" "$@"; }
 output() { tofu_here output -raw "$1"; }
-output_json() { tofu_here output -json "$1"; }
 
 export TF_VAR_alert_email="$email"
 export TF_VAR_region="$region"
 export TF_VAR_domain="${GUILD_CLOUD_DOMAIN:-}"
+export TF_VAR_cloudflare_zone_id="${GUILD_CLOUD_CLOUDFLARE_ZONE_ID:-}"
 echo "Applying the OpenTofu configuration in $region."
 tofu_here apply -input=false -auto-approve
 "$here/push-keys.sh" store
@@ -169,6 +144,6 @@ public=$(output public_url)
 	else
 		echo "**Guild does not ship this address yet.** Set \`DefaultCloudURL\` in \`internal/config/config.go\` and \`GuildCloudURL\` in \`apps/ios/GuildMobile/Info.plist\` to \`$public\` (a test keeps the two equal), then release. Until then, enter it on each Mac (Settings, Cloud sync) and on the phone's sign-in screen."
 	fi
-	domain_summary "$(output domain)" "$(output domain_certificate_status)" "$(output_json domain_validation_records)" "$(output domain_cname_target)"
+	domain_summary "$(output domain)"
 } >>"$summary"
 echo "Guild cloud release $sha answers at $url"

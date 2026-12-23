@@ -5,7 +5,8 @@
 #
 #   plan.sh <commit sha> <run url>
 #
-# AWS credentials, AWS_REGION, GUILD_CLOUD_ALERT_EMAIL and GUILD_CLOUD_DOMAIN are in the environment.
+# AWS credentials, AWS_REGION, GUILD_CLOUD_ALERT_EMAIL and GUILD_CLOUD_DOMAIN are in the environment,
+# and with a domain also GUILD_CLOUD_CLOUDFLARE_ZONE_ID and CLOUDFLARE_API_TOKEN.
 # It writes plan.txt and plan-comment.md to $PLAN_OUT (default: the current folder). The repository
 # is public, so the comment never carries the AWS account id or the alert email.
 set -euo pipefail
@@ -62,6 +63,15 @@ comment() {
 	} >"$out/plan-comment.md"
 }
 
+# cannot_run <variable|secret> <name> writes the comment that the plan could not run because the
+# repository setting <name> is missing, and stops.
+cannot_run() {
+	printf 'The repository %s %s is not set.\n' "$1" "$2" >"$out/plan.txt"
+	comment "**The plan could not run.** Set the repository $1 \`$2\`." "" "$out/plan.txt"
+	echo "::error::Set the repository $1 $2." >&2
+	exit 1
+}
+
 # Sourced by the tests, which only want the functions.
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
 	return 0
@@ -75,17 +85,16 @@ region=${AWS_REGION:?set AWS_REGION}
 mkdir -p "$out"
 
 email=${GUILD_CLOUD_ALERT_EMAIL:-}
-if [ -z "$email" ]; then
-	printf 'The repository variable GUILD_CLOUD_ALERT_EMAIL is not set.\n' >"$out/plan.txt"
-	comment "**The plan could not run.** Set the repository variable \`GUILD_CLOUD_ALERT_EMAIL\`." "" "$out/plan.txt"
-	echo "::error::Set the repository variable GUILD_CLOUD_ALERT_EMAIL." >&2
-	exit 1
+[ -n "$email" ] || cannot_run variable GUILD_CLOUD_ALERT_EMAIL
+if [ -n "${GUILD_CLOUD_DOMAIN:-}" ] && [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+	cannot_run secret CLOUDFLARE_API_TOKEN
 fi
 export TF_VAR_alert_email="$email"
 export TF_VAR_region="$region"
 export TF_VAR_domain="${GUILD_CLOUD_DOMAIN:-}"
+export TF_VAR_cloudflare_zone_id="${GUILD_CLOUD_CLOUDFLARE_ZONE_ID:-}"
 
-log=$(mktemp)
+log=$(mktemp "${TMPDIR:-/tmp}/guild-plan.XXXXXX")
 trap 'rm -f "$log" "$here/backend_override.tf" "$here/tfplan"' EXIT
 
 fail_with_log() {
