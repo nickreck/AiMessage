@@ -220,6 +220,20 @@ final class ContractDriftTests: XCTestCase {
         // Starting a bug's fix names the bug as every bug action does, and how to fix it.
         ("internal/cloud/wire/kinds.go", "BugStartArgs",
          keys(CloudAction.BugStartArgs.CodingKeys.self).filter { !keys(CloudAction.BugArgs.CodingKeys.self).contains($0) }),
+        // A work.create's errand options sit beside its kind, objective and title, as Go embeds ErrandOptions.
+        ("internal/cloud/wire/kinds.go", "WorkCreateArgs", keys(CloudAction.CreateArgs.CodingKeys.self)),
+        ("internal/cloud/wire/kinds.go", "ErrandOptions", keys(CloudErrandOptions.CodingKeys.self)),
+        ("internal/cloud/wire/kinds.go", "WorkCompareArgs", keys(CloudAction.CompareArgs.CodingKeys.self)),
+        ("internal/cloud/wire/kinds.go", "PieceArgs", keys(CloudAction.PieceArgs.CodingKeys.self)),
+        // Routing a piece names the piece as every piece action does, and the model to move it to.
+        ("internal/cloud/wire/kinds.go", "WorkPieceRouteArgs",
+         keys(CloudAction.PieceRouteArgs.CodingKeys.self).filter { !keys(CloudAction.PieceArgs.CodingKeys.self).contains($0) }),
+        ("internal/cloud/wire/kinds.go", "WorkRestartArgs", keys(CloudAction.RestartArgs.CodingKeys.self)),
+        ("internal/cloud/wire/kinds.go", "WorkAutonomyArgs", keys(CloudAction.AutonomyArgs.CodingKeys.self)),
+        ("internal/cloud/wire/kinds.go", "Dials", WorkDials.ids),
+        ("internal/cloud/wire/kinds.go", "MachineOptionsArgs", keys(CloudAction.MachineOptionsArgs.CodingKeys.self)),
+        ("internal/daemon/cloud.go", "CloudMachineOptions", keys(CloudMachineOptions.CodingKeys.self)),
+        ("internal/agents/agents.go", "Model", keys(CloudModel.CodingKeys.self)),
     ]
 
     private static let storedReplyKeys = ["machine_id", "updated_at"]
@@ -298,6 +312,74 @@ final class ContractDriftTests: XCTestCase {
         XCTAssertEqual(try values("Period"), Set(AnalyticsPeriod.allCases.map(\.rawValue)))
         XCTAssertEqual(try values("MendFix"), Set(MendFix.allCases.map(\.rawValue)))
         XCTAssertEqual(try values("Reply"), Set(CloudReply.Kind.allCases.map(\.rawValue) + CloudReply.Status.allCases.map(\.rawValue)))
+        XCTAssertEqual(try values("Tool"), Set(CloudTool.allCases.map(\.rawValue)))
+        XCTAssertEqual(try values("Mode"), Set(CloudErrandMode.allCases.map(\.rawValue)))
+        XCTAssertEqual(try values("Role"), Set([CloudRestart.manager, .worker()].map(\.role)))
+    }
+
+    /// The service's error codes, each with the status it comes with and the error the apps make of it; .refused for the
+    /// ones the apps tell apart only by status and message.
+    static let cloudErrorCodes: [String: (status: Int, error: CloudError)] = [
+        "github": (401, .signInAgain),
+        "repo": (403, .noRepoAccess("m")),
+        "github_unreachable": (503, .githubUnreachable),
+        "machine": (403, .machineRefused("m")),
+        "owner_only": (403, .ownerOnly("m")),
+        "not_owner": (409, .notOwner("m")),
+        "too_large": (413, .refused(status: 413, code: "too_large", message: "m")),
+        "bad_request": (400, .refused(status: 400, code: "bad_request", message: "m")),
+        "not_found": (404, .notFound("m")),
+        "answered": (409, .alreadyAnswered("m")),
+        "too_many_devices": (429, .tooManyDevices("m")),
+        "internal": (500, .refused(status: 500, code: "internal", message: "m")),
+    ]
+
+    /// Every error code of internal/cloud/wire/wire.go is in the table above, and the apps make of it the error it names.
+    func testEveryCloudErrorCodeIsTheApps() throws {
+        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("internal/cloud/wire/wire.go"), encoding: .utf8)
+        let regex = try NSRegularExpression(pattern: #"\bCode\w+\s*=\s*"([^"]+)""#)
+        let codes = Set(regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { String(text[Range($0.range(at: 1), in: text)!]) })
+        XCTAssertEqual(codes, Set(Self.cloudErrorCodes.keys))
+        for (code, (status, error)) in Self.cloudErrorCodes {
+            XCTAssertEqual(CloudError.from(status: status, body: Data(#"{"error":"m","code":"\#(code)"}"#.utf8)), error, code)
+        }
+    }
+
+    /// CloudError.ownerOnly says only the owner can skip a piece, so skipping must be the one action the service keeps to
+    /// the owner.
+    func testOnlySkippingAPieceIsTheOwners() throws {
+        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("internal/cloud/wire/kinds.go"), encoding: .utf8)
+        let line = try XCTUnwrap(text.split(separator: "\n").first { $0.hasPrefix("var ownerOnlyActions = ") }, "ownerOnlyActions moved")
+        XCTAssertEqual(line, "var ownerOnlyActions = map[string]bool{ActionWorkPieceSkip: true}")
+    }
+
+    /// The dials are work.DialIDs in its order, and the phone tunes those IsQualityDial leaves to the owner.
+    func testTheDialsAndTheTunableOnesAreTheMacs() throws {
+        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("internal/work/dials.go"), encoding: .utf8)
+        func matches(_ pattern: String, in text: String) throws -> [[String]] {
+            let regex = try NSRegularExpression(pattern: pattern)
+            return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { m in
+                (1..<m.numberOfRanges).map { String(text[Range(m.range(at: $0), in: text)!]) }
+            }
+        }
+        let names = Dictionary(try matches(#"\b(Dial\w+)\s*=\s*"([^"]+)""#, in: text).map { ($0[0], $0[1]) }, uniquingKeysWith: { a, _ in a })
+        let list = try XCTUnwrap(try matches(#"var DialIDs = \[\]string\{([^}]*)\}"#, in: text).first?.first, "DialIDs moved")
+        let ids = try list.split(separator: ",").map { try XCTUnwrap(names[$0.trimmingCharacters(in: .whitespaces)], String($0)) }
+        XCTAssertEqual(WorkDials.ids, ids)
+        let quality = try XCTUnwrap(try matches(#"func IsQualityDial\(id string\) bool \{ return ([^}]*)\}"#, in: text).first?.first,
+                                    "IsQualityDial moved")
+        let fixed = try Set(try matches(#"id == (Dial\w+)"#, in: quality).map { try XCTUnwrap(names[$0[0]], $0[0]) })
+        XCTAssertEqual(fixed, ["code_review", "test_level"])
+        XCTAssertEqual(WorkDials.tunableIDs, ids.filter { !fixed.contains($0) })
+    }
+
+    /// A work.compare's result joins its errands' ids as the daemon does.
+    func testTheCompareResultIsJoinedAsTheMacJoinsIt() throws {
+        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("internal/daemon/cloud.go"), encoding: .utf8)
+        let regex = try NSRegularExpression(pattern: #"const compareIDSeparator = "([^"]*)""#)
+        let m = try XCTUnwrap(regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)), "compareIDSeparator moved")
+        XCTAssertEqual(String(text[Range(m.range(at: 1), in: text)!]), String(CloudComparedSessions.separator))
+        XCTAssertTrue(text.contains("strings.Join(ids, compareIDSeparator)"), "the daemon joins the ids another way")
     }
 
     private func specMatches(_ template: String, _ concrete: String) -> Bool {

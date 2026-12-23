@@ -456,8 +456,8 @@ final class CloudWireTests: XCTestCase {
     }
 
     func testACommandWithAnUnknownActionKeepsItsName() throws {
-        let command = try decode(CloudCommand.self, #"{"id":"c3","kind":"work","action":"work.compare","args":{},"status":"pending"}"#)
-        XCTAssertEqual(command.action, "work.compare")
+        let command = try decode(CloudCommand.self, #"{"id":"c3","kind":"work","action":"work.rename","args":{},"status":"pending"}"#)
+        XCTAssertEqual(command.action, "work.rename")
         XCTAssertNil(command.request)
         XCTAssertThrowsError(try decode(CloudCommand.self, #"{"id":"c4","kind":"work","action":"work.answer","status":"maybe"}"#))
     }
@@ -478,6 +478,14 @@ final class CloudWireTests: XCTestCase {
         (.workCreate(kind: .commission, objective: "ship", title: "Ship"), "work.create", "machine",
          #"{"kind":"commission","objective":"ship","title":"Ship"}"#),
         (.workCreate(kind: .errand, objective: "fix"), "work.create", "machine", #"{"kind":"errand","objective":"fix"}"#),
+        (.workCreate(kind: .errand, objective: "fix", title: "Fix", options: CloudErrandOptions(
+            tool: .grok, model: "grok-4", effort: "high", branch: "fix-login", newBranch: true, mode: .terminal)), "work.create", "machine",
+         #"{"branch":"fix-login","effort":"high","kind":"errand","mode":"terminal","model":"grok-4","new_branch":true,"#
+             + #""objective":"fix","title":"Fix","tool":"grok"}"#),
+        (.workCreate(kind: .errand, objective: "fix", options: CloudErrandOptions(tool: .auto, branch: "main", mode: .chat)),
+         "work.create", "machine", #"{"branch":"main","kind":"errand","mode":"chat","objective":"fix","tool":"auto"}"#),
+        (.workCreate(kind: .errand, objective: "fix", options: CloudErrandOptions(tool: .claude, model: "opus")),
+         "work.create", "machine", #"{"kind":"errand","model":"opus","objective":"fix","tool":"claude"}"#),
         (.workPause, "work.pause", "work", "{}"),
         (.workResume, "work.resume", "work", "{}"),
         (.workCancel, "work.cancel", "work", "{}"),
@@ -485,6 +493,14 @@ final class CloudWireTests: XCTestCase {
         (.workCap(usd: 7.5), "work.cap", "work", #"{"usd":7.5}"#),
         (.workCap(usd: 5), "work.cap", "work", #"{"usd":5}"#),
         (.workAutonomy(level: 9), "work.autonomy", "work", #"{"level":9}"#),
+        (.workAutonomy(level: 0, dials: WorkDials(values: ["discovery": 1, "requirements": 2, "planner_freedom": 4, "plan_detail": 5,
+                                                           "supervision": 3, "consult_rights": 2, "code_review": 5, "test_level": 5])),
+         "work.autonomy", "work",
+         #"{"dials":{"code_review":5,"consult_rights":2,"discovery":1,"plan_detail":5,"planner_freedom":4,"requirements":2,"#
+             + #""supervision":3,"test_level":5},"level":0}"#),
+        (.workAutonomy(level: 4, dials: WorkDials()), "work.autonomy", "work",
+         #"{"dials":{"code_review":3,"consult_rights":3,"discovery":3,"plan_detail":3,"planner_freedom":3,"requirements":3,"#
+             + #""supervision":3,"test_level":3},"level":4}"#),
         (.chatInterrupt, "chat.interrupt", "session", "{}"),
         (.sessionClose, "session.close", "session", "{}"),
         (.todoCreate(title: "Buy milk"), "todo.create", "machine", #"{"title":"Buy milk"}"#),
@@ -519,13 +535,29 @@ final class CloudWireTests: XCTestCase {
         (.workPRRetry, "work.pr.retry", "work", "{}"),
         (.workMend(), "work.mend", "work", #"{"fix":"both"}"#),
         (.workMend(fix: .ci, note: "Flaky test"), "work.mend", "work", #"{"fix":"ci","note":"Flaky test"}"#),
+        (.workMend(model: "sonnet"), "work.mend", "work", #"{"fix":"both","model":"sonnet"}"#),
         (.mendStart(pr: 12, fix: .comments), "mend.start", "machine", #"{"fix":"comments","pr":12}"#),
         (.mendStart(pr: 12, note: "Keep the API"), "mend.start", "machine", #"{"fix":"both","note":"Keep the API","pr":12}"#),
+        (.mendStart(pr: 12, fix: .ci, model: "grok-4"), "mend.start", "machine", #"{"fix":"ci","model":"grok-4","pr":12}"#),
         (.bugFile(description: "Login fails on Safari"), "bug.file", "work", #"{"description":"Login fails on Safari"}"#),
         (.bugStart(bugID: "b1"), "bug.start", "work", #"{"bug_id":"b1"}"#),
         (.bugStart(bugID: "b1", as: .commission), "bug.start", "work", #"{"as":"commission","bug_id":"b1"}"#),
         (.bugReopen(bugID: "b1"), "bug.reopen", "work", #"{"bug_id":"b1"}"#),
         (.bugDeployed(bugID: "b1"), "bug.deployed", "work", #"{"bug_id":"b1"}"#),
+        (.workCompare(objective: "Speed up the build"), "work.compare", "machine", #"{"objective":"Speed up the build"}"#),
+        (.workCompare(objective: "Speed up the build", title: "Faster build", branch: "main"), "work.compare", "machine",
+         #"{"branch":"main","objective":"Speed up the build","title":"Faster build"}"#),
+        (.workPieceRoute(piece: "p1", model: "opus"), "work.piece.route", "work", #"{"model":"opus","piece":"p1"}"#),
+        (.workPieceRoute(piece: "p1", model: "opus", effort: "high"), "work.piece.route", "work",
+         #"{"effort":"high","model":"opus","piece":"p1"}"#),
+        (.workPieceRetry(piece: "p1"), "work.piece.retry", "work", #"{"piece":"p1"}"#),
+        (.workPieceSkip(piece: "p2"), "work.piece.skip", "work", #"{"piece":"p2"}"#),
+        (.workRestart(.manager), "work.restart", "work", #"{"role":"manager"}"#),
+        (.workRestart(.worker()), "work.restart", "work", #"{"role":"worker"}"#),
+        (.workRestart(.worker(piece: "p1")), "work.restart", "work", #"{"piece":"p1","role":"worker"}"#),
+        (.sessionForget, "session.forget", "session", "{}"),
+        (.machineOptions(), "machine.options", "machine", "{}"),
+        (.machineOptions(repo: CloudRepo("octo/app")), "machine.options", "machine", #"{"repo":"octo\/app"}"#),
     ]
 
     func testEveryActionEncodesAsTheServiceChecksItAndRoundTrips() throws {
@@ -553,6 +585,10 @@ final class CloudWireTests: XCTestCase {
                        .analyticsReport(view: .explore, period: .day, explore: ExploreQuery(dataset: "", wheres: [.init(dim: "repo", values: [])])))
         XCTAssertEqual(try request("session.ship", "session", #"{"open_pr":true}"#),
                        .sessionShip(CloudShip(commit: false, push: false, openPR: true)))
+        XCTAssertEqual(try request("work.create", "machine", #"{"kind":"errand","objective":"fix","new_branch":false}"#),
+                       .workCreate(kind: .errand, objective: "fix"), "no option is every default")
+        XCTAssertEqual(try request("work.autonomy", "work", #"{"level":0,"dials":{"discovery":2}}"#),
+                       .workAutonomy(level: 0, dials: WorkDials(values: ["discovery": 2])), "a dial left out is the middle")
     }
 
     func testANegativePageIsSentSoTheServiceRefusesIt() throws {
@@ -571,6 +607,18 @@ final class CloudWireTests: XCTestCase {
             ("bug.start", "work", #"{"bug_id":"b1","as":"task"}"#),
             ("bug.reopen", "work", "{}"),
             ("bug.file", "work", "{}"),
+            ("work.create", "machine", #"{"kind":"errand","objective":"fix","tool":"gpt"}"#),
+            ("work.create", "machine", #"{"kind":"errand","objective":"fix","mode":"tmux"}"#),
+            ("work.create", "machine", #"{"kind":"errand","objective":"fix","new_branch":"yes"}"#),
+            ("work.compare", "machine", #"{"title":"No objective"}"#),
+            ("work.piece.route", "work", #"{"piece":"p1"}"#),
+            ("work.piece.retry", "work", "{}"),
+            ("work.piece.skip", "work", #"{"piece":7}"#),
+            ("work.restart", "work", #"{"role":"reviewer"}"#),
+            ("work.restart", "work", "{}"),
+            ("work.restart", "work", #"{"role":"manager","piece":"p1"}"#),
+            ("work.autonomy", "work", #"{"level":3,"dials":{"discovery":"high"}}"#),
+            ("machine.options", "machine", #"{"repo":"not a repo"}"#),
         ]
         for (action, kind, args) in bad {
             XCTAssertThrowsError(try decode(CloudCommand.self, #"{"id":"c1","kind":"\#(kind)","action":"\#(action)","args":\#(args),"status":"done"}"#),
@@ -600,6 +648,79 @@ final class CloudWireTests: XCTestCase {
         XCTAssertEqual(reply.error, "No changes to ship")
         XCTAssertEqual(reply.body, .null)
         XCTAssertNil(reply.updatedAt)
+    }
+
+    func testAMachineOptionsReplyCarriesTheMacsChoices() throws {
+        let reply = try decode(CloudReply.self, """
+            {"command_id":"c3","kind":"machine.options","status":"ok","body":{
+             "tools":["claude","grok"],
+             "models":[{"id":"opus","name":"Opus","tool":"claude","default":true},{"id":"sonnet","name":"Sonnet","tool":"claude"},
+                       {"id":"grok-4","name":"Grok 4","tool":"grok","source":"grok"}],
+             "efforts":{"claude":["low","medium","high"],"grok":["low","high"]},
+             "branches":["main","fix-login"]}}
+            """)
+        XCTAssertEqual(reply.kind, .machineOptions)
+        let options = try XCTUnwrap(try CloudMachineOptions(reply))
+        XCTAssertEqual(options.tools, ["claude", "grok"])
+        XCTAssertEqual(options.models.map(\.id), ["opus", "sonnet", "grok-4"])
+        XCTAssertEqual(options.models.map(\.name), ["Opus", "Sonnet", "Grok 4"])
+        XCTAssertEqual(options.models.map(\.tool), ["claude", "claude", "grok"])
+        XCTAssertEqual(options.models.map(\.isDefault), [true, false, false])
+        XCTAssertEqual(options.models.map(\.source), ["", "", "grok"])
+        XCTAssertEqual(options.efforts, ["claude": ["low", "medium", "high"], "grok": ["low", "high"]])
+        XCTAssertEqual(options.branches, ["main", "fix-login"])
+    }
+
+    func testMachineOptionsWithoutARepoHaveNoBranches() throws {
+        let reply = try decode(CloudReply.self, #"{"command_id":"c3","kind":"machine.options","status":"ok","body":{"tools":[],"models":[],"efforts":{}}}"#)
+        let options = try XCTUnwrap(try CloudMachineOptions(reply))
+        XCTAssertEqual(options.branches, [])
+        XCTAssertEqual(options.models, [])
+    }
+
+    func testOnlyAnOkMachineOptionsReplyCarriesOptions() throws {
+        let failed = try decode(CloudReply.self, #"{"command_id":"c3","kind":"machine.options","status":"error","error":"no models"}"#)
+        XCTAssertNil(try CloudMachineOptions(failed))
+        let shipText = try decode(CloudReply.self, #"{"command_id":"c3","kind":"ship.text","status":"ok","body":{"tools":["claude"]}}"#)
+        XCTAssertNil(try CloudMachineOptions(shipText))
+    }
+
+    func testMachineOptionsThatDoNotFitThrow() throws {
+        for body in [#"{"tools":"claude"}"#, #"{"models":[{"name":"No id"}]}"#, #"{"efforts":{"claude":"high"}}"#, #"["main"]"#] {
+            let reply = try decode(CloudReply.self, #"{"command_id":"c3","kind":"machine.options","status":"ok","body":\#(body)}"#)
+            XCTAssertThrowsError(try CloudMachineOptions(reply), body)
+        }
+    }
+
+    func testACompareNamesTheClaudeAndGrokErrands() throws {
+        let both = try decode(CloudCommand.self, """
+            {"id":"c5","kind":"machine","action":"work.compare","args":{"objective":"Speed up"},"status":"done","work_id":"s1,s2"}
+            """)
+        XCTAssertEqual(both.comparedSessions, CloudComparedSessions(workID: "s1,s2"))
+        XCTAssertEqual(both.comparedSessions?.claude, "s1")
+        XCTAssertEqual(both.comparedSessions?.grok, "s2")
+    }
+
+    func testACompareWhoseGrokCouldNotStartNamesClaudesErrandAlone() throws {
+        let claudeOnly = try decode(CloudCommand.self, """
+            {"id":"c5","kind":"machine","action":"work.compare","args":{"objective":"Speed up"},"status":"failed",
+             "message":"Grok could not start: no grok. The Claude errand started.","work_id":"s1"}
+            """)
+        XCTAssertEqual(claudeOnly.comparedSessions?.claude, "s1")
+        XCTAssertNil(claudeOnly.comparedSessions?.grok)
+    }
+
+    func testOnlyAnAnsweredCompareNamesErrands() throws {
+        let pending = try decode(CloudCommand.self, #"{"id":"c5","kind":"machine","action":"work.compare","args":{"objective":"x"},"status":"pending"}"#)
+        XCTAssertNil(pending.comparedSessions)
+        let create = try decode(CloudCommand.self, """
+            {"id":"c6","kind":"machine","action":"work.create","args":{"kind":"errand","objective":"x"},"status":"done","work_id":"s1,s2"}
+            """)
+        XCTAssertNil(create.comparedSessions, "a work.create names its work item, not two errands")
+    }
+
+    func testThePhoneTunesEveryDialButCodeReviewAndTestLevel() {
+        XCTAssertEqual(WorkDials.tunableIDs, ["discovery", "requirements", "planner_freedom", "plan_detail", "supervision", "consult_rights"])
     }
 
     func testAReplyIsStrictAboutItsKindAndStatus() {

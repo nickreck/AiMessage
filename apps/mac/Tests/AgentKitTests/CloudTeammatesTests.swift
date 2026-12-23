@@ -74,6 +74,24 @@ final class CloudTeammatesTests: XCTestCase {
                        CloudAction.sessionShip(CloudShip(commit: false, push: false, openPR: true)).answerKey, "one ship at a time")
     }
 
+    func testEachPieceIsActedOnOnceAndEachRepoAskedForItsOptionsOnce() throws {
+        XCTAssertEqual(CloudAction.workPieceRoute(piece: "p1", model: "opus").answerKey,
+                       CloudAction.workPieceRoute(piece: "p1", model: "sonnet", effort: "high").answerKey, "one route of a piece at a time")
+        XCTAssertNotEqual(CloudAction.workPieceRoute(piece: "p1", model: "opus").answerKey,
+                          CloudAction.workPieceRoute(piece: "p2", model: "opus").answerKey)
+        XCTAssertNotEqual(CloudAction.workPieceRetry(piece: "p1").answerKey, CloudAction.workPieceSkip(piece: "p1").answerKey)
+        XCTAssertNotEqual(CloudAction.workPieceRetry(piece: "p1").answerKey, CloudAction.workPieceRetry(piece: "p2").answerKey)
+        let restarts = [CloudAction.workRestart(.manager), .workRestart(.worker()), .workRestart(.worker(piece: "p1")),
+                        .workRestart(.worker(piece: "p2"))].map(\.answerKey)
+        XCTAssertEqual(Set(restarts).count, restarts.count, "each role and piece restarts on its own")
+        let app = try XCTUnwrap(CloudRepo("octo/app")), web = try XCTUnwrap(CloudRepo("octo/web"))
+        let options = [CloudAction.machineOptions(), .machineOptions(repo: app), .machineOptions(repo: web)].map(\.answerKey)
+        XCTAssertEqual(Set(options).count, options.count, "each repo's options are their own question")
+        XCTAssertEqual(CloudAction.workCompare(objective: "A").answerKey, CloudAction.workCompare(objective: "B").answerKey,
+                       "one compare at a time, as one create")
+        XCTAssertEqual(CloudAction.sessionForget.answerKey, "session.forget")
+    }
+
     // MARK: The list
 
     func testTeammatesCommissionsAndErrandsComeFromTheMirror() async throws {
