@@ -15,7 +15,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"slices"
 	"sync"
 	"time"
 
@@ -65,6 +64,7 @@ type Local interface {
 	// on screen, each active when the owner typed or sent in it within the last minute. It is
 	// sorted by kind and id, and holds at most wire.MaxPresenceItems.
 	Presence(r Repo) []wire.PresenceItem
+	UsageSource
 }
 
 // rejection is an item refusing a command.
@@ -113,6 +113,11 @@ type Options struct {
 	// After is the timer of every wait between passes, before a feed reconnects and between
 	// presence reads; nil means time.After.
 	After func(time.Duration) <-chan time.Time
+	// TelemetryEvery is how often a signed-in pass sends the usage report; zero means five
+	// minutes.
+	TelemetryEvery time.Duration
+	// OSVersion reads the macOS version for the usage report; nil means sw_vers, run once.
+	OSVersion func() string
 }
 
 // Agent keeps this Mac's synced repos in step with the cloud. Start it once; Stop it before the
@@ -122,6 +127,7 @@ type Agent struct {
 
 	passMu sync.Mutex // one pass (push, bind, retire) at a time
 	tokMu  sync.Mutex // one token renewal at a time
+	idMu   sync.Mutex // one machine id made at a time
 
 	feedsMu sync.Mutex
 	feeds   map[string]*feed // slug → its running feed
@@ -133,6 +139,8 @@ type Agent struct {
 	signIn   *DeviceCode              // a device flow in progress
 	nextPoll time.Time                // when GitHub may be asked about it again
 	presence map[string][]wire.Viewer // slug → who else is looking at its items
+
+	telemetry telemetryState // under stateMu
 
 	wake      chan struct{} // Wake: a local change
 	kick      chan struct{} // Kick: the owner's change
@@ -176,6 +184,12 @@ func New(o Options) *Agent {
 	}
 	if o.After == nil {
 		o.After = time.After
+	}
+	if o.TelemetryEvery <= 0 {
+		o.TelemetryEvery = 5 * time.Minute
+	}
+	if o.OSVersion == nil {
+		o.OSVersion = sync.OnceValue(macOSVersion)
 	}
 	return &Agent{o: o, feeds: map[string]*feed{}, repoErr: map[string]string{}, presence: map[string][]wire.Viewer{},
 		wake: make(chan struct{}, 1), kick: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{})}
@@ -328,6 +342,7 @@ func (a *Agent) Sync(ctx context.Context) error {
 		return err
 	}
 	a.setErr(nil)
+	a.sendTelemetry(ctx, c, cfg, machine, len(repos))
 	a.runFeeds(a.address(cfg), c, machine, repos)
 	errs := []error{a.applyMemoryRules(repos)}
 	for _, r := range repos {
@@ -340,25 +355,43 @@ func (a *Agent) Sync(ctx context.Context) error {
 }
 
 // syncedRepos are the repos of cloud_repos that exist and have a github.com origin, one per slug
-// (the first listed wins). A repo that cannot sync is noted in its status.
+// (the first listed wins). A repo that cannot sync is logged and noted in its status.
 func (a *Agent) syncedRepos(cfg config.Config) []Repo {
+	repos, skipped := a.resolveRepos(cfg)
+	for _, s := range skipped {
+		slog.Warn(s.why, s.attrs...)
+	}
+	return repos
+}
+
+// skippedRepo is a repo of cloud_repos that does not sync: the warning that says why, and its
+// attributes.
+type skippedRepo struct {
+	why   string
+	attrs []any
+}
+
+// resolveRepos is syncedRepos without the logging: the repos that sync, and those skipped.
+func (a *Agent) resolveRepos(cfg config.Config) ([]Repo, []skippedRepo) {
 	var out []Repo
+	var skipped []skippedRepo
+	seen := map[string]bool{}
 	for _, r := range cfg.Repos {
 		if !a.syncs(cfg, r.Name) {
 			continue
 		}
 		slug, err := RepoSlug(r.Path)
-		if err != nil {
-			slog.Warn("cloud sync is on for a repo that cannot sync", "repo", r.Name, "err", err)
-			continue
+		switch {
+		case err != nil:
+			skipped = append(skipped, skippedRepo{"cloud sync is on for a repo that cannot sync", []any{"repo", r.Name, "err", err}})
+		case seen[slug]:
+			skipped = append(skipped, skippedRepo{"two repos sync the same GitHub repo; only the first is synced", []any{"repo", r.Name, "slug", slug}})
+		default:
+			seen[slug] = true
+			out = append(out, Repo{Name: r.Name, Path: r.Path, Slug: slug})
 		}
-		if slices.ContainsFunc(out, func(o Repo) bool { return o.Slug == slug }) {
-			slog.Warn("two repos sync the same GitHub repo; only the first is synced", "repo", r.Name, "slug", slug)
-			continue
-		}
-		out = append(out, Repo{Name: r.Name, Path: r.Path, Slug: slug})
 	}
-	return out
+	return out, skipped
 }
 
 func slugsOf(repos []Repo) []string {
@@ -411,10 +444,6 @@ func (a *Agent) accessToken(ctx context.Context, failed string) (string, error) 
 	return nt.AccessToken, nil
 }
 
-func (a *Agent) gitHub(cfg config.Config) gitHub {
-	return gitHub{base: a.o.GitHubURL, clientID: cfg.CloudClientID(), http: a.o.HTTP, now: a.o.Now}
-}
-
 // kv keys of the agent's own state.
 const (
 	machineKey = "cloud:machine_id"
@@ -423,6 +452,8 @@ const (
 
 // machineID is this Mac's id in the cloud, made on first use.
 func (a *Agent) machineID() (string, error) {
+	a.idMu.Lock()
+	defer a.idMu.Unlock()
 	m, ok, err := a.o.Store.KVGet(machineKey)
 	if err != nil || ok {
 		return m, err

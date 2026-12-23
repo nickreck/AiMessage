@@ -17,10 +17,15 @@ import (
 	"time"
 
 	"github.com/nickreck/guild/internal/cloud"
+	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/internal/config"
 )
 
 // githubAPIEnv overrides the GitHub REST API the service checks tokens with.
 const githubAPIEnv = "GUILD_CLOUD_GITHUB_API"
+
+// githubURLEnv overrides where the admin sign-in relays GitHub's OAuth device flow.
+const githubURLEnv = "GUILD_CLOUD_GITHUB_URL"
 
 // shutdownGrace is how long requests get to finish once the service is told to stop.
 const shutdownGrace = 10 * time.Second
@@ -37,10 +42,19 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	addr := fs.String("addr", ":8080", "address to listen on")
 	db := fs.String("db", "guild-cloud.db", "path of the SQLite database, created when missing")
+	clientID := fs.String("github-client-id", config.DefaultCloudGitHubClientID,
+		"client id of the GitHub OAuth app the admin dashboard signs in with")
+	adminRepo := cloud.DefaultAdminRepo
+	fs.Func("admin-repo", "GitHub repo `owner/repo` whose admins may read the usage statistics (default "+
+		cloud.DefaultAdminRepo+")", func(v string) (err error) {
+		adminRepo, err = wire.ParseSlug(v)
+		return err
+	})
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "Usage: guild-cloud [flags]\n\n"+
 			"Runs the Guild cloud service, which keeps teammates' Guild apps in step per GitHub repo.\n"+
-			"Set %s to check sign-ins against another GitHub API.\n\nFlags:\n", githubAPIEnv)
+			"Set %s to check sign-ins against another GitHub API, and\n"+
+			"%s to relay the admin sign-in to another GitHub.\n\nFlags:\n", githubAPIEnv, githubURLEnv)
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -55,7 +69,9 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 		return 2
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	if err := serve(ctx, *addr, cloud.Options{DB: *db, GitHubAPI: os.Getenv(githubAPIEnv)}, log); err != nil {
+	o := cloud.Options{DB: *db, GitHubAPI: os.Getenv(githubAPIEnv), GitHubURL: os.Getenv(githubURLEnv),
+		GitHubClientID: *clientID, AdminRepo: adminRepo}
+	if err := serve(ctx, *addr, o, log); err != nil {
 		log.Error("guild-cloud stopped", "err", err)
 		return 1
 	}

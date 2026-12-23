@@ -14,7 +14,7 @@ Sync is **off by default**. It is turned on per project, and only for repos with
 
 1. Deploy the service once (see [Running the service on AWS](#running-the-service-on-aws)). The deploy's job summary shows its address, `https://<id>.cloudfront.net`, and says whether Guild already ships it.
 2. **The address ships with Guild.** Guild and the iPhone app already know the service's address (`DefaultCloudURL` in `internal/config/config.go` and `GuildCloudURL` in `apps/ios/GuildMobile/Info.plist`; a test keeps the two equal), so nobody enters one. If you deploy your own service, set both to its address in one commit.
-3. On your Mac, open **Settings > Cloud sync**, choose **Sign in with GitHub** (Guild shows a short code and opens GitHub, where you enter it; it asks GitHub for no more than it needs, see [The GitHub OAuth app](#the-github-oauth-app)), and switch on each project you want to sync.
+3. On your Mac, open **Settings > Cloud sync**, choose **Sign in with GitHub** (Guild shows a short code and opens GitHub, where you enter it; it asks GitHub for no more than it needs, see [The GitHub OAuth app](#the-github-oauth-app)), and switch on each project you want to sync. Once signed in, your Mac also sends a few [usage statistics](#usage-statistics).
 4. On your iPhone, sign in with GitHub.
 
 To use another cloud, such as one you run yourself, enter its address under **Settings > Cloud sync > Use a different cloud** on the Mac. On the iPhone, a build with no shipped address asks for it on the sign-in screen.
@@ -23,7 +23,7 @@ These settings live in the settings document (see [Settings](settings.md)):
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `cloud_url` | empty | Another cloud to use instead of the one shipped with Guild. Empty means the shipped one. Nothing connects before you sign in and switch on a project |
+| `cloud_url` | empty | Another cloud to use instead of the one shipped with Guild. Empty means the shipped one. Nothing connects before you sign in, and no project syncs before you switch it on |
 | `cloud_github_client_id` | `Ov23liOfjQH7D9QrL8J9` | The client id of Guild's GitHub OAuth app. Public, not a secret. Empty uses the default |
 | `cloud_repos` | empty | The names of the local projects that sync. Sync is off for every other project |
 
@@ -55,7 +55,7 @@ Guild signs in through a GitHub OAuth app the project owner registered. It is al
 
 - **private sessions.** Mark a session private in Settings > Cloud sync and it is never uploaded;
 - global memory (only project memory syncs);
-- analytics, usage, terminals, shell history, bugs and meetings;
+- analytics, usage, terminals, shell history, bugs and meetings. The only exception is the few counts listed in [Usage statistics](#usage-statistics), which a signed-in Mac sends whether or not any project syncs;
 - secrets, Keychain values and tokens;
 - local file paths. The repo, worktree, Guild and home folders are replaced with placeholders, and paths inside tool summaries become file names.
 
@@ -74,6 +74,64 @@ When someone opens one of a synced project's commissions, errands or sessions, t
 - **In memory only on the service.** Presence is never written to its database and has no history; a restart of the service forgets it until the next report.
 - **The iPhone does not take part yet:** it neither shows who is looking nor says that you are.
 
+## Usage statistics
+
+While your Mac is signed in to the Guild cloud, it sends a short usage report **every 5 minutes**, so the Guild project can see how many people use Guild, which versions they run and roughly what it costs. Signing in is the opt-in: there is no separate switch. **Signing out stops it.** It is sent whether or not any project syncs. Macs that were already signed in before this was added start sending once they update to a version that has it.
+
+**What a report holds, and nothing else** (`PUT /v1/telemetry`; the service refuses a report with any other field):
+
+| Field | What it is |
+| --- | --- |
+| `machine_id` | The random id this Mac already uses with the cloud (made by Guild, not taken from the hardware) |
+| `app_version` | The Guild version, such as `3.12.0` |
+| `os_version` | The macOS version, such as `15.2` |
+| `arch` | The kind of chip: `arm64` (Apple silicon) or `x86_64` (Intel) |
+| `audience` | Whether Guild is set up for an engineer (`engineer`) or a domain expert (`domain_expert`) |
+| `agents` | The names of the agent tools switched on, such as `claude` or `grok` |
+| `projects` | How many projects are imported into Guild |
+| `synced_projects` | How many of them sync with the cloud |
+| `open_commissions` | How many commissions are open |
+| `open_sessions` | How many sessions are open, errands included |
+| `month` | The month the costs cover, as `YYYY-MM` |
+| `cost_micros` | The estimated spend so far this month, in millionths of a dollar |
+| `cost_by_tool` | The same estimate for each agent tool |
+
+**You can see exactly what your Mac would send:** the Mac app shows the report under Settings > Cloud sync and in the setup wizard, and engineers can read it from the daemon at `GET /v1/cloud/telemetry`.
+
+The Mac counts "this month" in its own time zone, while the dashboard adds up the current UTC month, so a few hours of spend around the turn of a month may show in the month before or after.
+
+The service adds the GitHub account the report came from (login and numeric id, from the sign-in), when it arrived, and the days each machine reported on. It keeps only each machine's latest report and that list of days.
+
+**Never sent:** project or repo names, file paths, file names, prompts, chat, code, commission or session titles, tokens, secrets and Keychain values. A report holds counts, names of agent tools, version numbers and cost estimates only.
+
+**Who can read it:** only GitHub accounts with **admin** access to the `nickreck/guild` repo (the service's `--admin-repo`), through `GET /v1/admin/summary` and `GET /v1/admin/users`. Everyone else, signed in or not, is refused and sees none of it. Admins see the totals and one row per account: its GitHub login, how many machines it has, the version and time of its latest report, its projects and this month's estimated spend. They read it on [the admin dashboard](#the-admin-dashboard).
+
+## The admin dashboard
+
+The service has a web page for the [usage statistics](#usage-statistics) at **`<cloud address>/admin`**, such as `https://<id>.cloudfront.net/admin`. Only admins of the admin repo (`nickreck/guild`) see any numbers on it.
+
+**Signing in.** Choose **Sign in with GitHub**. The page shows a short code and a link to GitHub, where you enter it, just as on the Mac. The page asks the service to start and check the sign-in (`POST /v1/admin/signin` and `POST /v1/admin/signin/poll`), because a browser cannot talk to GitHub's sign-in directly. It uses Guild's own GitHub OAuth app, with no scopes. The token GitHub gives back is kept in the browser tab only (`sessionStorage`): closing the tab or choosing **Sign out** forgets it. Like the Mac's token, it stays valid on GitHub until you remove "Guild" under GitHub > Settings > Applications.
+
+**What it shows.** It refreshes every 30 seconds while the tab is visible. Each figure says which period it covers, because they differ:
+
+| Figure | Covers |
+| --- | --- |
+| Live now | Accounts (and machines) that reported in the last 10 minutes |
+| Users (ever), Machines (ever) | Every account and machine that ever reported |
+| Active 7 days, Active 30 days | Accounts that reported on one of the last 7 or 30 UTC days, today included |
+| Projects | Imported projects, and how many of them sync, on the machines seen in the last 30 days |
+| Spend this month | The estimated spend reported for the current UTC month, in all and per agent |
+| App versions (chart) | Machines per Guild version, seen in the last 30 days; with more than 10 versions, all but the 9 largest are grouped as "Other". A long version name is shortened; pointing at its bar shows it in full |
+| Daily active users (chart) | Accounts that reported on each of the last 30 UTC days; "Show as a table" lists the numbers |
+| Agents, Audience | Machines with each agent switched on, and set up for engineers or domain experts, seen in the last 30 days |
+| Users | One row per account, most recently seen first (at most 500): GitHub login, machines, latest version, last seen, projects and this month's spend |
+
+The page follows the browser's light or dark appearance.
+
+**When you are not an admin.** After sign-in the page asks for the statistics. An account without admin access to the admin repo sees the service's refusal ("you need admin access to nickreck/guild on GitHub") and no numbers, and can sign out to try another account. A sign-in GitHub no longer accepts goes back to the sign-in screen. When GitHub or the service cannot be reached, the page says so, offers **Try again**, and keeps trying every 30 seconds.
+
+**How the page is protected.** The page is three files built into the service (`internal/cloud/admin`): the page, its script and its style sheet, with no outside fonts, scripts or images. The service sends them with a content security policy that lets the page load only those files and call only the service, forbids inline script and style and framing, and sends no referrer. The script puts every value it gets from the service into the page as plain text, never as markup, and a test fails if it uses a call that would.
+
 ## Security model
 
 - **Write access means control.** A teammate with write access to a synced repo **can chat with your sessions in that repo, and can Allow or Deny their permission prompts on your Mac.** Anyone you give write access to on GitHub can do this. To keep a session to yourself, mark it private before it runs.
@@ -86,9 +144,9 @@ When someone opens one of a synced project's commissions, errands or sessions, t
 
 ## How the service checks every request
 
-- **Who you are (authentication).** Every request except `GET /healthz` carries your GitHub user token as `Authorization: Bearer <token>`. The service asks GitHub who the token belongs to (`GET /user`) and answers `401` if GitHub does not accept it. The answer is reused for 5 minutes, kept under a hash of the token, never the token. If GitHub cannot be reached and there is no fresh answer, the request fails (`503`): the service never lets a request through on a guess.
-- **What you may do (authorization).** A route on a repo (`/v1/repos/{owner}/{repo}/...`) asks GitHub what your token may do in that repo: **read** (pull) to read records, commands and the feed; **write** (push) to put records, send a command or answer one. No access is `403`. The answer is what you may do in that repo on GitHub, and it is reused for 5 minutes, so a removed collaborator loses access within about 5 minutes (a live feed re-checks on every ping). Machines belong to the numeric GitHub account that bound them, so only that account can open a feed for a machine or send results for it.
-- **Where it is enforced.** In one place, a guard in front of every handler (`route` in `internal/cloud/server.go`). A route must declare who may call it (public, any signed-in account, repo read, or repo write); one that declares nothing stops the service from starting, and handlers never check sign-in themselves. The only public route is `GET /healthz`. Tests walk every declared route and check that each refuses a missing, unknown and revoked token, and that repo routes refuse an account with no access, and read-only accounts on write routes. Responses are `Cache-Control: no-store`.
+- **Who you are (authentication).** Every request except the public routes (see below) carries your GitHub user token as `Authorization: Bearer <token>`. The service asks GitHub who the token belongs to (`GET /user`) and answers `401` if GitHub does not accept it. The answer is reused for 5 minutes, kept under a hash of the token, never the token. If GitHub cannot be reached and there is no fresh answer, the request fails (`503`): the service never lets a request through on a guess.
+- **What you may do (authorization).** A route on a repo (`/v1/repos/{owner}/{repo}/...`) asks GitHub what your token may do in that repo: **read** (pull) to read records, commands and the feed; **write** (push) to put records, send a command or answer one. No access is `403`. The answer is what you may do in that repo on GitHub, and it is reused for 5 minutes, so a removed collaborator loses access within about 5 minutes (a live feed re-checks on every ping). The admin routes (`/v1/admin/summary` and `/v1/admin/users`, the [usage statistics](#usage-statistics)) ask GitHub whether your token has **admin** access to the admin repo (`nickreck/guild` unless the service is started with another `--admin-repo`); write access is not enough, and anything less is `403` with code `admin`. Machines belong to the numeric GitHub account that bound them, so only that account can open a feed for a machine or send results for it.
+- **Where it is enforced.** In one place, a guard in front of every handler (`route` in `internal/cloud/server.go`). A route must declare who may call it (public, any signed-in account, repo read, repo write, or admin); one that declares nothing stops the service from starting, and handlers never check sign-in themselves. The only public routes are `GET /healthz`, the two admin sign-in relays, `POST /v1/admin/signin` and `POST /v1/admin/signin/poll`, and the [admin dashboard](#the-admin-dashboard)'s three files (`GET /admin`, `/admin/app.js` and `/admin/app.css`), which hold no data. The relays pass GitHub's device flow through for a browser (which cannot call GitHub's OAuth endpoints itself), always with the service's own OAuth app; they store nothing and log no code or token, and the token they hand back is the browser's own, which still has to pass the admin check. Tests walk every declared route and check that each refuses a missing, unknown and revoked token, that repo routes refuse an account with no access, and read-only accounts on write routes, and that admin routes refuse an account with write but not admin access. Responses are `Cache-Control: no-store`.
 - **What the service never sees:** GitHub passwords. It does see your token while it checks it, so it must be trusted like any service you sign in to. The token has no scopes, so it can only identify you.
 - **Not covered by this guard:** the service does not rate-limit callers itself, and CloudFront has no firewall rules in front of it. The service host accepts traffic only from CloudFront's VPC origin, so it cannot be reached directly.
 
@@ -127,7 +185,7 @@ This part is for whoever deploys the service.
 - **Where the data lives:** the database is on the encrypted data disk at `/var/lib/guild-cloud`. The disk is snapshotted daily, and its snapshots remain if the infrastructure is destroyed. `tofu destroy` refuses to delete the disk (`prevent_destroy`) until that line is removed on purpose, and then keeps a final snapshot.
 - **Address:** the URL is in the workflow's job summary, with what to set to ship it (see [Setup](#setup)).
 
-**Running it locally** (for development): `go run ./cmd/guild-cloud --addr :8080 --db ./guild-cloud.db`, or build the image from `deploy/cloud/Dockerfile`.
+**Running it locally** (for development): `go run ./cmd/guild-cloud --addr :8080 --db ./guild-cloud.db`, or build the image from `deploy/cloud/Dockerfile`. `--admin-repo owner/repo` (default `nickreck/guild`) picks the repo whose admins may read the usage statistics, and `--github-client-id` (default Guild's OAuth app) the app the admin sign-in uses. `GUILD_CLOUD_GITHUB_API` and `GUILD_CLOUD_GITHUB_URL` point the token checks and the admin sign-in at another GitHub, for tests.
 
 ## Known limits
 

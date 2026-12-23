@@ -3,10 +3,10 @@ import AppKit
 import SwiftUI
 
 /// The first-boot wizard: how you work (engineer or domain expert), which agents to use (installing and signing in from here, no terminal),
-/// the folder that holds your repositories, and memory. Installs and sign-ins run in the daemon as
+/// the folder that holds your repositories, the Guild cloud, and memory. Installs and sign-ins run in the daemon as
 /// background jobs this view polls; Finish saves the choices and wires memory.
 struct OnboardingSheet: View {
-    enum Step: Int, CaseIterable { case audience, agents, folder, model, spend, chrome, memory, rubrics, skills, done }
+    enum Step: Int, CaseIterable { case audience, agents, folder, model, spend, cloud, chrome, memory, rubrics, skills, done }
 
     /// True when opened again from a running app: it starts at what is not set up yet and can turn pieces off.
     var rerun = false
@@ -14,6 +14,7 @@ struct OnboardingSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var cloud = AppModel.shared.cloudSync
 
     @State private var step: Step = .audience
     /// Engineer or domain expert; saved as `audience` by Finish.
@@ -67,6 +68,7 @@ struct OnboardingSheet: View {
         }
         .zoomedFrame(width: 620, height: 520)
         .task { await load(initial: true) }
+        .task { await cloud.load() }
     }
 
     // MARK: chrome
@@ -84,6 +86,7 @@ struct OnboardingSheet: View {
         case .folder: return "Repositories"
         case .model: return "Model"
         case .spend: return "Spend"
+        case .cloud: return "Cloud"
         case .chrome: return "Chrome"
         case .memory: return "Memory"
         case .rubrics: return "Rubrics"
@@ -141,6 +144,7 @@ struct OnboardingSheet: View {
         case .folder: folderPane
         case .model: modelPane
         case .spend: spendPane
+        case .cloud: cloudPane
         case .chrome: chromePane
         case .memory: memoryPane
         case .rubrics: rubricsPane
@@ -327,6 +331,40 @@ struct OnboardingSheet: View {
         }
     }
 
+    private var cloudSignedIn: Bool { cloud.status?.signedIn == true }
+
+    private var cloudPane: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                Text("Connect to the Guild cloud?").font(AppFont.title)
+                Text("Connecting means signing in with GitHub. \(UsageStatisticsView.explanation) Your projects are not shared: you can switch each one on later in Settings under Cloud sync.")
+                    .font(AppFont.body).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                cloudAccount
+                ErrorLine(text: cloud.error)
+                Text("What is sent").font(AppFont.section)
+                UsageStatisticsView(audience: audience)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private var cloudAccount: some View {
+        if cloudSignedIn {
+            Label("Signed in as \(CloudSignInView.account(cloud.status))", systemImage: "checkmark.circle.fill").font(AppFont.body).foregroundStyle(.green)
+        } else if cloud.status?.url.isEmpty == true {
+            Text("This copy of Guild has no cloud to connect to. You can set one later in Settings under Cloud sync.")
+                .font(AppFont.body).foregroundStyle(.secondary)
+        } else {
+            HStack(alignment: .top) {
+                CloudSignInView(cloud: cloud)
+                if cloud.signIn == nil {
+                    Button("Not now") { go(1) }
+                }
+            }
+        }
+    }
+
     private var chromeStatus: JSON { status.obj("chrome") }
     private var claudeOn: Bool { enabled.contains("claude") }
 
@@ -409,6 +447,7 @@ struct OnboardingSheet: View {
             summary("Repositories", reposDir.isEmpty ? "not set" : reposDir)
             summary("Model", defaultModel.isEmpty ? "agent's own default" : defaultModel)
             summary("Spend", usageMode == "tokens" ? "tokens" : "money (dollars)")
+            summary("Cloud", cloudSignedIn ? "signed in as \(CloudSignInView.account(cloud.status))" : "not connected")
             summary("Chrome", chrome && claudeOn ? "always on, including in Terminal" : "off")
             summary("Memory", memory ? "on" : "off")
             summary("Rubrics", RubricFiles.count(rubricCount))

@@ -22,6 +22,7 @@ Off until `cloud_url` is set (see [Cloud sync](cloud-sync.md)). These routes are
 | Route | What it does |
 | --- | --- |
 | `GET /v1/cloud` | Status: `cloud_url`, whether this Mac is signed in and as whom, its machine id and name, a sign-in in progress, and each repo with whether it can sync and whether sync is on. Reads nothing remote |
+| `GET /v1/cloud/telemetry` | The [usage report](cloud-sync.md#usage-statistics) as this Mac would send it now, made even when signed out, so you can read exactly what is sent: `report` (the fields of `PUT /v1/telemetry`), `signed_in` (it is sent every 5 minutes only while signed in) and `last_sent_at` (when the cloud last took it since the daemon started; absent before). Reads nothing remote |
 | `POST /v1/cloud/signin` | Start GitHub's device flow: enter `user_code` at `verification_uri`, then poll. 409 without a `cloud_url`; 502 when GitHub cannot be reached |
 | `POST /v1/cloud/signin/poll` | Ask once whether the code was entered. `status` is `pending`, `signed_in`, `expired` or `denied`. 409 when no sign-in is in progress |
 | `POST /v1/cloud/signout` | Remove the tokens from the Keychain, close the feeds and forget the mirror. Returns the status |
@@ -46,8 +47,9 @@ Two related routes:
 The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](cloud-sync.md#running-the-service-on-aws)) is a separate HTTP API that the Mac and iPhone call. Its wire types live in `internal/cloud/wire`.
 
 - Routes are under `/v1`, plus an unauthenticated `GET /healthz` that answers `ok`.
-- Every `/v1` request carries `Authorization: Bearer <GitHub user token>`. Bodies are at most 1 MiB. Errors are `{"error", "code"}`.
-- Access is checked with GitHub and cached for 5 minutes. It fails closed: `401` with code `github` when the token is rejected, `403` with code `repo` when the user lacks access, `503` with code `github_unreachable` when GitHub cannot be reached.
+- `GET /admin` (with `/admin/app.js` and `/admin/app.css`) serves the admin dashboard page, which needs no sign-in to load; see [The admin dashboard](cloud-sync.md#the-admin-dashboard).
+- Every `/v1` request carries `Authorization: Bearer <GitHub user token>`, except the two admin sign-in relays. Bodies are at most 1 MiB. Errors are `{"error", "code"}`.
+- Access is checked with GitHub and cached for 5 minutes. It fails closed: `401` with code `github` when the token is rejected, `403` with code `repo` when the user lacks access to the repo, `403` with code `admin` on an admin route when the user is not an admin of the admin repo (`--admin-repo`, `nickreck/guild` by default), `503` with code `github_unreachable` when GitHub cannot be reached.
 
 | Route | What it does |
 | --- | --- |
@@ -60,6 +62,11 @@ The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](clou
 | `POST /v1/repos/{o}/{r}/commands` | Send a command to the owning machine |
 | `POST /v1/repos/{o}/{r}/commands/{cid}/result` | The owning machine reports a command's result |
 | `GET /v1/repos/{o}/{r}/commands/{cid}` | A command and its status |
+| `PUT /v1/telemetry` | A signed-in Mac's [usage statistics](cloud-sync.md#usage-statistics) for one of the account's own machines (`403` with code `machine` otherwise). The body has exactly the documented fields; an unknown field, a string over 64 bytes, more than 16 agents or tools, a negative number or a `month` that is not `YYYY-MM` is a `400`. It replaces that machine's last report and answers `204` |
+| `GET /v1/admin/summary` | Admin only. The reports totalled, as of `as_of` (when the totals were computed): `users` and `machines` (all that ever reported), `live_users` and `live_machines` (reported in the last 10 minutes), `active_7d` and `active_30d` (accounts that reported on one of the last 7 or 30 UTC days), `versions`, `agents` and `audiences` (`[{version or agent or audience, machines}]`, most machines first) and `projects` and `synced_projects` over the machines seen in 30 days, `cost_month` (`{month, micros, by_tool}` for the current UTC month), and `daily_active` (`[{day, users}]` for the last 30 days, oldest first, zero-filled) |
+| `GET /v1/admin/users` | Admin only. One row per account, the latest first, at most 500: `login`, `machines`, `app_version` and `last_seen` of its latest report, `projects` and `cost_month_micros` |
+| `POST /v1/admin/signin` | No sign-in. Starts GitHub's device flow for the admin dashboard with the service's OAuth app (`--github-client-id`), because a browser cannot call GitHub's OAuth endpoints. Answers `{device_code, user_code, verification_uri, expires_in, interval}` |
+| `POST /v1/admin/signin/poll` | No sign-in. `{device_code}` (at most 1 KiB, else `413`); asks GitHub once and answers `{status, access_token, interval}`, where `status` is `pending`, `slow_down` (with the new `interval`), `signed_in` (with `access_token`), `expired` or `denied`. A device code GitHub refuses is a `400`. Nothing is stored or logged |
 
 **Record kinds.** `work` (commissions), `session` (sessions and errands; `pending_permissions` lists the waiting permission requests that can be answered with Allow or Deny), `chat` (one record per message, keyed `<session>/<index>`), `todo`, `memory` (keyed by a hash of label and key) and `repo_settings` (rubrics, skills and memory rules).
 
