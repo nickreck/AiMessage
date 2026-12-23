@@ -1,3 +1,5 @@
+//go:build integration
+
 package daemon
 
 import (
@@ -846,7 +848,9 @@ func TestFilingFailsWhenTheLedgerCannotBeRead(t *testing.T) {
 	if _, err := h.srv.store.(*store.Store).DB.Exec(`ALTER TABLE work_entries RENAME TO work_entries_away`); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = h.srv.store.(*store.Store).DB.Exec(`ALTER TABLE work_entries_away RENAME TO work_entries`) })
+	t.Cleanup(func() {
+		_, _ = h.srv.store.(*store.Store).DB.Exec(`ALTER TABLE work_entries_away RENAME TO work_entries`)
+	})
 	if code := h.call("POST", "/v1/work/w/bugs", BugFileRequest{Description: "it breaks"}, nil); code != 500 || !strings.Contains(h.lastBody, "ledger") {
 		t.Fatalf("filing with an unreadable ledger: %d %s", code, h.lastBody)
 	}
