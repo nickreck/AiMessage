@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -410,4 +411,41 @@ func TestCloudOwnerChangesCutTheBackoffShort(t *testing.T) {
 		st := d.status()
 		return st.Repos[0].Connected && st.Repos[1].Connected
 	})
+}
+
+// hasRecord reports whether d mirrors the record of kind and id in acme/app.
+func (d *cloudDaemon) hasRecord(kind, recordID string) bool {
+	d.t.Helper()
+	return slices.ContainsFunc(d.records("acme/app", kind), func(r cloudsync.MirroredRecord) bool { return r.ID == recordID })
+}
+
+// A teammate's session.forget forgets the closed errand on its Mac, and its record is deleted
+// from the cloud, so it leaves History on every device; an open errand is refused and stays.
+func TestCloudForgetDeletesTheErrandsRecord(t *testing.T) {
+	w := newCloudWorld(t)
+	a := w.newCloudDaemon("alice")
+	saveSession(t, a.harness, store.Session{ID: "done", Name: "Tidy", Repo: "app", Status: "exited", Closed: true})
+	saveSession(t, a.harness, store.Session{ID: "going", Name: "Fix", Repo: "app", Status: "idle"})
+	b := w.newCloudDaemon("bob")
+	waitFor(t, "alice's errands on bob's daemon", func() bool {
+		return b.hasRecord(wire.KindSession, "done") && b.hasRecord(wire.KindSession, "going")
+	})
+
+	forget := func(sessionID string) wire.Command {
+		return b.command(CloudCommandRequest{Repo: "acme/app", CommandPost: wire.CommandPost{Kind: wire.KindSession, ID: sessionID,
+			Action: wire.ActionSessionForget, Args: json.RawMessage(`{}`)}})
+	}
+	if cmd := forget("going"); cmd.Status != wire.StatusRejected {
+		t.Errorf("session.forget of an open errand: %+v", cmd)
+	}
+	if cmd := forget("done"); cmd.Status != wire.StatusDone {
+		t.Fatalf("session.forget: %+v", cmd)
+	}
+	waitFor(t, "the forgotten errand leaves bob's daemon", func() bool { return !b.hasRecord(wire.KindSession, "done") })
+	if _, err := a.srv.store.GetSession("done"); err == nil {
+		t.Error("the errand is still in alice's History")
+	}
+	if !b.hasRecord(wire.KindSession, "going") {
+		t.Error("the open errand left the cloud")
+	}
 }

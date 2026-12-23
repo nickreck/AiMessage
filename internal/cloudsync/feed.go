@@ -333,13 +333,14 @@ func (a *Agent) run(ctx context.Context, c *client, machine string, r Repo, cmd 
 }
 
 // resultOfRun is the result of a command that ran: rejected when the item refused it, failed on
-// any other error, else done with the commission or session it started.
+// any other error, else done, with what it started either way (a work.compare can fail after one
+// of its sessions started).
 func resultOfRun(workID string, err error) wire.CommandResult {
 	switch {
 	case IsRejected(err):
-		return wire.CommandResult{Status: wire.StatusRejected, Message: err.Error()}
+		return wire.CommandResult{Status: wire.StatusRejected, Message: err.Error(), WorkID: workID}
 	case err != nil:
-		return wire.CommandResult{Status: wire.StatusFailed, Message: err.Error()}
+		return wire.CommandResult{Status: wire.StatusFailed, Message: err.Error(), WorkID: workID}
 	}
 	return wire.CommandResult{Status: wire.StatusDone, WorkID: workID}
 }

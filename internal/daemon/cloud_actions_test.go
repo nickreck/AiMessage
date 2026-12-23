@@ -7,9 +7,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/cloud/wire"
 	"github.com/nickreck/guild/internal/cloudsync"
 	"github.com/nickreck/guild/internal/id"
@@ -33,6 +36,14 @@ func TestCloudRouteOfEachAction(t *testing.T) {
 		{wire.ActionWorkClose, wire.KindWork, `{}`, "/v1/work/T/close", `{}`},
 		{wire.ActionWorkCap, wire.KindWork, `{"usd":7.5}`, "/v1/work/T/cap", `{"usd":7.5}`},
 		{wire.ActionWorkAutonomy, wire.KindWork, `{"level":7}`, "/v1/work/T/autonomy", `{"level":7}`},
+		{wire.ActionWorkAutonomy, wire.KindWork, `{"level":0,"dials":{"discovery":2,"supervision":5}}`, "/v1/work/T/autonomy",
+			`{"level":0,"dials":{"discovery":2,"requirements":0,"planner_freedom":0,"plan_detail":0,"supervision":5,"consult_rights":0,"code_review":0,"test_level":0}}`},
+		{wire.ActionWorkPieceRoute, wire.KindWork, `{"piece":"p1","model":"opus","effort":"high"}`, "/v1/work/T/pieces/p1/route", `{"model":"opus","effort":"high"}`},
+		{wire.ActionWorkPieceRoute, wire.KindWork, `{"piece":"api/v 2","model":"opus"}`, "/v1/work/T/pieces/api%2Fv%202/route", `{"model":"opus"}`},
+		{wire.ActionWorkPieceRetry, wire.KindWork, `{"piece":"p1"}`, "/v1/work/T/pieces/p1/retry", `{}`},
+		{wire.ActionWorkPieceSkip, wire.KindWork, `{"piece":"p1"}`, "/v1/work/T/pieces/p1/skip", `{"confirm":true}`},
+		{wire.ActionWorkRestart, wire.KindWork, `{"role":"manager"}`, "/v1/work/T/restart", `{"role":"manager"}`},
+		{wire.ActionWorkRestart, wire.KindWork, `{"role":"worker","piece":"p1"}`, "/v1/work/T/restart", `{"role":"worker","piece":"p1"}`},
 		{wire.ActionChatSend, wire.KindSession, `{"text":"hi"}`, "/v1/sessions/T/chat/send", `{"text":"hi"}`},
 		{wire.ActionChatPermission, wire.KindSession, `{"id":"p1","allow":true}`, "/v1/sessions/T/chat/permission", `{"id":"p1","allow":true}`},
 		{wire.ActionChatInterrupt, wire.KindSession, `{}`, "/v1/sessions/T/chat/interrupt", `{}`},
@@ -54,7 +65,9 @@ func TestCloudRouteOfEachAction(t *testing.T) {
 		{wire.ActionWorkPRMergeCancel, wire.KindWork, `{}`, "/v1/work/T/pr/merge/cancel", `{}`},
 		{wire.ActionWorkPRRetry, wire.KindWork, `{}`, "/v1/work/T/pr/retry", `{}`},
 		{wire.ActionWorkMend, wire.KindWork, `{"fix":"ci","note":"lint"}`, "/v1/work/T/mend", `{"fix":"ci","note":"lint"}`},
+		{wire.ActionWorkMend, wire.KindWork, `{"model":"sonnet"}`, "/v1/work/T/mend", `{"model":"sonnet"}`},
 		{wire.ActionMendStart, wire.KindMachine, `{"pr":12,"fix":"comments","note":"n"}`, "/v1/mend", `{"repo":"app","pr":12,"fix":"comments","note":"n"}`},
+		{wire.ActionMendStart, wire.KindMachine, `{"pr":12,"model":"sonnet"}`, "/v1/mend", `{"repo":"app","pr":12,"model":"sonnet"}`},
 		{wire.ActionBugFile, wire.KindWork, `{"description":"Totals are off"}`, "/v1/work/T/bugs", `{"description":"Totals are off"}`},
 	} {
 		call, err := cloudLocal{}.cloudRoute(r, wire.Command{ID: "C", Kind: c.kind, TargetID: "T", Action: c.action, Args: json.RawMessage(c.args)})
@@ -71,9 +84,32 @@ func TestCloudRouteOfEachAction(t *testing.T) {
 		t.Error("an unknown action has a route")
 	}
 	for action, args := range map[string]string{wire.ActionWorkCap: `{"usd":"lots"}`, wire.ActionSessionShip: `{"commit":1}`,
-		wire.ActionWorkMend: `{"fix":2}`, wire.ActionMendStart: `{"pr":"x"}`, wire.ActionBugFile: `{"description":2}`} {
+		wire.ActionWorkMend: `{"fix":2}`, wire.ActionMendStart: `{"pr":"x"}`, wire.ActionBugFile: `{"description":2}`,
+		wire.ActionWorkAutonomy: `{"dials":{"discovery":"x"}}`, wire.ActionWorkPieceRoute: `{"piece":3}`, wire.ActionWorkPieceRetry: `{"piece":[]}`,
+		wire.ActionWorkPieceSkip: `{"piece":true}`, wire.ActionWorkRestart: `{"role":1}`, wire.ActionWorkCreate: `{"kind":"errand","tool":2}`} {
 		if _, err := (cloudLocal{}).cloudRoute(r, wire.Command{Action: action, Args: json.RawMessage(args)}); err == nil {
 			t.Errorf("arguments of %s that do not decode have a route", action)
+		}
+	}
+}
+
+// A work.create of an errand takes the choices of the Mac's new-errand wizard; with no branch it
+// works on a new one.
+func TestCloudErrandTakesTheWizardsChoices(t *testing.T) {
+	r := cloudsync.Repo{Name: "app", Slug: "acme/app"}
+	for _, c := range []struct {
+		args string
+		want sessions.CreateRequest
+	}{
+		{`{"kind":"errand","objective":"o"}`, sessions.CreateRequest{Repo: "app", Prompt: "o", NewBranch: true}},
+		{`{"kind":"errand","objective":"o","title":"t","tool":"grok","model":"grok-4","effort":"high","branch":"feat","mode":"chat"}`,
+			sessions.CreateRequest{Repo: "app", Name: "t", Prompt: "o", Tool: "grok", Model: "grok-4", Effort: "high", Branch: "feat", Mode: "chat"}},
+		{`{"kind":"errand","objective":"o","tool":"auto","branch":"fix/totals","new_branch":true,"mode":"terminal"}`,
+			sessions.CreateRequest{Repo: "app", Prompt: "o", Tool: "auto", Branch: "fix/totals", NewBranch: true, Mode: "terminal"}},
+	} {
+		call, err := cloudLocal{}.cloudRoute(r, wire.Command{ID: "C", Kind: wire.KindMachine, Action: wire.ActionWorkCreate, Args: json.RawMessage(c.args)})
+		if err != nil || call.path != "/v1/sessions" || !reflect.DeepEqual(call.body, c.want) {
+			t.Errorf("%s: %s %+v %v", c.args, call.path, call.body, err)
 		}
 	}
 }
@@ -564,5 +600,191 @@ func TestCloudSessionShipAndMerge(t *testing.T) {
 	}
 	if raw, _ := os.ReadFile(ghLog); strings.Contains(string(raw), "pr merge") {
 		t.Errorf("gh was asked to merge: %s", raw)
+	}
+}
+
+// The piece controls of a commission being built take the Mac's routes, and a piece the route
+// refuses (a retry of one that has not failed, a skip of one already skipped) is rejected, not
+// failed.
+func TestCloudPieceCommandsOfACommission(t *testing.T) {
+	w := newBuildersHarness(t)
+	id, _ := w.buildersGraph()
+	w.waitPiece(id, "a", "building")
+	run := func(action, args string) error {
+		t.Helper()
+		_, err := cloudRun(w.harness, w.repo, wire.KindWork, id, action, args)
+		return err
+	}
+
+	if err := run(wire.ActionWorkPieceRoute, `{"piece":"c","model":"opus","effort":"high"}`); err != nil {
+		t.Fatalf("work.piece.route: %v", err)
+	}
+	if p := w.pieceView(id, "c"); !p.Overridden || p.Model != "opus" || p.Effort != "high" {
+		t.Errorf("the routed piece %+v", p)
+	}
+	if err := run(wire.ActionWorkPieceRoute, `{"piece":"a","model":"opus"}`); !cloudsync.IsRejected(err) {
+		t.Errorf("routing a piece that has started: %v", err)
+	}
+	if err := run(wire.ActionWorkPieceRoute, `{"piece":"c","model":"no-such-model"}`); err == nil || cloudsync.IsRejected(err) {
+		t.Errorf("routing to a model this Mac does not have: %v", err)
+	}
+	if err := run(wire.ActionWorkPieceRetry, `{"piece":"a"}`); !cloudsync.IsRejected(err) {
+		t.Errorf("retrying a piece that has not failed: %v", err)
+	}
+	if err := run(wire.ActionWorkPieceRetry, `{"piece":"zzz"}`); err == nil || cloudsync.IsRejected(err) {
+		t.Errorf("retrying a piece that is not in the plan: %v", err)
+	}
+	if err := run(wire.ActionWorkPieceSkip, `{"piece":"a"}`); err != nil {
+		t.Fatalf("work.piece.skip: %v", err)
+	}
+	if p := w.pieceView(id, "a"); p.Status != "skipped" {
+		t.Errorf("the skipped piece %+v", p)
+	}
+	if err := run(wire.ActionWorkPieceSkip, `{"piece":"a"}`); !cloudsync.IsRejected(err) {
+		t.Errorf("skipping a piece twice: %v", err)
+	}
+}
+
+// work.autonomy with dials fine-tunes the commission's involvement, keeping its level, and
+// work.restart relaunches its manager, as the Mac's More menu does.
+func TestCloudDialsAndRestartOfACommission(t *testing.T) {
+	w := newWorkHarness(t)
+	id, _ := w.plannedWork(5)
+	run := func(action, args string) error {
+		t.Helper()
+		_, err := cloudRun(w.harness, w.repo, wire.KindWork, id, action, args)
+		return err
+	}
+	if err := run(wire.ActionWorkAutonomy, `{"level":0,"dials":{"discovery":2}}`); err != nil {
+		t.Fatalf("work.autonomy with dials: %v", err)
+	}
+	wk := getWork(t, w.harness, id)
+	if pol := work.ParsePolicy(wk.PolicyJSON, wk.Autonomy); wk.Autonomy != 5 || !pol.Custom || pol.Dials.Discovery != 2 {
+		t.Errorf("the fine-tuned commission: autonomy %d, policy %+v", wk.Autonomy, pol)
+	}
+	if err := run(wire.ActionWorkAutonomy, `{"level":0,"dials":{"discovery":9}}`); err == nil || cloudsync.IsRejected(err) {
+		t.Errorf("a dial out of range: %v", err)
+	}
+
+	before := len(w.managerLaunches())
+	if err := run(wire.ActionWorkRestart, `{"role":"manager"}`); err != nil {
+		t.Fatalf("work.restart of the manager: %v", err)
+	}
+	waitFor(t, "the manager is relaunched", func() bool { return len(w.managerLaunches()) > before })
+}
+
+// managerLaunches are the logged launches of manager sessions (told apart by their prompt).
+func (w *workHarness) managerLaunches() []string {
+	return slices.DeleteFunc(w.roLaunches(), func(l string) bool { return !strings.Contains(l, "You are the manager of one piece") })
+}
+
+// compareSessions are the sessions a work.compare's result names, in its order.
+func compareSessions(t *testing.T, h *harness, result string) []store.Session {
+	t.Helper()
+	var out []store.Session
+	for _, sid := range strings.Split(result, compareIDSeparator) {
+		sess, err := h.srv.store.GetSession(sid)
+		if err != nil {
+			t.Fatalf("session %s of %q: %v", sid, result, err)
+		}
+		out = append(out, sess)
+	}
+	return out
+}
+
+// compareHarness is a harness with the repo proj, whose fake claude speaks chat.
+func compareHarness(t *testing.T) *harness {
+	t.Helper()
+	h := newHarness(t)
+	useChatAgent(t, h)
+	h.want(200, "POST", "/v1/repos", RepoAddRequest{Path: gitRepo(t)}, nil)
+	return h
+}
+
+// work.compare starts the errand with Claude and then Grok as the Mac's Compare does, both in chat
+// from the branch asked for, each on its own new branch, and names both in its result.
+func TestCloudCompareStartsClaudeAndGrokInChat(t *testing.T) {
+	h := compareHarness(t)
+	made, err := cloudRun(h, "proj", wire.KindMachine, "this-mac", wire.ActionWorkCompare, `{"objective":"Fix the totals","title":"Totals","branch":"main"}`)
+	if err != nil {
+		t.Fatalf("work.compare: %v", err)
+	}
+	got := compareSessions(t, h, made)
+	if len(got) != 2 {
+		t.Fatalf("the result %q", made)
+	}
+	for i, want := range []struct{ tool, name string }{{"claude", "Totals (claude)"}, {"grok", "Totals (grok)"}} {
+		s := got[i]
+		if s.Tool != want.tool || s.Name != want.name || s.Prompt != "Fix the totals" || s.Mode != sessions.ModeChat || s.BaseBranch != "main" ||
+			s.Repo != "proj" || s.Branch == "" || s.Branch == "main" {
+			t.Errorf("side %d: %+v", i, s)
+		}
+	}
+	if got[0].Branch == got[1].Branch {
+		t.Errorf("both sides work on %s", got[0].Branch)
+	}
+	if _, err := cloudRun(h, "proj", wire.KindMachine, "this-mac", wire.ActionWorkCompare, `{"objective":3}`); err == nil {
+		t.Error("a work.compare whose arguments do not decode ran")
+	}
+}
+
+// removeAgent takes the fake tool away, so a session of it cannot start.
+func removeAgent(t *testing.T, h *harness, tool string) {
+	t.Helper()
+	if err := os.Remove(filepath.Join(h.home, "bin", tool)); err != nil {
+		t.Fatal(err)
+	}
+	agents.ForgetCached()
+}
+
+// When Grok cannot start after Claude did, the command fails in plain words and names Claude's
+// session alone.
+func TestCloudCompareWhoseGrokCannotStart(t *testing.T) {
+	h := compareHarness(t)
+	removeAgent(t, h, "grok")
+	made, err := cloudRun(h, "proj", wire.KindMachine, "this-mac", wire.ActionWorkCompare, `{"objective":"Fix the totals"}`)
+	if err == nil || cloudsync.IsRejected(err) || !strings.HasPrefix(err.Error(), "Grok could not start: ") ||
+		!strings.HasSuffix(err.Error(), ". The Claude errand started.") {
+		t.Fatalf("work.compare: %v", err)
+	}
+	if got := compareSessions(t, h, made); len(got) != 1 || got[0].Tool != "claude" {
+		t.Errorf("the result %q names %+v", made, got)
+	}
+}
+
+// When Claude cannot start, Grok is never tried.
+func TestCloudCompareWhoseClaudeCannotStart(t *testing.T) {
+	h := compareHarness(t)
+	removeAgent(t, h, "claude")
+	made, err := cloudRun(h, "proj", wire.KindMachine, "this-mac", wire.ActionWorkCompare, `{"objective":"Fix the totals"}`)
+	if err == nil || made != "" {
+		t.Fatalf("work.compare: %q %v", made, err)
+	}
+	open, err := h.srv.store.ListSessions(false)
+	if err != nil || len(open) != 0 {
+		t.Errorf("sessions started: %+v %v", open, err)
+	}
+}
+
+// session.forget forgets a closed errand, as History's Forget does, and refuses one that is open.
+func TestCloudSessionForget(t *testing.T) {
+	h := newHarness(t)
+	open := h.newSession("still going")
+	if _, err := cloudRun(h, "app", wire.KindSession, open.ID, wire.ActionSessionForget, `{}`); !cloudsync.IsRejected(err) {
+		t.Errorf("forgetting an open errand: %v", err)
+	}
+	if _, err := h.srv.store.GetSession(open.ID); err != nil {
+		t.Errorf("the open errand is gone: %v", err)
+	}
+	done := h.newSession("tidy the docs")
+	h.want(200, "POST", "/v1/sessions/"+done.ID+"/close", nil, nil)
+	if _, err := cloudRun(h, "app", wire.KindSession, done.ID, wire.ActionSessionForget, `{}`); err != nil {
+		t.Fatalf("session.forget: %v", err)
+	}
+	if _, err := h.srv.store.GetSession(done.ID); err == nil {
+		t.Error("the forgotten errand is still in History")
+	}
+	if _, err := cloudRun(h, "app", wire.KindSession, "ghost", wire.ActionSessionForget, `{}`); err == nil || cloudsync.IsRejected(err) {
+		t.Errorf("forgetting an errand that is not here: %v", err)
 	}
 }

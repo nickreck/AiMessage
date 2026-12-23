@@ -9,11 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/cloud/wire"
 	"github.com/nickreck/guild/internal/cloudsync"
+	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/id"
 	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/store"
@@ -167,5 +170,101 @@ func TestCloudAnalyticsReportThroughTheCloud(t *testing.T) {
 	if got.Status != wire.ReplyOK || got.Kind != wire.ReplyAnalytics || got.MachineID != machine ||
 		!sameAnswer(t, got.Body, routeAnswer(t, a.harness, http.MethodGet, "/v1/analytics/schema")) {
 		t.Errorf("the reply %+v", got)
+	}
+}
+
+// optionsHarness is a harness whose repo app has the branches main and feature.
+func optionsHarness(t *testing.T) *harness {
+	t.Helper()
+	h := newHarness(t)
+	repo := gitRepo(t)
+	git(t, repo, "branch", "feature")
+	cfg, _ := h.srv.store.LoadConfig()
+	cfg.Repos = []config.Repo{{Name: "app", Path: repo}}
+	if err := h.srv.store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func machineOptionsOf(t *testing.T, raw json.RawMessage) CloudMachineOptions {
+	t.Helper()
+	var got CloudMachineOptions
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("%s: %v", raw, err)
+	}
+	return got
+}
+
+// machine.options replies with the choices of the Mac's new-errand wizard: the tools of its
+// models, the models as GET /v1/models lists them, each tool's efforts and the repo's branches.
+func TestCloudMachineOptionsReply(t *testing.T) {
+	h := optionsHarness(t)
+	raw, err := cloudReply(h, wire.KindMachine, "this-mac", wire.ActionMachineOptions, `{"repo":"Acme/App"}`)
+	if err != nil {
+		t.Fatalf("machine.options: %v", err)
+	}
+	got := machineOptionsOf(t, raw)
+	var models ModelList
+	if err := json.Unmarshal(routeAnswer(t, h, http.MethodGet, "/v1/models"), &models); err != nil {
+		t.Fatal(err)
+	}
+	wantEfforts := map[string][]string{agents.Claude: agents.Efforts[agents.Claude], agents.Grok: agents.Efforts[agents.Grok]}
+	if !slices.Equal(got.Tools, []string{agents.Claude, agents.Grok}) || !reflect.DeepEqual(got.Models, models.Models) ||
+		!reflect.DeepEqual(got.Efforts, wantEfforts) {
+		t.Errorf("the options %+v, models %+v", got, models.Models)
+	}
+	if !slices.Contains(got.Branches, "main") || !slices.Contains(got.Branches, "feature") {
+		t.Errorf("the branches %v", got.Branches)
+	}
+
+	raw, err = cloudReply(h, wire.KindMachine, "this-mac", wire.ActionMachineOptions, `{}`)
+	if got := machineOptionsOf(t, raw); err != nil || got.Branches != nil || len(got.Models) != len(models.Models) {
+		t.Errorf("the options with no repo: %s %v", raw, err)
+	}
+}
+
+// machine.options answers the branches of the command's own repo only, and of a repo this Mac has.
+func TestCloudMachineOptionsRefusals(t *testing.T) {
+	h := optionsHarness(t)
+	if _, err := cloudReply(h, wire.KindMachine, "this-mac", wire.ActionMachineOptions, `{"repo":"acme/site"}`); err == nil {
+		t.Error("the branches of another repo were answered")
+	}
+	if _, err := cloudReply(h, wire.KindMachine, "this-mac", wire.ActionMachineOptions, `{"repo":3}`); err == nil {
+		t.Error("arguments that do not decode were answered")
+	}
+	cfg, _ := h.srv.store.LoadConfig()
+	cfg.Repos = nil
+	if err := h.srv.store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cloudReply(h, wire.KindMachine, "this-mac", wire.ActionMachineOptions, `{"repo":"acme/app"}`); err == nil ||
+		!strings.Contains(err.Error(), "repo not found") {
+		t.Errorf("the branches of a repo this Mac does not have: %v", err)
+	}
+}
+
+// A machine.options sent through the cloud gets its reply in the sender's personal space, with
+// this Mac's folders scrubbed.
+func TestCloudMachineOptionsThroughTheCloud(t *testing.T) {
+	w := newCloudWorld(t)
+	a := w.newCloudDaemon("alice")
+	var machine string
+	waitFor(t, "alice's Mac is bound", func() bool { machine = a.status().MachineID; return machine != "" })
+	cmd := a.command(CloudCommandRequest{Repo: "acme/app", CommandPost: wire.CommandPost{Kind: wire.KindMachine, ID: machine,
+		Action: wire.ActionMachineOptions, Args: json.RawMessage(`{"repo":"acme/app"}`)}})
+	if cmd.Status != wire.StatusDone {
+		t.Fatalf("machine.options: %+v", cmd)
+	}
+	var got wire.StoredReply
+	w.cloud.Get("tok-alice", "/v1/me/records/reply/"+cmd.ID, &got)
+	if got.Status != wire.ReplyOK || got.Kind != wire.ReplyMachineOptions || got.MachineID != machine {
+		t.Fatalf("the reply %+v", got)
+	}
+	if opts := machineOptionsOf(t, got.Body); !slices.Contains(opts.Branches, "main") || len(opts.Tools) == 0 {
+		t.Errorf("the options %+v", opts)
+	}
+	if strings.Contains(string(got.Body), a.home) {
+		t.Errorf("the reply names this Mac's folders: %s", got.Body)
 	}
 }

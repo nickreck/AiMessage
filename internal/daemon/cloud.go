@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/cloud/wire"
 	"github.com/nickreck/guild/internal/cloudsync"
@@ -205,9 +206,13 @@ func (l cloudLocal) UsageCounts(now time.Time) (cloudsync.UsageCounts, error) {
 // Run carries out a command through the daemon's own route for it, so a teammate's answer, approval
 // or message takes exactly the path the owner's would. The route's 409 (a question already
 // answered, a plan not awaiting approval, the budget) is the item refusing; any other error status
-// is a failure. A work.create or todo.run returns the id of the commission or session it started;
-// a to-do planned as a commission is then linked to it, as the Mac's "Plan as commission…" does.
+// is a failure. A work.create or todo.run returns the id of the commission or session it started,
+// and a work.compare both of its sessions' (compareResult); a to-do planned as a commission is then
+// linked to it, as the Mac's "Plan as commission…" does.
 func (l cloudLocal) Run(r cloudsync.Repo, c wire.Command) (string, error) {
+	if c.Action == wire.ActionWorkCompare {
+		return l.compare(r, c)
+	}
 	call, err := l.cloudRoute(r, c)
 	if err != nil {
 		return "", err
@@ -287,7 +292,11 @@ func (l cloudLocal) answer(call cloudCall) (json.RawMessage, error) {
 
 // Reply carries out a command that asks for a reply through the daemon's own route for it, and
 // returns the route's answer unchanged: the same JSON the Mac's own Analytics or Ship sheet reads.
-func (l cloudLocal) Reply(_ cloudsync.Repo, c wire.Command) (json.RawMessage, error) {
+// A machine.options is answered with the choices of the Mac's new-errand wizard.
+func (l cloudLocal) Reply(r cloudsync.Repo, c wire.Command) (json.RawMessage, error) {
+	if c.Action == wire.ActionMachineOptions {
+		return l.machineOptions(r, c)
+	}
 	call, err := replyRoute(c)
 	if err != nil {
 		return nil, err
@@ -421,7 +430,24 @@ func (l cloudLocal) cloudRoute(r cloudsync.Repo, c wire.Command) (cloudCall, err
 	case wire.ActionWorkAutonomy:
 		var a wire.WorkAutonomyArgs
 		err = json.Unmarshal(c.Args, &a)
-		call = cloudCall{path: "/v1/work/" + target + "/autonomy", body: WorkAutonomyRequest{Level: a.Level}}
+		call = cloudCall{path: "/v1/work/" + target + "/autonomy", body: WorkAutonomyRequest{Level: a.Level, Dials: (*work.Dials)(a.Dials)}}
+	case wire.ActionWorkPieceRoute:
+		var a wire.WorkPieceRouteArgs
+		err = json.Unmarshal(c.Args, &a)
+		call = cloudCall{path: piecePath(target, a.Piece, "route"), body: WorkPieceRouteRequest{Model: a.Model, Effort: a.Effort}}
+	case wire.ActionWorkPieceRetry:
+		var a wire.PieceArgs
+		err = json.Unmarshal(c.Args, &a)
+		call = cloudCall{path: piecePath(target, a.Piece, "retry"), body: struct{}{}}
+	case wire.ActionWorkPieceSkip:
+		var a wire.PieceArgs
+		err = json.Unmarshal(c.Args, &a)
+		// The phone asks before it sends a skip, as the Mac's confirmation does.
+		call = cloudCall{path: piecePath(target, a.Piece, "skip"), body: WorkPieceSkipRequest{Confirm: true}}
+	case wire.ActionWorkRestart:
+		var a wire.WorkRestartArgs
+		err = json.Unmarshal(c.Args, &a)
+		call = cloudCall{path: "/v1/work/" + target + "/restart", body: WorkRestartRequest{Role: a.Role, Piece: a.Piece}}
 	case wire.ActionChatSend:
 		var a wire.TextArgs
 		err = json.Unmarshal(c.Args, &a)
@@ -458,6 +484,8 @@ func (l cloudLocal) cloudRoute(r cloudsync.Repo, c wire.Command) (cloudCall, err
 		call = cloudCall{path: "/v1/sessions/" + target + "/merge", body: struct{}{}}
 	case wire.ActionSessionReopen:
 		call = cloudCall{path: "/v1/history/" + target + "/reopen", body: struct{}{}}
+	case wire.ActionSessionForget:
+		return l.forgetRoute(target)
 	case wire.ActionWorkPRReady, wire.ActionWorkPRMerge, wire.ActionWorkPRRetry:
 		call = cloudCall{path: "/v1/work/" + target + "/pr/" + strings.TrimPrefix(c.Action, "work.pr."), body: struct{}{}}
 	case wire.ActionWorkPRMergeCancel:
@@ -465,11 +493,11 @@ func (l cloudLocal) cloudRoute(r cloudsync.Repo, c wire.Command) (cloudCall, err
 	case wire.ActionWorkMend:
 		var a wire.WorkMendArgs
 		err = json.Unmarshal(c.Args, &a)
-		call = cloudCall{path: "/v1/work/" + target + "/mend", body: WorkMendRequest{Fix: a.Fix, Note: a.Note}}
+		call = cloudCall{path: "/v1/work/" + target + "/mend", body: cloudMendRequest(a)}
 	case wire.ActionMendStart:
 		var a wire.MendStartArgs
 		err = json.Unmarshal(c.Args, &a)
-		call = cloudCall{path: "/v1/mend", body: MendRequest{Repo: r.Name, PR: a.PR, WorkMendRequest: WorkMendRequest{Fix: a.Fix, Note: a.Note}}}
+		call = cloudCall{path: "/v1/mend", body: MendRequest{Repo: r.Name, PR: a.PR, WorkMendRequest: cloudMendRequest(a.WorkMendArgs)}}
 	case wire.ActionBugFile:
 		var a wire.BugFileArgs
 		err = json.Unmarshal(c.Args, &a)
@@ -480,8 +508,8 @@ func (l cloudLocal) cloudRoute(r cloudsync.Repo, c wire.Command) (cloudCall, err
 		var a wire.WorkCreateArgs
 		err = json.Unmarshal(c.Args, &a)
 		call = cloudCall{path: "/v1/work", body: WorkCreateRequest{Repo: r.Name, Title: a.Title, Objective: a.Objective, ClientKey: cloudClientKey(c)}}
-		if a.Kind == "errand" {
-			call = cloudCall{path: "/v1/sessions", body: sessions.CreateRequest{Repo: r.Name, Name: a.Title, Prompt: a.Objective, NewBranch: true}}
+		if a.Kind == wire.WorkKindErrand {
+			call = cloudCall{path: "/v1/sessions", body: errandRequest(r, a)}
 		}
 	default:
 		return cloudCall{}, fmt.Errorf("this Mac cannot run %s", c.Action)
@@ -490,6 +518,141 @@ func (l cloudLocal) cloudRoute(r cloudsync.Repo, c wire.Command) (cloudCall, err
 		return cloudCall{}, fmt.Errorf("reading the arguments of %s: %w", c.Action, err)
 	}
 	return call, nil
+}
+
+// errandRequest is the session a work.create of an errand starts, with the choices of the Mac's
+// new-errand wizard: with no branch it works on a new one, as the wizard's does.
+func errandRequest(r cloudsync.Repo, a wire.WorkCreateArgs) sessions.CreateRequest {
+	return sessions.CreateRequest{Repo: r.Name, Name: a.Title, Prompt: a.Objective, Tool: a.Tool, Model: a.Model, Effort: a.Effort,
+		Branch: a.Branch, NewBranch: a.NewBranch || a.Branch == "", Mode: a.Mode}
+}
+
+// cloudMendRequest is the Mend run a work.mend or mend.start asks for.
+func cloudMendRequest(a wire.WorkMendArgs) WorkMendRequest {
+	return WorkMendRequest{Model: a.Model, Fix: a.Fix, Note: a.Note}
+}
+
+// piecePath is the route of action on one piece of a commission.
+func piecePath(workID, piece, action string) string {
+	return "/v1/work/" + workID + "/pieces/" + url.PathEscape(piece) + "/" + action
+}
+
+// forgetRoute is the route of a session.forget, as History's Forget: only a closed session is
+// forgotten, so an errand that still runs is refused.
+func (l cloudLocal) forgetRoute(sessionID string) (cloudCall, error) {
+	sess, err := l.s.store.GetSession(sessionID)
+	switch {
+	case err != nil:
+		return cloudCall{}, fmt.Errorf("reading session %s: %w", sessionID, err)
+	case !sess.Closed:
+		return cloudCall{}, cloudsync.Reject(errors.New("an errand is forgotten only once it is closed"))
+	}
+	return cloudCall{path: "/v1/history/" + sessionID + "/forget", body: struct{}{}}, nil
+}
+
+// compareIDSeparator joins the session ids of a work.compare's result.
+const compareIDSeparator = ","
+
+// compareResult is the work_id of a work.compare's result: the ids of the sessions it started,
+// Claude's then Grok's, joined by a comma ("<claude id>,<grok id>"); only Claude's when Grok could
+// not start.
+func compareResult(ids []string) string { return strings.Join(ids, compareIDSeparator) }
+
+// compare carries out a work.compare as the Mac's Compare does: the same errand once with Claude
+// and once with Grok, each on a new branch from the one asked for, in chat so the phone can follow
+// both. When Claude cannot start Grok is not tried; when Grok cannot, the command fails and names
+// Claude's session, which did start.
+func (l cloudLocal) compare(r cloudsync.Repo, c wire.Command) (string, error) {
+	var a wire.WorkCompareArgs
+	if err := json.Unmarshal(c.Args, &a); err != nil {
+		return "", fmt.Errorf("reading the arguments of %s: %w", c.Action, err)
+	}
+	cfg, err := l.s.store.LoadConfig()
+	if err != nil {
+		return "", fmt.Errorf("loading the settings: %w", err)
+	}
+	owner := func(model string) string { return agents.OwnerOf(cfg.AgentPaths(), model) }
+	req := sessions.CreateRequest{Repo: r.Name, Name: a.Title, Prompt: a.Objective, Base: a.Branch, NewBranch: true, Mode: sessions.ModeChat}
+	var ids []string
+	for _, side := range sessions.CompareRequests(req, owner) {
+		made, err := l.serve(cloudCall{path: "/v1/sessions", body: side})
+		if err == nil {
+			ids = append(ids, made)
+			continue
+		}
+		if len(ids) == 0 {
+			return "", err
+		}
+		// %v, not %w: a refusal of the second side after the first started is a failure, not a refusal.
+		return compareResult(ids), fmt.Errorf("Grok could not start: %v. The Claude errand started.", err)
+	}
+	return compareResult(ids), nil
+}
+
+// CloudMachineOptions is the reply to a machine.options: what the Mac's new-errand wizard offers.
+// Its JSON is {"tools": ["claude", "grok"], "models": [the models as GET /v1/models lists them
+// (agents.Model)], "efforts": {"claude": ["low", …], "grok": […]}, "branches": ["main", …]}.
+type CloudMachineOptions struct {
+	// Tools are the tools of this Mac's models, in the order of Models.
+	Tools []string `json:"tools"`
+	// Models are every model of every installed tool, as GET /v1/models lists them.
+	Models []agents.Model `json:"models"`
+	// Efforts are the efforts each of Tools accepts.
+	Efforts map[string][]string `json:"efforts"`
+	// Branches are the local and origin branches of the repo asked for, as GET
+	// /v1/repos/{name}/branches lists them; absent when no repo was asked for.
+	Branches []string `json:"branches,omitempty"`
+}
+
+// machineOptions answers a machine.options from this Mac's model list and, when the command names
+// the repo, its branches. Only the command's own repo is answered.
+func (l cloudLocal) machineOptions(r cloudsync.Repo, c wire.Command) (json.RawMessage, error) {
+	var a wire.MachineOptionsArgs
+	if err := json.Unmarshal(c.Args, &a); err != nil {
+		return nil, fmt.Errorf("reading the arguments of %s: %w", c.Action, err)
+	}
+	if a.Repo != "" {
+		if slug, err := wire.ParseSlug(a.Repo); err != nil || slug != r.Slug {
+			return nil, fmt.Errorf("this command answers the branches of %s only, not %s", r.Slug, a.Repo)
+		}
+	}
+	var models ModelList
+	if err := l.answerInto(cloudCall{method: http.MethodGet, path: "/v1/models"}, &models); err != nil {
+		return nil, fmt.Errorf("listing the models: %w", err)
+	}
+	out := CloudMachineOptions{Tools: []string{}, Models: models.Models, Efforts: map[string][]string{}}
+	for _, m := range models.Models {
+		if _, seen := out.Efforts[m.Tool]; !seen {
+			out.Tools = append(out.Tools, m.Tool)
+			out.Efforts[m.Tool] = agents.Efforts[m.Tool]
+		}
+	}
+	if a.Repo != "" {
+		var list struct {
+			Branches []string `json:"branches"`
+		}
+		if err := l.answerInto(cloudCall{method: http.MethodGet, path: "/v1/repos/" + url.PathEscape(r.Name) + "/branches"}, &list); err != nil {
+			return nil, fmt.Errorf("listing the branches of %s: %w", r.Slug, err)
+		}
+		out.Branches = list.Branches
+	}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("encoding the options: %w", err)
+	}
+	return raw, nil
+}
+
+// answerInto calls the route in process and decodes its JSON into v.
+func (l cloudLocal) answerInto(call cloudCall, v any) error {
+	raw, err := l.answer(call)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, v); err != nil {
+		return fmt.Errorf("reading the answer of %s: %w", call.path, err)
+	}
+	return nil
 }
 
 // todoRunRoute is the route of a todo.run: the to-do's own run for an errand, and for a commission
