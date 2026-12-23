@@ -84,12 +84,27 @@ public final class CommissionModel {
     private var request: (level: Int, baseline: Int)?
     /// How many activity rows are shown.
     private var activityLimit = CommissionModel.activityPage
+    /// The dial changes made from here, oldest first, each with the commission's dials when it was asked and the command
+    /// that carries it (empty while it is on its way).
+    @ObservationIgnored private var dialRequests: [DialRequest] = []
+
+    /// A change of dials: what was asked for, the commission's dials when it was asked, and its command (empty while it is
+    /// on its way).
+    private struct DialRequest {
+        let id = UUID()
+        let dials: WorkDials
+        let baseline: WorkDials
+        var command = ""
+    }
 
     private static let activityPage = 40
 
     /// The Mac's own choices, for the model that mends; asked of the Mac that runs this commission, when it is one of
     /// the person's own.
     public let options: MachineOptionsModel
+    /// Another of the person's own Macs, asked for its policy when the commission's Mac can't be: a teammate's Mac is not
+    /// theirs to ask.
+    @ObservationIgnored private let policyFallback: MachineOptionsModel
 
     @ObservationIgnored private let home: HomeModel
 
@@ -99,6 +114,7 @@ public final class CommissionModel {
         self.home = home
         self.audience = audience
         options = MachineOptionsModel(home: home)
+        policyFallback = MachineOptionsModel(home: home)
     }
 
     /// Asks the Mac that runs this commission for its models; with none to ask, or none that answers, the Mac's default
@@ -106,6 +122,9 @@ public final class CommissionModel {
     public func loadOptions() async {
         let mac = item.flatMap { item in home.machines.first { $0.machineID == item.record.machineID } }
         await options.load(mac: mac, repo: repo)
+        if options.options?.policy == nil {
+            await policyFallback.load(mac: home.machines.first { $0.repos.contains(repo) }, repo: repo)
+        }
     }
 
     public var item: RepoMirror.Item<CloudWork>? { home.mirrors[repo]?.work(id) }
@@ -467,22 +486,199 @@ public final class CommissionModel {
         return await controlling(.bugDeployed(bugID: bug.id), "Mark the bug \(bug.title) deployed")
     }
 
+    // MARK: Pieces
+
+    /// What a piece offers, as the Mac's pieces list shows it.
+    public struct PieceControls: Equatable, Sendable {
+        /// Another builder can be picked: the piece has not started, or is stuck, and the Mac listed models.
+        public let canReroute: Bool
+        /// A failed or blocked piece can be built again.
+        public let canRetry: Bool
+        /// A failed or blocked piece can be skipped, by the commission's owner only.
+        public let canSkip: Bool
+        /// A builder is working on the piece, and can be started again on a fresh conversation.
+        public let canRestartBuilder: Bool
+    }
+
+    /// Whether the signed-in person owns the commission: the Mac that runs it is theirs.
+    public var isOwner: Bool {
+        guard let login = item?.record.login else { return false }
+        return login.isEmpty || NavOwnerFilter.sameLogin(login, home.me)
+    }
+
+    /// What the piece offers now; nothing on a closed commission.
+    public func controls(for piece: CloudPiece) -> PieceControls {
+        let none = PieceControls(canReroute: false, canRetry: false, canSkip: false, canRestartBuilder: false)
+        guard !isReadOnly, let row = pieceRow(piece) else { return none }
+        return PieceControls(canReroute: row.canReroute, canRetry: row.canRetry, canSkip: row.canSkip && isOwner,
+                             canRestartBuilder: piece.state == "building")
+    }
+
+    /// The piece as the Mac's rules read it, with the Mac's models as the builders it may be moved to.
+    private func pieceRow(_ piece: CloudPiece) -> PieceRow? {
+        let considered = options.models.map { ["model": $0.id, "effort": ""] }
+        return PieceRow(["id": piece.id, "status": piece.state, "assignment": ["considered": considered]])
+    }
+
+    /// Moves a piece to another model, and to an effort that model takes unless it is empty.
+    @discardableResult
+    public func route(_ piece: CloudPiece, model: String, effort: String = "") async -> Bool {
+        guard controls(for: piece).canReroute, options.model(model) != nil else { return false }
+        let effort = options.efforts(of: model).contains(effort) ? effort : ""
+        return await act(.workPieceRoute(piece: piece.id, model: model, effort: effort), "Change the builder of \(piece.title)")
+    }
+
+    /// Builds a failed or blocked piece again.
+    @discardableResult
+    public func retry(_ piece: CloudPiece) async -> Bool {
+        guard controls(for: piece).canRetry else { return false }
+        return await act(.workPieceRetry(piece: piece.id), "Try \(piece.title) again")
+    }
+
+    /// Skips a failed or blocked piece, for the commission's owner; the cloud refuses anyone else, and the reason shows.
+    @discardableResult
+    public func skip(_ piece: CloudPiece) async -> Bool {
+        guard controls(for: piece).canSkip else { return false }
+        return await act(.workPieceSkip(piece: piece.id), "Skip \(piece.title)")
+    }
+
+    /// What the person is told before a piece is skipped, as the Mac's confirmation says: what it has done is left behind,
+    /// and the unfinished pieces that need it go ahead without it.
+    public func skipWarning(_ piece: CloudPiece) -> String {
+        let rows = (work?.pieces ?? []).map { ["id": $0.id, "title": $0.title, "status": $0.state, "depends_on": $0.dependsOn] as JSON }
+        let others = PieceBoard(detail: ["graph": ["pieces": rows] as JSON])?.dependents(of: piece.id) ?? []
+        let left = "What it has done so far is left behind"
+        return others.isEmpty ? left + "." : left + ", and \(PieceText.list(others)) will go ahead without it."
+    }
+
+    // MARK: Restart
+
+    /// What restarting an agent tells the person, as the Mac's confirmation does.
+    public static let restartWarning = "It starts again on a fresh conversation built from the plan and the activity. What it was doing is not carried over."
+
+    /// "Restart Master" or "Restart Builder", as the Mac names them.
+    public static func restartTitle(_ restart: CloudRestart) -> String { WorkMenuText.restartTitle(restart.role) }
+
+    /// The question asked before restarting.
+    public func restartQuestion(_ restart: CloudRestart) -> String { "\(Self.restartTitle(restart)) for \u{201C}\(work?.title ?? "")\u{201D}?" }
+
+    /// Starts the master, or a builder, again on a fresh conversation.
+    @discardableResult
+    public func restart(_ restart: CloudRestart) async -> Bool {
+        await controlling(.workRestart(restart), "\(Self.restartTitle(restart)) of \(name)")
+    }
+
+    // MARK: Dials
+
+    /// The Mac's presets and dial wording, from the commission's Mac or another of the person's Macs; nil until one answers.
+    public var policy: WorkPolicySet? { options.options?.policy ?? policyFallback.options?.policy }
+
+    /// The commission's level, resolved as the Mac does.
+    public var level: Int { (policy ?? WorkPolicySet()).resolve(involvement) }
+
+    /// The editor can show and change the dials only when the Mac published them and some Mac of the person's sent the
+    /// presets and wording; otherwise the page shows where it stands and sends nothing.
+    public var dialsEditable: Bool {
+        guard !isReadOnly, work?.dials != nil, let policy else { return false }
+        return !policy.presets.isEmpty && !policy.dialDefinitions.isEmpty
+    }
+
+    /// How the "How involved" control is laid out for this audience, by the Mac's rules.
+    public var involvementLayout: JobFormInvolvement.Layout { JobFormInvolvement.layout(for: audience) }
+
+    /// The dials the person can fine-tune, with the Mac's words, in the Mac's order; code review and testing stay at the
+    /// strictest.
+    public var dialDefinitions: [WorkDial] {
+        let offered = Set(WorkDials.tunableIDs)
+        return (policy?.dialDefinitions ?? []).filter { offered.contains($0.id) }
+    }
+
+    /// The dials in force: the newest change from here that the Mac has not turned down and has not yet published, else
+    /// the dials the Mac published. Nil when it published none.
+    public var dials: WorkDials? {
+        guard let published = work?.dials else { return nil }
+        dialRequests.removeAll { $0.baseline != published || turnedDown($0.command) }
+        return dialRequests.last?.dials ?? published
+    }
+
+    /// How many dial changes from here are still waiting to be published; the Mac's refusal and its own dials end them.
+    var dialChangesWaiting: Int {
+        _ = dials
+        return dialRequests.count
+    }
+
+    private func turnedDown(_ command: String) -> Bool {
+        home.sent.first { $0.id == command }.map { [.rejected, .failed].contains($0.status) } ?? false
+    }
+
+    /// The dials differ from the preset of the commission's level.
+    public var dialsAreFineTuned: Bool { policy.map { $0.isCustom(level, dials) } ?? false }
+
+    /// "Custom (from Balanced)" once the dials differ from the preset, else "Starting from Balanced".
+    public var dialsCaption: String {
+        guard let policy else { return "" }
+        return dialsAreFineTuned ? policy.title(level, dials) : "Starting from \(policy.name(level))"
+    }
+
+    /// The choice a domain expert's control opens on, by the Mac's rule.
+    public var involvementChoice: JobFormInvolvement.Choice {
+        policy.map { JobFormInvolvement.initialChoice($0, level: level, dials: dials) } ?? .preset
+    }
+
+    /// Moves one dial to a position and sends the level with the fine-tuned dials, or without them when they match the
+    /// preset. The page shows it at once; the Mac's refusal brings back the dials it published.
+    @discardableResult
+    public func setDial(_ id: String, to value: Int) async -> Bool {
+        guard dialsEditable, let policy, let published = work?.dials, let current = dials,
+              dialDefinitions.contains(where: { $0.id == id }) else { return false }
+        var changed = current
+        changed[id] = value
+        guard changed != current else { return false }
+        return await sendDials(changed, action: .workAutonomy(level: level, dials: policy.customDials(level, changed)),
+                               title: "Fine-tune how involved you are in \(name)", baseline: published)
+    }
+
+    /// Goes back to the preset, dropping the fine-tuning; a refusal brings the dials back.
+    @discardableResult
+    public func resetDials() async -> Bool {
+        guard dialsEditable, dialsAreFineTuned, let policy, let published = work?.dials,
+              let preset = policy.presetDials(level) else { return false }
+        let reset = JobFormInvolvement.reset(policy, .init(level: level, dials: dials))
+        return await sendDials(preset, action: .workAutonomy(level: reset.level), title: "Go back to the preset of \(name)",
+                               baseline: published)
+    }
+
+    /// Shows the dials at once and sends the action; a failed send or a refusal ends the request.
+    private func sendDials(_ shown: WorkDials, action: CloudAction, title: String, baseline: WorkDials) async -> Bool {
+        let request = DialRequest(dials: shown, baseline: baseline)
+        dialRequests.append(request)
+        guard let sent = await sendCommand(action, title) else {
+            dialRequests.removeAll { $0.id == request.id }
+            return false
+        }
+        if let index = dialRequests.firstIndex(where: { $0.id == request.id }) { dialRequests[index].command = sent.id }
+        return true
+    }
+
     /// A control of an open commission; a closed one takes none.
     private func controlling(_ action: CloudAction, _ title: String) async -> Bool {
         guard !isReadOnly else { return false }
         return await act(action, title)
     }
 
-    private func act(_ action: CloudAction, _ title: String) async -> Bool {
+    private func act(_ action: CloudAction, _ title: String) async -> Bool { await sendCommand(action, title) != nil }
+
+    /// Sends the action to the Mac that runs the commission; the command, or nil with the reason in `error`.
+    private func sendCommand(_ action: CloudAction, _ title: String) async -> SentCommand? {
         acting = true
         defer { acting = false }
         do {
-            try await home.send(action, to: id, in: repo, about: title)
+            let command = try await home.send(action, to: id, in: repo, about: title)
             error = nil
-            return true
+            return command
         } catch {
             self.error = CloudLink.text(error)
-            return false
+            return nil
         }
     }
 }

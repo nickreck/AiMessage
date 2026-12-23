@@ -53,7 +53,7 @@ final class HistoryModelTests: XCTestCase {
             closed("s1", seq: 1, name: "Fix the footer", updated: "2026-12-21T09:00:00Z"),
             closed("s2", seq: 2, name: "Fix the header", updated: "2026-12-20T09:00:00Z"),
         ])
-        var history = HistoryModel(home: home)
+        let history = HistoryModel(home: home)
         history.query = "fix FOOTER"
         XCTAssertEqual(history.entries.map(\.name), ["Fix the footer"])
         history.query = "guild/s2"
@@ -88,5 +88,77 @@ final class HistoryModelTests: XCTestCase {
     func testNothingClosedListsNothing() async {
         let home = await rig.loadedHome(records: [Samples.session("s1", seq: 1)])
         XCTAssertTrue(HistoryModel(home: home).entries.isEmpty)
+    }
+
+    // MARK: Forget
+
+    private func forgettable() async throws -> (HomeModel, HistoryModel, HistoryEntry) {
+        let home = await rig.loadedHome(records: [closed("s1", seq: 1, name: "Footer", updated: "2026-12-21T09:00:00Z")])
+        let history = HistoryModel(home: home)
+        return (home, history, try XCTUnwrap(history.entries.first))
+    }
+
+    func testForgetAsksWithTheMacsWordsAndSendsTheSessionForget() async throws {
+        let (_, history, entry) = try await forgettable()
+        XCTAssertEqual(history.forgetQuestion(entry), "Forget \u{201C}Footer\u{201D}?")
+        XCTAssertEqual(HistoryModel.forgetWarning, "It disappears from history. Its worktree and branch are not touched.")
+        XCTAssertTrue(rig.cloud.sent.isEmpty, "asking sends nothing")
+        let sent = await history.forget(entry)
+        XCTAssertTrue(sent)
+        let command = try XCTUnwrap(rig.cloud.sent.first)
+        XCTAssertEqual(command.action, .sessionForget)
+        XCTAssertEqual(command.target, "s1")
+        XCTAssertEqual(command.repo, Samples.shop)
+        XCTAssertEqual(history.entries.count, 1, "the row stays until the deletion syncs")
+        XCTAssertNil(history.forgetRefusals()[entry.id])
+    }
+
+    func testTheRowLeavesWhenTheDeletionSyncs() async throws {
+        let (home, history, entry) = try await forgettable()
+        await history.forget(entry)
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.record(Samples.record("session", "s1", seq: 2, body: nil).record))
+        await eventually("forgotten") { HistoryModel(home: home).entries.isEmpty }
+    }
+
+    func testAnErrandTheMacWillNotForgetShowsItsMessage() async throws {
+        let (_, history, entry) = try await forgettable()
+        await history.forget(entry)
+        let command = try XCTUnwrap(rig.cloud.sent.first)
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.commandResult(rig.cloud.finish("cmd-\(command.idemKey)", .rejected, message: "Close it first.")))
+        await eventually("refused") { history.forgetRefusals()[entry.id] != nil }
+        XCTAssertEqual(history.forgetRefusals()[entry.id], "Turned down: Close it first.")
+        XCTAssertEqual(history.entries.count, 1)
+    }
+
+    func testAForgetTheCloudRefusesSaysWhy() async throws {
+        let (_, history, entry) = try await forgettable()
+        rig.cloud.failNextSend(CloudError.noRepoAccess("needs push"))
+        let sent = await history.forget(entry)
+        XCTAssertFalse(sent)
+        XCTAssertEqual(history.error, "Your GitHub account can't do this in that repo.")
+    }
+
+    func testEachRowGetsItsOwnNewestRefusal() async throws {
+        let home = await rig.loadedHome(records: [
+            closed("s1", seq: 1, name: "One", updated: "2026-12-21T09:00:00Z"),
+            closed("s2", seq: 2, name: "Two", updated: "2026-12-20T09:00:00Z"),
+            closed("s3", seq: 3, name: "Three", updated: "2026-12-19T09:00:00Z"),
+        ])
+        let history = HistoryModel(home: home)
+        let entries = history.entries
+        XCTAssertEqual(entries.map(\.name), ["One", "Two", "Three"])
+        for entry in entries { await history.forget(entry) }
+        let ids = Dictionary(uniqueKeysWithValues: rig.cloud.sent.map { ($0.target, "cmd-\($0.idemKey)") })
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.commandResult(rig.cloud.finish(try XCTUnwrap(ids["s1"]), .rejected, message: "Close it first.")))
+        feed.continuation.yield(.commandResult(rig.cloud.finish(try XCTUnwrap(ids["s2"]), .failed, message: "Mac is busy.")))
+        feed.continuation.yield(.commandResult(rig.cloud.finish(try XCTUnwrap(ids["s3"]), .done)))
+        await eventually("answers") { history.forgetRefusals().count == 2 }
+        let refusals = history.forgetRefusals()
+        XCTAssertEqual(refusals[entries[0].id], "Turned down: Close it first.")
+        XCTAssertEqual(refusals[entries[1].id], "Didn't work: Mac is busy.")
+        XCTAssertNil(refusals[entries[2].id], "a forgotten errand has no refusal")
     }
 }
