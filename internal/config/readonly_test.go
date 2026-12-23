@@ -111,7 +111,7 @@ func TestReadonlyAllowEnvRefused(t *testing.T) {
 		"", "1X", "A-B", "A B", "$X", "X=1",
 		"PATH", "IFS", "BASH_ENV", "ENV", "CDPATH", "SHELLOPTS", "PROMPT_COMMAND", "HOME", "TMPDIR",
 		"FPATH", "ZDOTDIR", "MANPATH", "MODULE_PATH", "path", "cdpath", "fpath", "manpath", "module_path",
-		"LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "GIT_DIR", "GUILD_SOCK", "GUILD_SOCKET",
+		"LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "GIT_DIR", "GUILD_SOCK", "GUILD_SOCKET", "ld_preload", "git_dir",
 	} {
 		c := Default()
 		c.ReadonlyAllowEnv = []string{bad}

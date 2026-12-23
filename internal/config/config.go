@@ -894,11 +894,12 @@ func validateAllowEnv(name string) error {
 	if !envNamePattern.MatchString(name) {
 		return fmt.Errorf("%q is not a variable name (letters, digits and _, not starting with a digit)", name)
 	}
-	if unsafeEnv[strings.ToUpper(name)] {
+	upper := strings.ToUpper(name)
+	if unsafeEnv[upper] {
 		return fmt.Errorf("%q cannot be allowed: it changes which programs run or where files go", name)
 	}
 	for _, p := range unsafeEnvPrefixes {
-		if strings.HasPrefix(name, p) {
+		if strings.HasPrefix(upper, p) {
 			return fmt.Errorf("%q cannot be allowed: no variable starting with %s may be", name, p)
 		}
 	}
