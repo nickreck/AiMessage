@@ -49,6 +49,7 @@ final class StubCloud: @unchecked Sendable {
     private var presenceLog: [PresencePut] = []
     private var pushLog: [String] = []
     private var replies: [String: Result<CloudReply, Error>] = [:]
+    private var replier: (@Sendable (CloudCommand) -> CloudReply?)?
 
     /// Makes clients of this cloud, as the app's ClientMaker does.
     var makeClient: ClientMaker {
@@ -111,6 +112,9 @@ final class StubCloud: @unchecked Sendable {
     func answerReply(_ id: String, _ reply: CloudReply) { lock.withLock { replies[id] = .success(reply) } }
     /// Every look for command id's reply fails with error.
     func failReply(_ id: String, _ error: Error) { lock.withLock { replies[id] = .failure(error) } }
+    /// Answers each command made from now on with what reply returns for it, as a Mac that writes its reply at once; nil
+    /// (or no replier) leaves it unanswered.
+    func answerEachCommand(_ reply: (@Sendable (CloudCommand) -> CloudReply?)?) { lock.withLock { replier = reply } }
 
     // MARK: What happened
 
@@ -158,6 +162,7 @@ final class StubCloud: @unchecked Sendable {
                 if let known = cloud.commands[id] { return known }
                 let command = Samples.command(id: id, target: target, action: action)
                 cloud.commands[id] = command
+                if let reply = cloud.replier?(command) { cloud.replies[id] = .success(reply) }
                 return command
             }
         }
@@ -516,6 +521,12 @@ enum Samples {
     static func shipTextReply(_ commandID: String, title: String = "", body: String = "", error: String = "") -> CloudReply {
         decode(["command_id": commandID, "kind": "ship.text", "status": error.isEmpty ? "ok" : "error", "error": error,
                 "body": error.isEmpty ? ["title": title, "body": body] as Any : NSNull() as Any, "machine_id": "m1"])
+    }
+
+    /// A Mac's reply to an analytics.report command: the route's JSON, or why it couldn't.
+    static func analyticsReply(_ commandID: String, body: Any, error: String? = nil) -> CloudReply {
+        decode(["command_id": commandID, "kind": "analytics.report", "status": error == nil ? "ok" : "error", "error": error ?? "",
+                "body": error == nil ? body : NSNull(), "machine_id": "m1"])
     }
 
     /// An action's arguments as the cloud stores them.
