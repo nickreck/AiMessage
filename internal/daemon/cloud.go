@@ -22,6 +22,7 @@ import (
 	"github.com/nickreck/guild/internal/ship"
 	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/usage"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // cloudLocal is the daemon as the cloud sync agent sees it: the records of a synced repo and the
@@ -124,7 +125,7 @@ func (l cloudLocal) workSnapshot(r cloudsync.Repo, wk store.Work, spent usageByS
 	st, svc := l.s.store, l.s.workSvc()
 	ov := l.s.workOverview(wk, spent)
 	in := cloudsync.WorkWith{Work: wk, CapUSD: float64(ov.Cost.CapMicros) / 1e6, PiecesDone: ov.PiecesDone, PiecesTotal: ov.PiecesTotal,
-		Deliverables: ov.Deliverables, CI: l.s.prChecks(wk.ID), Overlaps: ov.Overlaps, Consults: ov.OpenConsults, Health: ov.Health,
+		Deliverables: ov.Deliverables, PR: l.s.prState(wk.ID), Overlaps: ov.Overlaps, Consults: ov.OpenConsults, Health: ov.Health,
 		Report: svc.CompletionReport(wk.ID)}
 	if wk.PlanVersion > 0 {
 		if p, err := st.GetPlan(wk.ID, wk.PlanVersion); err == nil {
@@ -153,11 +154,15 @@ func (l cloudLocal) workSnapshot(r cloudsync.Repo, wk store.Work, spent usageByS
 	return cloudsync.Snapshot{Kind: wire.KindWork, ID: wk.ID, Body: cloudsync.NewWorkBody(r.Slug, in)}, nil
 }
 
-// prChecks is the CI of the commission's pull request as the watcher last read it from GitHub,
-// empty before the first read. The cloud never makes the Mac ask GitHub.
-func (s *Server) prChecks(workID string) string {
+// prState is the commission's pull request as GET /v1/work/{id}/pr shows it: CI and draft as the
+// watcher last read them from GitHub (empty and false before the first read), the owner's waiting
+// merge and an open Mend run. The cloud never makes the Mac ask GitHub.
+func (s *Server) prState(workID string) cloudsync.PullRequestState {
 	got, _ := s.prWatch.poll(workID)
-	return got.detail.CI
+	svc := s.workSvc()
+	_, waiting := svc.PendingMerge(workID)
+	return cloudsync.PullRequestState{CI: got.detail.CI, Draft: got.detail.Draft, MergeWaiting: waiting,
+		MendRunning: slices.ContainsFunc(svc.MendRuns(workID), func(r work.MendRun) bool { return r.FinishedAt == nil })}
 }
 
 // syncsSession reports whether the session is one of the repo's that sync: a private one never is.

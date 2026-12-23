@@ -164,6 +164,70 @@ func TestCloudWorkRecordIsTheCommissionPage(t *testing.T) {
 	}
 }
 
+// prFlagsOf is the pull request flags of the commission's work record, after checking they are what
+// GET /v1/work/{id}/pr shows the Mac's pull request page.
+func prFlagsOf(t *testing.T, h *harness, workID string) cloudsync.PullRequestBody {
+	t.Helper()
+	snaps, err := cloudLocal{s: h.srv, conversation: func(string) chat.Snapshot { return chat.Snapshot{} }}.Snapshots(cloudApp(h))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := workBodyOf(t, snaps, workID).PullRequest
+	if b == nil {
+		t.Fatal("the work record has no pull request")
+	}
+	var page WorkPRReply
+	h.want(200, "GET", "/v1/work/"+workID+"/pr", nil, &page)
+	mending := slices.ContainsFunc(page.MendRuns, func(r work.MendRun) bool { return r.FinishedAt == nil })
+	if b.Draft != page.Draft || b.MergeWaiting != (page.Merge != nil) || b.MendRunning != mending {
+		t.Errorf("record draft %v, merge waiting %v, Mend running %v; the page's draft %v, merge %+v, Mend runs %+v",
+			b.Draft, b.MergeWaiting, b.MendRunning, page.Draft, page.Merge, page.MendRuns)
+	}
+	return *b
+}
+
+// The work record's pull request is a draft, waits on a merge or has a Mend run going exactly when
+// the Mac's pull request page says so, without asking GitHub.
+func TestCloudWorkRecordFollowsThePullRequestPage(t *testing.T) {
+	h := newHarness(t)
+	wk := store.Work{ID: "w1", Title: "Cloud", Repo: "app", Objective: "Sync it", Phase: work.PhasePROpen, UpdatedAt: time.Now()}
+	saveWork(t, h, wk)
+	addEntry(t, h, store.WorkEntry{WorkID: wk.ID, Kind: work.KindDeliverable, Title: "Pull request opened: Cloud",
+		Data: map[string]any{"kind": "pr", "url": "https://github.com/acme/app/pull/7", "number": 7, "title": "Cloud", "state": "OPEN"}})
+	h.srv.prWatch.record(wk.ID, prPoll{detail: github.Detail{PR: github.PR{Number: 7, State: "OPEN"}, Draft: true}, at: time.Now()})
+	if got := prFlagsOf(t, h, wk.ID); !got.Draft || got.MergeWaiting || got.MendRunning {
+		t.Errorf("a read draft: %+v", got)
+	}
+
+	wk.Phase = work.PhaseInReview
+	saveWork(t, h, wk)
+	h.srv.prWatch.record(wk.ID, prPoll{detail: github.Detail{PR: github.PR{Number: 7, State: "OPEN"}}, at: time.Now()})
+	svc := h.srv.workSvc()
+	if _, err := svc.RequestMerge(wk.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := prFlagsOf(t, h, wk.ID); got.Draft || !got.MergeWaiting || got.MendRunning {
+		t.Errorf("a merge asked for on the Mac: %+v", got)
+	}
+
+	if err := svc.MendStarted(wk.ID, work.MendRun{Session: "q1", StartedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if got := prFlagsOf(t, h, wk.ID); !got.MergeWaiting || !got.MendRunning {
+		t.Errorf("a Mend run going: %+v", got)
+	}
+
+	if err := svc.MendFinished(wk.ID, "q1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.CancelMerge(wk.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := prFlagsOf(t, h, wk.ID); got.Draft || got.MergeWaiting || got.MendRunning {
+		t.Errorf("the Mend run finished and the merge cancelled: %+v", got)
+	}
+}
+
 func TestPieceCostsFromAgreesWithPieceCosts(t *testing.T) {
 	h := newHarness(t)
 	wk := seedCommissionPage(t, h)

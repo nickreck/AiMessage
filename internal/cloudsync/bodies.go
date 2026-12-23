@@ -78,12 +78,27 @@ type PieceBody struct {
 }
 
 // PullRequestBody is a commission's pull request. Checks is its CI as the Mac last read it
-// (passing, failing, pending or none), empty before the first read.
+// (passing, failing, pending or none), empty before the first read. Draft is GitHub's draft flag
+// as last read, false before the first read; MergeWaiting says the owner's merge waits on GitHub,
+// from whichever device asked; MendRunning says a Mend run is working on it.
 type PullRequestBody struct {
-	URL    string `json:"url"`
-	Number int    `json:"number"`
-	State  string `json:"state"`
-	Checks string `json:"checks"`
+	URL          string `json:"url"`
+	Number       int    `json:"number"`
+	State        string `json:"state"`
+	Checks       string `json:"checks"`
+	Draft        bool   `json:"draft"`
+	MergeWaiting bool   `json:"merge_waiting"`
+	MendRunning  bool   `json:"mend_running"`
+}
+
+// PullRequestState is what the Mac's pull request page shows of a commission's pull request beyond
+// the ledger: its CI and draft flag as the watcher last read them, the owner's waiting merge and an
+// open Mend run.
+type PullRequestState struct {
+	CI           string
+	Draft        bool
+	MergeWaiting bool
+	MendRunning  bool
 }
 
 // OverlapBody is other work of the repo that meets a commission: its title, whether it is a
@@ -309,10 +324,10 @@ type WorkWith struct {
 	Pieces      []work.PieceView
 	PiecesDone  int
 	PiecesTotal int
-	// Deliverables are the commission's pull requests, its own first; CI is the checks of the
-	// first as last read, empty when unread.
+	// Deliverables are the commission's pull requests, its own first; PR is the state of the
+	// first.
 	Deliverables []work.Deliverable
-	CI           string
+	PR           PullRequestState
 	Overlaps     []work.Overlap
 	// Consults are the open consults, Sessions every session of the commission.
 	Consults []store.WorkEntry
@@ -331,7 +346,7 @@ func NewWorkBody(slug string, in WorkWith) WorkBody {
 	b := WorkBody{ID: w.ID, Title: w.Title, Objective: w.Objective, RepoSlug: slug, Kind: KindCommission, Phase: w.Phase,
 		Status: workStatus(w), SpendUSD: in.SpendUSD, Autonomy: w.Autonomy, Questions: []QuestionBody{}, Entries: []EntryBody{},
 		UpdatedAt: w.UpdatedAt, Paused: w.Paused, PiecesDone: in.PiecesDone, PiecesTotal: in.PiecesTotal, CapUSD: in.CapUSD,
-		PullRequest: pullRequestOf(in.Deliverables, in.CI), Health: in.Health, Pieces: []PieceBody{}, Overlaps: []OverlapBody{},
+		PullRequest: pullRequestOf(in.Deliverables, in.PR), Health: in.Health, Pieces: []PieceBody{}, Overlaps: []OverlapBody{},
 		Consults: []ConsultBody{}, Agents: []AgentBody{}, Bugs: []BugBody{}}
 	if in.Plan != nil {
 		b.Plan = &PlanBody{Version: in.Plan.Version, Body: in.Plan.Body}
@@ -391,12 +406,13 @@ func (b *WorkBody) notePendingApproval(e store.WorkEntry) {
 	b.BudgetWaiting = budget
 }
 
-// pullRequestOf is the first pull request of the deliverables, with the checks of the commission's
+// pullRequestOf is the first pull request of the deliverables, in the state of the commission's
 // own; nil when there is none.
-func pullRequestOf(deliverables []work.Deliverable, ci string) *PullRequestBody {
+func pullRequestOf(deliverables []work.Deliverable, st PullRequestState) *PullRequestBody {
 	for _, d := range deliverables {
 		if d.Kind == "pr" {
-			return &PullRequestBody{URL: d.URL, Number: d.Number, State: d.State, Checks: ci}
+			return &PullRequestBody{URL: d.URL, Number: d.Number, State: d.State, Checks: st.CI, Draft: st.Draft,
+				MergeWaiting: st.MergeWaiting, MendRunning: st.MendRunning}
 		}
 	}
 	return nil

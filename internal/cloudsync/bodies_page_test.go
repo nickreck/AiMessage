@@ -23,7 +23,7 @@ func samplePage() WorkWith {
 	}
 	in.Deliverables = []work.Deliverable{{Kind: "branch", URL: "https://github.com/acme/app/tree/x"},
 		{Kind: "pr", URL: "https://github.com/acme/app/pull/7", Number: 7, Title: "Cloud", State: "OPEN"}}
-	in.CI = work.CIPassing
+	in.PR = PullRequestState{CI: work.CIPassing, Draft: true}
 	in.Overlaps = []work.Overlap{{Kind: "errand", ID: "s9", Title: "Tidy", Basis: []string{work.BasisChangedScope}, Paths: []string{"a.go", "b.go"}}}
 	in.Consults = []store.WorkEntry{
 		{ID: 11, Kind: "consult", Body: "long form", Data: map[string]any{"kind": "ambiguity", "question": "Which table?"}},
@@ -43,7 +43,7 @@ func TestWorkBodyCarriesTheCommissionPage(t *testing.T) {
 	if !slices.Equal(b.Pieces, wantPieces) || b.PiecesDone != 1 || b.PiecesTotal != 2 || b.CapUSD != 5 || !b.Paused {
 		t.Errorf("pieces %+v, %d of %d, cap %v, paused %v", b.Pieces, b.PiecesDone, b.PiecesTotal, b.CapUSD, b.Paused)
 	}
-	if b.PullRequest == nil || *b.PullRequest != (PullRequestBody{URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Checks: "passing"}) {
+	if b.PullRequest == nil || *b.PullRequest != (PullRequestBody{URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Checks: "passing", Draft: true}) {
 		t.Errorf("pull request %+v, want the first pull request among the deliverables", b.PullRequest)
 	}
 	if len(b.Overlaps) != 1 || b.Overlaps[0].Name != "Tidy" || b.Overlaps[0].Kind != "errand" || !slices.Equal(b.Overlaps[0].Files, []string{"a.go", "b.go"}) {
@@ -63,7 +63,7 @@ func TestWorkBodyCarriesTheCommissionPage(t *testing.T) {
 	}
 	raw, _ := json.Marshal(b)
 	wantKeys(t, "piece", keysOf(t, b.Pieces[0]), "id", "title", "state", "model", "cost_usd")
-	wantKeys(t, "pull request", keysOf(t, b.PullRequest), "url", "number", "state", "checks")
+	wantKeys(t, "pull request", keysOf(t, b.PullRequest), "url", "number", "state", "checks", "draft", "merge_waiting", "mend_running")
 	wantKeys(t, "overlap", keysOf(t, b.Overlaps[0]), "name", "kind", "files")
 	wantKeys(t, "consult", keysOf(t, b.Consults[0]), "entry", "kind", "question")
 	wantKeys(t, "agent", keysOf(t, b.Agents[0]), "session_id", "role", "name", "model")
@@ -71,6 +71,30 @@ func TestWorkBodyCarriesTheCommissionPage(t *testing.T) {
 	for _, bad := range []string{"agent/p1", "/Users/a", "secret", `"basis"`, "s9"} {
 		if strings.Contains(string(raw), bad) {
 			t.Errorf("the work body carries %s: %s", bad, raw)
+		}
+	}
+}
+
+// Each of the pull request's flags reaches the body on its own, so the phone's buttons follow the
+// Mac's pull request page.
+func TestWorkBodyCarriesEachPullRequestFlag(t *testing.T) {
+	for name, st := range map[string]PullRequestState{
+		"draft":         {Draft: true},
+		"merge_waiting": {MergeWaiting: true},
+		"mend_running":  {MendRunning: true},
+	} {
+		in := samplePage()
+		in.PR = st
+		b := NewWorkBody("acme/app", in)
+		raw, _ := json.Marshal(b.PullRequest)
+		var got map[string]any
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"draft", "merge_waiting", "mend_running"} {
+			if want := key == name; got[key] != want {
+				t.Errorf("with %s set, %s is %v: %s", name, key, got[key], raw)
+			}
 		}
 	}
 }
