@@ -166,12 +166,12 @@ final class CommissionModelTests: XCTestCase {
         let model = await page(Self.full.merging(["plan_waiting": 2, "budget_waiting": ["version": 4, "kind": "cap", "cap_usd": 5.0]]) { $1 },
                                phase: "awaiting_approval")
         XCTAssertEqual(model.sections, [.decisions, .overlaps, .builderWaiting, .asked, .progress, .pieces, .pullRequest, .agents,
-                                        .spend, .summary, .involvement, .message, .activity, .details])
+                                        .spend, .summary, .bugs, .involvement, .message, .activity, .details])
     }
 
     func testASectionWithNothingToShowIsLeftOut() async {
         let model = await page([:])
-        XCTAssertEqual(model.sections, [.asked, .progress, .spend, .involvement, .message, .activity])
+        XCTAssertEqual(model.sections, [.asked, .progress, .spend, .bugs, .involvement, .message, .activity])
     }
 
     func testAClosedCommissionKeepsTheStoryAndLosesTheControls() async {
@@ -406,6 +406,161 @@ final class CommissionModelTests: XCTestCase {
         XCTAssertEqual(model.activityLines.count, 4)
         model.filters = [.messages]
         XCTAssertEqual(model.activityLines.map(\.id), [9])
+    }
+
+    // MARK: Bugs
+
+    private static func bug(_ id: String, state: String, suggested: String = "", severity: String = "high", impact: String = "some") -> [String: Any] {
+        ["id": id, "title": "Bug \(id)", "state": state, "severity": severity, "impact": impact, "fix_kind_suggested": suggested]
+    }
+
+    private static func pr(_ state: String = "open") -> [String: Any] {
+        ["pull_request": ["url": "https://github.com/octo/shop/pull/7", "number": 7, "state": state, "checks": "passing"]]
+    }
+
+    func testEachBugOffersWhatTheMacOffersForItsState() async {
+        let bugs = ["open", "fixing", "awaiting_deploy", "fixed", "wont_fix", "duplicate"].map { Self.bug($0, state: $0) }
+        let model = await page(["bugs": bugs])
+        let by = Dictionary(uniqueKeysWithValues: model.work!.bugs.map { ($0.state, $0) })
+        XCTAssertEqual(by.filter { $0.value.canStart }.keys.sorted(), ["open"])
+        XCTAssertEqual(by.filter { $0.value.canReopen }.keys.sorted(), ["awaiting_deploy", "duplicate", "fixed", "wont_fix"])
+        XCTAssertEqual(by.filter { $0.value.canMarkDeployed }.keys.sorted(), ["awaiting_deploy"])
+    }
+
+    func testReportingABugSendsTheWordsAndNeedsSome() async {
+        let model = await page([:])
+        let blank = await model.fileBug("  ")
+        XCTAssertFalse(blank)
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
+        let sent = await model.fileBug(" The cart empties ")
+        XCTAssertTrue(sent)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.bugFile(description: "The cart empties")])
+    }
+
+    func testStartFixTakesTheSuggestedKindElseAnErrandAndOffersTheOther() async {
+        let model = await page(["bugs": [Self.bug("a", state: "open", suggested: "commission"), Self.bug("b", state: "open"),
+                                         Self.bug("c", state: "fixed")]])
+        let bugs = model.work!.bugs
+        XCTAssertEqual(bugs.map(\.suggestedFix), [.commission, .errand, .errand])
+        let first = await model.startFix(bugs[0], as: bugs[0].suggestedFix)
+        let second = await model.startFix(bugs[1], as: .commission)
+        let refused = await model.startFix(bugs[2], as: .errand)
+        XCTAssertTrue(first && second)
+        XCTAssertFalse(refused, "only an open bug starts a fix")
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.bugStart(bugID: "a", as: .commission), .bugStart(bugID: "b", as: .commission)])
+    }
+
+    func testReopenAndMarkDeployedSendTheirActionsAndRefuseOtherStates() async {
+        let model = await page(["bugs": [Self.bug("a", state: "awaiting_deploy"), Self.bug("b", state: "open")]])
+        let bugs = model.work!.bugs
+        let reopened = await model.reopen(bugs[0])
+        let deployed = await model.markDeployed(bugs[0])
+        let notReopened = await model.reopen(bugs[1])
+        let notDeployed = await model.markDeployed(bugs[1])
+        XCTAssertTrue(reopened && deployed)
+        XCTAssertFalse(notReopened || notDeployed)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.bugReopen(bugID: "a"), .bugDeployed(bugID: "a")])
+    }
+
+    func testABudgetRefusalOfAFixShowsItsMessage() async {
+        let model = await page(["bugs": [Self.bug("a", state: "open")]])
+        rig.cloud.failNextSend(CloudError.noRepoAccess("over the budget"))
+        let sent = await model.startFix(model.work!.bugs[0], as: .errand)
+        XCTAssertFalse(sent)
+        XCTAssertEqual(model.error, CloudLink.text(CloudError.noRepoAccess("over the budget")))
+    }
+
+    func testBugWordsFollowTheAudience() async {
+        let extra: [String: Any] = ["bugs": [Self.bug("a", state: "awaiting_deploy", severity: "high", impact: "everyone")]]
+        let engineer = await page(extra)
+        XCTAssertEqual(engineer.bugLine(engineer.work!.bugs[0]), "Waiting for a deploy · High")
+        let expert = await page(extra, audience: .domainExpert)
+        XCTAssertEqual(expert.bugLine(expert.work!.bugs[0]), "Waiting for a deploy · Hits everyone")
+    }
+
+    func testAClosedCommissionTakesNoBugActions() async {
+        let model = await page(["bugs": [Self.bug("a", state: "open")]], phase: "merged", status: "closed")
+        let filed = await model.fileBug("x")
+        let started = await model.startFix(model.work!.bugs[0], as: .errand)
+        XCTAssertFalse(filed || started)
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
+    }
+
+    // MARK: Pull request
+
+    func testReadyShowsForADraftOnly() async {
+        for (phase, shown) in [("pr_open", true), ("draft_ready", true), ("in_review", false), ("tweaking", false)] {
+            let model = await page(Self.pr(), phase: phase)
+            XCTAssertEqual(model.canMarkReady, shown, phase)
+        }
+        let closedPR = await page(Self.pr("merged"), phase: "draft_ready")
+        XCTAssertFalse(closedPR.canMarkReady)
+        let ready = await page(Self.pr(), phase: "pr_open")
+        let sent = await ready.markReady()
+        XCTAssertTrue(sent)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workPRReady])
+    }
+
+    func testReadyAsksFirstOnlyWhenTheChecksAreNotGreen() async {
+        func withChecks(_ checks: String) async -> CommissionModel {
+            await page(["pull_request": ["url": "u", "number": 7, "state": "open", "checks": checks]], phase: "draft_ready")
+        }
+        let passing = await withChecks("passing")
+        XCTAssertNil(passing.readyWarning)
+        let failing = await withChecks("failing")
+        XCTAssertEqual(failing.readyWarning, "Its checks are failing. Mark it ready for review anyway?")
+        let pending = await withChecks("pending")
+        XCTAssertEqual(pending.readyWarning, "Its checks are still running. Mark it ready for review anyway?")
+        XCTAssertTrue(rig.cloud.sent.isEmpty, "asking sends nothing; only markReady does")
+        let confirmed = await pending.markReady()
+        XCTAssertTrue(confirmed)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workPRReady])
+    }
+
+    func testMergeShowsInReviewAndWaitsOnceAsked() async {
+        let model = await page(Self.pr(), phase: "in_review")
+        XCTAssertTrue(model.canMerge)
+        XCTAssertFalse(model.mergeWaiting)
+        let merged = await model.mergePullRequest()
+        XCTAssertTrue(merged)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workPRMerge])
+        await eventually("the merge waits") { model.mergeWaiting }
+        XCTAssertFalse(model.canMerge)
+        let cancelled = await model.cancelMerge()
+        XCTAssertTrue(cancelled)
+        XCTAssertEqual(rig.cloud.sent.map(\.action).last, .workPRMergeCancel)
+    }
+
+    func testRetryShowsOnlyWhenTheWorkIsDoneAndHasNoPullRequest() async {
+        let failed = await page([:], phase: "done")
+        XCTAssertTrue(failed.canRetryPullRequest)
+        XCTAssertTrue(failed.sections.contains(.pullRequest))
+        let retried = await failed.retryPullRequest()
+        XCTAssertTrue(retried)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workPRRetry])
+        let opened = await page(Self.pr(), phase: "done")
+        XCTAssertFalse(opened.canRetryPullRequest)
+        let building = await page([:], phase: "implementing")
+        XCTAssertFalse(building.canRetryPullRequest)
+        XCTAssertFalse(building.sections.contains(.pullRequest))
+    }
+
+    func testMendSendsTheFixAndNoteAndWaitsOutATweakRound() async {
+        let model = await page(Self.pr(), phase: "in_review")
+        XCTAssertTrue(model.canMend)
+        let sent = await model.mend(fix: .ci, note: " use the cache ")
+        XCTAssertTrue(sent)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workMend(fix: .ci, note: "use the cache")])
+        let tweaking = await page(Self.pr(), phase: "tweaking")
+        XCTAssertFalse(tweaking.canMend)
+    }
+
+    func testAClosedCommissionTakesNoPullRequestActions() async {
+        let model = await page(Self.pr(), phase: "in_review", status: "closed")
+        let results = [await model.markReady(), await model.mergePullRequest(), await model.mend(fix: .both, note: "")]
+        XCTAssertEqual(results, [false, false, false])
+        XCTAssertFalse(model.canMerge || model.canMend)
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
     }
 
     // MARK: Presence

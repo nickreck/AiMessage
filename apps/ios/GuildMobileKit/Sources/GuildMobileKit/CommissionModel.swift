@@ -14,6 +14,21 @@ public struct OpenQuestion: Identifiable, Equatable, Sendable {
     public var isFreeText: Bool { parts.count == 1 && parts[0].options.isEmpty }
 }
 
+extension CloudBug {
+    private var status: BugStatus? { BugStatus(rawValue: state) }
+
+    /// The words for where it stands.
+    public var stateWords: String { status?.label ?? state.replacingOccurrences(of: "_", with: " ").capitalized }
+    /// A fix can start only while it is open.
+    public var canStart: Bool { status == .open }
+    /// A fixed, set-aside or deploy-waiting bug can be opened again.
+    public var canReopen: Bool { [.fixed, .wontFix, .duplicate, .awaitingDeploy].contains(status) }
+    /// The owner's word that the fix is out, for a bug waiting for its deploy.
+    public var canMarkDeployed: Bool { status == .awaitingDeploy }
+    /// The kind of fix triage suggests, else an errand.
+    public var suggestedFix: CloudWorkKind { fixKindSuggested ?? .errand }
+}
+
 extension CloudWork {
     /// Closed and cancelled commissions accept no changes.
     public var isClosed: Bool { status == "closed" || phase == WorkPhase.cancelled.rawValue }
@@ -37,7 +52,7 @@ extension CloudWork {
 
 /// The parts of a commission's page, in the order the Mac's overview shows them.
 public enum CommissionSection: CaseIterable, Sendable {
-    case sent, decisions, overlaps, builderWaiting, asked, progress, pieces, pullRequest, agents, spend, summary, involvement,
+    case sent, decisions, overlaps, builderWaiting, asked, progress, pieces, pullRequest, agents, spend, summary, bugs, involvement,
          message, activity, details
 }
 
@@ -134,14 +149,55 @@ public final class CommissionModel {
         case .asked: return !work.objective.isEmpty
         case .progress: return true
         case .pieces: return !work.pieces.isEmpty
-        case .pullRequest: return work.pullRequest != nil
+        case .pullRequest: return work.pullRequest != nil || canRetryPullRequest
         case .agents: return !work.agents.isEmpty
         case .spend: return true
         case .summary: return work.finalReport != nil
         case .involvement, .message: return !isReadOnly
         case .activity: return true
         case .details: return !detailLines.isEmpty
+        case .bugs: return !work.bugs.isEmpty || !isReadOnly
         }
+    }
+
+    // MARK: Bugs and the pull request
+
+    private var phase: String { work?.phase ?? "" }
+    private var pullRequestOpen: Bool { work?.pullRequest.map { $0.state.lowercased() == "open" || $0.state.isEmpty } ?? false }
+
+    /// The pull request is a draft until it goes to review.
+    public var canMarkReady: Bool {
+        pullRequestOpen && !isReadOnly && [WorkPhase.prOpen, .draftReady].map(\.rawValue).contains(phase)
+    }
+
+    /// What to ask before marking it ready when its checks are not green; nil when there is nothing to warn about.
+    public var readyWarning: String? {
+        switch work?.pullRequest?.checks {
+        case "failing": return "Its checks are failing. Mark it ready for review anyway?"
+        case "pending": return "Its checks are still running. Mark it ready for review anyway?"
+        default: return nil
+        }
+    }
+
+    /// A merge asked for from this phone as its latest command, not rejected and not cancelled from here.
+    public var mergeWaiting: Bool {
+        guard pullRequestOpen, phase == WorkPhase.inReview.rawValue, let last = lastCommand else { return false }
+        return last.action == .workPRMerge && last.status != .rejected
+    }
+
+    /// Merge is offered once the pull request is in review and no merge is waiting.
+    public var canMerge: Bool { pullRequestOpen && !isReadOnly && phase == WorkPhase.inReview.rawValue && !mergeWaiting }
+
+    /// The pull request failed to open: the work is done and has none.
+    public var canRetryPullRequest: Bool { !isReadOnly && phase == WorkPhase.done.rawValue && work?.pullRequest == nil }
+
+    /// Mend works on an open pull request that no tweak round is building on.
+    public var canMend: Bool { pullRequestOpen && !isReadOnly && phase != WorkPhase.tweaking.rawValue }
+
+    /// A bug's state, then its severity for engineers or who it hits for domain experts.
+    public func bugLine(_ bug: CloudBug) -> String {
+        let detail = isEngineer ? bug.severity.capitalized : (bug.impact.isEmpty ? "" : "Hits \(bug.impact)")
+        return [bug.stateWords, detail].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// The steps of the commission's progress.
@@ -336,6 +392,51 @@ public final class CommissionModel {
         let sent = await act(.workAutonomy(level: level), "Change how involved you are in \(name)")
         if !sent { request = nil }
         return sent
+    }
+
+    @discardableResult
+    public func markReady() async -> Bool { await controlling(.workPRReady, "Mark the pull request of \(name) ready") }
+
+    @discardableResult
+    public func mergePullRequest() async -> Bool { await controlling(.workPRMerge, "Merge the pull request of \(name)") }
+
+    @discardableResult
+    public func cancelMerge() async -> Bool { await controlling(.workPRMergeCancel, "Cancel the merge of \(name)") }
+
+    @discardableResult
+    public func retryPullRequest() async -> Bool { await controlling(.workPRRetry, "Open the pull request of \(name) again") }
+
+    /// Asks the Mac to fix what the pull request fails on, or what reviewers said.
+    @discardableResult
+    public func mend(fix: MendFix, note: String) async -> Bool {
+        await controlling(.workMend(fix: fix, note: note.trimmingCharacters(in: .whitespacesAndNewlines)), "Mend the pull request of \(name)")
+    }
+
+    /// Reports a bug in the person's words; the Mac names and rates it.
+    @discardableResult
+    public func fileBug(_ text: String) async -> Bool {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return false }
+        return await controlling(.bugFile(description: words), "Report a bug in \(name)")
+    }
+
+    /// Starts a fix as an errand or a commission; a bug that is not open takes none.
+    @discardableResult
+    public func startFix(_ bug: CloudBug, as kind: CloudWorkKind) async -> Bool {
+        guard bug.canStart else { return false }
+        return await controlling(.bugStart(bugID: bug.id, as: kind), "Fix the bug \(bug.title)")
+    }
+
+    @discardableResult
+    public func reopen(_ bug: CloudBug) async -> Bool {
+        guard bug.canReopen else { return false }
+        return await controlling(.bugReopen(bugID: bug.id), "Reopen the bug \(bug.title)")
+    }
+
+    @discardableResult
+    public func markDeployed(_ bug: CloudBug) async -> Bool {
+        guard bug.canMarkDeployed else { return false }
+        return await controlling(.bugDeployed(bugID: bug.id), "Mark the bug \(bug.title) deployed")
     }
 
     /// A control of an open commission; a closed one takes none.

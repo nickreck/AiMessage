@@ -162,7 +162,7 @@ struct HomeRowView: View {
             .frame(width: 30, height: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title).font(.body.weight(.medium)).lineLimit(1)
-                Text(Self.line(entry)).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                Text(navLine(entry)).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 4) {
@@ -176,12 +176,6 @@ struct HomeRowView: View {
             }
         }
         .opacity(entry.isFinished ? 0.55 : 1)
-    }
-
-    /// What it is, its owner and repo, and where it stands: the Mac's row line.
-    static func line(_ entry: NavEntry) -> String {
-        [entry.kind == .job ? "Commission" : "Errand", entry.subtitle, entry.statusLine]
-            .filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
