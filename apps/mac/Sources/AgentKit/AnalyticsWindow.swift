@@ -119,7 +119,7 @@ public enum AnalyticsPaths {
 }
 
 /// One question for GET /v1/analytics/explore.
-public struct ExploreQuery: Equatable, Sendable {
+public struct ExploreQuery: Hashable, Sendable {
     public var dataset: String
     public var by: [String]
     public var measures: [String]

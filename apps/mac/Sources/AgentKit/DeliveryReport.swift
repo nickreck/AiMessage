@@ -191,6 +191,17 @@ public struct DeliveryReport: Sendable {
 
     public func count(_ h: Health) -> Int { inFlight.filter { $0.health == h }.count }
 
+    /// The open commissions grouped by project, the projects in the order they first come.
+    public var inFlightByProject: [(project: String, rows: [InFlight])] {
+        var order: [String] = []
+        var by: [String: [InFlight]] = [:]
+        for r in inFlight {
+            if by[r.project] == nil { order.append(r.project) }
+            by[r.project, default: []].append(r)
+        }
+        return order.map { ($0, by[$0] ?? []) }
+    }
+
     /// "Oct 1 to Dec 31, 2026".
     public var rangeText: String { BusinessFormat.range(from: from, to: to) }
 
@@ -217,6 +228,11 @@ public enum DeliveryFormat {
 
     /// "waiting 26 hrs" style phrase for how long something has waited on you.
     public static func waited(_ seconds: Double) -> String { "waiting \(BusinessFormat.duration(seconds))" }
+
+    /// "Average. Was 3 hrs last month.", or "Average over this period." when there is no earlier figure.
+    public static func versus(_ m: DeliveryReport.Metric, since: String) -> String {
+        m.previous > 0 ? "Average. Was \(BusinessFormat.duration(m.previous)) \(since)." : "Average over this period."
+    }
 
     /// A day from the WIP chart ("2026-12-14") as a date, nil when it does not parse.
     public static func date(_ s: String) -> Date? { BusinessFormat.parse(s) }

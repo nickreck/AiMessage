@@ -69,15 +69,7 @@ struct CostsPanel: View {
     let page: Int
     @State private var error = ""
 
-    private static let queries = [
-        ExploreQuery(dataset: "activity", by: ["session"], measures: ["cost", "total_tokens", "prompts"], sort: "-cost", limit: 10),
-        ExploreQuery(dataset: "activity", by: ["repo"], measures: ["cost"], sort: "-cost", limit: 10),
-        ExploreQuery(dataset: "sessions", by: ["work"], measures: ["cost", "sessions", "working_sec", "waiting_sec", "lifetime_sec", "commits"],
-                     wheres: [.init(dim: "work", values: ["(none)"], not: true)], sort: "-cost", limit: 15),
-        ExploreQuery(dataset: "activity", by: ["work"], measures: ["cost", "total_tokens", "prompts"],
-                     wheres: [.init(dim: "work", values: ["(none)"], not: true)], sort: "-cost", limit: 15),
-        ExploreQuery(dataset: "activity", by: ["role"], measures: ["cost", "total_tokens"], wheres: [.init(dim: "role", values: ["(none)", "ordinary"], not: true)], sort: "-cost"),
-    ]
+    private typealias Q = AnalyticsQuestions.Costs
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -97,13 +89,13 @@ struct CostsPanel: View {
                     }
                 }
                 agentSpend
-                Loader(queries: [Self.queries[0], Self.queries[1]], period: period.rawValue, page: page) { a in
+                Loader(queries: Q.Block.spend, period: period.rawValue, page: page) { a in
                     HStack(alignment: .top, spacing: AppSpacing.xl) {
                         ReportSection("All spend by errand", note: "The ten costliest errands and commission agents.") { AnswerBars(answer: a[0], measure: "cost", limit: 10) }
                         ReportSection("All spend by project", note: "Errands and commissions together.") { AnswerBars(answer: a[1], measure: "cost", limit: 10) }
                     }
                 }
-                Loader(queries: [Self.queries[2], Self.queries[3], Self.queries[4]], period: period.rawValue, page: page) { a in
+                Loader(queries: Q.Block.commissions, period: period.rawValue, page: page) { a in
                     let (agents, commissions, roles) = (a[0], a[1], a[2])
                     if !agents.groups.isEmpty || !commissions.groups.isEmpty {
                         HStack(alignment: .top, spacing: AppSpacing.xl) {
@@ -167,79 +159,49 @@ struct AgentsPanel: View {
     let period: String
     let page: Int
 
-    private static let queries = [
-        // 0: every activity total the tab shows.
-        ExploreQuery(dataset: "activity", measures: ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "thinking_tokens", "total_tokens",
-                                                     "cache_hit_rate", "cost_per_prompt", "prompts", "tool_calls", "tool_errors", "tool_denied", "tool_error_rate",
-                                                     "lines_added", "lines_removed", "web_searches", "web_fetches", "api_errors", "compactions"]),
-        // 1: by model.
-        ExploreQuery(dataset: "activity", by: ["model"], measures: ["cost", "total_tokens", "output_tokens", "messages", "output_per_reply", "cache_hit_rate", "thinking_tokens", "active_sec", "agent_sec"],
-                     wheres: [.init(dim: "model", values: ["(none)"], not: true)], sort: "-cost"),
-        // 2: replies per day by model.
-        ExploreQuery(dataset: "activity", by: ["day", "model"], measures: ["messages"], wheres: [.init(dim: "model", values: ["(none)"], not: true)]),
-        // 3: prompts per day.
-        ExploreQuery(dataset: "activity", by: ["day"], measures: ["prompts"]),
-        // 4: by agent.
-        ExploreQuery(dataset: "activity", by: ["agent"], measures: ["cost", "total_tokens", "agent_sec", "prompts", "tool_calls"], sort: "-cost"),
-        // 5-7: effort, entry point, permission mode.
-        ExploreQuery(dataset: "activity", by: ["effort"], measures: ["cost", "output_tokens", "messages", "output_per_reply"], wheres: [.init(dim: "effort", values: ["(none)"], not: true)]),
-        ExploreQuery(dataset: "activity", by: ["entrypoint"], measures: ["messages", "cost"], wheres: [.init(dim: "entrypoint", values: ["(none)"], not: true)]),
-        ExploreQuery(dataset: "activity", by: ["permission_mode"], measures: ["tool_calls", "tool_denied"]),
-        // 8-9: tools.
-        ExploreQuery(dataset: "activity", by: ["tool_name"], measures: ["tool_calls", "tool_errors", "tool_denied", "tool_error_rate", "lines_added"],
-                     wheres: [.init(dim: "tool_name", values: ["(none)"], not: true)], sort: "-tool_calls", limit: 25),
-        ExploreQuery(dataset: "activity", by: ["day", "tool_name"], measures: ["tool_calls"], wheres: [.init(dim: "tool_name", values: ["(none)"], not: true)]),
-        // 10: sub-agents.
-        ExploreQuery(dataset: "activity", by: ["subagent"], measures: ["tool_calls", "output_tokens", "cost"]),
-        // 11-13: sessions.
-        ExploreQuery(dataset: "sessions", measures: ["sessions", "avg_lifetime_sec", "working_sec", "waiting_sec", "approval_sec", "waiting_share", "cost_per_session", "fallbacks"]),
-        ExploreQuery(dataset: "sessions", by: ["day"], measures: ["sessions"]),
-        ExploreQuery(dataset: "sessions", by: ["repo"], measures: ["sessions", "working_sec", "waiting_sec", "approval_sec", "cost", "commits", "prs", "prs_merged"], sort: "-sessions", limit: 15),
-    ]
+    private typealias Q = AnalyticsQuestions.Agents
 
     var body: some View {
         AnalyticsSections(period: period, page: page) {
-            // Query 0 is asked by two sections; the window's cache answers the second.
-            Loader(queries: pick([0, 3]), period: period, page: page) { a in tokens(totals: a[0], perDay: a[1]) }
-            Loader(queries: pick([1, 2]), period: period, page: page) { a in models(byModel: a[0], perDay: a[1]) }
-            Loader(queries: pick([4, 5, 6, 7]), period: period, page: page) { a in running(byAgent: a[0], effort: a[1], entry: a[2], mode: a[3]) }
-            Loader(queries: pick([0, 8, 9, 10]), period: period, page: page) { a in tools(totals: a[0], byTool: a[1], perDay: a[2], subagents: a[3]) }
-            Loader(queries: pick([11, 12, 13]), period: period, page: page) { a in sessions(totals: a[0], perDay: a[1], byRepo: a[2]) }
+            // The totals are asked by two sections; the window's cache answers the second.
+            Loader(queries: Q.Block.tokens, period: period, page: page) { a in tokens(totals: a[0], perDay: a[1]) }
+            Loader(queries: Q.Block.models, period: period, page: page) { a in models(byModel: a[0], perDay: a[1]) }
+            Loader(queries: Q.Block.running, period: period, page: page) { a in running(byAgent: a[0], effort: a[1], entry: a[2], mode: a[3]) }
+            Loader(queries: Q.Block.tools, period: period, page: page) { a in tools(totals: a[0], byTool: a[1], perDay: a[2], subagents: a[3]) }
+            Loader(queries: Q.Block.sessions, period: period, page: page) { a in sessions(totals: a[0], perDay: a[1], byRepo: a[2]) }
         }
     }
 
-    private func pick(_ indices: [Int]) -> [ExploreQuery] { indices.map { Self.queries[$0] } }
-
-    private func tokens(totals t: Answer, perDay: Answer) -> some View {
+    private func tokens(totals t: ExploreAnswer, perDay: ExploreAnswer) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Tokens and prompts").font(AppFont.section)
             ReportGrid {
-                ReportFigure(label: "All tokens", value: formatMeasure("tokens", t.total("total_tokens")))
-                ReportFigure(label: "Output", value: formatMeasure("tokens", t.total("output_tokens")))
-                ReportFigure(label: "Thinking", value: formatMeasure("tokens", t.total("thinking_tokens")))
-                ReportFigure(label: "Cache hit rate", value: formatMeasure("pct", t.total("cache_hit_rate")), note: "of input read from cache")
-                ReportFigure(label: "Prompts", value: formatMeasure("count", t.total("prompts")))
-                ReportFigure(label: "Spend per prompt", value: formatMeasure("usd", t.total("cost_per_prompt")))
+                ReportFigure(label: "All tokens", value: AnalyticsFormat.measure("tokens", t.total("total_tokens")))
+                ReportFigure(label: "Output", value: AnalyticsFormat.measure("tokens", t.total("output_tokens")))
+                ReportFigure(label: "Thinking", value: AnalyticsFormat.measure("tokens", t.total("thinking_tokens")))
+                ReportFigure(label: "Cache hit rate", value: AnalyticsFormat.measure("pct", t.total("cache_hit_rate")), note: "of input read from cache")
+                ReportFigure(label: "Prompts", value: AnalyticsFormat.measure("count", t.total("prompts")))
+                ReportFigure(label: "Spend per prompt", value: AnalyticsFormat.measure("usd", t.total("cost_per_prompt")))
             }
             HStack(alignment: .top, spacing: AppSpacing.xl) {
                 ReportSection("Token mix") {
                     RankedBars(rows: [("Input", t.total("input_tokens")), ("Output", t.total("output_tokens")),
                                       ("Cache read", t.total("cache_read_tokens")), ("Cache write", t.total("cache_write_tokens"))],
-                               format: { formatMeasure("tokens", $0) })
+                               format: { AnalyticsFormat.measure("tokens", $0) })
                 }
                 ReportSection("Prompts per day") { AnswerChart(answer: perDay, measure: "prompts", height: 150) }
             }
         }
     }
 
-    private func models(byModel: Answer, perDay: Answer) -> some View {
+    private func models(byModel: ExploreAnswer, perDay: ExploreAnswer) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             ReportSection("Replies per day", note: "Which model did the work.") { AnswerChart(answer: perDay, measure: "messages", height: 180) }
             ReportSection("By model", note: "Spend, tokens, replies and time for each model, costliest first.") { AnswerTable(answer: byModel, dimLabels: ["model": "Model"]) }
         }
     }
 
-    private func running(byAgent: Answer, effort: Answer, entry: Answer, mode: Answer) -> some View {
+    private func running(byAgent: ExploreAnswer, effort: ExploreAnswer, entry: ExploreAnswer, mode: ExploreAnswer) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             ReportSection("By agent", note: "Spend, tokens, time, prompts and tool calls for each agent.") { AnswerTable(answer: byAgent, dimLabels: ["agent": "Agent"]) }
             HStack(alignment: .top, spacing: AppSpacing.xl) {
@@ -250,35 +212,35 @@ struct AgentsPanel: View {
         }
     }
 
-    private func tools(totals t: Answer, byTool: Answer, perDay: Answer, subagents: Answer) -> some View {
+    private func tools(totals t: ExploreAnswer, byTool: ExploreAnswer, perDay: ExploreAnswer, subagents: ExploreAnswer) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Tools").font(AppFont.section)
             ReportGrid {
-                ReportFigure(label: "Tool calls", value: formatMeasure("count", t.total("tool_calls")))
-                ReportFigure(label: "Errors", value: formatMeasure("count", t.total("tool_errors")), note: formatMeasure("pct", t.total("tool_error_rate")) + " of calls")
-                ReportFigure(label: "Refused", value: formatMeasure("count", t.total("tool_denied")), note: "denied or blocked")
-                ReportFigure(label: "Lines agents wrote", value: formatMeasure("count", t.total("lines_added")), note: "\(formatMeasure("count", t.total("lines_removed"))) replaced, by edit tools")
-                ReportFigure(label: "Web", value: formatMeasure("count", t.total("web_searches") + t.total("web_fetches")), note: "searches and fetches")
-                ReportFigure(label: "API errors", value: formatMeasure("count", t.total("api_errors")), note: "\(formatMeasure("count", t.total("compactions"))) compactions")
+                ReportFigure(label: "Tool calls", value: AnalyticsFormat.measure("count", t.total("tool_calls")))
+                ReportFigure(label: "Errors", value: AnalyticsFormat.measure("count", t.total("tool_errors")), note: AnalyticsFormat.measure("pct", t.total("tool_error_rate")) + " of calls")
+                ReportFigure(label: "Refused", value: AnalyticsFormat.measure("count", t.total("tool_denied")), note: "denied or blocked")
+                ReportFigure(label: "Lines agents wrote", value: AnalyticsFormat.measure("count", t.total("lines_added")), note: "\(AnalyticsFormat.measure("count", t.total("lines_removed"))) replaced, by edit tools")
+                ReportFigure(label: "Web", value: AnalyticsFormat.measure("count", t.total("web_searches") + t.total("web_fetches")), note: "searches and fetches")
+                ReportFigure(label: "API errors", value: AnalyticsFormat.measure("count", t.total("api_errors")), note: "\(AnalyticsFormat.measure("count", t.total("compactions"))) compactions")
             }
             ReportSection("Most used tools") { AnswerBars(answer: byTool, measure: "tool_calls", limit: 15) }
-            ReportSection("Tool calls per day", note: "The six busiest tools.") { AnswerChart(answer: topSeries(perDay), measure: "tool_calls", height: 190) }
+            ReportSection("Tool calls per day", note: "The six busiest tools.") { AnswerChart(answer: perDay.topSeries("tool_name", measure: "tool_calls", count: 6), measure: "tool_calls", height: 190) }
             ReportSection("Reliability by tool") { AnswerTable(answer: byTool, dimLabels: ["tool_name": "Tool"]) }
             ReportSection("Sub-agents") { AnswerTable(answer: subagents, dimLabels: ["subagent": "Sub-agent"]) }
         }
     }
 
-    private func sessions(totals s: Answer, perDay: Answer, byRepo: Answer) -> some View {
+    private func sessions(totals s: ExploreAnswer, perDay: ExploreAnswer, byRepo: ExploreAnswer) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Sessions").font(AppFont.section)
             ReportGrid {
-                ReportFigure(label: "Sessions started", value: formatMeasure("count", s.total("sessions")))
-                ReportFigure(label: "Average lifetime", value: formatMeasure("sec", s.total("avg_lifetime_sec")))
-                ReportFigure(label: "Agents waited on you", value: formatMeasure("sec", s.total("waiting_sec")),
-                             note: "\(formatMeasure("pct", s.total("waiting_share"))) of tracked time")
-                ReportFigure(label: "Waiting for approval", value: formatMeasure("sec", s.total("approval_sec")))
-                ReportFigure(label: "Spend per session", value: formatMeasure("usd", s.total("cost_per_session")))
-                ReportFigure(label: "Fallbacks", value: formatMeasure("count", s.total("fallbacks")), note: "moved to another agent")
+                ReportFigure(label: "Sessions started", value: AnalyticsFormat.measure("count", s.total("sessions")))
+                ReportFigure(label: "Average lifetime", value: AnalyticsFormat.measure("sec", s.total("avg_lifetime_sec")))
+                ReportFigure(label: "Agents waited on you", value: AnalyticsFormat.measure("sec", s.total("waiting_sec")),
+                             note: "\(AnalyticsFormat.measure("pct", s.total("waiting_share"))) of tracked time")
+                ReportFigure(label: "Waiting for approval", value: AnalyticsFormat.measure("sec", s.total("approval_sec")))
+                ReportFigure(label: "Spend per session", value: AnalyticsFormat.measure("usd", s.total("cost_per_session")))
+                ReportFigure(label: "Fallbacks", value: AnalyticsFormat.measure("count", s.total("fallbacks")), note: "moved to another agent")
             }
             ReportSection("Sessions started per day") { AnswerChart(answer: perDay, measure: "sessions", height: 150) }
             ReportSection("Where sessions spend their time", note: "By project. Waiting on you is time an agent sat idle until you answered.") {
@@ -295,16 +257,6 @@ struct AgentsPanel: View {
     }
 
     private func dur(_ row: JSON, _ key: String) -> String { Fmt.duration(row.int(key) ?? 0) }
-
-    /// Keeps the six busiest series so the legend stays readable.
-    private func topSeries(_ a: Answer) -> Answer {
-        var totals: [String: Double] = [:]
-        for g in a.groups { totals[g.obj("keys").str("tool_name"), default: 0] += a.value(g, "tool_calls") }
-        let keep = Set(totals.sorted { $0.value > $1.value }.prefix(6).map { $0.key })
-        var out = a
-        out.raw["groups"] = a.groups.filter { keep.contains($0.obj("keys").str("tool_name")) }
-        return out
-    }
 }
 
 // MARK: Code
@@ -318,35 +270,19 @@ struct CodePanel: View {
     let page: Int
     @State private var showDays = SnapshotFixture.openAll
 
-    private static let all = ["commits", "additions", "deletions", "prs_opened", "prs_merged", "prs_closed", "comments", "reviews", "inline_comments", "issues_opened", "issues_closed"]
-    private static let queries = [
-        // 0-6: git.
-        ExploreQuery(dataset: "git", measures: all + ["files", "net_lines", "avg_commit_size"]),
-        ExploreQuery(dataset: "git", by: ["day", "kind"], measures: ["events"]),
-        ExploreQuery(dataset: "git", by: ["day", "repo"], measures: ["commits", "additions", "deletions"], wheres: [.init(dim: "repo", values: ["(none)"], not: true)]),
-        ExploreQuery(dataset: "git", by: ["repo"], measures: all, sort: "-commits", limit: 25),
-        ExploreQuery(dataset: "git", by: ["repo", "day"], measures: all, limit: 400),
-        ExploreQuery(dataset: "git", by: ["kind"], measures: ["events"], sort: "-events"),
-        ExploreQuery(dataset: "git", by: ["author"], measures: ["commits", "additions", "deletions", "prs_opened", "comments", "reviews"],
-                     wheres: [.init(dim: "author", values: ["(none)"], not: true)], sort: "-commits", limit: 15),
-        // 7-8: pull requests of Guild sessions.
-        ExploreQuery(dataset: "prs", measures: ["prs", "merged", "merge_rate", "avg_time_to_merge_sec", "avg_size", "comments", "ci_failing", "failing_checks"]),
-        ExploreQuery(dataset: "prs", by: ["state"], measures: ["prs", "avg_time_to_merge_sec", "avg_size", "comments"]),
-        // 9: to-dos.
-        ExploreQuery(dataset: "todos", by: ["state"], measures: ["todos", "avg_cycle_sec"]),
-    ]
+    private typealias Q = AnalyticsQuestions.Code
 
     var body: some View {
         AnalyticsSections(period: period, page: page) {
-            Loader(queries: [Self.queries[0], Self.queries[7]], period: period, page: page) { a in figures(git: a[0], prs: a[1]) }
-            Loader(queries: [Self.queries[1]], period: period, page: page) { a in
+            Loader(queries: Q.Block.figures, period: period, page: page) { a in figures(git: a[0], prs: a[1]) }
+            Loader(queries: Q.Block.activity, period: period, page: page) { a in
                 ReportSection("Git activity per day", note: "Commits, pull request steps, comments and issues.") { AnswerChart(answer: a[0], measure: "events", height: 170) }
             }
-            Loader(queries: [Self.queries[2]], period: period, page: page) { a in
+            Loader(queries: Q.Block.commits, period: period, page: page) { a in
                 ReportSection("Commits per day, by project") { AnswerChart(answer: a[0], measure: "commits", height: 170) }
             }
             ReportSection("Pull requests", note: "Each pull request of the period, with the time you and the agents spent on it.") { pullRequestTable() }
-            Loader(queries: [Self.queries[8], Self.queries[9]], period: period, page: page) { a in
+            Loader(queries: Q.Block.states, period: period, page: page) { a in
                 HStack(alignment: .top, spacing: AppSpacing.xl) {
                     ReportSection("Pull requests by state") { AnswerTable(answer: a[0], dimLabels: ["state": "State"]) }
                     ReportSection("To-dos by state") { AnswerTable(answer: a[1], dimLabels: ["state": "State"]) }
@@ -358,7 +294,7 @@ struct CodePanel: View {
                               rows: report.list("branches").map { [$0.str("repo"), $0.str("branch"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec")] })
                 }
             }
-            Loader(queries: [Self.queries[3], Self.queries[4]], period: period, page: page) { a in
+            Loader(queries: Q.Block.projects, period: period, page: page) { a in
                 ReportSection("By project") {
                     AnswerTable(answer: a[0], dimLabels: ["repo": "Project"])
                     DisclosureGroup("Every number for every project on every day", isExpanded: $showDays) {
@@ -366,7 +302,7 @@ struct CodePanel: View {
                     }
                 }
             }
-            Loader(queries: [Self.queries[5], Self.queries[6]], period: period, page: page) { a in
+            Loader(queries: Q.Block.kinds, period: period, page: page) { a in
                 HStack(alignment: .top, spacing: AppSpacing.xl) {
                     ReportSection("By kind of event") { AnswerTable(answer: a[0], dimLabels: ["kind": "Kind"]) }
                     ReportSection("By author") { AnswerTable(answer: a[1], dimLabels: ["author": "Author"]) }
@@ -377,25 +313,25 @@ struct CodePanel: View {
         }
     }
 
-    private func figures(git t: Answer, prs p: Answer) -> some View {
+    private func figures(git t: ExploreAnswer, prs p: ExploreAnswer) -> some View {
         ReportGrid {
-            ReportFigure(label: "Commits", value: formatMeasure("count", t.total("commits")),
-                         note: "\(formatMeasure("count", t.total("net_lines"))) net lines, \(formatMeasure("count", t.total("files"))) files")
-            ReportFigure(label: "Lines changed", value: formatMeasure("count", t.total("additions") + t.total("deletions")),
-                         note: "+\(formatMeasure("count", t.total("additions"))) / -\(formatMeasure("count", t.total("deletions"))), from git")
-            ReportFigure(label: "Pull requests opened", value: formatMeasure("count", t.total("prs_opened")),
-                         note: "\(formatMeasure("count", p.total("prs"))) from errands and commissions")
-            ReportFigure(label: "Pull requests merged", value: formatMeasure("count", t.total("prs_merged")),
-                         note: "\(formatMeasure("count", t.total("prs_closed"))) closed unmerged")
-            ReportFigure(label: "Merge rate", value: formatMeasure("pct", p.total("merge_rate")), note: "of pull requests from errands and commissions")
-            ReportFigure(label: "Time to merge", value: formatMeasure("sec", p.total("avg_time_to_merge_sec")), note: "average")
-            ReportFigure(label: "Pull request size", value: formatMeasure("count", p.total("avg_size")), note: "lines changed, average")
-            ReportFigure(label: "CI failures", value: formatMeasure("count", p.total("ci_failing")), note: "\(formatMeasure("count", p.total("failing_checks"))) failing checks")
-            ReportFigure(label: "Reviews", value: formatMeasure("count", t.total("reviews")))
-            ReportFigure(label: "Comments", value: formatMeasure("count", t.total("comments")),
-                         note: "\(formatMeasure("count", t.total("inline_comments"))) inline, \(formatMeasure("count", p.total("comments"))) on agents' PRs")
-            ReportFigure(label: "Issues opened", value: formatMeasure("count", t.total("issues_opened")))
-            ReportFigure(label: "Issues closed", value: formatMeasure("count", t.total("issues_closed")))
+            ReportFigure(label: "Commits", value: AnalyticsFormat.measure("count", t.total("commits")),
+                         note: "\(AnalyticsFormat.measure("count", t.total("net_lines"))) net lines, \(AnalyticsFormat.measure("count", t.total("files"))) files")
+            ReportFigure(label: "Lines changed", value: AnalyticsFormat.measure("count", t.total("additions") + t.total("deletions")),
+                         note: "+\(AnalyticsFormat.measure("count", t.total("additions"))) / -\(AnalyticsFormat.measure("count", t.total("deletions"))), from git")
+            ReportFigure(label: "Pull requests opened", value: AnalyticsFormat.measure("count", t.total("prs_opened")),
+                         note: "\(AnalyticsFormat.measure("count", p.total("prs"))) from errands and commissions")
+            ReportFigure(label: "Pull requests merged", value: AnalyticsFormat.measure("count", t.total("prs_merged")),
+                         note: "\(AnalyticsFormat.measure("count", t.total("prs_closed"))) closed unmerged")
+            ReportFigure(label: "Merge rate", value: AnalyticsFormat.measure("pct", p.total("merge_rate")), note: "of pull requests from errands and commissions")
+            ReportFigure(label: "Time to merge", value: AnalyticsFormat.measure("sec", p.total("avg_time_to_merge_sec")), note: "average")
+            ReportFigure(label: "Pull request size", value: AnalyticsFormat.measure("count", p.total("avg_size")), note: "lines changed, average")
+            ReportFigure(label: "CI failures", value: AnalyticsFormat.measure("count", p.total("ci_failing")), note: "\(AnalyticsFormat.measure("count", p.total("failing_checks"))) failing checks")
+            ReportFigure(label: "Reviews", value: AnalyticsFormat.measure("count", t.total("reviews")))
+            ReportFigure(label: "Comments", value: AnalyticsFormat.measure("count", t.total("comments")),
+                         note: "\(AnalyticsFormat.measure("count", t.total("inline_comments"))) inline, \(AnalyticsFormat.measure("count", p.total("comments"))) on agents' PRs")
+            ReportFigure(label: "Issues opened", value: AnalyticsFormat.measure("count", t.total("issues_opened")))
+            ReportFigure(label: "Issues closed", value: AnalyticsFormat.measure("count", t.total("issues_closed")))
         }
     }
 

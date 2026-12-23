@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A page Home's toolbar opens as a sheet.
 enum ToolPage: String, Hashable, Identifiable {
-    case todos, search, history, memory, settings
+    case todos, search, history, memory, analytics, settings
 
     var id: String { rawValue }
 }
@@ -102,6 +102,7 @@ struct HomeView: View {
                     Button("Search", systemImage: "magnifyingglass") { tool = .search }
                     Button("History", systemImage: "clock.arrow.circlepath") { tool = .history }
                     Button("Memory", systemImage: "brain") { tool = .memory }
+                    Button("Analytics", systemImage: "chart.bar") { tool = .analytics }
                     Button("Settings", systemImage: "gearshape") { tool = .settings }
                 }
             }
@@ -137,6 +138,11 @@ struct HomeView: View {
                 path = [destination]
             }
         case .memory: MemoryView(home: home)
+        case .analytics:
+            AnalyticsView(home: home) { destination in
+                tool = nil
+                path = [destination]
+            }
         case .settings: SettingsView(app: app, home: home)
         }
     }

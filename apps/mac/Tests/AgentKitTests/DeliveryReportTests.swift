@@ -74,4 +74,20 @@ struct DeliveryReportTests {
         #expect(DeliveryFormat.reasonsText(["a", "b"]) == "a\nb")
         #expect(DeliveryReport.Health.blocked.text == "Blocked" && DeliveryReport.Health.onTrack.text == "On track")
     }
+
+    @Test func inFlightIsGroupedByProjectInTheOrderProjectsFirstCome() {
+        func row(_ id: String, _ project: String) -> JSON {
+            ["id": id, "title": id, "project": project, "health": "on_track"]
+        }
+        let r = DeliveryReport(["now": ["in_flight": [row("a", "Portal"), row("b", "Billing"), row("c", "Portal"), row("d", "Data")]] as JSON])
+        let groups = r.inFlightByProject
+        #expect(groups.map(\.project) == ["Portal", "Billing", "Data"])
+        #expect(groups.map { $0.rows.map(\.id) } == [["a", "c"], ["b"], ["d"]])
+        #expect(DeliveryReport([:]).inFlightByProject.isEmpty)
+    }
+
+    @Test func versusNamesTheEarlierAverageOnlyWhenThereIsOne() {
+        #expect(DeliveryFormat.versus(.init(value: 3600, previous: 10_800), since: "last month") == "Average. Was 3 hrs last month.")
+        #expect(DeliveryFormat.versus(.init(value: 3600, previous: 0), since: "last month") == "Average over this period.")
+    }
 }
