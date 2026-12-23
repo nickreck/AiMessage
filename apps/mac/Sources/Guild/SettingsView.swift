@@ -457,6 +457,12 @@ private struct ToolsPane: View {
     @State private var claudeArgs = ""
     @State private var grokArgs = ""
     @State private var copyGlobs = ""
+    /// Extra commands read-only sessions may run (readonly_allow_commands), comma-separated.
+    @State private var readonlyCommands = ""
+    /// Extra environment settings read-only sessions may set (readonly_allow_env), comma-separated.
+    @State private var readonlyEnv = ""
+    /// Websites read-only sessions may reach (readonly_allowed_hosts), comma-separated.
+    @State private var readonlyHosts = ""
     @State private var checks: [String: String] = [:]
     @State private var checking: Set<String> = []
     @State private var error = ""
@@ -482,6 +488,7 @@ private struct ToolsPane: View {
                 Section {
                     TextField("Files copied into new worktrees (comma separated)", text: $copyGlobs)
                 } header: { Text("Worktrees") } footer: { Text("Glob patterns such as .env, .env.*") }
+                ReadonlySection(commands: $readonlyCommands, envNames: $readonlyEnv, hosts: $readonlyHosts)
                 Section {
                     Button("Set up again…") {
                         NSApp.windows.first(where: { $0.canBecomeMain })?.makeKeyAndOrderFront(nil)
@@ -502,6 +509,9 @@ private struct ToolsPane: View {
             claudeArgs = model.settings.strings("claude_args").joined(separator: ", ")
             grokArgs = model.settings.strings("grok_args").joined(separator: ", ")
             copyGlobs = model.settings.strings("worktree_copy").joined(separator: ", ")
+            readonlyCommands = model.settings.strings("readonly_allow_commands").joined(separator: ", ")
+            readonlyEnv = model.settings.strings("readonly_allow_env").joined(separator: ", ")
+            readonlyHosts = model.settings.strings("readonly_allowed_hosts").joined(separator: ", ")
         }
     }
 
@@ -528,6 +538,9 @@ private struct ToolsPane: View {
             ("claude_path", claudePath), ("grok_path", grokPath),
             ("claude_args", splitBindings(claudeArgs)), ("grok_args", splitBindings(grokArgs)),
             ("worktree_copy", splitBindings(copyGlobs)),
+            ("readonly_allow_commands", splitBindings(readonlyCommands)),
+            ("readonly_allow_env", splitBindings(readonlyEnv)),
+            ("readonly_allowed_hosts", splitBindings(readonlyHosts)),
         ])
         saved = error.isEmpty
     }

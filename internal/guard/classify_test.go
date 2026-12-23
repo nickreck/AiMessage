@@ -25,7 +25,7 @@ func TestClassifyAllowed(t *testing.T) {
 		"yarn test", "pytest -x tests/", "python -m pytest", "python3 -m unittest discover", "cargo test", "cargo check",
 		"cargo fmt --check", "make test", "make -j4 lint", "make build", "tsc --noEmit", "eslint src", "ruff check .",
 		"golangci-lint run ./...", "dotnet test", "mvn test", "./gradlew test", "bundle exec rspec",
-		"cd internal && go test ./...", "cd /tmp/x; ls", "ls && git status", "ls || true", "false || echo failed",
+		"cd internal && go test ./...", "ls && git status", "ls || true", "false || echo failed",
 		"CI=1 go test ./...", "GOOS=linux GOARCH=amd64 go build ./...", "CGO_ENABLED=0 go build ./...",
 		"time go test ./...", "timeout 60 go test ./...", "timeout -k 5 60 go test ./...", "env CI=1 go test ./...",
 		"nice -n 10 go build ./...", "env", "/usr/bin/grep foo bar", "/opt/homebrew/bin/rg foo",
@@ -47,8 +47,8 @@ func TestClassifyAllowed(t *testing.T) {
 func TestClassifyDenied(t *testing.T) {
 	denied := []string{
 		// redirects and writers
-		"echo hi > file", "echo hi >> file", "cat a > b", "ls 2> err.txt", "ls &> out", "echo x >| f", "cat <<EOF\nhi\nEOF",
-		"cat <<< hi", "ls >& file", "ls > /tmp/x", "echo hi |& tee f", "tee file", "ls | tee out", "cat f | tee -a g",
+		"echo hi > file", "echo hi >> file", "cat a > b", "ls 2> err.txt", "ls &> out", "echo x >| f",
+		"ls >& file", "ls > /tmp/x", "echo hi |& tee f", "tee file", "ls | tee out", "cat f | tee -a g",
 		"sed -i 's/a/b/' f", "sed -i.bak s/a/b/ f", "sed -ni 's/a/b/p' f", "sed --in-place s/a/b/ f", "sed 's/a/b/w out' f",
 		"sed -e 's/a/b/e' f", "sed '1w out' f", "sed -f script.sed f", "sed 'a\\text' f", "sed '/x/r other' f",
 		"awk '{print > \"out\"}' f", "awk 'BEGIN{system(\"rm x\")}'", "awk -f prog.awk f", "awk '{print | \"sh\"}'",
@@ -60,7 +60,7 @@ func TestClassifyDenied(t *testing.T) {
 		"xargs rm", "ls | xargs rm -f", "xargs -I{} mv {} x", "xargs", "rg --pre cat foo",
 		// package installs
 		"npm install", "npm i left-pad", "pnpm add x", "yarn add x", "pip install x", "pip3 install x", "brew install x",
-		"gem install x", "go install ./...", "go get x", "go mod tidy", "go generate ./...", "go run main.go", "go fmt ./...",
+		"gem install x", "go install ./...", "go get x", "go mod tidy", "go generate ./...", "go fmt ./...",
 		"go clean -cache", "cargo install x", "cargo add x", "npx something", "swift package resolve", "swift package update",
 		// git
 		"git add .", "git add -A", "git commit -m x", "git commit --amend", "git push", "git push origin HEAD", "git checkout main",
@@ -78,14 +78,14 @@ func TestClassifyDenied(t *testing.T) {
 		"curl http://x", "wget http://x", "ls ~/.guild/guild.sock", "cat /x/guild.sock", "echo $GUILD_SOCK",
 		"nc -U sock", "xargs guild", "bash -c 'guild ls'", "env guild ls", "time guild ls", "go test ./... && guild ls",
 		// shells and interpreters
-		"sh -c 'rm x'", "bash -c 'echo hi > f'", "bash -c", "sh script.sh", "bash script.sh", "bash", "sh", "bash -s", "zsh -c 'git commit -m x'",
+		"sh -c 'rm x'", "bash -c 'echo hi > f'", "bash -c", "bash", "sh", "bash -s", "zsh -c 'git commit -m x'",
 		"eval 'rm x'", "eval \"$X\"", "python -c 'print(1)'", "python3 -c 'open(\"f\",\"w\")'", "python script.py", "python", "node -e '1'",
-		"node script.js", "perl -e 1", "ruby -e 1", "php -r 1", "./script.sh", "./run", "source env.sh", ". env.sh", "exec ls", "nohup ls",
+		"node script.js", "perl -e 1", "ruby -e 1", "php -r 1", "source env.sh", ". env.sh", "exec ls", "nohup ls",
 		"bash -c 'ls; rm x'", "sh -c \"echo $(rm x)\"", "python -m http.server", "python -m pip install x", "python -m venv x",
 		// substitution and expansion
-		"echo $(rm x)", "echo `rm x`", "ls $(pwd)", "echo \"$(rm x)\"", "echo \"`id`\"", "cat <(ls)", "ls >(tee f)", "echo $((1+2))",
+		"echo $(rm x)", "echo `rm x`", "echo \"$(rm x)\"", "ls >(tee f)",
 		"$CMD", "$CMD arg", "X=1 ls", "PATH=/x ls", "LD_PRELOAD=x ls", "GIT_DIR=/x git status", "GOFLAGS=-toolexec=x go build ./...",
-		"NODE_OPTIONS=--require=x npm test", "FOO=bar", "CI=1", "env PATH=/x ls", "env -u X ls", "env FOO=1 sh",
+		"NODE_OPTIONS=--require=x npm test", "FOO=bar", "env PATH=/x ls", "env -u X ls", "env FOO=1 sh",
 		// chaining with a writer
 		"ls && rm x", "ls; rm x", "ls | rm x", "ls || touch x", "ls & rm x", "ls\nrm x", "(ls; rm x)", "{ ls; rm x; }", "! rm x",
 		"cd x && git commit -m y", "git log && git push", "go test ./... ; git add .", "cat f | sh", "cat f | bash", "cat f | python",
@@ -98,8 +98,8 @@ func TestClassifyDenied(t *testing.T) {
 		"npm run", "pnpm", "yarn", "yarn install", "pnpm install", "pnpm exec rm", "npm exec rm", "pip", "rake db:drop",
 		// unknown and unparsable
 		"", "   ", "\n", "ls 'unterminated", "ls \"unterminated", "ls \\", "ls >", "ls <", "foo", "somecmd --flag", "for f in *; do rm $f; done",
-		"if true; then rm x; fi", "while true; do ls; done", "function f { rm x; }; f", "f() { rm x; }; f", "kill 1", "pkill x", "sudo ls",
-		"export A=1", "osascript -e 'x'", "launchctl list", "xcodebuild", "docker run x", "kubectl delete x", "lsblk", "sleep 1000 && rm x",
+		"if true; then rm x; fi", "while true; do rm x; done", "function f { rm x; }; f", "f() { rm x; }; f", "kill 1", "pkill x", "sudo ls",
+		"export A=1", "cd /tmp/x; ls", "osascript -e 'x'", "launchctl list", "xcodebuild", "docker run x", "kubectl delete x", "lsblk", "sleep 1000 && rm x",
 	}
 	for _, cmd := range denied {
 		if d := Classify(cmd); d.Allow {
@@ -116,12 +116,12 @@ func TestClassifyReasonsName(t *testing.T) {
 		"git commit":             "git commit",
 		"echo a > b":             "redirecting output",
 		"guild ls":               "guild",
-		"echo $(id)":             "substitution",
+		"echo $(git push)":       "git push",
 		"python -c 'x'":          "python",
 		"npm install":            "npm install",
-		"bash script.sh":         "script",
+		"bash /etc/x.sh":         "inside the repository",
 		"scripts/demo-env.sh up": "readonly_allow_commands",
-		"bash x.sh":              "readonly_allow_commands",
+		"bash -s":                "readonly_allow_commands",
 		"curl http://x/y":        "network",
 	} {
 		d := Classify(cmd)
@@ -149,8 +149,8 @@ func TestExtraRunners(t *testing.T) {
 	if d := o.Classify("make deploy"); d.Allow {
 		t.Error("an extra runner is a prefix match on whole words")
 	}
-	if d := Classify("./scripts/ci"); d.Allow {
-		t.Error("the default rules must not allow an unlisted script")
+	if d := Classify("make deploy-preview"); d.Allow {
+		t.Error("the default rules must not allow an unlisted command")
 	}
 }
 

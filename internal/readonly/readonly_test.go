@@ -6,9 +6,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/gitx"
 	"github.com/nickreck/guild/internal/hooks"
 	"github.com/nickreck/guild/internal/paths"
@@ -293,10 +295,71 @@ func TestVerifyProfileOpensLocalhostAndUsesTheVerifyGuard(t *testing.T) {
 		t.Errorf("guard hook: %s", raw)
 	}
 
-	// A read-only session that is not a reviewer gets none of it.
+	// A read-only session that is not a reviewer keeps the strict guard and prompt.
 	plain := Profile(Options{Exe: "/opt/guild", Workdir: scratch, RequireGit: true})
 	raw, _ = json.Marshal(plain.SettingsExtra)
-	if strings.Contains(string(raw), "allowLocalBinding") || strings.Contains(string(raw), hooks.GuardVerifyCommand) || plain.AppendSystemPrompt != Prompt {
+	if strings.Contains(string(raw), hooks.GuardVerifyCommand) || plain.AppendSystemPrompt != Prompt {
 		t.Errorf("read-only settings widened: %s", raw)
+	}
+}
+
+func TestNetworkForBothRolesHasLocalhostAndHostsOnce(t *testing.T) {
+	isolate(t)
+	_, scratch := repoWithScratch(t)
+	hosts := []string{"proxy.golang.org", "localhost", "github.com", "proxy.golang.org", "127.0.0.1"}
+	for _, verify := range []bool{false, true} {
+		p := Profile(Options{Exe: "/opt/guild", Workdir: scratch, RequireGit: true, Verify: verify, AllowedHosts: hosts})
+		if p.Err != nil {
+			t.Fatal(p.Err)
+		}
+		raw, _ := json.Marshal(p.SettingsExtra)
+		var got struct {
+			Sandbox struct {
+				AllowUnsandboxedCommands bool
+				FailIfUnavailable        bool
+				Network                  struct {
+					AllowLocalBinding   bool
+					AllowedDomains      []string
+					AllowUnixSockets    []string
+					AllowAllUnixSockets bool
+				}
+			} `json:"sandbox"`
+		}
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		n := got.Sandbox.Network
+		want := []string{"localhost", "127.0.0.1", "proxy.golang.org", "github.com"}
+		if !n.AllowLocalBinding || !reflect.DeepEqual(n.AllowedDomains, want) || n.AllowAllUnixSockets || len(n.AllowUnixSockets) > 0 {
+			t.Errorf("verify=%v: network %+v", verify, n)
+		}
+		if got.Sandbox.AllowUnsandboxedCommands || !got.Sandbox.FailIfUnavailable {
+			t.Errorf("verify=%v: sandbox loosened: %s", verify, raw)
+		}
+	}
+}
+
+func TestFromConfigCarriesTheLists(t *testing.T) {
+	cfg := config.Default()
+	cfg.ReadonlyAllowCommands = []string{"make lint"}
+	cfg.ReadonlyAllowEnv = []string{"MY_VAR", "OTHER_VAR"}
+	o := FromConfig(cfg, "/opt/guild", "/w")
+	if !reflect.DeepEqual(o.AllowEnv, cfg.ReadonlyAllowEnv) || !reflect.DeepEqual(o.AllowedHosts, config.DefaultReadonlyAllowedHosts()) ||
+		!reflect.DeepEqual(o.AllowCommands, cfg.ReadonlyAllowCommands) {
+		t.Fatalf("options %+v", o)
+	}
+}
+
+func TestProfileEnvCarriesAllowEnvOnlyWhenSet(t *testing.T) {
+	isolate(t)
+	p := Profile(Options{Exe: "x", Workdir: t.TempDir(), AllowEnv: []string{"MY_VAR", "OTHER_VAR"}})
+	if !slices.Contains(p.Env, hooks.GuardVarsEnv+"=MY_VAR\nOTHER_VAR") {
+		t.Errorf("env %q", p.Env)
+	}
+	p = Profile(Options{Exe: "x", Workdir: t.TempDir()})
+	for _, e := range p.Env {
+		if strings.HasPrefix(e, hooks.GuardVarsEnv+"=") {
+			t.Errorf("empty list still set %q", e)
+		}
 	}
 }

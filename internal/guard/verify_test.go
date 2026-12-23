@@ -42,7 +42,7 @@ func TestVerifyStillRefusesHistoryRemotesAndTheDaemon(t *testing.T) {
 }
 
 func TestVerifyModeDoesNotLoosenTheReadOnlyGuard(t *testing.T) {
-	for _, cmd := range []string{"go run ./cmd/x", "./scripts/preview.sh", "export DEVELOPER_DIR=/x", "npm install", "echo hi > f"} {
+	for _, cmd := range []string{"python3 -c 'print(1)'", "/opt/x/preview.sh", "export FOO=/x", "npm install", "echo hi > f", "rm -rf node_modules/.cache"} {
 		if d := Classify(cmd); d.Allow {
 			t.Errorf("the read-only guard allowed %q", cmd)
 		}

@@ -60,7 +60,7 @@ func dbSkill(readOnly bool) config.Skill {
 	srv := "pg" + strings.TrimPrefix(id, "db")
 	return config.Skill{ID: id, Name: name, Projects: []string{"*"}, ReadOnly: readOnly,
 		MCPServers: map[string]config.MCPServer{srv: {Command: "pg-mcp", Env: map[string]string{"PGPASSWORD": "keychain:pg-pass"}}},
-		Env:        map[string]string{"DB_TOKEN": "env:DB_TOKEN_SRC"}, AllowCommands: []string{"./scripts/query"}}
+		Env:        map[string]string{"DB_TOKEN": "env:DB_TOKEN_SRC"}, AllowCommands: []string{"/opt/pg/query"}}
 }
 
 func importSkillFolder(t *testing.T, h *harness, id string) {
@@ -261,7 +261,7 @@ func TestSkillsReadOnlySessions(t *testing.T) {
 		t.Errorf("tools not allow-listed:\n%s", argv)
 	}
 	wantReadonlySettings(t, "skills", row.ID, repo)
-	// The guard of that session allows the skill's script and still refuses another one.
+	// The guard of that session allows the skill's program and still refuses another one.
 	var lines []string
 	waitFor(t, "guard env", func() bool {
 		b, _ := os.ReadFile(filepath.Join(h.home, "env-guard.log"))
@@ -269,13 +269,13 @@ func TestSkillsReadOnlySessions(t *testing.T) {
 		return len(lines) > 0 && lines[0] != ""
 	})
 	g := guard.Options{ExtraRunners: lines}
-	if d := g.Classify("./scripts/query --table users"); !d.Allow {
+	if d := g.Classify("/opt/pg/query --table users"); !d.Allow {
 		t.Errorf("the skill's command was not allowed: %s", d.Reason)
 	}
-	if d := g.Classify("./scripts/other"); d.Allow {
-		t.Error("an unlisted script must stay refused")
+	if d := g.Classify("/opt/pg/other"); d.Allow {
+		t.Error("an unlisted program must stay refused")
 	}
-	if d := (guard.Options{}).Classify("./scripts/query"); d.Allow {
+	if d := (guard.Options{}).Classify("/opt/pg/query"); d.Allow {
 		t.Error("without the skill the command is refused")
 	}
 	if hooks.GuardEnv != "GUILD_GUARD_ALLOW" {

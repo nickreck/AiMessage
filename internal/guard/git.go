@@ -13,7 +13,7 @@ var gitReadOnly = map[string]bool{
 	"merge-base": true, "name-rev": true, "for-each-ref": true, "show-ref": true, "diff-tree": true,
 	"diff-index": true, "diff-files": true, "count-objects": true, "version": true, "whatchanged": true,
 	"check-ignore": true, "var": true, "show-branch": true, "cherry": true, "range-diff": true,
-	"ls-remote": true, "verify-commit": true, "verify-tag": true, "help": true, "annotate": true,
+	"ls-remote": true, "verify-commit": true, "verify-tag": true, "help": true, "annotate": true, "archive": true,
 }
 
 // gitCheck judges `git ARGS`.
@@ -80,17 +80,32 @@ func gitCheck(args []string) string {
 	return fmt.Sprintf("git %s can change the repository or its history; a read-only session may only read it", sub)
 }
 
-// gitCommon refuses the options that make an otherwise read-only subcommand write or run a program.
+// gitProgramOptions write a file or name a program for git to run (a pager, a diff driver, or the
+// other side of a transport, even for a local path), whatever the subcommand.
+var gitProgramOptions = []string{"output", "open-files-in-pager", "ext-diff", "upload-pack", "receive-pack", "exec"}
+
+// gitSubcommandOptions are the options that do the same for one subcommand: short letters, found in
+// any cluster, and long names, found in any abbreviation.
+var gitSubcommandOptions = map[string]struct {
+	short string
+	long  []string
+}{
+	"grep":      {short: "O"},
+	"archive":   {short: "o", long: []string{"remote"}},
+	"ls-remote": {short: "u"},
+	"help":      {short: "w", long: []string{"web"}},
+}
+
+// gitCommon refuses the options that make an otherwise read-only subcommand write, reach another
+// repository or run a program.
 func gitCommon(sub string, rest []string) string {
+	own := gitSubcommandOptions[sub]
 	for _, a := range rest {
 		if a == "--" {
 			break
 		}
-		if strings.HasPrefix(a, "--output") || strings.HasPrefix(a, "--open-files-in-pager") || a == "--ext-diff" {
-			return fmt.Sprintf("git %s %s writes a file or runs a program", sub, a)
-		}
-		if sub == "grep" && strings.HasPrefix(a, "-O") {
-			return "git grep -O runs a pager program"
+		if abbreviates(a, gitProgramOptions...) || abbreviates(a, own.long...) || (isShort(a) && strings.ContainsAny(a[1:], own.short)) {
+			return fmt.Sprintf("git %s %s writes a file, reaches another repository or runs a program", sub, a)
 		}
 	}
 	return ""
