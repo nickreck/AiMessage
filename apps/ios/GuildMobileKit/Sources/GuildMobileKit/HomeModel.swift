@@ -447,6 +447,13 @@ public final class HomeModel {
         link.stop()
     }
 
+    /// Lets go as stop does, then waits for the item on screen to be put away, so that happens
+    /// while the sign-in still holds.
+    public func stopAndSettle() async {
+        stop()
+        await reporter.settled()
+    }
+
     // MARK: Repos
 
     /// Follows the repo text names: owner/repo or its GitHub address. Returns why not, or nil.

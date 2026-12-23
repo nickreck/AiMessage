@@ -73,6 +73,17 @@ struct HomeView: View {
             .navigationTitle("Work")
             .navigationDestination(for: Destination.self, destination: page)
             .onChange(of: path) { _, now in home.look(at: now.last) }
+            .onChange(of: app.opening, initial: true) { _, destination in
+                guard let destination else { return }
+                path = [destination]
+                app.opening = nil
+            }
+            .alert("Hear when Guild needs you", isPresented: Binding(get: { app.push.explaining }, set: { _ in })) {
+                Button("Turn on notifications") { Task { await app.push.answerExplanation(allow: true) } }
+                Button("Not now", role: .cancel) { Task { await app.push.answerExplanation(allow: false) } }
+            } message: {
+                Text("Guild can tell you when a plan is ready for your approval, when it has a question for you, when an errand needs your approval and when work is delivered. A notification shows only the title and a few plain words.")
+            }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu("New", systemImage: "plus") {

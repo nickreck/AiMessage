@@ -545,3 +545,26 @@ final class Rig {
 func unwrap<T>(_ value: T?, file: StaticString = #filePath, line: UInt = #line) throws -> T {
     try XCTUnwrap(value, file: file, line: line)
 }
+
+/// The phone's notification centre: what iOS says about permission, what asking answers, and
+/// how often iOS was asked for a token.
+@MainActor
+final class StubCentre: NotificationCentre {
+    var state: PushPermission
+    /// What iOS answers when asked; the permission then becomes granted or denied.
+    var allows = true
+    private(set) var asks = 0
+    private(set) var tokenRequests = 0
+
+    init(_ state: PushPermission = .granted) { self.state = state }
+
+    func permission() async -> PushPermission { state }
+
+    func requestPermission() async -> Bool {
+        asks += 1
+        state = allows ? .granted : .denied
+        return allows
+    }
+
+    func registerForRemote() { tokenRequests += 1 }
+}
