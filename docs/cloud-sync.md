@@ -21,7 +21,7 @@ Some answers are not shared with the repo. A command that asks for an answer (An
 
 ## Setup
 
-1. Deploy the service once (see [Running the service on AWS](#running-the-service-on-aws)). The deploy's job summary shows its address, `https://<id>.cloudfront.net`, and says whether Guild already ships it.
+1. Deploy the service once (see [Running the service on AWS](#running-the-service-on-aws)). The deploy's job summary shows its address and says whether Guild already ships it. The address is `https://<id>.cloudfront.net`, or, once you have set up [a domain of your own](#a-domain-of-your-own), that domain, such as `https://api.guild.com`.
 2. **The address ships with Guild.** Guild and the iPhone app already know the service's address (`DefaultCloudURL` in `internal/config/config.go` and `GuildCloudURL` in `apps/ios/GuildMobile/Info.plist`; a test keeps the two equal), so nobody enters one. If you deploy your own service, set both to its address in one commit.
 3. On your Mac, open **Settings > Cloud sync**, choose **Sign in with GitHub** (Guild shows a short code and opens GitHub, where you enter it; it asks GitHub for no more than it needs, see [The GitHub OAuth app](#the-github-oauth-app)), and switch on each project you want to sync. Once signed in, your Mac also sends a few [usage statistics](#usage-statistics).
 4. On your iPhone, sign in with GitHub.
@@ -244,20 +244,36 @@ This part is for whoever deploys the service.
 - **On a pull request** that changes the service, the same workflow checks `tofu fmt` and `tofu validate`, runs `tofu plan` and posts the plan as a comment on the pull request (updated on every push). A plan changes nothing in AWS and takes no lock. Until the first deploy has created the state bucket, the plan lists everything that deploy will create. Pull requests from forks get no plan. The comment hides the AWS account id and the alert email, because the repository is public. **On merge to `master`** the workflow applies the configuration and installs the release.
 - **Repo secrets:** `AWS_ACCESS_KEY` and `AWS_ACCESS_KEY_SECRET`.
 - **Role for pull request plans:** if you use `AWS_ROLE_ARN`, its trust policy must also allow the repository's pull request tokens (subject `repo:<owner>/<repo>:pull_request`), and the role needs read access to the infrastructure and the state bucket for plans.
-- **Repo variables:** `GUILD_CLOUD_ALERT_EMAIL` (required; the address the budget alarm writes to) and `AWS_ROLE_ARN` (optional; if set, the deploy uses GitHub's OIDC token to assume that role instead of the keys).
+- **Repo variables:** `GUILD_CLOUD_ALERT_EMAIL` (required; the address the budget alarm writes to), `AWS_ROLE_ARN` (optional; if set, the deploy uses GitHub's OIDC token to assume that role instead of the keys) and `GUILD_CLOUD_DOMAIN` (optional; a host name of your own for the service, such as `api.guild.com` for this deployment, see [A domain of your own](#a-domain-of-your-own)).
 - **The infrastructure** is the [OpenTofu](https://opentofu.org) configuration in `deploy/cloud/aws` (`*.tf`). The deploy applies it with `tofu apply`. Its state is kept in a private, versioned S3 bucket named `guild-cloud-tfstate-<account>-<region>`, which the first deploy creates. It contains:
-  - CloudFront in front of a VPC origin, with no domain name; the address is `https://<id>.cloudfront.net`;
+  - CloudFront in front of a VPC origin, at `https://<id>.cloudfront.net` and, if `GUILD_CLOUD_DOMAIN` is set, also at that domain;
+  - with `GUILD_CLOUD_DOMAIN` set, an ACM certificate for the domain in us-east-1 (where CloudFront takes certificates from). The domain's DNS stays with your DNS provider: OpenTofu manages no DNS records;
   - a private t4g.micro instance running `guild-cloud`, installed from a release staged in S3;
   - a t4g.micro NAT instance (a nano has too little memory to install its firewall), so the private instance can reach GitHub, Systems Manager and S3;
   - an encrypted 8 GB gp3 data disk with daily snapshots kept 7 days;
   - a private S3 bucket for releases (old releases expire after 30 days);
   - a monthly **$25 budget** alarm, which emails at 80% of actual spend and at 100% of forecast spend. It covers the **whole AWS account**, not only Guild.
-- **Cost:** about $18–20 a month: the two micros about $6 each, the public IPv4 addresses about $3.65, the disks and snapshots about $2, and CloudFront free at this traffic.
+- **Cost:** about $18–20 a month: the two micros about $6 each, the public IPv4 addresses about $3.65, the disks and snapshots about $2, and CloudFront free at this traffic. The domain's certificate is free.
 - **The first deploy is one apply.** CloudFront's VPC origin gets its own security group when it is created, and the same apply then lets that group reach the service. Watch the first run until the job summary shows the URL and the health check passes.
 - **Looking at a change by hand:** with AWS credentials, `tofu -chdir=deploy/cloud/aws init -backend-config=bucket=<state bucket> -backend-config=region=us-east-2`, then `TF_VAR_alert_email=<address> tofu -chdir=deploy/cloud/aws plan`. Needs OpenTofu 1.10 or later.
 - **Rollback:** run the workflow by hand and set `ref` to an older commit. The same deploy installs that commit.
 - **Where the data lives:** the database is on the encrypted data disk at `/var/lib/guild-cloud`. The disk is snapshotted daily, and its snapshots remain if the infrastructure is destroyed. `tofu destroy` refuses to delete the disk (`prevent_destroy`) until that line is removed on purpose, and then keeps a final snapshot.
 - **Address:** the URL is in the workflow's job summary, with what to set to ship it (see [Setup](#setup)).
+
+### A domain of your own
+
+CloudFront's name, `https://<id>.cloudfront.net`, changes if the distribution is ever replaced, and every Mac and phone would lose the service. A domain you own, such as `api.guild.com`, does not: to move the service to new infrastructure, deploy the new stack with the same domain and move the domain's CNAME to it. The one domain serves the whole service, the API and the [admin dashboard](#the-admin-dashboard).
+
+1. Set the repo variable `GUILD_CLOUD_DOMAIN` to the host name (for this deployment, `api.guild.com`): lower case, no `https://`, no path and no trailing dot.
+2. Deploy (merge to `master`, or run the workflow by hand). The deploy requests a certificate for the domain and does not wait for it. Its job summary, under **Custom domain**, lists two DNS records to add at the domain's DNS provider:
+   - the **validation record**, a CNAME that proves to ACM that you own the domain. Keep it afterwards: ACM needs it to renew the certificate;
+   - the **host record**: `<domain>` CNAME `<id>.cloudfront.net`.
+3. If the DNS provider is Cloudflare, set both records to **DNS only** (grey cloud, not proxied). Proxied, they break the certificate check and TLS.
+4. Wait for ACM to show the certificate as issued (usually within half an hour of the records appearing).
+5. Run the workflow again by hand (**Actions > Cloud deploy > Run workflow**). This deploy puts the domain on CloudFront, and its job summary says whether `https://<domain>/healthz` answers. That check never fails the deploy, since the DNS may still point elsewhere; the deploy's own health check always uses the CloudFront address.
+6. Once `https://api.guild.com/healthz` answers `ok`, ship the new address: set `DefaultCloudURL` and `GuildCloudURL` to it in one pull request (see [Setup](#setup)). From then on the job summary's "does not ship this address yet" note names the domain.
+
+Macs and phones that saved the CloudFront address, or entered it by hand, keep it. It goes on working as long as that distribution exists.
 
 **Running it locally** (for development): `go run ./cmd/guild-cloud --addr :8080 --db ./guild-cloud.db`, or build the image from `deploy/cloud/Dockerfile`. `--admin-repo owner/repo` (default `nickreck/guild`) picks the repo whose admins may read the usage statistics, and `--github-client-id` (default Guild's OAuth app) the app the admin sign-in uses. `GUILD_CLOUD_GITHUB_API` and `GUILD_CLOUD_GITHUB_URL` point the token checks and the admin sign-in at another GitHub, for tests.
 
