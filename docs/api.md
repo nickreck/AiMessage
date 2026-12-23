@@ -74,7 +74,7 @@ The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](clou
 
 **Record kinds.** `work` (commissions), `session` (sessions and errands; `pending_permissions` lists the waiting permission requests that can be answered with Allow or Deny), `chat` (one record per message, keyed `<session>/<index>`), `todo`, `memory` (keyed by a hash of label and key) and `repo_settings` (rubrics, skills and memory rules).
 
-**Record actions** sent as commands: `work.answer`, `work.approve`, `work.reject`, `work.message`, `chat.send`, `chat.permission` (`{id, allow}`), `work.pause`, `work.resume`, `work.cancel`, `work.close`, `work.cap` (the budget), `work.autonomy` (`{level}`, 1 to 9), `chat.interrupt`, `session.close`, and `todo.update`. Machine actions are `work.create`, `todo.create` and `todo.run` (`{as}`: `errand` or `commission`). Any signed-in account with write access to the repo may send them. The owning Mac carries each one out. A `409` from the Mac's own route (such as "already answered") is a rejection, and the command is not run again.
+**Record actions** sent as commands: `work.answer`, `work.approve`, `work.reject`, `work.message`, `chat.send`, `chat.permission` (`{id, allow}`), `work.pause`, `work.resume`, `work.cancel`, `work.close`, `work.cap` (the budget), `work.autonomy` (`{level}`, 1 to 9, and optionally `dials`), `chat.interrupt`, `session.close`, and `todo.update`. Machine actions are `work.create`, `todo.create` and `todo.run` (`{as}`: `errand` or `commission`). Any signed-in account with write access to the repo may send them. The owning Mac carries each one out. A `409` from the Mac's own route (such as "already answered") is a rejection, and the command is not run again.
 
 **M2 record fields.** A `work` body's `pull_request` carries `draft`, `merge_waiting` and `mend_running` (booleans, false from an older Mac), and `bugs` lists each bug (`id`, `title`, `description` cut at 1000 bytes, `state`, `severity`, `impact`, `fix_kind_suggested`, `created_at`, `deployed_at`).
 
@@ -86,12 +86,30 @@ The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](clou
 | `session.ship_text` | no args (`{}`); its reply is in the sender's personal space | the errand's Mac |
 | `session.merge`, `session.reopen` | no args (`{}`) | the errand's Mac |
 | `work.pr.ready`, `work.pr.merge`, `work.pr.merge_cancel`, `work.pr.retry` | no args (`{}`) | the commission's Mac |
-| `work.mend` | `fix` (`both`, `ci` or `comments`; empty means `both`), `note` (string, optional) | the commission's Mac |
-| `mend.start` | `pr` (number above 0), `fix` (as `work.mend`), `note` (optional); no repo, the command's repo is used | a Mac chosen by the sender |
+| `work.mend` | `fix` (`both`, `ci` or `comments`; empty means `both`), `note` (string, optional), `model` (optional) | the commission's Mac |
+| `mend.start` | `pr` (number above 0), `fix`, `note` and `model` (as `work.mend`); no repo, the command's repo is used | one of your own Macs |
 | `bug.file` | `description` (string, at most 20000 characters; no title) | the commission's Mac |
 | `bug.start` | `bug_id` (string), `as` (optional: `errand` or `commission`; empty means triage's suggestion, else errand) | the commission's Mac |
 | `bug.reopen`, `bug.deployed` | `bug_id` (string) | the commission's Mac |
 | `analytics.report` | `view` (required), `period` (`day`, `week`, `month`, `quarter` or `year`; required except for `schema` and `questions`), `page` (optional, 0 or more; not for `schema` or `questions`), `explore` (only with view `explore`). Views: `overview`, `delivery`, `quality`, `business`, `explore`, `schema`, `questions` | one of the sender's own Macs |
+
+**M3 record fields.** A `work` body's `dials` holds the commission's eight resolved dials (`discovery`, `requirements`, `planner_freedom`, `plan_detail`, `supervision`, `consult_rights`, `code_review`, `test_level`, each 1 to 5), the same values as the policy of GET `/v1/work/{id}`; an older Mac omits it. Each piece carries `depends_on`, the ids of the pieces it waits for (an empty list when none, at most 50 listed).
+
+**M3 actions** sent as commands (each takes the args shown, and refuses others):
+
+| Action | Args | Target |
+| --- | --- | --- |
+| `work.piece.route` | `piece` (string), `model` (string), `effort` (optional) | the commission's Mac |
+| `work.piece.retry` | `piece` (string) | the commission's Mac |
+| `work.piece.skip` | `piece` (string). Only the commission's owner may send it; anyone else is refused | the commission's Mac |
+| `work.restart` | `role` (`manager` or `worker`), `piece` (only with `worker`, to restart that piece's builder) | the commission's Mac |
+| `work.autonomy` | `level` (1 to 9; 0 is allowed only with `dials`, and keeps the commission's level), `dials` (optional: any of the eight dials, each 1 to 5 or 0 for the preset's value; `code_review` and `test_level` are accepted but have no effect, as the Mac keeps them at the strictest) | the commission's Mac |
+| `work.create` | `kind` (`commission` or `errand`), `objective` (string), `title` (optional). An errand also takes `tool`, `model`, `effort`, `branch`, `new_branch` and `mode` (`chat` or `terminal`); a commission takes none of these | one of your own Macs |
+| `work.compare` | `objective` (string), `title` and `branch` (each optional), `claude_model`, `claude_effort`, `grok_model`, `grok_effort` (each optional; a model of the other tool is refused). Starts a Claude and a Grok errand in chat, each on a new branch | one of your own Macs |
+| `session.forget` | no args (`{}`); refused while the errand is open | the errand's Mac |
+| `machine.options` | `repo` (optional, `owner/repo`; the repo's branches are listed only with it) | one of your own Macs |
+
+**The `machine.options` reply** is the Mac's answer, read in your personal space (see [The personal space](cloud-sync.md#the-personal-space)). Its JSON has `tools`, `models` (each model as GET `/v1/models` lists it), `efforts` (per tool), `branches` (only when `repo` was asked for) and `policy`: the same list GET `/v1/work/policy` returns (presets, classes, dispositions, job dials and their wording). Only the sender can read it.
 
 Bodies are snapshots. They never contain local absolute paths, secrets or Keychain values. Times are RFC 3339. Missing keys read as defaults, unknown keys are ignored, and a deleted record has a `null` body.
 
