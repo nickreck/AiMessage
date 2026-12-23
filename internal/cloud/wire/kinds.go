@@ -170,11 +170,16 @@ type ErrandOptions struct {
 
 // WorkCompareArgs starts the same errand twice on the target machine, once with Claude and once
 // with Grok, each in chat on its own branch, as the Mac's Compare does. An empty branch takes the
-// Mac's default.
+// Mac's default. Each tool may be given its own model and effort; an empty value takes that
+// tool's default.
 type WorkCompareArgs struct {
-	Objective string `json:"objective"`
-	Title     string `json:"title,omitempty"`
-	Branch    string `json:"branch,omitempty"`
+	Objective    string `json:"objective"`
+	Title        string `json:"title,omitempty"`
+	Branch       string `json:"branch,omitempty"`
+	ClaudeModel  string `json:"claude_model,omitempty"`
+	ClaudeEffort string `json:"claude_effort,omitempty"`
+	GrokModel    string `json:"grok_model,omitempty"`
+	GrokEffort   string `json:"grok_effort,omitempty"`
 }
 
 // PieceArgs names one piece of a commission built by pieces.
@@ -413,7 +418,9 @@ var actions = map[string]actionSpec{
 	})},
 	ActionWorkCreate: {KindMachine, argsCheck(checkWorkCreate)},
 	ActionWorkCompare: {KindMachine, argsCheck(func(a WorkCompareArgs) error {
-		return errors.Join(requireText("objective", a.Objective), checkOption("branch", a.Branch))
+		return errors.Join(requireText("objective", a.Objective), checkOption("branch", a.Branch),
+			checkOption("claude_model", a.ClaudeModel), checkOption("claude_effort", a.ClaudeEffort),
+			checkOption("grok_model", a.GrokModel), checkOption("grok_effort", a.GrokEffort))
 	})},
 	ActionWorkPieceRoute: {KindWork, argsCheck(func(a WorkPieceRouteArgs) error {
 		return errors.Join(checkPiece(a.PieceArgs), requireText("model", a.Model), checkOption("model", a.Model),

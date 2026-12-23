@@ -573,8 +573,12 @@ func (l cloudLocal) compare(r cloudsync.Repo, c wire.Command) (string, error) {
 	}
 	owner := func(model string) string { return agents.OwnerOf(cfg.AgentPaths(), model) }
 	req := sessions.CreateRequest{Repo: r.Name, Name: a.Title, Prompt: a.Objective, Base: a.Branch, NewBranch: true, Mode: sessions.ModeChat}
+	sides := sessions.CompareRequests(req, owner)
+	if err := chooseCompareModels(sides, a, owner); err != nil {
+		return "", err
+	}
 	var ids []string
-	for _, side := range sessions.CompareRequests(req, owner) {
+	for _, side := range sides {
 		made, err := l.serve(cloudCall{path: "/v1/sessions", body: side})
 		if err == nil {
 			ids = append(ids, made)
@@ -587,6 +591,24 @@ func (l cloudLocal) compare(r cloudsync.Repo, c wire.Command) (string, error) {
 		return compareResult(ids), fmt.Errorf("Grok could not start: %v. The Claude errand started.", err)
 	}
 	return compareResult(ids), nil
+}
+
+// chooseCompareModels gives each side of a Compare the model and effort the command chose for its
+// tool; an empty model or effort keeps the side's default. A model that belongs to the other tool
+// fails the whole command, so nothing starts.
+func chooseCompareModels(sides []sessions.CreateRequest, a wire.WorkCompareArgs, owner func(model string) string) error {
+	choices := map[string]struct{ label, model, effort string }{
+		agents.Claude: {"Claude", a.ClaudeModel, a.ClaudeEffort},
+		agents.Grok:   {"Grok", a.GrokModel, a.GrokEffort},
+	}
+	for i := range sides {
+		c := choices[sides[i].Tool]
+		if mt := owner(c.model); mt != "" && mt != sides[i].Tool {
+			return fmt.Errorf("That isn't a %s model.", c.label)
+		}
+		sides[i].Model, sides[i].Effort = c.model, c.effort
+	}
+	return nil
 }
 
 // CloudMachineOptions is the reply to a machine.options: what the Mac's new-errand wizard offers.
