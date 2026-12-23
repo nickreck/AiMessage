@@ -356,13 +356,24 @@ func ReplyKind(action string) (string, bool) {
 	return kind, ok
 }
 
+// isReplyKind reports whether some action asks for a reply of kind, a scan of the few in
+// replyKinds.
+func isReplyKind(kind string) bool {
+	for _, k := range replyKinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}
+
 // CheckReply checks a reply to the command commandID: its own id, a kind some action asks for,
 // and either an ok answer with a body or an error with its reason and no body.
 func CheckReply(commandID string, r Reply) error {
 	if r.CommandID != commandID {
 		return fmt.Errorf("command_id %q is not the path's %q", r.CommandID, commandID)
 	}
-	if r.Kind != ReplyAnalytics && r.Kind != ReplyShipText {
+	if !isReplyKind(r.Kind) {
 		return fmt.Errorf("unknown reply kind %q", r.Kind)
 	}
 	hasBody := len(r.Body) > 0 && string(bytes.TrimSpace(r.Body)) != "null"
