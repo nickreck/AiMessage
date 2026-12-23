@@ -271,6 +271,16 @@ final class ContractDriftTests: XCTestCase {
         }
     }
 
+    /// The phone's "How involved" and Skip read the dials, piece dependencies and policy list the Mac publishes.
+    func testTheCloudCarriesWhatThePhonesDialsAndSkipRead() throws {
+        for (file, type, swift, key) in [("internal/cloudsync/bodies.go", "WorkBody", Self.keys(CloudWork.CodingKeys.self), "dials"),
+                                         ("internal/cloudsync/bodies.go", "PieceBody", Self.keys(CloudPiece.CodingKeys.self), "depends_on"),
+                                         ("internal/daemon/cloud.go", "CloudMachineOptions", Self.keys(CloudMachineOptions.CodingKeys.self), "policy")] {
+            XCTAssertTrue(try Self.goKeys(type, in: file).contains(key), "\(type) has no \(key)")
+            XCTAssertTrue(swift.contains(key), "the apps do not read \(type).\(key)")
+        }
+    }
+
     /// The commission page's Details read work.Health as the Mac reads a detail's health.
     func testTheHealthTheAppsReadIsWorkHealth() throws {
         let go = try Self.goKeys("Health", in: "internal/work/loop.go")
