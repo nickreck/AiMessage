@@ -72,7 +72,7 @@ type reqFact struct {
 }
 
 // loadFacts reads every request with its spend, time and delivery. now bounds open requests.
-func loadFacts(st *store.Store, cfg config.Config, now time.Time) ([]*reqFact, error) {
+func loadFacts(st store.API, cfg config.Config, now time.Time) ([]*reqFact, error) {
 	works, err := st.ListWork(true)
 	if err != nil {
 		return nil, err
@@ -159,7 +159,7 @@ func storedCost(u store.Usage) (int64, bool) {
 // ledger, its pieces and its sessions' usage. sess are the request's sessions and usageBy their usage
 // rows by session id; price says what a usage row cost (false when it is not known). The project and
 // activity are the caller's to fill in.
-func newReqFact(st *store.Store, w store.Work, entries []store.WorkEntry, sess []store.Session, usageBy map[string][]store.Usage, now time.Time, price func(store.Usage) (int64, bool)) (*reqFact, error) {
+func newReqFact(st store.API, w store.Work, entries []store.WorkEntry, sess []store.Session, usageBy map[string][]store.Usage, now time.Time, price func(store.Usage) (int64, bool)) (*reqFact, error) {
 	f := &reqFact{w: w, created: w.CreatedAt, acts: map[int64]*minuteAct{}, entries: entries}
 	f.project = w.Repo
 	if g, ok, err := st.LatestGraph(w.ID, 0); err == nil && ok {
@@ -273,7 +273,7 @@ func (f *reqFact) readEstimate() {
 
 // readPR notes whether the request's pull request was merged, from the pull requests tracked
 // against its sessions.
-func (f *reqFact) readPR(st *store.Store, sess []store.Session) {
+func (f *reqFact) readPR(st store.API, sess []store.Session) {
 	for _, s := range sess {
 		prs, err := st.ListPRs(s.ID)
 		if err != nil {
@@ -315,7 +315,7 @@ func (f *reqFact) resolveType() {
 // own session is planning, builders are building, reviewers are checking. Rework is what the
 // builders and reviewers spent after a piece's first attempt (a retry or an escalation) and what
 // they spent on fix rounds after a review asked for changes.
-func (f *reqFact) classifyAndPrice(st *store.Store, sess []store.Session, usageBy map[string][]store.Usage, price func(store.Usage) (int64, bool)) {
+func (f *reqFact) classifyAndPrice(st store.API, sess []store.Session, usageBy map[string][]store.Usage, price func(store.Usage) (int64, bool)) {
 	pieceOf := map[string]string{} // builder session -> piece
 	firstBuilder := map[string]bool{}
 	if m, err := st.PieceSessionMap(f.w.ID); err == nil {

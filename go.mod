@@ -9,6 +9,7 @@ require (
 	github.com/hashicorp/hcl/v2 v2.26.0
 	github.com/zclconf/go-cty v1.19.0
 	golang.org/x/term v0.49.0
+	golang.org/x/tools v0.53.0
 	modernc.org/sqlite v1.46.1
 )
 
@@ -32,7 +33,6 @@ require (
 	github.com/xo/terminfo v0.0.0-20220910002029-abceb7e1c41e // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/tools v0.53.0 // indirect
 )
 
 require (

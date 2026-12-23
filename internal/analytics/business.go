@@ -271,7 +271,7 @@ var stageLabels = []struct{ key, label string }{
 }
 
 // Business builds the business report for a period at now.
-func Business(st *store.Store, cfg config.Config, period string, page int, now time.Time) (BusinessReport, error) {
+func Business(st store.API, cfg config.Config, period string, page int, now time.Time) (BusinessReport, error) {
 	from, to, err := BusinessRange(period, page, now)
 	if err != nil {
 		return BusinessReport{}, err

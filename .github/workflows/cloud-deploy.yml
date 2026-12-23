@@ -77,7 +77,7 @@ jobs:
           tofu -chdir=deploy/cloud/aws init -backend=false -input=false
           tofu -chdir=deploy/cloud/aws validate
       - name: Cloud tests
-        run: go test ./internal/cloud/... ./cmd/guild-cloud/... ./deploy/...
+        run: go test -tags integration ./internal/cloud/... ./cmd/guild-cloud/... ./deploy/...
       - name: Build for the service host (linux/arm64)
         env:
           CGO_ENABLED: "0"

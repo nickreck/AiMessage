@@ -79,7 +79,7 @@ type qualityData struct {
 }
 
 // loadQuality reads every bug with its feature and fixes, and every request. now bounds open requests.
-func loadQuality(st *store.Store, cfg config.Config, now time.Time) (qualityData, error) {
+func loadQuality(st store.API, cfg config.Config, now time.Time) (qualityData, error) {
 	facts, err := loadFacts(st, cfg, now)
 	if err != nil {
 		return qualityData{}, err
@@ -162,7 +162,7 @@ func fixCost(events []store.BugEvent, sessionCost map[string]float64, byWork map
 }
 
 // bugDimValues are a bug's values of every bugDims key.
-func bugDimValues(st *store.Store, bf *bugFact, sessByID map[string]store.Session) map[string][]string {
+func bugDimValues(st store.API, bf *bugFact, sessByID map[string]store.Session) map[string][]string {
 	b := bf.b
 	one := func(v string) []string { return []string{v} }
 	m := map[string][]string{

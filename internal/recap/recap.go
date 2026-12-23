@@ -36,7 +36,7 @@ type Activity struct {
 }
 
 // Load returns what is already recorded, without touching git or GitHub.
-func Load(st *store.Store, id string) (Activity, error) {
+func Load(st store.API, id string) (Activity, error) {
 	prs, err := st.ListPRs(id)
 	if err != nil {
 		return Activity{}, err
@@ -53,7 +53,7 @@ func Load(st *store.Store, id string) (Activity, error) {
 // failure to reach git or GitHub is reported in Activity.Error and leaves the
 // stored data in place. Merged and closed pull requests that are already
 // stored are not fetched again.
-func Refresh(st *store.Store, sess store.Session, dir string) (Activity, error) {
+func Refresh(st store.API, sess store.Session, dir string) (Activity, error) {
 	var problems []string
 	if dir != "" && sess.Branch != "" {
 		base := ship.ResolveBase(dir, "", sess.BaseBranch)
@@ -190,7 +190,7 @@ func ShouldClose(a Activity) bool {
 
 // HasOpenPR reports whether the session has a recorded PR that is still open,
 // which is when polling GitHub for it is worth a call.
-func HasOpenPR(st *store.Store, id string) bool {
+func HasOpenPR(st store.API, id string) bool {
 	prs, err := st.ListPRs(id)
 	if err != nil {
 		return false
@@ -205,7 +205,7 @@ func HasOpenPR(st *store.Store, id string) bool {
 
 // RecordPR stores a pull request that was just opened, attached or merged,
 // without waiting for a refresh. Checks and comments already stored stay.
-func RecordPR(st *store.Store, sessionID string, pr github.PR) error {
+func RecordPR(st store.API, sessionID string, pr github.PR) error {
 	if pr.Number == 0 {
 		return nil
 	}
@@ -392,7 +392,7 @@ func kvKey(id string) string { return "recap:" + id }
 
 // Cached returns the last stored summary, if any, and whether the recorded
 // activity has changed since it was written.
-func Cached(st *store.Store, sess store.Session, a Activity) (Summary, bool, bool) {
+func Cached(st store.API, sess store.Session, a Activity) (Summary, bool, bool) {
 	raw, ok, err := st.KVGet(kvKey(sess.ID))
 	if err != nil || !ok {
 		return Summary{}, false, false
@@ -414,7 +414,7 @@ func hash(digest string) string {
 // summary it returns that one for free. Otherwise it sends the short digest
 // to the cheapest Claude model, and falls back to the local roll-up when
 // Claude is missing or fails. claudeBin is the claude binary, or "".
-func Summarize(st *store.Store, sess store.Session, a Activity, claudeBin string, timeout time.Duration) (Summary, error) {
+func Summarize(st store.API, sess store.Session, a Activity, claudeBin string, timeout time.Duration) (Summary, error) {
 	digest := Digest(sess, a.PRs, a.Commits)
 	h := hash(digest)
 	if raw, ok, _ := st.KVGet(kvKey(sess.ID)); ok {

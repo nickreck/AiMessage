@@ -83,7 +83,7 @@ type Shared struct {
 // is checked: approval of what runs code or connects anywhere, the owner's own winning, and
 // validity. With secrets set,
 // each skill's secret references are looked up too; nothing is looked up without it.
-func SharedFor(st *store.Store, cfg config.Config, repo string, secrets *skills.Resolver) (Shared, error) {
+func SharedFor(st store.API, cfg config.Config, repo string, secrets *skills.Resolver) (Shared, error) {
 	r, ok := syncedRepo(cfg, repo)
 	if !ok {
 		return Shared{}, nil

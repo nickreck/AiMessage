@@ -138,14 +138,14 @@ func countCalls(calls []store.WorkToolCall, from, to time.Time) (n, failed int) 
 }
 
 // JobSummaries returns one summary per job created at or after since, newest last.
-func JobSummaries(st *store.Store, prices usage.Table, since time.Time) ([]JobSummary, error) {
+func JobSummaries(st store.API, prices usage.Table, since time.Time) ([]JobSummary, error) {
 	return jobSummaries(st, prices, since, time.Now())
 }
 
 // farFuture bounds an open window.
 var farFuture = time.Unix(1<<40, 0)
 
-func jobSummaries(st *store.Store, prices usage.Table, since, now time.Time) ([]JobSummary, error) {
+func jobSummaries(st store.API, prices usage.Table, since, now time.Time) ([]JobSummary, error) {
 	set, err := loadJobSet(st, prices, "")
 	if err != nil {
 		return nil, err
