@@ -146,6 +146,9 @@ func (o *Orchestrator) reconcileGraph(w store.Work, st *runState) bool {
 	}
 	_, _ = svc.PromoteReady(w.ID)
 	gx = reload()
+	if o.runSessionActions(w, gx, st) {
+		gx = reload()
+	}
 	kick := st.kickWrk
 	for _, row := range gx.Rows {
 		if row.Status == store.PieceStatusBuilding || row.Status == store.PieceStatusReviewing || row.Status == store.PieceStatusVerifying {
@@ -379,7 +382,7 @@ func (o *Orchestrator) startBuilder(w store.Work, gx *ExecGraph, row store.WorkP
 		spec.Branch = row.Branch
 		reason := "The previous builder of this piece was replaced by a stronger one."
 		if row.Escalations == 0 {
-			reason = "The owner asked for this piece to be run again."
+			reason = "This piece is being run again with a new builder (the owner or the planner asked for it)."
 		}
 		spec.Kickoff = BuilderBootstrapPrompt(w, plan, bp, o.o.Agents.BranchSummary(w, row.Branch), o.o.Service.PieceNotes(w.ID, row.ID), reason)
 	} else {
