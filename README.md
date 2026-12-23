@@ -119,7 +119,7 @@ Install the agents separately. Guild finds them by name and checks that each bin
 brew install --cask claude-code grok-build
 ```
 
-Coming from agentctl, or wondering about the new name? See [Upgrading](docs/upgrading.md).
+Keep it current with `guild update`; see [Upgrading](docs/upgrading.md).
 
 `guild setup` asks which agents to enable (`claude`, `grok` or both), offers to sign in to any that are signed out, asks for a folder that holds your git repositories, and installs memory hooks and the MCP server for both agents. Use `-y` for no questions, `--tools claude,grok` to choose, `--no-memory` to skip the memory wiring and `--dry-run` to change nothing. `guild doctor` then reports what is ready.
 

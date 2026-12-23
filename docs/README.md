@@ -32,7 +32,7 @@ Commissions come first here, because a commission is the careful way to work. An
 | [Analytics](analytics.md) | Hours, tokens, spend, tools, pull requests |
 | [Settings](settings.md) | Every setting, color schemes, the keymap |
 | [Command line](command-line.md) | Every command and flag |
-| [Upgrading](upgrading.md) | You used an earlier name of the app |
+| [Upgrading](upgrading.md) | Keep Guild up to date |
 
 ## I want to build on it or work on it
 
