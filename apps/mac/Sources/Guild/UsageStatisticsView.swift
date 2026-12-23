@@ -1,0 +1,59 @@
+import AgentKit
+import SwiftUI
+
+/// What a signed-in Mac sends the Guild cloud every 5 minutes, as it would send it now: one plain line per field, when
+/// it was last sent while signed in, and the exact report for engineers. Shared by the setup wizard's Cloud step and
+/// Settings > Cloud sync.
+struct UsageStatisticsView: View {
+    /// Whose eyes: an engineer also gets the exact report.
+    let audience: UserAudience
+    /// What is sent, when, why, and what never is: the text around the view.
+    static let explanation = "While you are signed in, this Mac sends these counts to the Guild project every 5 minutes, so it can see how many people use Guild, which versions they run and roughly what it costs. Nothing you write, no project or file names, no code and no secrets. Signing out stops it."
+    @EnvironmentObject var model: AppModel
+    @ObservedObject private var cloud = AppModel.shared.cloudSync
+    @State private var preview: UsageReportPreview?
+    @State private var error = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            if let preview {
+                rows(preview)
+                if preview.signedIn {
+                    LabeledContent("Last sent", value: preview.lastSentText())
+                }
+                if audience == .engineer {
+                    DisclosureGroup("Exact report") {
+                        MonoText(text: preview.exactReport).frame(minHeight: 120, maxHeight: 240)
+                    }
+                }
+            } else if !error.isEmpty {
+                ErrorLine(text: error)
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+        .font(AppFont.body)
+        .task(id: cloud.status) { await load() }
+    }
+
+    private func rows(_ preview: UsageReportPreview) -> some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: AppSpacing.lg, verticalSpacing: AppSpacing.xs) {
+            ForEach(preview.report.rows()) { row in
+                GridRow {
+                    Text(row.label).foregroundStyle(.secondary)
+                    Text(row.value).textSelection(.enabled)
+                }
+            }
+        }
+    }
+
+    private func load() async {
+        do {
+            preview = try await UsageReportPreview.load(from: model.client)
+            error = ""
+        } catch {
+            if Task.isCancelled { return }
+            self.error = CloudSyncModel.words(error)
+        }
+    }
+}

@@ -87,6 +87,8 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/cloud/repos"), ("GET", "/v1/cloud/records"), ("POST", "/v1/cloud/commands"),
         ("GET", "/v1/cloud/commands/{o}/{r}/{cid}"), ("GET", "/v1/cloud/approvals"), ("POST", "/v1/cloud/approvals"),
         ("POST", "/v1/cloud/share"), ("POST", "/v1/sessions/{id}/private"), ("GET", "/v1/cloud/presence"),
+        // Usage statistics (UsageStatistics.swift): the report a signed-in Mac sends, as it would send it now.
+        ("GET", "/v1/cloud/telemetry"),
     ]
 
     /// Calls whose daemon side is being built on another branch and is not in api/openapi.json yet. Move them into `calls`
@@ -299,6 +301,9 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/cloud/signin/poll", ["status", "login", "interval"]),
         ("GET", "/v1/cloud/presence", ["viewers[].repo", "viewers[].login", "viewers[].machine_id", "viewers[].kind", "viewers[].id",
                                        "viewers[].active", "viewers[].since"]),
+        ("GET", "/v1/cloud/telemetry", ["signed_in", "last_sent_at"] + ["machine_id", "app_version", "os_version", "arch",
+                                         "audience", "agents", "projects", "synced_projects", "open_commissions", "open_sessions",
+                                         "month", "cost_micros", "cost_by_tool"].map { "report." + $0 }),
         ("GET", "/v1/cloud/approvals", cloudSharedKeys),
         ("POST", "/v1/cloud/approvals", cloudSharedKeys),
         ("GET", "/v1/cloud/records", ["records[].repo", "records[].mine", "records[].kind", "records[].id", "records[].machine_id",
