@@ -6,7 +6,8 @@
 #   plan.sh <commit sha> <run url>
 #
 # AWS credentials, AWS_REGION, GUILD_CLOUD_ALERT_EMAIL and GUILD_CLOUD_DOMAIN are in the environment,
-# and with a domain also GUILD_CLOUD_CLOUDFLARE_ZONE_ID and CLOUDFLARE_API_TOKEN.
+# and with a domain also CLOUDFLARE_API_TOKEN and optionally GUILD_CLOUD_CLOUDFLARE_ZONE_ID (when it
+# is empty, cloudflare-zone.sh looks the zone up with the token).
 # It writes plan.txt and plan-comment.md to $PLAN_OUT (default: the current folder). The repository
 # is public, so the comment never carries the AWS account id or the alert email.
 set -euo pipefail
@@ -89,10 +90,18 @@ email=${GUILD_CLOUD_ALERT_EMAIL:-}
 if [ -n "${GUILD_CLOUD_DOMAIN:-}" ] && [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
 	cannot_run secret CLOUDFLARE_API_TOKEN
 fi
+zone_id=${GUILD_CLOUD_CLOUDFLARE_ZONE_ID:-}
+if [ -n "${GUILD_CLOUD_DOMAIN:-}" ] && [ -z "$zone_id" ]; then
+	if ! zone_id=$("$here/cloudflare-zone.sh" "$GUILD_CLOUD_DOMAIN" 2>"$out/plan.txt"); then
+		comment "**The plan could not run.** The Cloudflare zone of the domain was not found. Give the token \`CLOUDFLARE_API_TOKEN\` access to the zone, or set the repository variable \`GUILD_CLOUD_CLOUDFLARE_ZONE_ID\`." "" "$out/plan.txt"
+		echo "::error::$(cat "$out/plan.txt")" >&2
+		exit 1
+	fi
+fi
 export TF_VAR_alert_email="$email"
 export TF_VAR_region="$region"
 export TF_VAR_domain="${GUILD_CLOUD_DOMAIN:-}"
-export TF_VAR_cloudflare_zone_id="${GUILD_CLOUD_CLOUDFLARE_ZONE_ID:-}"
+export TF_VAR_cloudflare_zone_id="$zone_id"
 
 log=$(mktemp "${TMPDIR:-/tmp}/guild-plan.XXXXXX")
 trap 'rm -f "$log" "$here/backend_override.tf" "$here/tfplan"' EXIT
