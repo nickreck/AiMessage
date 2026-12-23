@@ -6,6 +6,8 @@ struct HistoryView: View {
     /// Opens a closed errand on Home.
     let open: (Destination) -> Void
     @State private var model: HistoryModel
+    /// The errand being asked about forgetting.
+    @State private var forgetting: HistoryEntry?
     @Environment(\.dismiss) private var dismiss
 
     init(home: HomeModel, audience: UserAudience, open: @escaping (Destination) -> Void) {
@@ -21,9 +23,26 @@ struct HistoryView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.name).font(.body.weight(.medium)).lineLimit(1)
                         Text(model.subtitle(entry)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                        if let refusal = model.forgetRefusal(entry) { Text(refusal).font(.footnote).foregroundStyle(.red) }
                     }
                 }
                 .foregroundStyle(.primary)
+                .swipeActions {
+                    Button("Forget", role: .destructive) { forgetting = entry }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if let error = model.error { Text(error).font(.footnote).foregroundStyle(.red).padding(8) }
+            }
+            .confirmationDialog(forgetting.map(model.forgetQuestion) ?? "", isPresented: Binding(
+                get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), titleVisibility: .visible) {
+                Button("Forget", role: .destructive) {
+                    if let entry = forgetting { Task { await model.forget(entry) } }
+                    forgetting = nil
+                }
+                Button("Cancel", role: .cancel) { forgetting = nil }
+            } message: {
+                Text(HistoryModel.forgetWarning)
             }
             .overlay {
                 if entries.isEmpty {
