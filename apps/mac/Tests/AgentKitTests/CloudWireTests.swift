@@ -547,6 +547,11 @@ final class CloudWireTests: XCTestCase {
         (.workCompare(objective: "Speed up the build"), "work.compare", "machine", #"{"objective":"Speed up the build"}"#),
         (.workCompare(objective: "Speed up the build", title: "Faster build", branch: "main"), "work.compare", "machine",
          #"{"branch":"main","objective":"Speed up the build","title":"Faster build"}"#),
+        (.workCompare(objective: "Speed up", claude: CloudModelChoice(model: "opus", effort: "high"),
+                      grok: CloudModelChoice(model: "grok-4", effort: "low")), "work.compare", "machine",
+         #"{"claude_effort":"high","claude_model":"opus","grok_effort":"low","grok_model":"grok-4","objective":"Speed up"}"#),
+        (.workCompare(objective: "Speed up", claude: CloudModelChoice(model: "opus")), "work.compare", "machine",
+         #"{"claude_model":"opus","objective":"Speed up"}"#),
         (.workPieceRoute(piece: "p1", model: "opus"), "work.piece.route", "work", #"{"model":"opus","piece":"p1"}"#),
         (.workPieceRoute(piece: "p1", model: "opus", effort: "high"), "work.piece.route", "work",
          #"{"effort":"high","model":"opus","piece":"p1"}"#),
@@ -611,6 +616,8 @@ final class CloudWireTests: XCTestCase {
             ("work.create", "machine", #"{"kind":"errand","objective":"fix","mode":"tmux"}"#),
             ("work.create", "machine", #"{"kind":"errand","objective":"fix","new_branch":"yes"}"#),
             ("work.compare", "machine", #"{"title":"No objective"}"#),
+            ("work.compare", "machine", #"{"objective":"x","claude_model":7}"#),
+            ("work.compare", "machine", #"{"objective":"x","grok_effort":["high"]}"#),
             ("work.piece.route", "work", #"{"piece":"p1"}"#),
             ("work.piece.retry", "work", "{}"),
             ("work.piece.skip", "work", #"{"piece":7}"#),
@@ -708,6 +715,13 @@ final class CloudWireTests: XCTestCase {
             """)
         XCTAssertEqual(claudeOnly.comparedSessions?.claude, "s1")
         XCTAssertNil(claudeOnly.comparedSessions?.grok)
+    }
+
+    func testAWorkIDAloneNamesTheComparedErrands() {
+        XCTAssertEqual(CloudComparedSessions(workID: "s1,s2")?.grok, "s2")
+        XCTAssertEqual(CloudComparedSessions(workID: "s1")?.claude, "s1")
+        XCTAssertNil(CloudComparedSessions(workID: "s1")?.grok)
+        XCTAssertNil(CloudComparedSessions(workID: ""))
     }
 
     func testOnlyAnAnsweredCompareNamesErrands() throws {
