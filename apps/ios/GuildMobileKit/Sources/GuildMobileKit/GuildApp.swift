@@ -48,7 +48,7 @@ public final class GuildApp {
     @ObservationIgnored private let cloud: HomePushCloud
 
     init(credentials: CredentialStore, settings: SettingsModel, configuration: AppConfiguration, auth: (any GitHubAuth)?,
-         makeClient: @escaping ClientMaker, pulls: any GitHubPulls = GitHubGraphQLPulls(),
+         makeClient: @escaping ClientMaker, pulls: any GitHubPulls,
          centre: any NotificationCentre = NoNotifications(), defaults: UserDefaults = .standard,
          now: @escaping @Sendable () -> Date = { Date() }) {
         self.credentials = credentials

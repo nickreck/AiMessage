@@ -24,7 +24,9 @@ public final class MendModel {
     public var fix: MendFix = .both
     /// Anything the agent should know.
     public var note = ""
+    /// Whether the mend is being sent.
     public private(set) var busy = false
+    /// Why the mend was not sent.
     public private(set) var error: String?
     /// How much technical detail the rows show: the branch is for engineers.
     public let audience: UserAudience

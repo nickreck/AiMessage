@@ -8,7 +8,7 @@ final class GuildAppTests: XCTestCase {
     private func makeApp(_ rig: Rig, auth: Bool = true) -> GuildApp {
         GuildApp(credentials: rig.credentials, settings: SettingsModel(defaults: rig.defaults),
                  configuration: AppConfiguration(info: ["GuildGitHubClientID": "Ov23liOfjQH7D9QrL8J9"]),
-                 auth: auth ? rig.auth : nil, makeClient: rig.cloud.makeClient)
+                 auth: auth ? rig.auth : nil, makeClient: rig.cloud.makeClient, pulls: StubPulls())
     }
 
     private func home(_ app: GuildApp, file: StaticString = #filePath, line: UInt = #line) -> HomeModel? {
