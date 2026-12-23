@@ -215,6 +215,30 @@ final class AnalyticsModelTests: XCTestCase {
         XCTAssertEqual(asked.last, .analyticsReport(view: .explore, period: .week, page: 1, explore: query))
     }
 
+    func testExploresQuestionAlreadyOnItsWayIsNotAskedAgain() async throws {
+        rig.cloud.answerEachCommand { command in
+            guard case let .analyticsReport(view, _, _, explore)? = command.request, view != .explore else { return nil }
+            return Samples.analyticsReply(command.id, body: Self.body(view, explore))
+        }
+        let model = await model(answering: false)
+        model.tab = .explore
+        let load = Task { await model.load() }
+        await eventually("the question waits for its reply") { ticker.held == 1 }
+        var secondEnded = false
+        Task { @MainActor in
+            await model.loadExplore()
+            secondEnded = true
+        }
+        func questions() -> [StubCloud.Sent] { rig.cloud.sent.filter { Samples.args($0.action)["view"] as? String == "explore" } }
+        await eventually("the second ask to end, or a second question to go") { secondEnded || questions().count > 1 }
+        XCTAssertEqual(questions().count, 1)
+        let id = try XCTUnwrap(questions().first).idemKey
+        rig.cloud.answerReply("cmd-\(id)", Samples.analyticsReply("cmd-\(id)", body: Self.body(.explore, model.exploreAsk?.explore)))
+        ticker.tick()
+        await load.value
+        XCTAssertNotNil(model.exploreAsk.map(model.figure)?.json)
+    }
+
     func testAnotherMacStartsExploresFiltersOver() async {
         rig.cloud.answerEachCommand { command in
             guard case let .analyticsReport(view, _, _, explore)? = command.request else { return nil }

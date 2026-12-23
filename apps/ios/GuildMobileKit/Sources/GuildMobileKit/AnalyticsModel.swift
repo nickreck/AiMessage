@@ -156,8 +156,8 @@ public final class AnalyticsModel {
 
     // MARK: Asking
 
-    /// Asks the chosen Mac for whatever the tab needs that isn't kept fresh, at most inFlight at once, Explore's question
-    /// too.
+    /// Asks the chosen Mac for whatever the tab needs that isn't kept fresh or already on its way, at most inFlight at
+    /// once, Explore's question too.
     public func load() async {
         await fetch(tab.asks.map(key), force: false)
         if tab == .explore { await loadExplore() }
@@ -191,7 +191,7 @@ public final class AnalyticsModel {
 
     private func fetch(_ keys: [Key], force: Bool) async {
         keys.filter { entries[$0] != nil }.forEach(use)
-        let due = keys.filter { force || !isFresh($0) }
+        let due = keys.filter { force || (!isFresh($0) && asking[$0] == nil) }
         await withTaskGroup(of: Void.self) { group in
             var next = due.makeIterator()
             for _ in 0..<Self.inFlight {
