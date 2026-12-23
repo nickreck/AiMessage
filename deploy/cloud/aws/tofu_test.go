@@ -1504,7 +1504,11 @@ func TestPlanNeedsCloudflareTokenWithDomain(t *testing.T) {
 			if !failed {
 				t.Fatalf("plan.sh succeeded against failing aws and tofu stubs:\n%s", out)
 			}
-			comment := string(readFile(t, filepath.Join(planOut, "plan-comment.md")))
+			commentPath := filepath.Join(planOut, "plan-comment.md")
+			if _, err := os.Stat(commentPath); err != nil {
+				t.Fatalf("plan.sh wrote no plan-comment.md (%v):\n%s", err, out)
+			}
+			comment := string(readFile(t, commentPath))
 			if got := strings.Contains(comment, message); got != tc.stopped {
 				t.Errorf("comment asks for the token = %v, want %v:\n%s", got, tc.stopped, comment)
 			}

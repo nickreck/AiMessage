@@ -94,7 +94,7 @@ export TF_VAR_region="$region"
 export TF_VAR_domain="${GUILD_CLOUD_DOMAIN:-}"
 export TF_VAR_cloudflare_zone_id="${GUILD_CLOUD_CLOUDFLARE_ZONE_ID:-}"
 
-log=$(mktemp)
+log=$(mktemp "${TMPDIR:-/tmp}/guild-plan.XXXXXX")
 trap 'rm -f "$log" "$here/backend_override.tf" "$here/tfplan"' EXIT
 
 fail_with_log() {
