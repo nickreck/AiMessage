@@ -11,12 +11,6 @@ import (
 	"github.com/nickreck/guild/cloudapi/wire"
 )
 
-// Page sizes of GET /v1/repos/{o}/{r}/records.
-const (
-	defaultPage = 200
-	maxPage     = 500
-)
-
 func (s *Server) putRecord(w http.ResponseWriter, r *http.Request) error {
 	c, slug := callerOf(r), repoOf(r)
 	kind, recordID := r.PathValue("kind"), r.PathValue("id")
@@ -71,13 +65,13 @@ func (s *Server) records(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return badRequest(fmt.Errorf("after: %w", err))
 	}
-	limit := defaultPage
+	limit := wire.DefaultRecordPage
 	if v := q.Get("limit"); v != "" {
 		// Parsed straight to int and bounded here, so there is no
 		// narrowing conversion for a large value to overflow.
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > maxPage {
-			return badRequest(fmt.Errorf("limit: %q is not a number from 1 to %d", v, maxPage))
+		if err != nil || n < 1 || n > wire.MaxRecordPage {
+			return badRequest(fmt.Errorf("limit: %q is not a number from 1 to %d", v, wire.MaxRecordPage))
 		}
 		limit = n
 	}

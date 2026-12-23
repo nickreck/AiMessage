@@ -432,9 +432,6 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// maxNameLen is the longest machine name, in bytes.
-const maxNameLen = 200
-
 func (s *Server) bindMachine(w http.ResponseWriter, r *http.Request) error {
 	c := callerOf(r)
 	var in wire.MachineBind
@@ -449,8 +446,8 @@ func (s *Server) bindMachine(w http.ResponseWriter, r *http.Request) error {
 	if m.Name == "" {
 		m.Name = in.MachineID
 	}
-	if len(m.Name) > maxNameLen {
-		return fail(http.StatusBadRequest, wire.CodeBadRequest, "the name is over %d bytes", maxNameLen)
+	if len(m.Name) > wire.MaxMachineName {
+		return fail(http.StatusBadRequest, wire.CodeBadRequest, "the name is over %d bytes", wire.MaxMachineName)
 	}
 	repos, err := slugSet(in.Repos)
 	if err != nil {

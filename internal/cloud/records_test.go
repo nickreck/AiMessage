@@ -168,13 +168,13 @@ func TestRecordPaging(t *testing.T) {
 func TestDefaultPageIs200(t *testing.T) {
 	e := newEnv(t)
 	e.bind(alice, "m1", repo)
-	for i := range defaultPage + 1 {
+	for i := range wire.DefaultRecordPage + 1 {
 		e.mustPut(alice, "m1", wire.KindTodo, fmt.Sprint("t", i), 1, `{}`)
 	}
 	var p wire.RecordPage
 	e.do(http.MethodGet, "/v1/repos/"+repo+"/records", alice, nil).ok(t, http.StatusOK, &p)
-	if len(p.Records) != defaultPage || p.Next != defaultPage {
-		t.Fatalf("%d records next %d, want %d", len(p.Records), p.Next, defaultPage)
+	if len(p.Records) != wire.DefaultRecordPage || p.Next != wire.DefaultRecordPage {
+		t.Fatalf("%d records next %d, want %d", len(p.Records), p.Next, wire.DefaultRecordPage)
 	}
 }
 

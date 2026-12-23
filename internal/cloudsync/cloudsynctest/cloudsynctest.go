@@ -1,5 +1,6 @@
-// Package cloudsynctest has the fakes the cloud sync tests share: an in-process Guild cloud behind
-// a fake GitHub API, and GitHub's OAuth device flow and token refresh.
+// Package cloudsynctest has the fakes the cloud sync tests share: an in-memory Guild cloud behind
+// a fake GitHub API, held to the same contract as the real service (cloudapi/conformance), and
+// GitHub's OAuth device flow and token refresh.
 package cloudsynctest
 
 import (
@@ -8,21 +9,19 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/nickreck/guild/cloudapi/cloudtest"
 	"github.com/nickreck/guild/cloudapi/wire"
-	"github.com/nickreck/guild/internal/cloud"
 )
 
 // ClientID is the client id the fake OAuth expects.
 const ClientID = "Ov23liOfjQH7D9QrL8J9"
 
-// Cloud is a Guild cloud service on httptest, checking tokens with a fake GitHub API. Everything
-// it started stops when the test ends.
+// Cloud is a fake Guild cloud service on httptest, checking tokens with a fake GitHub API.
+// Everything it started stops when the test ends.
 type Cloud struct {
 	URL    string
 	GitHub *cloudtest.GitHub
@@ -33,20 +32,21 @@ type Cloud struct {
 func NewCloud(t *testing.T, ping time.Duration) *Cloud {
 	t.Helper()
 	gh := cloudtest.NewGitHub(t)
-	srv, err := cloud.New(cloud.Options{DB: filepath.Join(t.TempDir(), "cloud.db"), GitHubAPI: gh.URL, PingInterval: ping})
-	if err != nil {
-		t.Fatal(err)
-	}
-	hs := httptest.NewServer(srv)
+	return &Cloud{URL: serve(t, gh, ping), GitHub: gh, t: t}
+}
+
+// serve starts the fake cloud on httptest, checking tokens with gh, and returns its URL. Its
+// feeds end and its server closes when the test ends.
+func serve(t *testing.T, gh *cloudtest.GitHub, ping time.Duration) string {
+	t.Helper()
+	fake := newFakeCloud(gh.URL, ping, time.Now)
+	hs := httptest.NewServer(fake)
 	t.Cleanup(func() {
-		srv.EndFeeds()
+		fake.endFeeds()
 		hs.CloseClientConnections()
 		hs.Close()
-		if err := srv.Close(); err != nil {
-			t.Error(err)
-		}
 	})
-	return &Cloud{URL: hs.URL, GitHub: gh, t: t}
+	return hs.URL
 }
 
 // User makes token a valid token of login (id) with perm on each of repos.
@@ -64,9 +64,9 @@ func (c *Cloud) Records(token, slug string) []wire.Record {
 	after := int64(0)
 	for {
 		var page wire.RecordPage
-		c.Get(token, fmt.Sprintf("/v1/repos/%s/records?after=%d&limit=500", slug, after), &page)
+		c.Get(token, fmt.Sprintf("/v1/repos/%s/records?after=%d&limit=%d", slug, after, wire.MaxRecordPage), &page)
 		out = append(out, page.Records...)
-		if len(page.Records) < 500 {
+		if len(page.Records) < wire.MaxRecordPage {
 			return out
 		}
 		after = page.Next

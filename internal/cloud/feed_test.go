@@ -53,11 +53,11 @@ func TestFeedWithoutLastEventIDStartsNow(t *testing.T) {
 func TestFeedReplaysMoreThanAPage(t *testing.T) {
 	e := newEnv(t)
 	e.bind(alice, "m1", repo)
-	for i := range maxPage + 2 {
+	for i := range wire.MaxRecordPage + 2 {
 		e.mustPut(alice, "m1", wire.KindTodo, fmt.Sprint("t", i), 1, `{}`)
 	}
 	f := e.openFeed(alice, "", "0")
-	for want := int64(1); want <= maxPage+2; want++ {
+	for want := int64(1); want <= wire.MaxRecordPage+2; want++ {
 		if rec := f.nextRecord(); rec.Seq != want {
 			t.Fatalf("record %d, want %d", rec.Seq, want)
 		}

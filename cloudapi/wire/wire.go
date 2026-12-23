@@ -65,6 +65,9 @@ type MachineBind struct {
 	Repos     []string `json:"repos"`
 }
 
+// MaxMachineName is the longest machine name, in bytes; a longer one gets 400.
+const MaxMachineName = 200
+
 // Machine is one of the caller's machines, as GET /v1/machines lists them.
 type Machine struct {
 	MachineID  string    `json:"machine_id"`
@@ -105,6 +108,13 @@ type RecordPage struct {
 	Next    int64    `json:"next"`
 }
 
+// Page sizes of GET /v1/repos/{o}/{r}/records: DefaultRecordPage records without a limit, and a
+// limit of 1 to MaxRecordPage.
+const (
+	DefaultRecordPage = 200
+	MaxRecordPage     = 500
+)
+
 // Feed event names. A record event carries a Record and its seq as the event id, a command
 // event a Command for the reading machine to run, and a command_result event a Command that has
 // its result.
@@ -124,6 +134,9 @@ type CommandPost struct {
 	Args    json.RawMessage `json:"args"`
 	IdemKey string          `json:"idem_key"`
 }
+
+// MaxIdemKey is the longest idempotency key, in bytes; an empty or longer one gets 400.
+const MaxIdemKey = 256
 
 // Command states. A command is pending until the owning machine posts its result.
 const (
