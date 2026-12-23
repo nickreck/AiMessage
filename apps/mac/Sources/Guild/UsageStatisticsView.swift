@@ -25,6 +25,7 @@ struct UsageStatisticsView: View {
                 if sections.showsExactReport {
                     DisclosureGroup("Exact report") {
                         MonoText(text: preview.exactReport).frame(minHeight: 120, maxHeight: 240)
+                            .defaultScrollAnchor(.topLeading, for: .alignment)
                     }
                 }
             } else if !error.isEmpty {
