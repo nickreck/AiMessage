@@ -181,6 +181,19 @@ final class TodosModelTests: XCTestCase {
         XCTAssertTrue(rig.cloud.sent.isEmpty)
     }
 
+    func testEditRefusesABlankTitleAndTrimsWhatItSends() async throws {
+        let (_, model) = await todos([Samples.todo("t1", seq: 1, title: "Buy milk", notes: "Oat")])
+        let todo = try item(model, "t1")
+        let blank = await model.edit(todo, title: "  ", notes: nil)
+        XCTAssertFalse(blank)
+        XCTAssertEqual(model.error(for: todo), "A to-do needs a title.")
+        XCTAssertTrue(rig.cloud.sent.isEmpty, "a blank title is never sent")
+
+        let sent = await model.edit(todo, title: " Buy bread\n", notes: " Two ")
+        XCTAssertTrue(sent)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.todoUpdate(title: "Buy bread", notes: "Two")])
+    }
+
     func testMarkingDoneAndOpenAgainSendTodoUpdate() async throws {
         let (home, model) = await todos([Samples.todo("t1", seq: 1), Samples.todo("t2", seq: 2, title: "Call Bob", done: true)])
         await model.setDone(try item(model, "t1"), true)

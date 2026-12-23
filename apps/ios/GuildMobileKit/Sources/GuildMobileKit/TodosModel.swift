@@ -109,9 +109,11 @@ public final class TodosModel {
         return !errand.body.closed
     }
 
-    /// Asks the Mac that keeps it to set the fields given; nil leaves one as it is. A title
-    /// cannot be emptied. Returns whether it was sent.
-    public func edit(_ item: TodoItem, title: String?, notes: String?) async -> Bool {
+    /// Asks the Mac that keeps it to set the fields given, trimmed; nil leaves one as it is. A
+    /// title cannot be emptied. Returns whether it was sent.
+    func edit(_ item: TodoItem, title: String?, notes: String?) async -> Bool {
+        let title = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let notes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
         if title?.isEmpty == true {
             errors[item.id] = "A to-do needs a title."
             return false
