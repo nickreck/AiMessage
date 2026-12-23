@@ -97,17 +97,21 @@ The iPhone app works from the same synced repos, once you sign in with GitHub (s
 
 - **Home** lists commissions and errands together. Items that need you come first, then each project, then **Earlier** for finished work, with **Show more**. Filter by Needs me, Working or Done, by kind, by project, or by whose work it is (Mine, Others, or one person). Search finds any item by title, project or person.
 - **A commission** is one page, in the Mac's order: decisions waiting for you, the pieces, the pull request, the agents, the spend against the budget, how involved you want to be, and the activity in plain sentences. **Pause**, **Change budget**, **Cancel** and **Close** are in its menu, and they take effect on the Mac that runs the work.
+- **Pieces** can be routed to another model, retried, and restarted with the master or a builder. Only the commission's owner can **Skip** a piece; the confirmation names the waiting pieces that will go ahead without it.
+- **How involved** shows the commission's real dials, in the Mac's wording. Changing one changes only that dial, and the others keep their values. It is read-only when the Mac has not sent its dials, for example an older Mac.
 - **A commission's bugs** are listed on its page, and you can file a new one, start its fix (the suggested way first), reopen it or mark it deployed.
 - **A commission's pull request** can be marked ready, merged (with a confirmation), have its merge cancelled, be tried again, or be mended. The buttons follow the Mac's real state: Ready shows for a draft, Cancel merge for a merge waiting on checks, and Mend says a Mend run is already working on it while one runs.
 - **An errand** shows its cost and pull request, with **Stop** while it works and **Close** in its menu. Once closed, it opens read-only.
-- **History** lists finished errands. Open one to read it, and **Reopen** brings it back.
+- **New** starts a Quick errand with the Mac's choices (project, branch, tool, model, effort, how it runs and name), or a commission. **Compare Claude and Grok** starts the same errand with each tool, both in chat, with the model and effort you pick for each.
+- **History** lists finished errands. Open one to read it, **Reopen** brings it back, and **Forget** deletes a closed errand from every device.
 - **Ship** commits, pushes and opens a pull request, with a commit message, a title and body, and switches for each step. **Draft with AI** fills in the title and body from your Mac's reply. The changes stay on your Mac; open them there to read them. An errand's pull request can be **merged** from the phone, with a confirmation.
-- **Mend a PR** (New) lists a repo's open pull requests, read from GitHub, with their state and labels. Pick one, choose what to fix, add a note, and start a Mend on the Mac you choose. Public repos only.
+- **Mend a PR** (New) lists a repo's open pull requests, read from GitHub, with their state and labels. Pick one, choose what to fix, add a note and a model, and start a Mend on the Mac you choose. Public repos only.
 - **Memory** searches the memories your Macs have synced, read-only.
 - **Analytics** shows every tab and period for one of your Macs, for you only. It keeps the last figures, with their age, for when the Mac is offline.
 - **To-dos** can be added, edited, marked done, run as an errand or planned as a commission.
 - **Settings** choose **Engineer** or **Domain expert** (domain experts see no model names, branches or tool details), and whether you are told about teammates' work. **Your Macs** lists each Mac read-only; nothing on the phone changes a Mac's tools or permissions.
 - **Faces** at the top of a page show who else is looking, with a laptop or iPhone glyph.
+- **The phone's rule.** The phone creates, changes and deletes only commissions and errands, with their bugs and to-dos. Everything else is read-only: no Mac's settings, Rubrics or Skills pages, and nothing that changes a Mac's sandbox, tools or permission lists.
 
 The app has the Guild icon, and it shows no key hints.
 
