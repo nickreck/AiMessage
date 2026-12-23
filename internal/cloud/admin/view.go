@@ -28,6 +28,11 @@ var templateFiles embed.FS
 // views are the page's fragments, parsed once; they are never changed after.
 var views = template.Must(template.New("").Funcs(template.FuncMap{"num": num}).ParseFS(templateFiles, "templates/*.html"))
 
+// FromPage reports whether the page's htmx sent r: it sends HX-Request, a header a browser
+// must ask the service about before sending it from another site, so no other site can post a
+// plain form to the routes that check it.
+func FromPage(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
+
 // render answers with the named view of data, all of it or, when it fails, nothing.
 func render(w http.ResponseWriter, name string, data any) error {
 	var b bytes.Buffer

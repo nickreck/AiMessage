@@ -235,3 +235,15 @@ func TestSignedInSendsTheTokenInTheTrigger(t *testing.T) {
 		t.Errorf("HX-Trigger %q", rec.Header().Get("HX-Trigger"))
 	}
 }
+
+func TestFromPage(t *testing.T) {
+	for value, want := range map[string]bool{"true": true, "": false, "false": false, "1": false} {
+		r := httptest.NewRequest(http.MethodPost, "/admin/signin", nil)
+		if value != "" {
+			r.Header.Set("HX-Request", value)
+		}
+		if got := FromPage(r); got != want {
+			t.Errorf("HX-Request %q: FromPage %v, want %v", value, got, want)
+		}
+	}
+}

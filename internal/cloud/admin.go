@@ -49,10 +49,9 @@ func (s *Server) adminDashboard(w http.ResponseWriter, r *http.Request) error {
 	return admin.Dashboard(w, sum, users)
 }
 
-// fromAdminPage refuses a request htmx did not send. The header it needs makes a browser ask
-// first before sending it from another site, so no other page can post a form to these routes.
+// fromAdminPage refuses a request the dashboard page did not send.
 func fromAdminPage(r *http.Request) error {
-	if r.Header.Get("HX-Request") != "true" {
+	if !admin.FromPage(r) {
 		return fail(http.StatusBadRequest, wire.CodeBadRequest, "this route answers only the admin page")
 	}
 	return nil
