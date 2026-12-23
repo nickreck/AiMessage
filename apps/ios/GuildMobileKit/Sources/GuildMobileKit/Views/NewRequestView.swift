@@ -17,12 +17,7 @@ struct NewRequestView: View {
             Form {
                 Section { Text(model.explanation).font(.footnote).foregroundStyle(.secondary) }
                 Section {
-                    Picker("Repo", selection: $model.repo) {
-                        ForEach(model.repos, id: \.self) { Text($0.slug).tag(Optional($0)) }
-                    }
-                    Picker("Mac", selection: $model.machineID) {
-                        ForEach(model.machines) { Text($0.name.isEmpty ? "Mac" : $0.name).tag($0.machineID) }
-                    }
+                    MacChoicePickers(choice: model.choice)
                 } footer: {
                     Text("Work starts on one of your own Macs that syncs the repo.")
                 }
@@ -50,4 +45,18 @@ struct NewRequestView: View {
 struct NewRequestSheet: Identifiable {
     let kind: CloudWorkKind
     var id: String { kind.rawValue }
+}
+
+/// The repo and Mac pickers of a MacChoice, for a Form section.
+struct MacChoicePickers: View {
+    @Bindable var choice: MacChoice
+
+    var body: some View {
+        Picker("Repo", selection: $choice.repo) {
+            ForEach(choice.repos, id: \.self) { Text($0.slug).tag(Optional($0)) }
+        }
+        Picker("Mac", selection: $choice.machineID) {
+            ForEach(choice.machines) { Text($0.name.isEmpty ? "Mac" : $0.name).tag($0.machineID) }
+        }
+    }
 }

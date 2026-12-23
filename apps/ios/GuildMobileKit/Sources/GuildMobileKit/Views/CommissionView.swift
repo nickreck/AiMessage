@@ -9,9 +9,7 @@ struct CommissionView: View {
     @State private var budgetText = ""
     @State private var confirmingCancel = false
 
-    init(repo: CloudRepo, id: String, home: HomeModel, audience: UserAudience = .engineer) {
-        _model = State(initialValue: CommissionModel(repo: repo, id: id, home: home, audience: audience))
-    }
+    init(model: CommissionModel) { _model = State(initialValue: model) }
 
     var body: some View {
         List {
