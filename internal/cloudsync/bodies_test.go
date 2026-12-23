@@ -70,7 +70,7 @@ func TestWorkBodyKeys(t *testing.T) {
 	b := NewWorkBody("acme/app", sampleWork())
 	wantKeys(t, "work", keysOf(t, b), "id", "title", "objective", "repo_slug", "kind", "phase", "status", "spend_usd", "autonomy",
 		"plan", "questions", "entries", "updated_at", "paused", "pieces", "pieces_done", "pieces_total", "cap_usd", "pull_request",
-		"overlaps", "consults", "health", "plan_waiting", "budget_waiting", "final_report", "agents", "bugs")
+		"overlaps", "consults", "health", "plan_waiting", "budget_waiting", "final_report", "agents", "bugs", "dials")
 	wantKeys(t, "plan", keysOf(t, b.Plan), "version", "body")
 	wantKeys(t, "question", keysOf(t, b.Questions[0]), "entry", "text", "context", "options", "class")
 	wantKeys(t, "entry", keysOf(t, b.Entries[0]), "id", "at", "kind", "from_role", "to_role", "title", "class", "body")

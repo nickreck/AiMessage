@@ -613,7 +613,8 @@ func chooseCompareModels(sides []sessions.CreateRequest, a wire.WorkCompareArgs,
 
 // CloudMachineOptions is the reply to a machine.options: what the Mac's new-errand wizard offers.
 // Its JSON is {"tools": ["claude", "grok"], "models": [the models as GET /v1/models lists them
-// (agents.Model)], "efforts": {"claude": ["low", …], "grok": […]}, "branches": ["main", …]}.
+// (agents.Model)], "efforts": {"claude": ["low", …], "grok": […]}, "branches": ["main", …],
+// "policy": {GET /v1/work/policy}}.
 type CloudMachineOptions struct {
 	// Tools are the tools of this Mac's models, in the order of Models.
 	Tools []string `json:"tools"`
@@ -624,10 +625,13 @@ type CloudMachineOptions struct {
 	// Branches are the local and origin branches of the repo asked for, as GET
 	// /v1/repos/{name}/branches lists them; absent when no repo was asked for.
 	Branches []string `json:"branches,omitempty"`
+	// Policy is the list of autonomy presets and job dials, as GET /v1/work/policy gives it, so the
+	// phone's "How involved" reads as the Mac's.
+	Policy WorkPolicyReply `json:"policy"`
 }
 
-// machineOptions answers a machine.options from this Mac's model list and, when the command names
-// the repo, its branches. Only the command's own repo is answered.
+// machineOptions answers a machine.options from this Mac's model list, its autonomy policy and, when
+// the command names the repo, its branches. Only the command's own repo is answered.
 func (l cloudLocal) machineOptions(r cloudsync.Repo, c wire.Command) (json.RawMessage, error) {
 	var a wire.MachineOptionsArgs
 	if err := json.Unmarshal(c.Args, &a); err != nil {
@@ -643,6 +647,9 @@ func (l cloudLocal) machineOptions(r cloudsync.Repo, c wire.Command) (json.RawMe
 		return nil, fmt.Errorf("listing the models: %w", err)
 	}
 	out := CloudMachineOptions{Tools: []string{}, Models: models.Models, Efforts: map[string][]string{}}
+	if err := l.answerInto(cloudCall{method: http.MethodGet, path: "/v1/work/policy"}, &out.Policy); err != nil {
+		return nil, fmt.Errorf("reading the autonomy policy: %w", err)
+	}
 	for _, m := range models.Models {
 		if _, seen := out.Efforts[m.Tool]; !seen {
 			out.Tools = append(out.Tools, m.Tool)

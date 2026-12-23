@@ -2,6 +2,8 @@ package cloudsync
 
 import (
 	"encoding/json"
+	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -19,7 +21,7 @@ func samplePage() WorkWith {
 	in.CapUSD, in.PiecesDone, in.PiecesTotal = 5, 1, 2
 	in.Pieces = []work.PieceView{
 		{ID: "p1", Title: "Store", Status: store.PieceStatusMerged, Model: "opus", CostUSD: 0.75, Branch: "agent/p1", Worktree: "/Users/a/.guild/worktrees/p1"},
-		{ID: "p2", Title: "Routes", Status: store.PieceStatusBuilding, Model: "sonnet"},
+		{ID: "p2", Title: "Routes", Status: store.PieceStatusBuilding, Model: "sonnet", DependsOn: []string{"p1"}},
 	}
 	in.Deliverables = []work.Deliverable{{Kind: "branch", URL: "https://github.com/acme/app/tree/x"},
 		{Kind: "pr", URL: "https://github.com/acme/app/pull/7", Number: 7, Title: "Cloud", State: "OPEN"}}
@@ -39,8 +41,9 @@ func samplePage() WorkWith {
 
 func TestWorkBodyCarriesTheCommissionPage(t *testing.T) {
 	b := NewWorkBody("acme/app", samplePage())
-	wantPieces := []PieceBody{{ID: "p1", Title: "Store", State: "merged", Model: "opus", CostUSD: 0.75}, {ID: "p2", Title: "Routes", State: "building", Model: "sonnet"}}
-	if !slices.Equal(b.Pieces, wantPieces) || b.PiecesDone != 1 || b.PiecesTotal != 2 || b.CapUSD != 5 || !b.Paused {
+	wantPieces := []PieceBody{{ID: "p1", Title: "Store", State: "merged", Model: "opus", CostUSD: 0.75, DependsOn: []string{}},
+		{ID: "p2", Title: "Routes", State: "building", Model: "sonnet", DependsOn: []string{"p1"}}}
+	if !reflect.DeepEqual(b.Pieces, wantPieces) || b.PiecesDone != 1 || b.PiecesTotal != 2 || b.CapUSD != 5 || !b.Paused {
 		t.Errorf("pieces %+v, %d of %d, cap %v, paused %v", b.Pieces, b.PiecesDone, b.PiecesTotal, b.CapUSD, b.Paused)
 	}
 	if b.PullRequest == nil || *b.PullRequest != (PullRequestBody{URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN", Checks: "passing", Draft: true}) {
@@ -62,7 +65,10 @@ func TestWorkBodyCarriesTheCommissionPage(t *testing.T) {
 		t.Errorf("final report %+v", b.FinalReport)
 	}
 	raw, _ := json.Marshal(b)
-	wantKeys(t, "piece", keysOf(t, b.Pieces[0]), "id", "title", "state", "model", "cost_usd")
+	wantKeys(t, "piece", keysOf(t, b.Pieces[0]), "id", "title", "state", "model", "cost_usd", "depends_on")
+	if !strings.Contains(string(raw), `"depends_on":[]`) {
+		t.Errorf("a piece with no dependencies does not carry an empty depends_on: %s", raw)
+	}
 	wantKeys(t, "pull request", keysOf(t, b.PullRequest), "url", "number", "state", "checks", "draft", "merge_waiting", "mend_running")
 	wantKeys(t, "overlap", keysOf(t, b.Overlaps[0]), "name", "kind", "files")
 	wantKeys(t, "consult", keysOf(t, b.Consults[0]), "entry", "kind", "question")
@@ -73,6 +79,23 @@ func TestWorkBodyCarriesTheCommissionPage(t *testing.T) {
 			t.Errorf("the work body carries %s: %s", bad, raw)
 		}
 	}
+}
+
+// The body carries the commission's resolved dials as GET /v1/work/{id} reads them: a preset's
+// dials when the commission was never fine-tuned, and the fine-tuned ones otherwise.
+func TestWorkBodyCarriesTheCommissionsDials(t *testing.T) {
+	preset := work.PresetDials(3)
+	if b := NewWorkBody("acme/app", WorkWith{Work: store.Work{ID: "w", Autonomy: 3}}); b.Dials != preset {
+		t.Errorf("a preset commission's dials %+v, want the preset's %+v", b.Dials, preset)
+	}
+	tuned := preset
+	tuned.Discovery, tuned.Supervision = 4, 5
+	b := NewWorkBody("acme/app", WorkWith{Work: store.Work{ID: "w", Autonomy: 3, PolicyJSON: work.PolicyFor(3, &tuned).Marshal()}})
+	if b.Dials != tuned {
+		t.Errorf("a fine-tuned commission's dials %+v, want %+v", b.Dials, tuned)
+	}
+	wantKeys(t, "dials", keysOf(t, b.Dials), "discovery", "requirements", "planner_freedom", "plan_detail", "supervision", "consult_rights",
+		"code_review", "test_level")
 }
 
 // Each of the pull request's flags reaches the body on its own, so the phone's buttons follow the
@@ -191,6 +214,9 @@ func TestWorkBodyOfALongCommissionStaysUnderTheCloudLimit(t *testing.T) {
 				t.Errorf("listed %d pieces, %d overlaps, %d consults, %d agents, %d bugs; want %d of each", len(b.Pieces), len(b.Overlaps),
 					len(b.Consults), len(b.Agents), len(b.Bugs), MaxListed)
 			}
+			if len(b.Pieces[0].DependsOn) != MaxListed {
+				t.Errorf("a piece lists %d of the pieces it depends on, want %d", len(b.Pieces[0].DependsOn), MaxListed)
+			}
 			title := b.Pieces[0].Title
 			if n := len(title); n > nameCut.bytes+len("…") || n < nameCut.bytes-utf8.UTFMax || strings.Contains(title, "  ") || !utf8.ValidString(title) {
 				t.Errorf("a piece title is %d bytes: %q", n, title)
@@ -210,8 +236,12 @@ func longCommission(t *testing.T, word string) (WorkBody, int) {
 	for range RecentEntries {
 		in.Recent = append(in.Recent, store.WorkEntry{Body: long})
 	}
+	var everyPiece []string
+	for i := range MaxListed + 5 {
+		everyPiece = append(everyPiece, fmt.Sprintf("piece-%d", i))
+	}
 	for range MaxListed + 5 {
-		in.Pieces = append(in.Pieces, work.PieceView{Title: long, Model: long})
+		in.Pieces = append(in.Pieces, work.PieceView{Title: long, Model: long, DependsOn: everyPiece})
 		in.Overlaps = append(in.Overlaps, work.Overlap{Title: long, Paths: []string{long, long, long}})
 		in.Consults = append(in.Consults, store.WorkEntry{Body: long})
 		in.Sessions = append(in.Sessions, store.Session{Name: long, Model: long})
