@@ -29,39 +29,23 @@ var verifyDenied = func() map[string]string {
 	return m
 }()
 
-// verifyWatched are the words that make a command the classifier cannot parse (a command or
-// process substitution) worth refusing: what is refused on its own must not slip through hidden.
+// verifyWatched are the words that make a command the classifier cannot parse worth refusing:
+// what is refused on its own must not slip through hidden.
 var verifyWatched = []string{"git", "gh", "guild"}
 
-// verifyCommand judges one command in verify mode: name is the program, rest its arguments.
-func (o Options) verifyCommand(name string, rest []string, depth int) string {
+// verifyCommand judges, in verify mode, a command the wrappers, git and gh did not take: name is
+// the program, rest its arguments.
+func (o Options) verifyCommand(name string, rest []token, depth int) string {
 	switch name {
-	case "time", "command", "builtin":
-		return o.wrapped(rest, depth, "-p", "-v", "-V", "-l", "-h")
-	case "nice":
-		if len(rest) >= 2 && rest[0] == "-n" {
-			rest = rest[2:]
-		}
-		return o.wrapped(rest, depth)
-	case "timeout":
-		return o.timeout(rest, depth)
 	case "env":
 		return o.verifyEnv(rest, depth)
-	case "xargs":
-		return o.xargs(rest, depth)
 	case "sh", "bash", "zsh", "dash":
 		for i, a := range rest {
-			if a == "-c" && i+1 < len(rest) {
-				return o.check(rest[i+1], depth+1)
+			if a.text == "-c" && i+1 < len(rest) {
+				return o.check(rest[i+1].text, depth+1)
 			}
 		}
 		return "" // a script: the sandbox bounds what it can do
-	case "eval":
-		return o.check(strings.Join(rest, " "), depth+1)
-	case "git":
-		return gitCheck(rest)
-	case "gh":
-		return ghCheck(rest)
 	}
 	if reason, ok := verifyDenied[name]; ok {
 		return reason
@@ -70,9 +54,9 @@ func (o Options) verifyCommand(name string, rest []string, depth int) string {
 }
 
 // verifyEnv judges `env [options] [VAR=value...] command`: any variable may be set.
-func (o Options) verifyEnv(rest []string, depth int) string {
+func (o Options) verifyEnv(rest []token, depth int) string {
 	for len(rest) > 0 {
-		a := rest[0]
+		a := rest[0].text
 		switch {
 		case a == "-u" || a == "-C" || a == "-P" || a == "--unset" || a == "--chdir":
 			if len(rest) < 2 {
@@ -83,21 +67,21 @@ func (o Options) verifyEnv(rest []string, depth int) string {
 			if len(rest) < 2 {
 				return "env -S needs a command"
 			}
-			return o.check(strings.Join(rest[1:], " "), depth+1)
+			return o.check(strings.Join(texts(rest[1:]), " "), depth+1)
 		case strings.HasPrefix(a, "-"):
 			rest = rest[1:]
 		case assignment.MatchString(a):
 			rest = rest[1:]
 		default:
-			return o.command(toTokens(rest), depth+1)
+			return o.command(rest, depth+1)
 		}
 	}
 	return "" // env alone only prints the environment
 }
 
-// verifyUnparsed judges a command the tokenizer could not take apart (a command or process
-// substitution). The sandbox bounds what it can write; it is refused only when it names a
-// program the reviewer may run only in plain view.
+// verifyUnparsed judges a command the tokenizer could not take apart (an unbalanced quote or
+// substitution, or an expansion that can hide a command). The sandbox bounds what it can write;
+// it is refused only when it names a program the reviewer may run only in plain view.
 func verifyUnparsed(command string) string {
 	if mentionsDaemon(command) {
 		return "the guild daemon socket and CLI are off limits for a reviewer"
@@ -108,7 +92,7 @@ func verifyUnparsed(command string) string {
 	for _, w := range words {
 		base := w[strings.LastIndex(w, "/")+1:]
 		if contains(verifyWatched, base) {
-			return fmt.Sprintf("%s inside a command or process substitution cannot be checked; run it as a command of its own", base)
+			return fmt.Sprintf("%s inside a command the guard cannot parse cannot be checked; run it as a command of its own", base)
 		}
 		if _, ok := verifyDenied[base]; ok {
 			return verifyDenied[base]
@@ -126,7 +110,7 @@ var ghRead = map[string][]string{
 	"auth":  {"status"},
 }
 
-// ghCheck allows the gh commands that only read.
+// ghCheck allows the gh commands that only read, in both modes.
 func ghCheck(args []string) string {
 	if len(args) == 1 && (args[0] == "--version" || args[0] == "version") {
 		return ""
@@ -134,7 +118,7 @@ func ghCheck(args []string) string {
 	if len(args) >= 2 && contains(ghRead[args[0]], args[1]) {
 		return ""
 	}
-	return fmt.Sprintf("gh %s changes something on GitHub, which a reviewer must not; only gh commands that read (pr view, pr diff, pr checks, run view, ...) are allowed", strings.Join(firstN(args, 2), " "))
+	return fmt.Sprintf("gh %s changes something on GitHub, which a read-only session must not; only gh commands that read (pr view, pr diff, pr checks, run view, ...) are allowed", strings.Join(firstN(args, 2), " "))
 }
 
 func firstN(s []string, n int) []string {
