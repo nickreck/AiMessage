@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nickreck/guild/internal/cloud/admin"
 	"github.com/nickreck/guild/internal/cloud/ghauth"
 	"github.com/nickreck/guild/internal/cloud/wire"
 )
@@ -127,6 +128,13 @@ func New(o Options) (*Server, error) {
 	// the dashboard signs in through these. They keep nothing and answer only what GitHub said.
 	s.route("POST /v1/admin/signin", accessPublic, s.adminSignIn)
 	s.route("POST /v1/admin/signin/poll", accessPublic, s.adminSignInPoll)
+	// The dashboard page is public; it shows nothing until its sign-in passes the admin check.
+	for _, a := range admin.Assets() {
+		s.route("GET "+a.Path, accessPublic, func(w http.ResponseWriter, _ *http.Request) error {
+			a.Write(w)
+			return nil
+		})
+	}
 	return s, nil
 }
 
@@ -144,7 +152,7 @@ type access int
 
 const (
 	accessUnset     access = iota
-	accessPublic           // anyone, with no sign-in: /healthz and the admin sign-in relays
+	accessPublic           // anyone, with no sign-in: /healthz, the sign-in relays, the dashboard
 	accessSignedIn         // any signed-in GitHub account
 	accessRepoRead         // pull access to the repo in the path
 	accessRepoWrite        // push access to the repo in the path

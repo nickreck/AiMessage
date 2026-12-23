@@ -22,8 +22,9 @@ func concrete(pattern string) (method, path string) {
 }
 
 // Every route the service declares is guarded by the middleware: the only public ones are
-// /healthz and the admin sign-in relays, and a route that asks for sign-in refuses a request with
-// no token, an unknown token and a revoked one before its handler runs.
+// /healthz, the admin sign-in relays and the dashboard page's files, and a route that asks for
+// sign-in refuses a request with no token, an unknown token and a revoked one before its handler
+// runs.
 func TestEveryRouteIsGuarded(t *testing.T) {
 	e := newEnv(t)
 	e.gh.SetStatus("tok-revoked", http.StatusUnauthorized)
@@ -45,7 +46,8 @@ func TestEveryRouteIsGuarded(t *testing.T) {
 			e.do(method, path, token, body).refused(t, http.StatusUnauthorized, wire.CodeGitHub)
 		}
 	}
-	want := []string{"GET /healthz", "POST /v1/admin/signin", "POST /v1/admin/signin/poll"}
+	want := []string{"GET /healthz", "POST /v1/admin/signin", "POST /v1/admin/signin/poll",
+		"GET /admin", "GET /admin/app.js", "GET /admin/app.css"}
 	if !slices.Equal(public, want) {
 		t.Errorf("public routes = %v, want %v", public, want)
 	}
