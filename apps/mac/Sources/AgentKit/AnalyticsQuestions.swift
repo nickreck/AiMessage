@@ -5,14 +5,14 @@ import Foundation
 
 // MARK: Formatting
 
-/// How analytics numbers read.
+/// How analytics numbers read; durations read as formatSeconds writes them.
 public enum AnalyticsFormat {
     /// A measure the way its unit reads: seconds as a duration, dollars, a percent, tokens, or a plain count.
     public static func measure(_ unit: String, _ v: Double) -> String {
         switch unit {
         case "sec":
             let s = Int64(v.rounded())
-            return s < 60 ? "\(s)s" : duration(s)
+            return s < 60 ? "\(s)s" : formatSeconds(s)
         case "usd": return v != 0 && abs(v) < 0.01 ? String(format: "$%.4f", v) : Money.usd(v)
         case "pct": return String(format: "%.1f%%", v)
         case "tokens": return tokens(Int64(v.rounded()))
@@ -26,12 +26,6 @@ public enum AnalyticsFormat {
         if d >= 1_000_000 { return String(format: "%.1fM", d / 1_000_000) }
         if d >= 1_000 { return String(format: "%.1fk", d / 1_000) }
         return "\(n)"
-    }
-
-    /// "3h 20m" or "45m".
-    public static func duration(_ seconds: Int64) -> String {
-        let h = seconds / 3600, m = (seconds % 3600) / 60
-        return h > 0 ? "\(h)h \(m)m" : "\(m)m"
     }
 }
 

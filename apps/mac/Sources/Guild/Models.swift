@@ -231,7 +231,7 @@ enum SheetKind: Identifiable, Hashable {
 enum Fmt {
     static func tokens(_ n: Int64) -> String { AnalyticsFormat.tokens(n) }
 
-    static func duration(_ seconds: Int64) -> String { AnalyticsFormat.duration(seconds) }
+    static func duration(_ seconds: Int64) -> String { formatSeconds(seconds) }
 
     static func dollars(_ value: Double) -> String { Money.usd(value) }
 }
