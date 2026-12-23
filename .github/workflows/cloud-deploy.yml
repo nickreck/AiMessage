@@ -10,8 +10,9 @@
 # GUILD_CLOUD_ALERT_EMAIL for the budget alarm. The secrets GUILD_CLOUD_APNS_KEY (the .p8 file's
 # contents), GUILD_CLOUD_APNS_KEY_ID and GUILD_CLOUD_APNS_TEAM_ID turn push notifications on; only
 # the deploy jobs get them, and without them push is off. The optional variable GUILD_CLOUD_DOMAIN
-# (a host name such as api.example.com) puts the service at that name as well as CloudFront's; the
-# deploy's job summary lists the DNS records to add.
+# (a host name such as api.example.com) puts the service at that name as well as CloudFront's. With
+# it, the variable GUILD_CLOUD_CLOUDFLARE_ZONE_ID (the domain's Cloudflare zone) and the secret
+# CLOUDFLARE_API_TOKEN (DNS edit on that zone) are required: OpenTofu keeps the domain's records there.
 name: Cloud deploy
 
 on:
@@ -123,6 +124,8 @@ jobs:
         env:
           GUILD_CLOUD_ALERT_EMAIL: ${{ vars.GUILD_CLOUD_ALERT_EMAIL }}
           GUILD_CLOUD_DOMAIN: ${{ vars.GUILD_CLOUD_DOMAIN }}
+          GUILD_CLOUD_CLOUDFLARE_ZONE_ID: ${{ vars.GUILD_CLOUD_CLOUDFLARE_ZONE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           PLAN_OUT: ${{ runner.temp }}/plan
           SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -161,6 +164,8 @@ jobs:
         env:
           GUILD_CLOUD_ALERT_EMAIL: ${{ vars.GUILD_CLOUD_ALERT_EMAIL }}
           GUILD_CLOUD_DOMAIN: ${{ vars.GUILD_CLOUD_DOMAIN }}
+          GUILD_CLOUD_CLOUDFLARE_ZONE_ID: ${{ vars.GUILD_CLOUD_CLOUDFLARE_ZONE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           PLAN_OUT: ${{ runner.temp }}/plan
           SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -200,6 +205,8 @@ jobs:
         env:
           GUILD_CLOUD_ALERT_EMAIL: ${{ vars.GUILD_CLOUD_ALERT_EMAIL }}
           GUILD_CLOUD_DOMAIN: ${{ vars.GUILD_CLOUD_DOMAIN }}
+          GUILD_CLOUD_CLOUDFLARE_ZONE_ID: ${{ vars.GUILD_CLOUD_CLOUDFLARE_ZONE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GUILD_CLOUD_APNS_KEY: ${{ secrets.GUILD_CLOUD_APNS_KEY }}
           GUILD_CLOUD_APNS_KEY_ID: ${{ secrets.GUILD_CLOUD_APNS_KEY_ID }}
           GUILD_CLOUD_APNS_TEAM_ID: ${{ secrets.GUILD_CLOUD_APNS_TEAM_ID }}
@@ -234,6 +241,8 @@ jobs:
         env:
           GUILD_CLOUD_ALERT_EMAIL: ${{ vars.GUILD_CLOUD_ALERT_EMAIL }}
           GUILD_CLOUD_DOMAIN: ${{ vars.GUILD_CLOUD_DOMAIN }}
+          GUILD_CLOUD_CLOUDFLARE_ZONE_ID: ${{ vars.GUILD_CLOUD_CLOUDFLARE_ZONE_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GUILD_CLOUD_APNS_KEY: ${{ secrets.GUILD_CLOUD_APNS_KEY }}
           GUILD_CLOUD_APNS_KEY_ID: ${{ secrets.GUILD_CLOUD_APNS_KEY_ID }}
           GUILD_CLOUD_APNS_TEAM_ID: ${{ secrets.GUILD_CLOUD_APNS_TEAM_ID }}
