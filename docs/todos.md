@@ -10,7 +10,7 @@ A to-do list that can start agents. Write down what needs doing, then press one 
 
 ## The list
 
-Open it with `gd` or `shift+cmd+d`. Each row shows a priority (`!!!` high, `!!` medium, `!` low), the project and tags. Every open to-do offers two ways to start work: **Run as errand** (an agent works on it) and **Plan as commission…** (a master plans it first). Both are buttons on the row and items in its context menu.
+Open it with `gd` or `shift+cmd+d`. Each row shows its title with a priority after it (`!!!` high, `!!` medium, `!` low), then the project and tags. Every open to-do offers two ways to start work: **Run as errand** (an agent works on it) and **Plan as commission…** (a master plans it first). Both are buttons on the row and items in its context menu.
 
 | Do this | How |
 | --- | --- |
@@ -18,7 +18,7 @@ Open it with `gd` or `shift+cmd+d`. Each row shows a priority (`!!!` high, `!!` 
 | Narrow by tag | Click a tag chip, or `t` |
 | Search | `/` |
 | Move | `j` / `k` |
-| Run as errand | `Enter` (or `r`), the play button, or **Run as errand** in the context menu. The list stays open |
+| Run as errand | `Enter` (or `r`), the bolt button, or **Run as errand** in the context menu. The list stays open |
 | Mark done / undo | `space` |
 | Plan as commission | `w`, the clipboard button, or **Plan as commission…** in the context menu |
 | Edit | `e` |
