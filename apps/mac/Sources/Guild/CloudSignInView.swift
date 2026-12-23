@@ -3,9 +3,9 @@ import AppKit
 import SwiftUI
 
 /// Signing in to the Guild cloud with GitHub, while signed out: the button, then the code to enter on GitHub while the
-/// sign-in waits for it. Shared by the setup wizard's Cloud step and Settings > Cloud sync. It is the one place that
-/// polls a sign-in: the one its button starts, or, when a code shows that this view did not start (one started before it
-/// appeared, or before the wizard step was left and opened again), that one.
+/// sign-in waits for it. Shared by the setup wizard's Cloud step and Settings > Cloud sync. A code that shows polls
+/// until the sign-in ends, also one started before the view appeared or before the wizard step was left and opened again;
+/// the model makes sure only one poll runs.
 struct CloudSignInView: View {
     @ObservedObject var cloud: CloudSyncModel
     /// The sign-in this view's button started, which polls until it ends.
@@ -30,10 +30,7 @@ struct CloudSignInView: View {
                 .disabled(cloud.status?.url.isEmpty != false || cloud.busy)
             }
         }
-        .task(id: cloud.signIn != nil) {
-            guard cloud.signIn != nil, signInTask == nil else { return }
-            await cloud.pollSignIn()
-        }
+        .task(id: cloud.signIn != nil) { await cloud.resumeSignIn() }
         .onDisappear { signInTask?.cancel() }
     }
 
