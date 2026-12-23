@@ -126,6 +126,16 @@ public final class CloudClient: Sendable {
         try await call("GET", "/v1/repos/\(repo.slug)/commands/\(Self.segment(id))")
     }
 
+    /// The reply to a command the signed-in person sent, or nil while there is none: the Mac has not written it, the
+    /// command asks for none, or it expired. Someone else's reply is never found.
+    public func reply(_ commandID: String) async throws -> CloudReply? {
+        do {
+            return try await call("GET", "/v1/me/records/reply/\(Self.segment(commandID))")
+        } catch CloudError.notFound {
+            return nil
+        }
+    }
+
     /// Says what of the repo the device shows now, replacing what it said before (no items: nothing), and returns
     /// everyone looking. A phone names its own device id; past the cloud's phones per person it is tooManyDevices.
     public func putPresence(_ repo: CloudRepo, deviceID: String, device: CloudDevice, items: [CloudPresenceItem]) async throws -> [CloudViewer] {

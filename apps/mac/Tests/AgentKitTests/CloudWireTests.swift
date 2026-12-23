@@ -184,6 +184,33 @@ final class CloudWireTests: XCTestCase {
         XCTAssertNil(try decode(CloudWork.self, #"{"id":"w1","health":{}}"#).health, "an empty health says nothing")
     }
 
+    func testWorkCarriesItsBugs() throws {
+        let work = try decode(CloudWork.self, """
+            {"id":"w1","bugs":[
+              {"id":"b2","title":"Login fails","description":"Safari only","state":"awaiting_deploy","severity":"high",
+               "impact":"everyone","fix_kind_suggested":"commission","created_at":"2026-12-21T10:00:00Z",
+               "deployed_at":"2026-12-22T09:30:00Z"},
+              {"id":"b1","state":"open","fix_kind_suggested":"","created_at":"2026-12-20T10:00:00Z","deployed_at":null}]}
+            """)
+        XCTAssertEqual(work.bugs.map(\.id), ["b2", "b1"], "in the Mac's order, newest first")
+        let bug = work.bugs[0]
+        XCTAssertEqual(bug.title, "Login fails")
+        XCTAssertEqual(bug.description, "Safari only")
+        XCTAssertEqual(bug.state, "awaiting_deploy")
+        XCTAssertEqual(bug.severity, "high")
+        XCTAssertEqual(bug.impact, "everyone")
+        XCTAssertEqual(bug.fixKindSuggested, .commission)
+        XCTAssertEqual(bug.createdAt, time("2026-12-21T10:00:00Z"))
+        XCTAssertEqual(bug.deployedAt, time("2026-12-22T09:30:00Z"))
+        let untriaged = work.bugs[1]
+        XCTAssertEqual([untriaged.title, untriaged.severity, untriaged.impact], ["", "", ""], "triage has not set them")
+        XCTAssertNil(untriaged.fixKindSuggested, "empty is no suggestion")
+        XCTAssertNil(untriaged.deployedAt, "not deployed")
+        XCTAssertNil(try decode(CloudWork.self, #"{"id":"w1","bugs":[{"id":"b1","fix_kind_suggested":"later"}]}"#).bugs[0].fixKindSuggested,
+                     "a suggestion this app does not know is none")
+        XCTAssertEqual(try decode(CloudWork.self, #"{"id":"w1","bugs":null}"#).bugs, [], "a Mac that publishes no bugs")
+    }
+
     func testABudgetWaitingToStartHasNoCap() throws {
         let start = try decode(CloudWork.self, #"{"id":"w1","budget_waiting":{"version":2,"kind":"start","cap_usd":0}}"#).budgetWaiting
         XCTAssertEqual(start?.kind, .start)
@@ -196,7 +223,8 @@ final class CloudWireTests: XCTestCase {
         for bad in [#"{"id":"w1","paused":"yes"}"#, #"{"id":"w1","pieces":[{"title":"No id"}]}"#,
                     #"{"id":"w1","budget_waiting":{"kind":"cap"}}"#, #"{"id":"w1","agents":[{"role":"manager"}]}"#,
                     #"{"id":"w1","consults":[{"question":"No entry"}]}"#, #"{"id":"w1","cap_usd":"5"}"#,
-                    #"{"id":"w1","entries":[{"id":1,"data":[true]}]}"#] {
+                    #"{"id":"w1","entries":[{"id":1,"data":[true]}]}"#, #"{"id":"w1","bugs":[{"title":"No id"}]}"#,
+                    #"{"id":"w1","bugs":[{"id":"b1","deployed_at":"yesterday"}]}"#, #"{"id":"w1","bugs":[{"id":"b1","state":3}]}"#] {
             XCTAssertThrowsError(try decode(CloudWork.self, bad), bad)
         }
     }
@@ -449,6 +477,41 @@ final class CloudWireTests: XCTestCase {
         (.todoCreate(title: "Buy milk", notes: "Oat"), "todo.create", "machine", #"{"notes":"Oat","title":"Buy milk"}"#),
         (.todoRun(as: .errand), "todo.run", "todo", #"{"as":"errand"}"#),
         (.todoRun(as: .commission), "todo.run", "todo", #"{"as":"commission"}"#),
+        (.analyticsReport(view: .overview, period: .month), "analytics.report", "machine", #"{"period":"month","view":"overview"}"#),
+        (.analyticsReport(view: .delivery, period: .week, page: 2), "analytics.report", "machine",
+         #"{"page":2,"period":"week","view":"delivery"}"#),
+        (.analyticsReport(view: .schema), "analytics.report", "machine", #"{"view":"schema"}"#),
+        (.analyticsReport(view: .questions), "analytics.report", "machine", #"{"view":"questions"}"#),
+        (.analyticsReport(view: .explore, period: .quarter, explore: ExploreQuery(
+            dataset: "activity", by: ["repo"], measures: ["cost"],
+            wheres: [.init(dim: "model", values: ["opus", "sonnet"], not: true), .init(dim: "repo", values: ["api"])],
+            sort: "-cost", limit: 10, facets: ["model"])), "analytics.report", "machine",
+         #"{"explore":{"by":["repo"],"dataset":"activity","facets":["model"],"limit":10,"measures":["cost"],"sort":"-cost","#
+             + #""where":[{"dim":"model","not":true,"values":["opus","sonnet"]},{"dim":"repo","values":["api"]}]},"#
+             + #""period":"quarter","view":"explore"}"#),
+        (.analyticsReport(view: .explore, period: .day, explore: ExploreQuery(dataset: "")), "analytics.report", "machine",
+         #"{"explore":{},"period":"day","view":"explore"}"#),
+        (.sessionShip(CloudShip(commit: true, message: "Fix login", push: true, openPR: true, title: "Fix login", body: "Why",
+                                draft: true)), "session.ship", "session",
+         #"{"body":"Why","commit":true,"draft":true,"message":"Fix login","open_pr":true,"push":true,"title":"Fix login"}"#),
+        (.sessionShip(CloudShip(commit: true, push: false, openPR: false)), "session.ship", "session",
+         #"{"commit":true,"open_pr":false,"push":false}"#),
+        (.sessionShipText, "session.ship_text", "session", "{}"),
+        (.sessionMerge, "session.merge", "session", "{}"),
+        (.sessionReopen, "session.reopen", "session", "{}"),
+        (.workPRReady, "work.pr.ready", "work", "{}"),
+        (.workPRMerge, "work.pr.merge", "work", "{}"),
+        (.workPRMergeCancel, "work.pr.merge_cancel", "work", "{}"),
+        (.workPRRetry, "work.pr.retry", "work", "{}"),
+        (.workMend(), "work.mend", "work", #"{"fix":"both"}"#),
+        (.workMend(fix: .ci, note: "Flaky test"), "work.mend", "work", #"{"fix":"ci","note":"Flaky test"}"#),
+        (.mendStart(pr: 12, fix: .comments), "mend.start", "machine", #"{"fix":"comments","pr":12}"#),
+        (.mendStart(pr: 12, note: "Keep the API"), "mend.start", "machine", #"{"fix":"both","note":"Keep the API","pr":12}"#),
+        (.bugFile(description: "Login fails on Safari"), "bug.file", "work", #"{"description":"Login fails on Safari"}"#),
+        (.bugStart(bugID: "b1"), "bug.start", "work", #"{"bug_id":"b1"}"#),
+        (.bugStart(bugID: "b1", as: .commission), "bug.start", "work", #"{"as":"commission","bug_id":"b1"}"#),
+        (.bugReopen(bugID: "b1"), "bug.reopen", "work", #"{"bug_id":"b1"}"#),
+        (.bugDeployed(bugID: "b1"), "bug.deployed", "work", #"{"bug_id":"b1"}"#),
     ]
 
     func testEveryActionEncodesAsTheServiceChecksItAndRoundTrips() throws {
@@ -461,6 +524,74 @@ final class CloudWireTests: XCTestCase {
                 {"id":"c1","kind":"\(kind)","action":"\(name)","args":\(args),"status":"pending"}
                 """)
             XCTAssertEqual(command.request, action)
+        }
+    }
+
+    func testArgsTheServiceLeavesOutReadAsTheirDefaults() throws {
+        func request(_ action: String, _ kind: String, _ args: String) throws -> CloudAction? {
+            try decode(CloudCommand.self, #"{"id":"c1","kind":"\#(kind)","action":"\#(action)","args":\#(args),"status":"done"}"#).request
+        }
+        XCTAssertEqual(try request("work.mend", "work", "{}"), .workMend(fix: .both), "no focus is both")
+        XCTAssertEqual(try request("mend.start", "machine", #"{"pr":3}"#), .mendStart(pr: 3, fix: .both))
+        XCTAssertEqual(try request("analytics.report", "machine", #"{"view":"overview","period":"year"}"#),
+                       .analyticsReport(view: .overview, period: .year, page: 0))
+        XCTAssertEqual(try request("analytics.report", "machine", #"{"view":"explore","period":"day","explore":{"where":[{"dim":"repo"}]}}"#),
+                       .analyticsReport(view: .explore, period: .day, explore: ExploreQuery(dataset: "", wheres: [.init(dim: "repo", values: [])])))
+        XCTAssertEqual(try request("session.ship", "session", #"{"open_pr":true}"#),
+                       .sessionShip(CloudShip(commit: false, push: false, openPR: true)))
+    }
+
+    func testANegativePageIsSentSoTheServiceRefusesIt() throws {
+        let args = try CloudAction.analyticsReport(view: .overview, period: .month, page: -1).encodedArgs()
+        XCTAssertEqual(String(decoding: args, as: UTF8.self), #"{"page":-1,"period":"month","view":"overview"}"#)
+    }
+
+    func testArgsOutsideTheServicesListsAreRefused() {
+        let bad: [(String, String, String)] = [
+            ("analytics.report", "machine", #"{"view":"weekly","period":"week"}"#),
+            ("analytics.report", "machine", #"{"view":"overview","period":"fortnight"}"#),
+            ("analytics.report", "machine", #"{"period":"week"}"#),
+            ("analytics.report", "machine", #"{"view":"explore","period":"day","explore":{"where":[{"values":["a"]}]}}"#),
+            ("work.mend", "work", #"{"fix":"everything"}"#),
+            ("mend.start", "machine", #"{"fix":"ci"}"#),
+            ("bug.start", "work", #"{"bug_id":"b1","as":"task"}"#),
+            ("bug.reopen", "work", "{}"),
+            ("bug.file", "work", "{}"),
+        ]
+        for (action, kind, args) in bad {
+            XCTAssertThrowsError(try decode(CloudCommand.self, #"{"id":"c1","kind":"\#(kind)","action":"\#(action)","args":\#(args),"status":"done"}"#),
+                                 "\(action) \(args)")
+        }
+    }
+
+    func testAReplyCarriesTheMacsAnswer() throws {
+        let reply = try decode(CloudReply.self, """
+            {"command_id":"c1","kind":"analytics.report","status":"ok","body":{"spend_usd":4.5,"rows":[1,2]},
+             "machine_id":"mac-1","updated_at":"2026-12-22T10:00:00Z"}
+            """)
+        XCTAssertEqual(reply.commandID, "c1")
+        XCTAssertEqual(reply.kind, .analytics)
+        XCTAssertEqual(reply.status, .ok)
+        XCTAssertEqual(reply.error, "")
+        XCTAssertEqual(reply.body, .object(["spend_usd": .number(4.5), "rows": .array([.number(1), .number(2)])]))
+        XCTAssertEqual((reply.body.any as? JSON)?.double("spend_usd"), 4.5, "the Mac's JSON readers read the body")
+        XCTAssertEqual(reply.machineID, "mac-1")
+        XCTAssertEqual(reply.updatedAt, time("2026-12-22T10:00:00Z"))
+    }
+
+    func testAnErrorReplySaysWhyAndHasNoBody() throws {
+        let reply = try decode(CloudReply.self, #"{"command_id":"c2","kind":"ship.text","status":"error","error":"No changes to ship"}"#)
+        XCTAssertEqual(reply.kind, .shipText)
+        XCTAssertEqual(reply.status, .error)
+        XCTAssertEqual(reply.error, "No changes to ship")
+        XCTAssertEqual(reply.body, .null)
+        XCTAssertNil(reply.updatedAt)
+    }
+
+    func testAReplyIsStrictAboutItsKindAndStatus() {
+        for bad in [#"{"kind":"ship.text","status":"ok"}"#, #"{"command_id":"c1","kind":"diff","status":"ok"}"#,
+                    #"{"command_id":"c1","kind":"ship.text","status":"maybe"}"#, #"{"command_id":"c1","kind":"ship.text"}"#] {
+            XCTAssertThrowsError(try decode(CloudReply.self, bad), bad)
         }
     }
 

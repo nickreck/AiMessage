@@ -71,6 +71,9 @@ public enum NavPageLayout: String, CaseIterable, Sendable {
 /// What an item is: a job (a manager orchestrates building, review and testing) or a task (sent straight to one agent).
 public enum NavKind: String, CaseIterable, Sendable {
     case job, task
+
+    /// What the list calls it.
+    public var word: String { self == .job ? "Commission" : "Errand" }
 }
 
 /// The "Kind" filter of the work bar and the page.
@@ -264,6 +267,11 @@ public struct NavEntry: Identifiable, Equatable, Sendable {
         guard unseenResult, !needsAttention else { return status }
         return (request != nil ? "Delivered" : "Finished") + " · take a look"
     }
+}
+
+/// An entry's line under its title: what it is, its project and where it stands, the empty parts left out.
+public func navLine(_ entry: NavEntry) -> String {
+    [entry.kind.word, entry.subtitle, entry.statusLine].filter { !$0.isEmpty }.joined(separator: " · ")
 }
 
 /// A run of entries under one heading.

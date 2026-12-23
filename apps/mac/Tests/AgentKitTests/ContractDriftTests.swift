@@ -149,7 +149,7 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/me"), ("GET", "/v1/machines"), ("GET", "/v1/repos/{o}/{r}/records"), ("GET", "/v1/repos/{o}/{r}/feed"),
         ("POST", "/v1/repos/{o}/{r}/commands"), ("GET", "/v1/repos/{o}/{r}/commands/{cid}"),
         ("PUT", "/v1/repos/{o}/{r}/presence"), ("PUT", "/v1/repos/{o}/{r}/push/{device}"),
-        ("DELETE", "/v1/repos/{o}/{r}/push/{device}"),
+        ("DELETE", "/v1/repos/{o}/{r}/push/{device}"), ("GET", "/v1/me/records/reply/{cid}"),
     ]
 
     func testEveryCloudCallIsARouteOfTheCloudService() throws {
@@ -191,6 +191,7 @@ final class ContractDriftTests: XCTestCase {
         ("internal/cloudsync/bodies.go", "BudgetBody", keys(CloudBudgetWaiting.CodingKeys.self)),
         ("internal/cloudsync/bodies.go", "ReportBody", keys(CloudFinalReport.CodingKeys.self)),
         ("internal/cloudsync/bodies.go", "AgentBody", keys(CloudAgent.CodingKeys.self)),
+        ("internal/cloudsync/bodies.go", "BugBody", keys(CloudBug.CodingKeys.self)),
         ("internal/cloudsync/bodies.go", "PlanBody", keys(CloudPlan.CodingKeys.self)),
         ("internal/cloudsync/bodies.go", "QuestionBody", keys(CloudQuestion.CodingKeys.self)),
         ("internal/cloudsync/bodies.go", "EntryBody", keys(CloudWorkEntry.CodingKeys.self)),
@@ -203,7 +204,25 @@ final class ContractDriftTests: XCTestCase {
         ("internal/cloud/wire/wire.go", "PresencePut", keys(PresencePut.CodingKeys.self)),
         ("internal/cloud/wire/wire.go", "PresenceItem", keys(CloudPresenceItem.CodingKeys.self)),
         ("internal/cloud/wire/wire.go", "PushDevice", keys(CloudPushDevice.CodingKeys.self)),
+        // A stored reply is the Mac's reply with who wrote it and when.
+        ("internal/cloud/wire/wire.go", "Reply", keys(CloudReply.CodingKeys.self).filter { !storedReplyKeys.contains($0) }),
+        ("internal/cloud/wire/wire.go", "StoredReply", storedReplyKeys),
+        ("internal/cloud/wire/kinds.go", "SessionShipArgs", keys(CloudShip.CodingKeys.self)),
+        ("internal/cloud/wire/kinds.go", "ExploreArgs", keys(ExploreQuery.CodingKeys.self)),
+        ("internal/cloud/wire/kinds.go", "ExploreClause", keys(ExploreQuery.Clause.CodingKeys.self)),
+        ("internal/cloud/wire/kinds.go", "AnalyticsReportArgs", keys(CloudAction.AnalyticsArgs.CodingKeys.self)),
+        ("internal/cloud/wire/kinds.go", "WorkMendArgs", keys(CloudAction.MendArgs.CodingKeys.self)),
+        // A Mend of any pull request is a work item's Mend with the pull request's number.
+        ("internal/cloud/wire/kinds.go", "MendStartArgs",
+         keys(CloudAction.MendStartArgs.CodingKeys.self).filter { !keys(CloudAction.MendArgs.CodingKeys.self).contains($0) }),
+        ("internal/cloud/wire/kinds.go", "BugFileArgs", keys(CloudAction.BugFileArgs.CodingKeys.self)),
+        ("internal/cloud/wire/kinds.go", "BugArgs", keys(CloudAction.BugArgs.CodingKeys.self)),
+        // Starting a bug's fix names the bug as every bug action does, and how to fix it.
+        ("internal/cloud/wire/kinds.go", "BugStartArgs",
+         keys(CloudAction.BugStartArgs.CodingKeys.self).filter { !keys(CloudAction.BugArgs.CodingKeys.self).contains($0) }),
     ]
+
+    private static let storedReplyKeys = ["machine_id", "updated_at"]
 
     private static func keys<K: CodingKey & CaseIterable>(_: K.Type) -> [String] { K.allCases.map(\.stringValue) }
 
@@ -254,6 +273,21 @@ final class ContractDriftTests: XCTestCase {
 
         let app = Dictionary(CloudWireTests.actions.map { ($0.0.name, $0.0.targetKind) }, uniquingKeysWith: { a, _ in a })
         XCTAssertEqual(app, service)
+    }
+
+    /// The values the apps send or read for the service's closed lists (views, periods, Mend focuses, reply kinds and
+    /// states) are the service's, and no others.
+    func testTheCloudsClosedListsAreTheApps() throws {
+        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("internal/cloud/wire/kinds.go"), encoding: .utf8)
+            + String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("internal/cloud/wire/wire.go"), encoding: .utf8)
+        func values(_ prefix: String) throws -> Set<String> {
+            let regex = try NSRegularExpression(pattern: #"\b"# + prefix + #"\w+\s*=\s*"([^"]+)""#)
+            return Set(regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { String(text[Range($0.range(at: 1), in: text)!]) })
+        }
+        XCTAssertEqual(try values("View"), Set(CloudAnalyticsView.allCases.map(\.rawValue)))
+        XCTAssertEqual(try values("Period"), Set(AnalyticsPeriod.allCases.map(\.rawValue)))
+        XCTAssertEqual(try values("MendFix"), Set(MendFix.allCases.map(\.rawValue)))
+        XCTAssertEqual(try values("Reply"), Set(CloudReply.Kind.allCases.map(\.rawValue) + CloudReply.Status.allCases.map(\.rawValue)))
     }
 
     private func specMatches(_ template: String, _ concrete: String) -> Bool {

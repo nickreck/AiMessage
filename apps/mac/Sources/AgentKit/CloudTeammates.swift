@@ -256,7 +256,9 @@ public struct CloudSentCommand: Identifiable, Equatable, Sendable {
 extension CloudAction {
     /// What a command answers: two commands with the same key are the same answer, so the second is not sent while the
     /// first is on its way. A plan is approved or rejected once per version; each question and permission request is
-    /// answered once; a message is one send of its text, a new todo one add of its title; every other action is one of its kind.
+    /// answered once; a message is one send of its text, a new todo one add of its title, a bug report one filing of its
+    /// description; each bug and each pull request to mend is acted on once; an Analytics answer is asked once per
+    /// question; every other action is one of its kind.
     var answerKey: String {
         switch self {
         case let .workAnswer(entry, _, _, _): return "answer:\(entry)"
@@ -267,9 +269,25 @@ extension CloudAction {
         case .todoUpdate: return "todo"
         case .workCreate: return "create"
         case let .todoCreate(title, _): return "todo.create:" + title
-        case .workPause, .workResume, .workCancel, .workClose, .workCap, .workAutonomy, .chatInterrupt, .sessionClose, .todoRun:
+        case let .bugFile(description): return "bug.file:" + description
+        case let .bugStart(id, _), let .bugReopen(id), let .bugDeployed(id): return name + ":" + id
+        case let .mendStart(pr, _, _): return "mend.start:\(pr)"
+        case let .analyticsReport(view, period, page, explore):
+            return [name, view.rawValue, period?.rawValue ?? "", String(page), explore?.answerKey ?? ""].joined(separator: ":")
+        case .workPause, .workResume, .workCancel, .workClose, .workCap, .workAutonomy, .chatInterrupt, .sessionClose, .todoRun,
+             .sessionShip, .sessionShipText, .sessionMerge, .sessionReopen, .workPRReady, .workPRMerge, .workPRMergeCancel,
+             .workPRRetry, .workMend:
             return name
         }
+    }
+}
+
+private extension ExploreQuery {
+    /// The question in one line, every word quoted, so two different questions never read the same.
+    var answerKey: String {
+        let clauses = wheres.map { $0.dim.debugDescription + ($0.not ? "!=" : "=") + $0.values.debugDescription }
+        return [dataset.debugDescription, by.debugDescription, measures.debugDescription, clauses.debugDescription,
+                sort.debugDescription, String(limit), facets.debugDescription].joined(separator: " ")
     }
 }
 
