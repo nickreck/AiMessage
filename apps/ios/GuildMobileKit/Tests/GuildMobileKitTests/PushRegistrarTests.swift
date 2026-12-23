@@ -13,7 +13,7 @@ final class PushRegistrarTests: XCTestCase {
         var calls: [String] = []
         var devices: [CloudPushDevice] = []
         var failing: Set<CloudRepo> = []
-        var hangOn: CloudRepo?
+        var hangOn: Set<CloudRepo> = []
 
         func register(_ repo: CloudRepo, _ device: CloudPushDevice) async throws {
             if failing.contains(repo) { throw CloudError.unreachable("down") }
@@ -22,7 +22,7 @@ final class PushRegistrarTests: XCTestCase {
         }
 
         func unregister(_ repo: CloudRepo, deviceID: String) async throws {
-            if repo == hangOn { try await Task.sleep(for: .seconds(3600)) }
+            if hangOn.contains(repo) { try await Task.sleep(for: .seconds(3600)) }
             if failing.contains(repo) { throw CloudError.unreachable("down") }
             calls.append("unregister \(repo.slug) \(deviceID)")
         }
@@ -89,14 +89,17 @@ final class PushRegistrarTests: XCTestCase {
         XCTAssertEqual(cloud.calls, ["unregister octo/docs phone-1"])
     }
 
-    func testAnUnregisterThatHangsIsGivenUpOnAfterTheTimeout() async {
+    func testHangingUnregistersEndAtOneDeadlineForAllRepos() async {
         let (registrar, cloud, _, ticker) = make()
-        cloud.hangOn = Samples.shop
+        cloud.repos = [Samples.shop, Samples.docs, CloudRepo("octo/a")!, CloudRepo("octo/b")!]
+        cloud.hangOn = [Samples.shop, CloudRepo("octo/a")!, CloudRepo("octo/b")!]
         let done = Task { await registrar.unregister() }
-        await eventually("the timeout wait") { ticker.held >= 1 }
+        await eventually("the deadline wait") { ticker.held >= 1 }
+        await eventually("the repo that answers") { cloud.calls.count == 1 }
         ticker.tick()
         await done.value
         XCTAssertEqual(cloud.calls, ["unregister octo/docs phone-1"])
+        XCTAssertEqual(ticker.waits, [.seconds(3)], "one deadline, not one per repo")
     }
 
     // MARK: Asking
@@ -123,12 +126,26 @@ final class PushRegistrarTests: XCTestCase {
         XCTAssertEqual(centre.tokenRequests, 0)
     }
 
+    func testAfterNotNowSettingsOffersToAskAndIOSIsAskedOnce() async {
+        let (registrar, _, centre, _) = make(StubCentre(.notAsked))
+        XCTAssertFalse(registrar.canAskFromSettings, "the explanation has not been seen")
+        await registrar.becameActive()
+        await registrar.answerExplanation(allow: false)
+        XCTAssertTrue(registrar.canAskFromSettings)
+        XCTAssertNil(registrar.deniedNotice)
+        await registrar.answerExplanation(allow: true)
+        XCTAssertEqual(centre.asks, 1)
+        XCTAssertFalse(registrar.canAskFromSettings)
+    }
+
     func testAnIOSNoLeavesPermissionDeniedForSettingsToSay() async {
         let (registrar, _, centre, _) = make(StubCentre(.notAsked))
         centre.allows = false
         await registrar.becameActive()
         await registrar.answerExplanation(allow: true)
         XCTAssertEqual(registrar.permission, .denied)
+        XCTAssertEqual(registrar.deniedNotice, "Notifications are off for Guild. Turn them on in iOS Settings.")
+        XCTAssertFalse(registrar.canAskFromSettings)
         XCTAssertEqual(centre.tokenRequests, 0)
     }
 

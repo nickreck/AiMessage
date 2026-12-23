@@ -33,7 +33,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         nonisolated(unsafe) let done = completionHandler
         nonisolated(unsafe) let info = notification.request.content.userInfo
-        MainActor.assumeIsolated { done(app.push.banner(for: info)) }
+        MainActor.assumeIsolated { done(app.push.showsBanner(info) ? [.banner, .sound] : []) }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
@@ -41,7 +41,7 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         nonisolated(unsafe) let done = completionHandler
         nonisolated(unsafe) let info = response.notification.request.content.userInfo
         MainActor.assumeIsolated {
-            app.push.tap(info)
+            app.push.tapped(info)
             done()
         }
     }

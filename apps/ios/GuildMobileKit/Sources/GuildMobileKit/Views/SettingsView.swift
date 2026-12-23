@@ -36,8 +36,11 @@ struct SettingsView: View {
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Your own commissions and errands always notify you. Turn this on to hear about your teammates' too.")
-                        if app.push.permission == .denied {
-                            Text("Notifications are off for Guild in iOS Settings").foregroundStyle(.orange)
+                        if let notice = app.push.deniedNotice {
+                            Text(notice).foregroundStyle(.orange)
+                        }
+                        if app.push.canAskFromSettings {
+                            Button("Turn on notifications") { Task { await app.push.answerExplanation(allow: true) } }
                         }
                     }
                 }

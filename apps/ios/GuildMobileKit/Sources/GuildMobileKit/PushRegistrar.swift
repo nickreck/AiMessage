@@ -83,6 +83,8 @@ struct PushTarget: Equatable {
 public final class PushRegistrar {
     /// Whether iOS lets Guild notify; Settings says so when the person turned it off.
     public private(set) var permission: PushPermission = .unavailable
+    /// Whether the plain explanation was answered, so iOS is asked only from Settings after it.
+    public private(set) var explained: Bool
     /// Whether the plain explanation shows, before iOS asks. Once answered it never shows again.
     public var explaining = false
 
@@ -101,7 +103,7 @@ public final class PushRegistrar {
     /// This phone's APNs token in hex, once iOS has handed it over.
     @ObservationIgnored private var token: String?
     @ObservationIgnored private var teammates: Bool
-    private static let log = Logger(subsystem: "dev.guild.mobile", category: "push")
+    private nonisolated static let log = Logger(subsystem: "dev.guild.mobile", category: "push")
 
     /// The UserDefaults key: set once the explanation was answered.
     static let explainedKey = "guild.pushExplained"
@@ -112,6 +114,7 @@ public final class PushRegistrar {
         self.cloud = cloud
         self.centre = centre
         self.defaults = defaults
+        explained = defaults.bool(forKey: Self.explainedKey)
         self.deviceID = deviceID
         self.teammates = teammates
         self.environment = environment
@@ -132,7 +135,7 @@ public final class PushRegistrar {
     /// the token again and puts the registrations again.
     public func becameActive() async {
         permission = await centre.permission()
-        if permission == .notAsked, !defaults.bool(forKey: Self.explainedKey) { explaining = true }
+        if permission == .notAsked, !explained { explaining = true }
         if permission == .granted { centre.registerForRemote() }
         await register()
     }
@@ -140,10 +143,19 @@ public final class PushRegistrar {
     /// The person answered the explanation: iOS asks only after a yes, and nothing asks again.
     public func answerExplanation(allow: Bool) async {
         explaining = false
+        explained = true
         defaults.set(true, forKey: Self.explainedKey)
         if allow { _ = await centre.requestPermission() }
         permission = await centre.permission()
         if permission == .granted { centre.registerForRemote() }
+    }
+
+    /// Whether Settings offers to ask iOS: the person said "Not now" and iOS was never asked.
+    public var canAskFromSettings: Bool { permission == .notAsked && explained }
+
+    /// What Settings says when iOS has notifications off for Guild; nil otherwise.
+    public var deniedNotice: String? {
+        permission == .denied ? "Notifications are off for Guild. Turn them on in iOS Settings." : nil
     }
 
     /// iOS handed over this phone's token.
@@ -170,50 +182,44 @@ public final class PushRegistrar {
         }
     }
 
-    /// Stops notifications in every repo followed, before the sign-in goes. Each call waits only
-    /// a short while, and a failure is logged: signing out must not hang on the network.
+    /// Stops notifications in every repo followed, before the sign-in goes. All the calls share one
+    /// short deadline, and a failure is logged: signing out must not hang on the network.
     func unregister() async {
         let id = deviceID()
-        for repo in cloud.repos {
-            do {
-                try await withTimeout { [cloud] in try await cloud.unregister(repo, deviceID: id) }
-            } catch {
-                Self.log.warning("Push unregistration in \(repo.slug, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+        let repos = cloud.repos, cloud = self.cloud, wait = self.wait, limit = timeout
+        await withTaskGroup(of: Bool.self) { group in
+            for repo in repos {
+                group.addTask {
+                    do { try await cloud.unregister(repo, deviceID: id) } catch {
+                        Self.log.warning("Push unregistration in \(repo.slug, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+                    }
+                    return true
+                }
             }
+            group.addTask {
+                try? await wait(limit)
+                return false
+            }
+            var left = repos.count
+            for await finished in group {
+                if !finished { Self.log.warning("Push unregistration gave up after the deadline") }
+                left -= finished ? 1 : 0
+                if left == 0 || !finished { break }
+            }
+            group.cancelAll()
         }
     }
 
     /// Whether a notification that arrives while the app is open shows a banner: not when its
     /// item is the one on screen.
-    func showsBanner(_ userInfo: [AnyHashable: Any]) -> Bool {
+    public func showsBanner(_ userInfo: [AnyHashable: Any]) -> Bool {
         guard let target = PushTarget(userInfo: userInfo) else { return true }
         return NotifyRoute.route(enabled: true, windowShowing: false, viewingTarget: target.destination == viewing()) == .system
     }
 
     /// The person tapped a notification: its item opens. A payload that names none does nothing.
-    func tapped(_ userInfo: [AnyHashable: Any]) {
+    public func tapped(_ userInfo: [AnyHashable: Any]) {
         guard let target = PushTarget(userInfo: userInfo) else { return }
         onOpen(target.destination)
-    }
-
-    /// What iOS shows for a notification that arrives while the app is open.
-    public func banner(for userInfo: [AnyHashable: Any]) -> UNNotificationPresentationOptions {
-        showsBanner(userInfo) ? [.banner, .sound] : []
-    }
-
-    /// A tap on a notification.
-    public func tap(_ userInfo: [AnyHashable: Any]) { tapped(userInfo) }
-
-    private func withTimeout(_ work: @escaping @Sendable () async throws -> Void) async throws {
-        let wait = self.wait, limit = timeout
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { try await work() }
-            group.addTask {
-                try await wait(limit)
-                throw CloudError.unreachable("It took too long.")
-            }
-            defer { group.cancelAll() }
-            for try await _ in group { return }
-        }
     }
 }
