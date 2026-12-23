@@ -48,6 +48,7 @@ final class StubCloud: @unchecked Sendable {
     private var presenceAnswer: [CloudViewer] = []
     private var presenceLog: [PresencePut] = []
     private var pushLog: [String] = []
+    private var replies: [String: Result<CloudReply, Error>] = [:]
 
     /// Makes clients of this cloud, as the app's ClientMaker does.
     var makeClient: ClientMaker {
@@ -106,6 +107,11 @@ final class StubCloud: @unchecked Sendable {
         }
     }
 
+    /// What the cloud answers for command id's reply, as its Mac wrote it; none until set.
+    func answerReply(_ id: String, _ reply: CloudReply) { lock.withLock { replies[id] = .success(reply) } }
+    /// Every look for command id's reply fails with error.
+    func failReply(_ id: String, _ error: Error) { lock.withLock { replies[id] = .failure(error) } }
+
     // MARK: What happened
 
     /// Every call, as "<name> <token>" (and the repo, for repo calls).
@@ -163,6 +169,11 @@ final class StubCloud: @unchecked Sendable {
                 guard let command = cloud.commands[id] else { throw CloudError.notFound("") }
                 return command
             }
+        }
+
+        func reply(_ commandID: String) async throws -> CloudReply? {
+            try cloud.signed("reply \(commandID)", token).get()
+            return try cloud.lock.withLock { cloud.replies[commandID] }?.get()
         }
 
         func me() async throws -> CloudMe {
@@ -448,6 +459,12 @@ enum Samples {
                         message: String = "") -> CloudCommand {
         decode(["id": id, "kind": action.targetKind, "target_id": target, "action": action.name, "args": args(action),
                 "login": "octocat", "status": status.rawValue, "message": message])
+    }
+
+    /// A Mac's reply to a session.ship_text command: the drafted texts, or why it couldn't.
+    static func shipTextReply(_ commandID: String, title: String = "", body: String = "", error: String = "") -> CloudReply {
+        decode(["command_id": commandID, "kind": "ship.text", "status": error.isEmpty ? "ok" : "error", "error": error,
+                "body": error.isEmpty ? ["title": title, "body": body] as Any : NSNull() as Any, "machine_id": "m1"])
     }
 
     /// An action's arguments as the cloud stores them.

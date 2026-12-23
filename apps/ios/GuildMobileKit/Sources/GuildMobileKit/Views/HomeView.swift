@@ -3,7 +3,7 @@ import SwiftUI
 
 /// A page Home's toolbar opens as a sheet.
 enum ToolPage: String, Hashable, Identifiable {
-    case todos, search, settings
+    case todos, search, history, settings
 
     var id: String { rawValue }
 }
@@ -34,6 +34,9 @@ struct HomeView: View {
                         }
                         if group.hidden > 0 {
                             Button("Show more") { home.showMore(group.id) }
+                        }
+                        if group.kind == .earlier {
+                            Button("History", systemImage: "clock.arrow.circlepath") { tool = .history }
                         }
                     } header: {
                         GroupHeader(group: group)
@@ -95,6 +98,7 @@ struct HomeView: View {
                 ToolbarItemGroup(placement: .topBarLeading) {
                     Button("To-dos", systemImage: "checklist") { tool = .todos }
                     Button("Search", systemImage: "magnifyingglass") { tool = .search }
+                    Button("History", systemImage: "clock.arrow.circlepath") { tool = .history }
                     Button("Settings", systemImage: "gearshape") { tool = .settings }
                 }
             }
@@ -118,6 +122,11 @@ struct HomeView: View {
         case .todos: TodosView(home: home)
         case .search:
             SearchView(home: home) { destination in
+                tool = nil
+                path = [destination]
+            }
+        case .history:
+            HistoryView(home: home, audience: app.settings.audience) { destination in
                 tool = nil
                 path = [destination]
             }
