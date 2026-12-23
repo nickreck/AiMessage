@@ -105,7 +105,7 @@ The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](clou
 | `work.restart` | `role` (`manager` or `worker`), `piece` (only with `worker`, to restart that piece's builder) | the commission's Mac |
 | `work.autonomy` | `level` (1 to 9; 0 is allowed only with `dials`, and keeps the commission's level), `dials` (optional: any of the eight dials, each 1 to 5 or 0 for the preset's value) | the commission's Mac |
 | `work.create` | `kind` (`commission` or `errand`), `objective` (string), `title` (optional). An errand also takes `tool`, `model`, `effort`, `branch`, `new_branch` and `mode` (`chat` or `terminal`); a commission takes none of these | one of your own Macs |
-| `work.compare` | `objective` (string), `title`, `branch` (optional), `claude_model`, `claude_effort`, `grok_model`, `grok_effort` (each optional; a model of the other tool is refused). Starts a Claude and a Grok errand in chat, each on a new branch | one of your own Macs |
+| `work.compare` | `objective` (string), `title` and `branch` (each optional), `claude_model`, `claude_effort`, `grok_model`, `grok_effort` (each optional; a model of the other tool is refused). Starts a Claude and a Grok errand in chat, each on a new branch | one of your own Macs |
 | `session.forget` | no args (`{}`); refused while the errand is open | the errand's Mac |
 | `machine.options` | `repo` (optional, `owner/repo`; the repo's branches are listed only with it) | one of your own Macs |
 
