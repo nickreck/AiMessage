@@ -123,7 +123,7 @@ main { max-width: 1200px; margin: 0 auto; padding: 24px; }
   gap: 0 16px;
 }
 
-#dashboard.loading { opacity: 0.6; }
+#dashboard.htmx-request { opacity: 0.6; }
 
 .chart svg { display: block; width: 100%; height: auto; }
 .chart text { font-size: 12px; dominant-baseline: middle; }

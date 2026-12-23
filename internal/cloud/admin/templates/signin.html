@@ -1,0 +1,13 @@
+{{define "signin-code"}}<p>Enter this code on GitHub:</p>
+<p class="user-code">{{.UserCode}}</p>
+<p>{{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener noreferrer">Open GitHub to enter the code</a>{{else}}{{.VerificationURI}}{{end}}</p>
+<p class="muted">Waiting for you to enter the code…</p>
+{{template "signin-poll" .Poll}}{{end}}
+
+{{define "signin-poll"}}<form hx-post="/admin/signin/poll" hx-trigger="load delay:{{.Seconds}}s" hx-swap="outerHTML">
+<input type="hidden" name="device_code" value="{{.DeviceCode}}">
+<input type="hidden" name="interval" value="{{.Seconds}}">
+</form>{{end}}
+
+{{define "signin-ended"}}<p>{{.}}</p>
+<button type="button" hx-post="/admin/signin" hx-target="#signin-body">Start again</button>{{end}}
