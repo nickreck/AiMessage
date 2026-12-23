@@ -247,6 +247,16 @@ final class ContractDriftTests: XCTestCase {
         }
     }
 
+    /// The phone's pull request buttons follow the state the Mac publishes on the work record.
+    func testThePullRequestCarriesTheStateThePhoneFollows() throws {
+        let go = try Self.goKeys("PullRequestBody", in: "internal/cloudsync/bodies.go")
+        let swift = Set(Self.keys(CloudPullRequest.CodingKeys.self))
+        for key in ["draft", "merge_waiting", "mend_running"] {
+            XCTAssertTrue(go.contains(key), "PullRequestBody has no \(key)")
+            XCTAssertTrue(swift.contains(key), "CloudPullRequest does not read \(key)")
+        }
+    }
+
     /// The commission page's Details read work.Health as the Mac reads a detail's health.
     func testTheHealthTheAppsReadIsWorkHealth() throws {
         let go = try Self.goKeys("Health", in: "internal/work/loop.go")

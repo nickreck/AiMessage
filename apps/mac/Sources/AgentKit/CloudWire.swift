@@ -388,8 +388,18 @@ public struct CloudPullRequest: Decodable, Equatable, Sendable {
     public let number: Int
     public let state: String
     public let checks: String
+    /// It is a draft on GitHub, as the Mac last read it; nil from a Mac too old to say.
+    public let draft: Bool?
+    /// A merge was asked for, from any device, and waits on GitHub; nil from a Mac too old to say.
+    public let mergeWaiting: Bool?
+    /// A Mend run is working on it; nil from a Mac too old to say.
+    public let mendRunning: Bool?
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case url, number, state, checks }
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case url, number, state, checks, draft
+        case mergeWaiting = "merge_waiting"
+        case mendRunning = "mend_running"
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -397,6 +407,9 @@ public struct CloudPullRequest: Decodable, Equatable, Sendable {
         number = try c.lenient(.number, 0)
         state = try c.lenient(.state, "")
         checks = try c.lenient(.checks, "")
+        draft = try c.decodeIfPresent(Bool.self, forKey: .draft)
+        mergeWaiting = try c.decodeIfPresent(Bool.self, forKey: .mergeWaiting)
+        mendRunning = try c.decodeIfPresent(Bool.self, forKey: .mendRunning)
     }
 }
 
