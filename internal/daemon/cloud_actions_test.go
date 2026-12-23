@@ -749,10 +749,14 @@ func TestCloudCompareWithNoChoicesKeepsTheDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("work.compare: %v", err)
 	}
-	for i, s := range compareSessions(t, h, made) {
-		if s.Effort != "" {
-			t.Errorf("side %d took the effort %q", i, s.Effort)
-		}
+	plain := h.create(sessions.CreateRequest{Repo: "proj", Tool: "claude", Name: "plain", Prompt: "x", Mode: sessions.ModeChat})
+	baseline, err := h.srv.store.GetSession(plain.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := compareSessions(t, h, made)
+	if len(got) != 2 || got[0].Model != baseline.Model || got[0].Effort != "" || got[1].Model != "" || got[1].Effort != "" {
+		t.Errorf("the sides %+v are not on the defaults (claude's is %q)", got, baseline.Model)
 	}
 }
 
