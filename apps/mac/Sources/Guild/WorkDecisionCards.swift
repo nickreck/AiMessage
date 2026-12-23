@@ -13,6 +13,8 @@ struct DecisionCard: View {
     var body: some View {
         if entry.isBudgetRequest {
             BudgetCard(controller: controller, entry: entry)
+        } else if entry.isErrandRequest {
+            ErrandCard(controller: controller, entry: entry)
         } else if entry.isLoopGuard {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 OwnerQuestionCard(workID: controller.workID, entry: entry)
@@ -174,6 +176,67 @@ struct ApprovalCard: View {
         busy = true
         Task {
             _ = await work()
+            busy = false
+        }
+    }
+}
+
+/// The master wants to start an errand (one agent, working at once) for side work: what it would do and
+/// why, with Start errand or Don't start (with an optional reason the master reads). Nothing starts until you approve.
+struct ErrandCard: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.appTheme) private var theme
+    @ObservedObject var controller: WorkController
+    let entry: WorkEntry
+    @State private var declining = false
+    @State private var reason = ""
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+            HStack(spacing: AppSpacing.sm) {
+                Image(systemName: "figure.walk").foregroundStyle(theme.wait)
+                Text("Start an errand?").fontWeight(.semibold)
+                Spacer()
+            }
+            Text("The master found side work that is not part of this commission. An errand is one agent that works on it straight away, on its own. Nothing starts until you say so.")
+                .font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !entry.errandTitle.isEmpty { Text(entry.errandTitle).fontWeight(.medium) }
+            if !entry.errandReason.isEmpty {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    Text("Why").font(AppFont.meta).foregroundStyle(.secondary)
+                    Text(entry.errandReason).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
+            }
+            DisclosureGroup("What the errand is asked to do") {
+                Text(entry.errandPrompt).font(AppFont.body).fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, AppSpacing.sm)
+            }
+            .font(AppFont.meta)
+            if declining {
+                TextField("Why not? The master reads this (optional).", text: $reason, axis: .vertical)
+                    .textFieldStyle(.roundedBorder).lineLimit(2...5)
+            }
+            HStack {
+                Spacer()
+                if declining {
+                    Button("Cancel") { declining = false; reason = "" }
+                    Button("Don\u{2019}t start it") { decide(false) }.buttonStyle(.borderedProminent).tint(theme.bad)
+                } else {
+                    Button("Don\u{2019}t start\u{2026}") { declining = true }
+                    Button("Start errand") { decide(true) }.buttonStyle(.borderedProminent)
+                }
+            }
+            .disabled(busy)
+        }
+        .padding(AppSpacing.xl)
+        .background(theme.wait.opacity(0.12), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+    }
+
+    private func decide(_ approve: Bool) {
+        busy = true
+        Task {
+            _ = await model.decideErrand(controller.workID, entry: entry.id, approve: approve, reason: reason)
             busy = false
         }
     }

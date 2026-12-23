@@ -813,8 +813,49 @@ func (s *Service) ActivateGraph(workID string, version int) error {
 // activateGraphLocked makes graph version `version`, which now executes, take over the lifecycle of
 // the pieces of the graph before it: merged pieces stay merged, running builders keep their sessions.
 // A started piece the new graph does not have is added to it again. Builders whose piece changed are
-// told. Idempotent; the caller holds the work item's lock.
+// told. A commission that was verifying goes back to implementing when the graph has pieces that are
+// not built yet. Idempotent; the caller holds the work item's lock.
 func (s *Service) activateGraphLocked(w store.Work, version int) error {
+	if err := s.carryGraphLocked(w, version); err != nil {
+		return err
+	}
+	return s.reopenForNewPieces(w.ID, version)
+}
+
+// reopenForNewPieces moves a verifying commission back to implementing when the executing graph has
+// a piece that is not done: the plan grew after every earlier piece merged, and builders only start
+// while implementing or tweaking. The whole-change reviewer of the finished round is let go, as a
+// tweak round does, so the new review starts only once the new pieces are merged and its verdict
+// is of the new tip. The caller holds the work item's lock.
+func (s *Service) reopenForNewPieces(workID string, version int) error {
+	w, err := s.Store.GetWork(workID)
+	if err != nil || w.Phase != PhaseVerifying {
+		return err
+	}
+	rows, err := s.Store.Pieces(workID, version)
+	if err != nil {
+		return err
+	}
+	open := false
+	for _, r := range rows {
+		if !factory.Done(r.Status) {
+			open = true
+			break
+		}
+	}
+	if !open {
+		return nil
+	}
+	if err := s.setPhaseWith(&w, PhaseImplementing, "the approved plan adds pieces that are not built yet", func(x *store.Work) { x.IntegrationReviewer = "" }); err != nil {
+		return err
+	}
+	s.changed(workID)
+	s.wake(workID)
+	return nil
+}
+
+// carryGraphLocked is the carrying over of activateGraphLocked.
+func (s *Service) carryGraphLocked(w store.Work, version int) error {
 	prev, ok, err := s.Store.LatestGraph(w.ID, version-1)
 	if err != nil || !ok {
 		return err

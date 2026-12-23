@@ -126,6 +126,7 @@ func (s *Server) workSvc() *work.Service {
 		s.workService = &work.Service{Store: s.store, Changed: s.workChanged, OwnerNeeded: s.workOwnerNeeded, Wake: s.wakeWork, Quit: s.quit, Refresh: s.refreshWorkspace, Routing: s.routingEnv, Skills: s.workSkills, RunChecks: s.runRubricChecks,
 			Activity:        s.workActivity,
 			Links:           s.workLinks,
+			StartErrand:     s.startWorkErrand,
 			OverlapScanSoon: s.overlapScanSoon,
 			RepoPath:        s.workRepoPath,
 		}
