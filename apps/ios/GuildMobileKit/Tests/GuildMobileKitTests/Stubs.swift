@@ -15,6 +15,14 @@ final class StubCloud: @unchecked Sendable {
         let token: String
     }
 
+    /// A presence put, as the cloud took it.
+    struct PresencePut: Equatable {
+        let repo: CloudRepo
+        let deviceID: String
+        let device: CloudDevice
+        let items: [CloudPresenceItem]
+    }
+
     struct Feed {
         let repo: CloudRepo
         let after: String
@@ -35,6 +43,13 @@ final class StubCloud: @unchecked Sendable {
     private var sentLog: [Sent] = []
     private var feedLog: [Feed] = []
     private var made: [String] = []
+    private var meAnswer: Result<CloudMe, Error> = .success(Samples.decode(["login": "alice", "id": 1]))
+    private var presenceErrors: [CloudRepo: Error] = [:]
+    private var presenceAnswer: [CloudViewer] = []
+    private var presenceLog: [PresencePut] = []
+    private var pushLog: [String] = []
+    private var replies: [String: Result<CloudReply, Error>] = [:]
+    private var replier: (@Sendable (CloudCommand) -> CloudReply?)?
 
     /// Makes clients of this cloud, as the app's ClientMaker does.
     var makeClient: ClientMaker {
@@ -51,6 +66,15 @@ final class StubCloud: @unchecked Sendable {
 
     func answerMachines(_ machines: [CloudMachine]) { lock.withLock { machineAnswer = .success(machines) } }
     func failMachines(_ error: Error) { lock.withLock { machineAnswer = .failure(error) } }
+
+    /// Who the cloud says is signed in; alice unless set.
+    func answerMe(_ login: String) { lock.withLock { meAnswer = .success(Samples.decode(["login": login, "id": 1])) } }
+    func failMe(_ error: Error) { lock.withLock { meAnswer = .failure(error) } }
+
+    /// Every presence put in repo fails with error, until it is set to nil.
+    func failPresence(in repo: CloudRepo, _ error: Error?) { lock.withLock { presenceErrors[repo] = error } }
+    /// Who a presence put answers is looking.
+    func answerPresence(_ viewers: [CloudViewer]) { lock.withLock { presenceAnswer = viewers } }
 
     /// Adds records to repo, as Macs wrote them.
     func store(_ records: [RawRecord], in repo: CloudRepo) { lock.withLock { stored[repo, default: []] += records } }
@@ -75,14 +99,23 @@ final class StubCloud: @unchecked Sendable {
 
     /// Gives command id its result, as its Mac does, and returns it as the feed sends it.
     @discardableResult
-    func finish(_ id: String, _ status: CloudCommandStatus, message: String = "") -> CloudCommand {
+    func finish(_ id: String, _ status: CloudCommandStatus, message: String = "", workID: String = "") -> CloudCommand {
         lock.withLock {
             let old = commands[id]!
-            let done = Samples.command(id: old.id, target: old.targetID, action: old.request!, status: status, message: message)
+            let done = Samples.command(id: old.id, target: old.targetID, action: old.request!, status: status, message: message,
+                                       workID: workID)
             commands[id] = done
             return done
         }
     }
+
+    /// What the cloud answers for command id's reply, as its Mac wrote it; none until set.
+    func answerReply(_ id: String, _ reply: CloudReply) { lock.withLock { replies[id] = .success(reply) } }
+    /// Every look for command id's reply fails with error.
+    func failReply(_ id: String, _ error: Error) { lock.withLock { replies[id] = .failure(error) } }
+    /// Answers each command made from now on with what reply returns for it, as a Mac that writes its reply at once; nil
+    /// (or no replier) leaves it unanswered.
+    func answerEachCommand(_ reply: (@Sendable (CloudCommand) -> CloudReply?)?) { lock.withLock { replier = reply } }
 
     // MARK: What happened
 
@@ -90,6 +123,10 @@ final class StubCloud: @unchecked Sendable {
     var calls: [String] { lock.withLock { log } }
     var sent: [Sent] { lock.withLock { sentLog } }
     var feeds: [Feed] { lock.withLock { feedLog } }
+    /// Every presence put the cloud took, in order (refused ones are not taken).
+    var presencePuts: [PresencePut] { lock.withLock { presenceLog } }
+    /// Every push call, as "register <repo> <device>" or "unregister <repo> <device>".
+    var pushCalls: [String] { lock.withLock { pushLog } }
     /// The tokens clients were made with, in order.
     var clientTokens: [String] { lock.withLock { made } }
 
@@ -126,6 +163,7 @@ final class StubCloud: @unchecked Sendable {
                 if let known = cloud.commands[id] { return known }
                 let command = Samples.command(id: id, target: target, action: action)
                 cloud.commands[id] = command
+                if let reply = cloud.replier?(command) { cloud.replies[id] = .success(reply) }
                 return command
             }
         }
@@ -137,6 +175,36 @@ final class StubCloud: @unchecked Sendable {
                 guard let command = cloud.commands[id] else { throw CloudError.notFound("") }
                 return command
             }
+        }
+
+        func reply(_ commandID: String) async throws -> CloudReply? {
+            try cloud.signed("reply \(commandID)", token).get()
+            return try cloud.lock.withLock { cloud.replies[commandID] }?.get()
+        }
+
+        func me() async throws -> CloudMe {
+            try cloud.signed("me", token).get()
+            return try cloud.lock.withLock { cloud.meAnswer }.get()
+        }
+
+        func putPresence(_ repo: CloudRepo, deviceID: String, device: CloudDevice,
+                         items: [CloudPresenceItem]) async throws -> [CloudViewer] {
+            try cloud.signed("presence \(repo)", token).get()
+            return try cloud.lock.withLock {
+                if let error = cloud.presenceErrors[repo] { throw error }
+                cloud.presenceLog.append(PresencePut(repo: repo, deviceID: deviceID, device: device, items: items))
+                return cloud.presenceAnswer
+            }
+        }
+
+        func registerPush(_ repo: CloudRepo, _ device: CloudPushDevice) async throws {
+            try cloud.signed("push \(repo)", token).get()
+            cloud.lock.withLock { cloud.pushLog.append("register \(repo) \(device.deviceID)") }
+        }
+
+        func unregisterPush(_ repo: CloudRepo, deviceID: String) async throws {
+            try cloud.signed("unpush \(repo)", token).get()
+            cloud.lock.withLock { cloud.pushLog.append("unregister \(repo) \(deviceID)") }
         }
 
         func feed(_ repo: CloudRepo, machineID: String, after lastEventID: String) -> AsyncStream<CloudFeedEvent> {
@@ -247,6 +315,102 @@ final class StubAuth: GitHubAuth, @unchecked Sendable {
     }
 }
 
+/// GitHub's open pull requests, answered from a table: what each repo lists, or why it can't. It
+/// records every ask with its token, and holds a repo's asks until the test lets them go.
+final class StubPulls: GitHubPulls, @unchecked Sendable {
+    private let lock = NSLock()
+    private var answers: [CloudRepo: Result<[MendPR], Error>] = [:]
+    private var held: [CloudRepo: [CheckedContinuation<Void, Never>]] = [:]
+    private var log: [String] = []
+
+    /// What repo lists; nothing until set.
+    func answer(_ repo: CloudRepo, _ prs: [MendPR]) { lock.withLock { answers[repo] = .success(prs) } }
+    /// Every ask for repo fails with error.
+    func fail(_ repo: CloudRepo, _ error: Error) { lock.withLock { answers[repo] = .failure(error) } }
+
+    /// Every ask, as "<repo> <token>".
+    var asks: [String] { lock.withLock { log } }
+
+    /// Holds every ask for repo that arrives until release.
+    func hold(_ repo: CloudRepo) { lock.withLock { held[repo] = [] } }
+
+    func release(_ repo: CloudRepo) {
+        let waiting = lock.withLock { held.removeValue(forKey: repo) ?? [] }
+        waiting.forEach { $0.resume() }
+    }
+
+    /// Lets every held ask go, so none is left waiting when the test ends.
+    func releaseAll() { lock.withLock { Array(held.keys) }.forEach(release) }
+
+    func openPulls(in repo: CloudRepo, token: String) async throws -> [MendPR] {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let waits = lock.withLock {
+                log.append("\(repo) \(token)")
+                guard held[repo] != nil else { return false }
+                held[repo]!.append(continuation)
+                return true
+            }
+            if !waits { continuation.resume() }
+        }
+        return try lock.withLock { answers[repo] ?? .success([]) }.get()
+    }
+}
+
+/// A clock for waits that never pass by themselves: each wait is held until the test ticks, and
+/// ends at once when its task is cancelled.
+final class StubTicker: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waiting: [UUID: CheckedContinuation<Void, Error>] = [:]
+    private var log: [Duration] = []
+
+    /// The wait to hand to what is tested.
+    var wait: @Sendable (Duration) async throws -> Void {
+        { [self] duration in try await hold(duration) }
+    }
+
+    /// How long each wait asked for, in order.
+    var waits: [Duration] { lock.withLock { log } }
+    /// How many waits are held now.
+    var held: Int { lock.withLock { waiting.count } }
+
+    /// Lets every held wait end.
+    func tick() {
+        let all = lock.withLock {
+            defer { waiting = [:] }
+            return Array(waiting.values)
+        }
+        all.forEach { $0.resume() }
+    }
+
+    private func hold(_ duration: Duration) async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let cancelled = lock.withLock {
+                    log.append(duration)
+                    if Task.isCancelled { return true }
+                    waiting[id] = continuation
+                    return false
+                }
+                if cancelled { continuation.resume(throwing: CancellationError()) }
+            }
+        } onCancel: {
+            lock.withLock { waiting.removeValue(forKey: id) }?.resume(throwing: CancellationError())
+        }
+    }
+}
+
+/// A clock the test moves by hand.
+final class StubClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var current = Date(timeIntervalSince1970: 1_800_000_000)
+
+    var now: Date {
+        get { lock.withLock { current } }
+        set { lock.withLock { current = newValue } }
+    }
+}
+
 /// The Keychain as a dictionary.
 final class MemorySecrets: SecretStore {
     private(set) var values: [SecretKey: String] = [:]
@@ -294,20 +458,40 @@ enum Samples {
 
     static func work(_ id: String, seq: Int64, title: String = "Checkout", phase: String = "implementing",
                      status: String = "open", questions: [[String: Any]] = [], plan: Int? = nil,
-                     entries: [[String: Any]] = [], updated: String = "2026-12-21T10:00:00Z", login: String = "alice") -> RawRecord {
+                     entries: [[String: Any]] = [], updated: String = "2026-12-21T10:00:00Z", login: String = "alice",
+                     extra: [String: Any] = [:]) -> RawRecord {
         var body: [String: Any] = ["id": id, "title": title, "objective": "Build it", "repo_slug": "octo/shop",
                                    "kind": "commission", "phase": phase, "status": status, "spend_usd": 1.5,
                                    "autonomy": 1, "questions": questions, "entries": entries, "updated_at": updated]
         body["plan"] = plan.map { ["version": $0, "body": "# Plan v\($0)"] } ?? NSNull()
+        body.merge(extra) { _, new in new }
         return record("work", id, seq: seq, body: body, login: login)
     }
 
     static func session(_ id: String, seq: Int64, name: String = "Fix the footer", status: String = "working",
                         workID: String = "", updated: String = "2026-12-21T10:00:00Z",
-                        permissions: [[String: Any]] = []) -> RawRecord {
+                        permissions: [[String: Any]] = [], closed: Bool = false, login: String = "alice",
+                        extra: [String: Any] = [:]) -> RawRecord {
         record("session", id, seq: seq, body: ["id": id, "name": name, "status": status, "agent": "claude",
                                                "model": "sonnet", "work_id": workID, "updated_at": updated,
-                                               "pending_permissions": permissions])
+                                               "pending_permissions": permissions, "closed": closed].merging(extra) { $1 }, login: login)
+    }
+
+    static func todo(_ id: String, seq: Int64, title: String = "Buy milk", notes: String = "", done: Bool = false,
+                     workID: String = "", sessionID: String = "", updated: String = "2026-12-21T10:00:00Z",
+                     login: String = "alice") -> RawRecord {
+        record("todo", id, seq: seq, body: ["id": id, "title": title, "notes": notes, "done": done, "work_id": workID,
+                                            "session_id": sessionID, "updated_at": updated], login: login)
+    }
+
+    /// A memory record of the repo's project, as a Mac shares it; recorded by login.
+    static func memory(_ id: String, seq: Int64, label: String = "Decision", name: String, summary: String = "",
+                       aliases: [String] = [], status: String = "active", login: String = "alice",
+                       updated: String = "2026-12-21T10:00:00Z") -> RawRecord {
+        record("memory", id, seq: seq, body: ["label": label, "key": id, "name": name, "summary": summary,
+                                              "aliases": aliases, "props": [:] as [String: Any], "status": status,
+                                              "confidence": 0.9, "created_at": updated, "updated_at": updated,
+                                              "login": login], login: login)
     }
 
     /// A step a session waits to be allowed, as its Mac lists it.
@@ -321,28 +505,45 @@ enum Samples {
                body: ["session_id": session, "index": index, "role": role, "at": "2026-12-21T10:00:00Z", "parts": parts])
     }
 
+    /// Someone looking at an item, as the cloud's presence lists them.
+    static func viewer(_ login: String, device: CloudDevice = .mac, kind: String = "work", id: String,
+                       machineID: String? = nil, active: Bool = false, repo: CloudRepo = shop) -> CloudViewer {
+        decode(["repo": repo.slug, "login": login, "machine_id": machineID ?? "m-\(login)", "device": device.rawValue,
+                "kind": kind, "id": id, "active": active])
+    }
+
     static func command(id: String, target: String, action: CloudAction, status: CloudCommandStatus = .pending,
-                        message: String = "") -> CloudCommand {
+                        message: String = "", workID: String = "") -> CloudCommand {
         decode(["id": id, "kind": action.targetKind, "target_id": target, "action": action.name, "args": args(action),
-                "login": "octocat", "status": status.rawValue, "message": message])
+                "login": "octocat", "status": status.rawValue, "message": message, "work_id": workID])
+    }
+
+    /// A Mac's reply to a session.ship_text command: the drafted texts, or why it couldn't.
+    static func shipTextReply(_ commandID: String, title: String = "", body: String = "", error: String = "") -> CloudReply {
+        decode(["command_id": commandID, "kind": "ship.text", "status": error.isEmpty ? "ok" : "error", "error": error,
+                "body": error.isEmpty ? ["title": title, "body": body] as Any : NSNull() as Any, "machine_id": "m1"])
+    }
+
+    /// A Mac's reply to an analytics.report command: the route's JSON, or why it couldn't.
+    static func analyticsReply(_ commandID: String, body: Any, error: String? = nil) -> CloudReply {
+        decode(["command_id": commandID, "kind": "analytics.report", "status": error == nil ? "ok" : "error", "error": error ?? "",
+                "body": error == nil ? body : NSNull(), "machine_id": "m1"])
+    }
+
+    /// A Mac's reply to a machine.options command: its models (id, tool, name), the efforts of each tool and the repo's
+    /// branches, or why it couldn't.
+    static func optionsReply(_ commandID: String, models: [[String: Any]] = [], efforts: [String: [String]] = [:],
+                             branches: [String] = [], policy: [String: Any]? = nil, error: String? = nil) -> CloudReply {
+        var body: [String: Any] = ["tools": Array(Set(models.compactMap { $0["tool"] as? String })).sorted(), "models": models,
+                                   "efforts": efforts, "branches": branches]
+        body["policy"] = policy
+        return decode(["command_id": commandID, "kind": "machine.options", "status": error == nil ? "ok" : "error",
+                       "error": error ?? "", "body": error == nil ? body as Any : NSNull() as Any, "machine_id": "m1"])
     }
 
     /// An action's arguments as the cloud stores them.
     static func args(_ action: CloudAction) -> [String: Any] {
-        switch action {
-        case let .workAnswer(entry, answers, text, youDecide):
-            return ["entry": entry, "answers": answers, "text": text, "you_decide": youDecide]
-        case let .workApprove(version, reason), let .workReject(version, reason):
-            return ["version": version, "reason": reason]
-        case let .workMessage(text), let .chatSend(text):
-            return ["text": text]
-        case let .chatPermission(id, allow):
-            return ["id": id, "allow": allow]
-        case let .todoUpdate(title, done, notes):
-            return ["title": title as Any, "done": done as Any, "notes": notes as Any].compactMapValues { $0 }
-        case let .workCreate(kind, objective, title):
-            return ["kind": kind.rawValue, "objective": objective, "title": title]
-        }
+        try! JSONSerialization.jsonObject(with: action.encodedArgs()) as! [String: Any]
     }
 }
 
@@ -379,6 +580,9 @@ final class Rig {
     let credentials: CredentialStore
     let cloud = StubCloud()
     let auth = StubAuth()
+    let pulls = StubPulls()
+    /// The pause between presence puts; tests tick it.
+    let ticker = StubTicker()
     /// The clock the link reads; tests move it.
     nonisolated(unsafe) var now = Date(timeIntervalSince1970: 1_800_000_000)
     /// What each end of the sign-in said.
@@ -397,6 +601,7 @@ final class Rig {
             cloud.endFeeds()
             auth.releaseRefreshes()
             cloud.releaseSends()
+            pulls.releaseAll()
         }
     }
 
@@ -407,7 +612,7 @@ final class Rig {
     }
 
     func home(pageSize: Int = 500) -> HomeModel {
-        let home = HomeModel(link: link(), pageSize: pageSize)
+        let home = HomeModel(link: link(), pageSize: pageSize, presenceWait: ticker.wait, now: { [unowned self] in now })
         homes.append(home)
         return home
     }
@@ -432,4 +637,74 @@ final class Rig {
 /// XCTUnwrap for a value an await produces, which XCTUnwrap's autoclosure cannot take.
 func unwrap<T>(_ value: T?, file: StaticString = #filePath, line: UInt = #line) throws -> T {
     try XCTUnwrap(value, file: file, line: line)
+}
+
+/// The phone's notification centre: what iOS says about permission, what asking answers, and
+/// how often iOS was asked for a token.
+@MainActor
+final class StubCentre: NotificationCentre {
+    var state: PushPermission
+    /// What iOS answers when asked; the permission then becomes granted or denied.
+    var allows = true
+    private(set) var asks = 0
+    private(set) var tokenRequests = 0
+
+    init(_ state: PushPermission = .granted) { self.state = state }
+
+    func permission() async -> PushPermission { state }
+
+    func requestPermission() async -> Bool {
+        asks += 1
+        state = allows ? .granted : .denied
+        return allows
+    }
+
+    func registerForRemote() { tokenRequests += 1 }
+}
+
+/// JSON a test wrote by hand, which it hands to a closure and never changes.
+private struct JSONList: @unchecked Sendable {
+    let value: [[String: Any]]
+}
+
+extension StubCloud {
+    /// Makes every Mac answer a machine.options at once with these lists.
+    func answerOptions(models: [[String: Any]] = Samples.models, efforts: [String: [String]] = Samples.efforts,
+                       branches: [String] = ["main", "develop"], policy: [String: Any]? = nil) {
+        let models = JSONList(value: models), efforts = efforts, branches = branches, policy = JSONList(value: policy.map { [$0] } ?? [])
+        answerEachCommand { command in
+            guard case .machineOptions = command.request else { return nil }
+            return Samples.optionsReply(command.id, models: models.value, efforts: efforts, branches: branches, policy: policy.value.first)
+        }
+    }
+}
+
+extension Samples {
+    /// The eight dials at the middle but for what is given.
+    static func dials(_ changes: [String: Int] = [:]) -> [String: Int] {
+        WorkDials.ids.reduce(into: [:]) { $0[$1] = changes[$1] ?? 3 }
+    }
+
+    /// A Mac's policy list as GET /v1/work/policy gives it: a Balanced preset at the middle and a Careful one, and the six
+    /// dials with a label and a sentence for each position.
+    static var policy: [String: Any] {
+        let presets: [[String: Any]] = [
+            ["level": 5, "name": "Balanced", "policy": ["dials": dials(["code_review": 5, "test_level": 5])]],
+            ["level": 6, "name": "Careful", "policy": ["dials": dials(["discovery": 4, "requirements": 4, "plan_detail": 4,
+                                                                       "supervision": 4, "code_review": 5, "test_level": 5])]],
+        ]
+        let definitions: [[String: Any]] = WorkDials.tunableIDs.map { id in
+            ["id": id, "label": "Label of \(id)", "description": "About \(id)",
+             "levels": (1...5).map { ["level": $0, "label": "\(id) \($0)", "description": "Sentence of \(id) \($0)"] as [String: Any] }]
+        }
+        return ["default": 5, "presets": presets, "dials": definitions]
+    }
+
+    /// A Mac with a Grok model listed before the Claude ones.
+    static var models: [[String: Any]] { [
+        ["id": "grok-4", "name": "Grok 4", "tool": "grok", "default": true],
+        ["id": "opus", "name": "Opus", "tool": "claude", "default": true],
+        ["id": "sonnet", "name": "Sonnet", "tool": "claude"],
+    ] }
+    static let efforts: [String: [String]] = ["claude": ["low", "medium", "high", "xhigh"], "grok": ["low", "high"]]
 }

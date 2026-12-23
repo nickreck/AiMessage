@@ -104,10 +104,11 @@ type cutBody interface {
 	cleanedThenCut(s scrubber) any
 }
 
-// cut is how a text is shortened to fit its body once it is cleaned. The zero cut leaves a text
-// as it is.
+// cut is how a text is shortened to fit its body once it is cleaned. It bounds bytes, not
+// characters, so a text in any script takes no more of the cloud's 1 MiB than ASCII does. The
+// zero cut leaves a text as it is.
 type cut struct {
-	n     int  // the runes kept
+	bytes int  // the UTF-8 bytes kept, cut on a rune boundary
 	line  bool // joined onto one line first: a summary
 	paths bool // a program wrote it: its other absolute paths are cut to base names (scrubPaths)
 }
@@ -116,10 +117,10 @@ type cut struct {
 // last because a secret or a folder cut in half no longer looks like one: cleaned after the cut,
 // its kept half would be sent as it is.
 func (s scrubber) cleanThenCut(text string, c cut) string {
-	if c.n <= 0 {
+	if c.bytes <= 0 {
 		return text
 	}
-	key := s.memoKey(fmt.Sprintf("text %d %t %t", c.n, c.line, c.paths), []byte(text))
+	key := s.memoKey(fmt.Sprintf("text %d %t %t", c.bytes, c.line, c.paths), []byte(text))
 	if t, ok := cleanedTexts.get(key); ok {
 		return t
 	}
@@ -131,7 +132,7 @@ func (s scrubber) cleanThenCut(text string, c cut) string {
 	if c.line {
 		out = strings.Join(strings.Fields(out), " ")
 	}
-	out = truncate(out, c.n)
+	out = truncate(out, c.bytes)
 	cleanedTexts.put(key, out, len(out))
 	return out
 }

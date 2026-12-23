@@ -1,16 +1,25 @@
 import Foundation
 
-// Who else is looking at a synced item right now, as the daemon says (GET /v1/cloud/presence): another person's Mac
-// with a session, commission or teammate's item on screen, and whether that person is typing in it. This Mac's own
-// machine is left out by the daemon. Presence is only ever a picture of what is on screen; it is not a history.
+// Who else is looking at a synced item right now, as the daemon says (GET /v1/cloud/presence) or the cloud's feed sends
+// it: another Mac or a phone with a session, commission or teammate's item on screen, and whether that person is typing
+// in it. The daemon leaves this Mac's own machine out. Presence is only ever a picture of what is on screen; it is not a
+// history.
 
-/// One person's Mac looking at one synced item.
+/// What a viewer looks from.
+public enum CloudDevice: String, Codable, Sendable {
+    case mac, phone
+}
+
+/// One person's Mac or phone looking at one synced item.
 public struct CloudViewer: Decodable, Equatable, Sendable {
     /// The synced repo's slug (owner/repo).
     public let repo: String
     /// The GitHub login of the person.
     public let login: String
+    /// The Mac's machine id, or the phone's device id.
     public let machineID: String
+    /// A Mac unless the cloud says otherwise.
+    public let device: CloudDevice
     /// The record kind: work for a commission, session for an errand.
     public let kind: String
     /// The record's id.
@@ -20,9 +29,20 @@ public struct CloudViewer: Decodable, Equatable, Sendable {
     /// When that Mac started looking at it.
     public let since: Date?
 
-    enum CodingKeys: String, CodingKey {
-        case repo, login, kind, id, active, since
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case repo, login, device, kind, id, active, since
         case machineID = "machine_id"
+    }
+
+    init(repo: String, login: String, machineID: String, device: CloudDevice, kind: String, id: String, active: Bool, since: Date?) {
+        self.repo = repo
+        self.login = login
+        self.machineID = machineID
+        self.device = device
+        self.kind = kind
+        self.id = id
+        self.active = active
+        self.since = since
     }
 
     public init(from decoder: Decoder) throws {
@@ -30,10 +50,17 @@ public struct CloudViewer: Decodable, Equatable, Sendable {
         repo = try c.lenient(.repo, "")
         login = try c.lenient(.login, "")
         machineID = try c.lenient(.machineID, "")
+        device = CloudDevice(rawValue: try c.lenient(.device, "")) ?? .mac
         kind = try c.lenient(.kind, "")
         id = try c.lenient(.id, "")
         active = try c.lenient(.active, false)
         since = try c.time(.since)
+    }
+
+    /// The viewer of an item of repo: the cloud names no repo in a feed's presence or a presence PUT's answer, as both
+    /// are about one repo.
+    func of(_ repo: CloudRepo) -> CloudViewer {
+        CloudViewer(repo: repo.slug, login: login, machineID: machineID, device: device, kind: kind, id: id, active: active, since: since)
     }
 }
 
@@ -42,20 +69,10 @@ public enum CloudPresence {
     /// Up to this many faces are drawn before "+N".
     public static let facesShown = 3
 
-    private struct Response: Decodable {
-        let viewers: [CloudViewer]
-
-        init(from decoder: Decoder) throws {
-            viewers = try decoder.container(keyedBy: CodingKeys.self).lenient(.viewers, [])
-        }
-
-        enum CodingKeys: String, CodingKey { case viewers }
-    }
-
     /// Who is looking now. Empty when cloud sync is not running (503), or when the answer cannot be read.
     public static func load(_ daemon: DaemonTransport) async -> [CloudViewer] {
         do {
-            return try JSONDecoder().decode(Response.self, from: try await daemon.get(CloudSyncPaths.presence)).viewers
+            return try JSONDecoder().decode(CloudPresenceAnswer.self, from: try await daemon.get(CloudSyncPaths.presence)).viewers
         } catch {
             return []
         }
@@ -76,11 +93,20 @@ public enum CloudPresence {
         all.filter { $0.repo == item.repo.slug && $0.kind == item.recordKind && $0.id == item.recordID }
     }
 
-    /// The words for a viewer: "alice is watching", "bob is active now", or "You, on another Mac" for `me`'s own login.
+    /// The words for a viewer: "alice is watching on a phone", "bob is active now on a Mac", or for `me`'s own login
+    /// "You, on your phone" or "You, on another Mac".
     public static func label(_ viewer: CloudViewer, me: String) -> String {
-        if !me.isEmpty, NavOwnerFilter.sameLogin(viewer.login, me) { return "You, on another Mac" }
+        if !me.isEmpty, NavOwnerFilter.sameLogin(viewer.login, me) {
+            return viewer.device == .phone ? "You, on your phone" : "You, on another Mac"
+        }
         let name = viewer.login.isEmpty ? "Someone" : viewer.login
-        return viewer.active ? "\(name) is active now" : "\(name) is watching"
+        let device = viewer.device == .phone ? "on a phone" : "on a Mac"
+        return viewer.active ? "\(name) is active now \(device)" : "\(name) is watching \(device)"
+    }
+
+    /// The SF Symbol of the badge on a viewer's face: a laptop or an iPhone.
+    public static func symbol(for viewer: CloudViewer) -> String {
+        viewer.device == .phone ? "iphone" : "laptopcomputer"
     }
 
     /// The faces to draw: active people first, then by login, at most `facesShown`, and how many are left over.

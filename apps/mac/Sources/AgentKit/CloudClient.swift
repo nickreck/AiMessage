@@ -10,6 +10,8 @@ public enum CloudFeedEvent: Equatable, Sendable {
     case command(CloudCommand)
     /// A command got its result.
     case commandResult(CloudCommand)
+    /// Who is looking at the repo's items changed: everyone looking now, this device too.
+    case presence([CloudViewer])
     /// The connection dropped, with the error if it failed with one; the feed reconnects after
     /// a backoff.
     case dropped(CloudError?)
@@ -124,6 +126,35 @@ public final class CloudClient: Sendable {
         try await call("GET", "/v1/repos/\(repo.slug)/commands/\(Self.segment(id))")
     }
 
+    /// The reply to a command the signed-in person sent, or nil while there is none: the Mac has not written it, the
+    /// command asks for none, or it expired. Someone else's reply is never found.
+    public func reply(_ commandID: String) async throws -> CloudReply? {
+        do {
+            return try await call("GET", "/v1/me/records/reply/\(Self.segment(commandID))")
+        } catch CloudError.notFound {
+            return nil
+        }
+    }
+
+    /// Says what of the repo the device shows now, replacing what it said before (no items: nothing), and returns
+    /// everyone looking. A phone names its own device id; past the cloud's phones per person it is tooManyDevices.
+    public func putPresence(_ repo: CloudRepo, deviceID: String, device: CloudDevice, items: [CloudPresenceItem]) async throws -> [CloudViewer] {
+        let body = try JSONEncoder().encode(PresencePut(machineID: deviceID, device: device, items: items))
+        let answer: CloudPresenceAnswer = try await call("PUT", "/v1/repos/\(repo.slug)/presence", body: body)
+        return answer.viewers.map { $0.of(repo) }
+    }
+
+    /// Registers the phone's push token for the repo; teammates asks for notifications about other people's items too.
+    /// The cloud forgets a registration 30 days after its last one, so the phone registers again each time it opens.
+    public func registerPush(_ repo: CloudRepo, _ device: CloudPushDevice) async throws {
+        try await perform("PUT", "/v1/repos/\(repo.slug)/push/\(Self.segment(device.deviceID))", body: try JSONEncoder().encode(device))
+    }
+
+    /// Stops push notifications about the repo to the device.
+    public func unregisterPush(_ repo: CloudRepo, deviceID: String) async throws {
+        try await perform("DELETE", "/v1/repos/\(repo.slug)/push/\(Self.segment(deviceID))")
+    }
+
     // MARK: Feed
 
     /// The repo's changes as they happen: the records written after the record seq lastEventID
@@ -151,7 +182,7 @@ public final class CloudClient: Sendable {
                     continuation.yield(.connected)
                 } onEvent: { event in
                     if !event.lastEventID.isEmpty { last = event.lastEventID }
-                    if let decoded = Self.decode(event) { continuation.yield(decoded) }
+                    if let decoded = Self.decode(event, repo: repo) { continuation.yield(decoded) }
                 }
                 continuation.yield(.dropped(nil))
             } catch {
@@ -183,13 +214,14 @@ public final class CloudClient: Sendable {
 
     /// The feed event event stands for: skipped when it does not decode, and nil for an event
     /// name this version of the app does not know.
-    static func decode(_ event: ServerSentEvent) -> CloudFeedEvent? {
+    static func decode(_ event: ServerSentEvent, repo: CloudRepo) -> CloudFeedEvent? {
         let decoder = JSONDecoder()
         do {
             switch event.name {
             case "record": return .record(try decoder.decode(CloudRecord.self, from: event.data))
             case "command": return .command(try decoder.decode(CloudCommand.self, from: event.data))
             case "command_result": return .commandResult(try decoder.decode(CloudCommand.self, from: event.data))
+            case "presence": return .presence(try decoder.decode(CloudPresenceAnswer.self, from: event.data).viewers.map { $0.of(repo) })
             default: return nil
             }
         } catch {
@@ -216,18 +248,24 @@ public final class CloudClient: Sendable {
 
     private func call<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [],
                                     body: Data? = nil) async throws -> T {
-        var request = request(method, path, query: query, timeout: Self.callTimeout)
-        if let body {
-            request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
-        let bytes = try await answer(to: request)
+        let bytes = try await perform(method, path, query: query, body: body)
         let data = try await network { try await Self.whole(bytes, limit: bodyLimit) }
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
             throw CloudError.badAnswer(Self.reason(error))
         }
+    }
+
+    /// Sends a call and returns the body of its success unread, for a call answered with no body (204).
+    @discardableResult
+    private func perform(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil) async throws -> URLSession.AsyncBytes {
+        var request = request(method, path, query: query, timeout: Self.callTimeout)
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        return try await answer(to: request)
     }
 
     private static func reason(_ error: Error) -> String {
@@ -292,6 +330,68 @@ public final class CloudClient: Sendable {
     static func segment(_ text: String) -> String {
         let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
         return text.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+    }
+}
+
+/// One item on a device's screen; active while its viewer types or sends in it.
+public struct CloudPresenceItem: Encodable, Equatable, Sendable {
+    /// work for a commission, session for an errand.
+    public let kind: String
+    public let id: String
+    public let active: Bool
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case kind, id, active }
+
+    public init(kind: String, id: String, active: Bool = false) {
+        self.kind = kind
+        self.id = id
+        self.active = active
+    }
+}
+
+/// A phone's push registration for a repo: its device id, its APNs token in hex, the APNs server the token belongs to,
+/// and whether it asks about teammates' items too.
+public struct CloudPushDevice: Encodable, Equatable, Sendable {
+    public enum Environment: String, Encodable, Sendable { case sandbox, production }
+
+    public let deviceID: String
+    public let token: String
+    public let environment: Environment
+    public let teammates: Bool
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case token, environment, teammates
+        case deviceID = "device_id"
+    }
+
+    public init(deviceID: String, token: String, environment: Environment, teammates: Bool) {
+        self.deviceID = deviceID
+        self.token = token
+        self.environment = environment
+        self.teammates = teammates
+    }
+}
+
+/// The body of a presence PUT.
+struct PresencePut: Encodable {
+    let machineID: String
+    let device: CloudDevice
+    let items: [CloudPresenceItem]
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case device, items
+        case machineID = "machine_id"
+    }
+}
+
+/// The cloud's presence: a feed event, and the answer to a presence PUT.
+struct CloudPresenceAnswer: Decodable {
+    let viewers: [CloudViewer]
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case viewers }
+
+    init(from decoder: Decoder) throws {
+        viewers = try decoder.container(keyedBy: CodingKeys.self).lenient(.viewers, [])
     }
 }
 

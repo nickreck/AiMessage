@@ -4,13 +4,14 @@
 # It mounts the database volume, installs the binary and the systemd unit, restarts the service and
 # checks /healthz. If the new release does not answer, it goes back to the previous one and fails.
 #
-#   host-setup.sh <folder holding guild-cloud and guild-cloud.service> <commit sha> <data volume id>
+#   host-setup.sh <folder holding guild-cloud, guild-cloud.service and push-keys.sh> <commit sha> <data volume id> <region>
 set -euo pipefail
 
-usage='usage: host-setup.sh <folder> <commit sha> <data volume id>'
+usage='usage: host-setup.sh <folder> <commit sha> <data volume id> <region>'
 src=${1:?$usage}
 sha=${2:?$usage}
 volume=${3:?$usage}
+region=${4:?$usage}
 
 user=guild-cloud
 data=/var/lib/guild-cloud
@@ -24,6 +25,7 @@ fail() {
 
 [[ $sha =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || fail "not a full commit sha: $sha"
 [[ $volume =~ ^vol-[0-9a-f]+$ ]] || fail "not a volume id: $volume"
+[[ $region =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+$ ]] || fail "not a region: $region"
 
 # The service runs as its own system user, with no login shell.
 id -u "$user" >/dev/null 2>&1 || useradd --system --no-create-home --home-dir "$data" --shell /sbin/nologin "$user"
@@ -58,6 +60,11 @@ point_at() {
 	ln -sfn "$1" "$home/current.new"
 	mv -Tf "$home/current.new" "$home/current"
 }
+
+# The service's environment holds the push notification keys, when the deploy has them. They are
+# written before the release goes live, so a failure here leaves the running release as it was.
+install -d -m 750 -o root -g "$user" /etc/guild-cloud
+AWS_REGION=$region bash "$src/push-keys.sh" env-file /etc/guild-cloud "$user"
 
 point_at "$release"
 install -m 644 "$src/guild-cloud.service" /etc/systemd/system/guild-cloud.service

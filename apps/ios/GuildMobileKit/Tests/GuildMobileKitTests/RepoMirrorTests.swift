@@ -28,6 +28,33 @@ final class RepoMirrorTests: XCTestCase {
         XCTAssertNil(mirror.session("y"))
     }
 
+    func testTodosListTheLiveOnesAndADeletedOneDropsOut() {
+        var mirror = RepoMirror(repo: Samples.shop)
+        mirror.apply(Samples.todo("t1", seq: 1, title: "Buy milk").record)
+        mirror.apply(Samples.todo("t2", seq: 2, title: "Call Bob").record)
+        mirror.apply(Samples.work("t1", seq: 3).record)
+        XCTAssertEqual(mirror.todos.map(\.body.title).sorted(), ["Buy milk", "Call Bob"], "only todo records")
+        XCTAssertEqual(mirror.todo("t1")?.body.title, "Buy milk")
+        XCTAssertNil(mirror.todo("t3"), "a missing one")
+
+        mirror.apply(Samples.record("todo", "t1", seq: 4, body: nil).record)
+        XCTAssertEqual(mirror.todos.map(\.body.id), ["t2"])
+        XCTAssertNil(mirror.todo("t1"), "a deleted one")
+        XCTAssertNotNil(mirror.work("t1"), "the work of the same id stays")
+    }
+
+    func testMemoriesListTheLiveOnesAndADeletedOneDropsOut() {
+        var mirror = RepoMirror(repo: Samples.shop)
+        mirror.apply(Samples.memory("k1", seq: 1, name: "Use SQLite").record)
+        mirror.apply(Samples.memory("k2", seq: 2, name: "Squash merges").record)
+        mirror.apply(Samples.todo("k1", seq: 3).record)
+        XCTAssertEqual(mirror.memories.map(\.body.name).sorted(), ["Squash merges", "Use SQLite"], "only memory records")
+
+        mirror.apply(Samples.record("memory", "k1", seq: 4, body: nil).record)
+        XCTAssertEqual(mirror.memories.map(\.body.key), ["k2"], "a deleted one is left out")
+        XCTAssertNotNil(mirror.todo("k1"), "the to-do of the same id stays")
+    }
+
     func testChatMessagesAreFiledBySessionInOrder() {
         var mirror = RepoMirror(repo: Samples.shop)
         mirror.apply(Samples.chat("s1", 10, seq: 1, parts: [["type": "text", "text": "ten"]]).record)

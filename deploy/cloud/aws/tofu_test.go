@@ -986,7 +986,7 @@ func TestScriptsAcceptFullCommitShas(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "no-such-binary")
 	for _, c := range cases {
 		deploy := run("./deploy.sh", c.sha, missing)
-		host := run("./host-setup.sh", t.TempDir(), c.sha, "not-a-volume")
+		host := run("./host-setup.sh", t.TempDir(), c.sha, "not-a-volume", "us-east-2")
 		wantDeploy, wantHost := "no binary at", "not a volume id"
 		if !c.good {
 			wantDeploy, wantHost = "not a full commit sha", "not a full commit sha"

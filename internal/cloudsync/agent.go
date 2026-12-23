@@ -10,6 +10,7 @@ package cloudsync
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -52,14 +53,18 @@ type Snapshot struct {
 
 // Local is what the agent needs of the daemon.
 type Local interface {
-	// Snapshots returns the records of the repo this Mac syncs: its open commissions, its open
-	// sessions and its todos.
+	// Snapshots returns the records of the repo this Mac syncs: its commissions and sessions (the
+	// open ones, and the newest closed ones marked closed) and its todos.
 	Snapshots(r Repo) ([]Snapshot, error)
 	// Run carries out a command on one of this Mac's items in the repo, or a machine command
-	// addressed to this Mac. It returns the id of the commission or session a work.create made.
+	// addressed to this Mac. It returns the id of the commission or session a work.create or a
+	// todo.run started, and the ids a work.compare started, also when it failed after the first.
 	// An error made by Reject is the item refusing (a question already answered); any other
 	// error is a failure.
 	Run(r Repo, c wire.Command) (workID string, err error)
+	// Reply carries out a command that asks for a reply (wire.ReplyKind), as Run does, and returns
+	// its answer: the JSON of the route that answers it. Its errors are Run's.
+	Reply(r Repo, c wire.Command) (json.RawMessage, error)
 	// Presence is what this Mac shows of the repo now: its own pushed items and teammates' items
 	// on screen, each active when the owner typed or sent in it within the last minute. It is
 	// sorted by kind and id, and holds at most wire.MaxPresenceItems.
@@ -75,6 +80,9 @@ func (r rejection) Unwrap() error { return r.err }
 
 // Reject marks err as the item refusing a command, so its result is rejected, not failed.
 func Reject(err error) error { return rejection{err} }
+
+// IsRejected reports whether err is an item refusing a command, as Reject marks it.
+func IsRejected(err error) bool { return errors.As(err, new(rejection)) }
 
 // Options configures an Agent.
 type Options struct {

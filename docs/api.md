@@ -29,7 +29,7 @@ Off until `cloud_url` is set (see [Cloud sync](cloud-sync.md)). These routes are
 | `POST /v1/cloud/repos` | Turn sync on or off for a repo by name. 400 for a repo without a github.com origin; 404 for an unknown repo. Turning it off deletes its records from the cloud |
 | `GET /v1/cloud/records` | The mirrored records of the synced repos that are not deleted, every machine's. Filter with `repo` (`owner/repo`) and `kind` (`work`, `session`, `chat`, `todo`, `memory`, `repo_settings`). `mine` marks this Mac's own |
 | `POST /v1/cloud/commands` | Send a command to the machine that owns its target (`kind` `machine` for one of your own machines). Returns the command; poll it for its result. 409 when this Mac does not sync the repo or `cloud_url` is empty |
-| `GET /v1/cloud/presence` | Who else is looking at the synced repos' commissions and sessions now: `viewers`, each with `repo` (`owner/repo`), `login`, `machine_id`, `kind`, `id`, `active` (typed or sent in it within the last minute) and `since`. This Mac is left out; your other Macs are listed under your own login. 503 when cloud sync is not running |
+| `GET /v1/cloud/presence` | Who else is looking at the synced repos' commissions and sessions now: `viewers`, each with `repo` (`owner/repo`), `login`, `machine_id`, `kind`, `id`, `device` (`mac` or `phone`), `active` (typed or sent in it within the last minute) and `since`. This Mac is left out; your other Macs are listed under your own login. 503 when cloud sync is not running |
 | `GET /v1/cloud/commands/{owner}/{name}/{cid}` | A sent command and its status: `pending`, `done`, `rejected` or `failed`, with a message once the owning Mac has run it |
 | `GET /v1/cloud/approvals` | Every rubric, skill and memory rule the synced repos share, with its state on this Mac (`ready`, `needs_secret`, `needs_approval`, `local_wins` or `invalid`) and the `content` to read before approving |
 | `POST /v1/cloud/approvals` | Approve (`approved: true`) or withdraw the approval of shared content, by its `sha256`. Changed content has a new sha256 and needs approving again. 404 when nothing needing approval has that sha256 |
@@ -58,10 +58,14 @@ The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](clou
 | `PUT /v1/repos/{o}/{r}/records/{kind}/{id}` | Write a record. Owned kinds (`work`, `session`, `chat`, `todo`) can be written only by the first writer's machine. Shared kinds (`memory`, `repo_settings`) keep the highest version |
 | `GET /v1/repos/{o}/{r}/records?after=&limit=` | Page through the records, in order |
 | `GET /v1/repos/{o}/{r}/feed` | Server-sent events with `Last-Event-ID`: `record`, `command` and `command_result`, and `presence` (who is looking at what, sent first and whenever it changes, never replayed), with a ping every 15 seconds |
-| `PUT /v1/repos/{o}/{r}/presence` | Say which of the repo's work items and sessions this machine shows (at most 16, each with `active`); an empty list means none. Read access is enough. Answers the repo's presence. It is kept in memory and expires 45 seconds after the last PUT |
+| `PUT /v1/repos/{o}/{r}/presence` | Say which of the repo's work items and sessions this machine or phone shows (at most 16, each with `active`); an empty list means none. The body's `device` is `mac` (the default) or `phone`. A phone needs no machine of its own to report. Read access is enough. Answers the repo's presence. It is kept in memory and expires 45 seconds after the last PUT. A ninth live phone for one login in one repo gets `429` with code `too_many_devices` and changes nothing |
+| `PUT /v1/repos/{o}/{r}/push/{device}` | Register a phone for push notifications: a body of `wire.PushDevice` (`device_id`, the APNs `token` as hex, `environment` `sandbox` or `production`, and `teammates`: true when this phone is also told about teammates' items, false by default). The phone sends `teammates` on every registration, following its "Notify me about teammates' work" setting. Read access is enough. Answers `204`. A registration lasts 30 days after its last PUT. A token belongs to one phone and one account, so registering it moves it. A ninth phone for one account in one repo gets `429` with `too_many_devices`. A bad token, device or environment is `400` |
+| `DELETE /v1/repos/{o}/{r}/push/{device}` | Forget a phone's registration in the repo (signing out). Read access is enough. Answers `204` |
 | `POST /v1/repos/{o}/{r}/commands` | Send a command to the owning machine |
 | `POST /v1/repos/{o}/{r}/commands/{cid}/result` | The owning machine reports a command's result |
 | `GET /v1/repos/{o}/{r}/commands/{cid}` | A command and its status |
+| `PUT /v1/me/records/reply/{id}` | Write the reply to a command (`id` is the command's): a JSON body with `machine_id` and the `body` (`command_id`, `kind`, `status` `ok` or `error`, and the answer or `error`). Only the Mac that runs the command writes it, while the command is pending; a later write is `409` (already answered). A reply is at most 1 MiB, kept 7 days after its last write, and an account keeps at most 200 |
+| `GET /v1/me/records/reply/{id}` | Read the reply to a command you sent: the reply's fields (`command_id`, `kind`, `status`, `error`, `body`) with `machine_id` and `updated_at` beside them. Only the sender can read it; anyone else, or an expired reply, is `404` |
 | `PUT /v1/telemetry` | A signed-in Mac's [usage statistics](cloud-sync.md#usage-statistics) for one of the account's own machines (`403` with code `machine` otherwise). The body has exactly the documented fields; an unknown field, a string over 64 bytes, more than 16 agents or tools, a negative number or a `month` that is not `YYYY-MM` is a `400`. It replaces that machine's last report and answers `204` |
 | `GET /v1/admin/summary` | Admin only. The reports totalled, as of `as_of` (when the totals were computed): `users` and `machines` (all that ever reported), `live_users` and `live_machines` (reported in the last 10 minutes), `active_7d` and `active_30d` (accounts that reported on one of the last 7 or 30 UTC days), `versions`, `agents` and `audiences` (`[{version or agent or audience, machines}]`, most machines first) and `projects` and `synced_projects` over the machines seen in 30 days, `cost_month` (`{month, micros, by_tool}` for the current UTC month), and `daily_active` (`[{day, users}]` for the last 30 days, oldest first, zero-filled) |
 | `GET /v1/admin/users` | Admin only. One row per account, the latest first, at most 500: `login`, `machines`, `app_version` and `last_seen` of its latest report, `projects` and `cost_month_micros` |
@@ -70,7 +74,42 @@ The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](clou
 
 **Record kinds.** `work` (commissions), `session` (sessions and errands; `pending_permissions` lists the waiting permission requests that can be answered with Allow or Deny), `chat` (one record per message, keyed `<session>/<index>`), `todo`, `memory` (keyed by a hash of label and key) and `repo_settings` (rubrics, skills and memory rules).
 
-**Record actions** sent as commands: `work.answer`, `work.approve`, `work.reject`, `work.message`, `chat.send`, `chat.permission` (`{id, allow}`) and `todo.update`. A machine action is `work.create`.
+**Record actions** sent as commands: `work.answer`, `work.approve`, `work.reject`, `work.message`, `chat.send`, `chat.permission` (`{id, allow}`), `work.pause`, `work.resume`, `work.cancel`, `work.close`, `work.cap` (the budget), `work.autonomy` (`{level}`, 1 to 9, and optionally `dials`), `chat.interrupt`, `session.close`, and `todo.update`. Machine actions are `work.create`, `todo.create` and `todo.run` (`{as}`: `errand` or `commission`). Any signed-in account with write access to the repo may send them. The owning Mac carries each one out. A `409` from the Mac's own route (such as "already answered") is a rejection, and the command is not run again.
+
+**M2 record fields.** A `work` body's `pull_request` carries `draft`, `merge_waiting` and `mend_running` (booleans, false from an older Mac), and `bugs` lists each bug (`id`, `title`, `description` cut at 1000 bytes, `state`, `severity`, `impact`, `fix_kind_suggested`, `created_at`, `deployed_at`).
+
+**M2 actions** sent as commands (each takes the args shown, and refuses others):
+
+| Action | Args | Target |
+| --- | --- | --- |
+| `session.ship` | `commit` (bool), `message` (string, optional), `push` (bool), `open_pr` (bool), `title` (string, optional), `body` (string, optional), `draft` (bool, optional). At least one of `commit`, `push` or `open_pr` must be true | the errand's Mac |
+| `session.ship_text` | no args (`{}`); its reply is in the sender's personal space | the errand's Mac |
+| `session.merge`, `session.reopen` | no args (`{}`) | the errand's Mac |
+| `work.pr.ready`, `work.pr.merge`, `work.pr.merge_cancel`, `work.pr.retry` | no args (`{}`) | the commission's Mac |
+| `work.mend` | `fix` (`both`, `ci` or `comments`; empty means `both`), `note` (string, optional), `model` (optional) | the commission's Mac |
+| `mend.start` | `pr` (number above 0), `fix`, `note` and `model` (as `work.mend`); no repo, the command's repo is used | one of your own Macs |
+| `bug.file` | `description` (string, at most 20000 characters; no title) | the commission's Mac |
+| `bug.start` | `bug_id` (string), `as` (optional: `errand` or `commission`; empty means triage's suggestion, else errand) | the commission's Mac |
+| `bug.reopen`, `bug.deployed` | `bug_id` (string) | the commission's Mac |
+| `analytics.report` | `view` (required), `period` (`day`, `week`, `month`, `quarter` or `year`; required except for `schema` and `questions`), `page` (optional, 0 or more; not for `schema` or `questions`), `explore` (only with view `explore`). Views: `overview`, `delivery`, `quality`, `business`, `explore`, `schema`, `questions` | one of the sender's own Macs |
+
+**M3 record fields.** A `work` body's `dials` holds the commission's eight resolved dials (`discovery`, `requirements`, `planner_freedom`, `plan_detail`, `supervision`, `consult_rights`, `code_review`, `test_level`, each 1 to 5), the same values as the policy of GET `/v1/work/{id}`; an older Mac omits it. Each piece carries `depends_on`, the ids of the pieces it waits for (an empty list when none, at most 50 listed).
+
+**M3 actions** sent as commands (each takes the args shown, and refuses others):
+
+| Action | Args | Target |
+| --- | --- | --- |
+| `work.piece.route` | `piece` (string), `model` (string), `effort` (optional) | the commission's Mac |
+| `work.piece.retry` | `piece` (string) | the commission's Mac |
+| `work.piece.skip` | `piece` (string). Only the commission's owner may send it; anyone else is refused | the commission's Mac |
+| `work.restart` | `role` (`manager` or `worker`), `piece` (only with `worker`, to restart that piece's builder) | the commission's Mac |
+| `work.autonomy` | `level` (1 to 9; 0 is allowed only with `dials`, and keeps the commission's level), `dials` (optional: any of the eight dials, each 1 to 5 or 0 for the preset's value; `code_review` and `test_level` are accepted but have no effect, as the Mac keeps them at the strictest) | the commission's Mac |
+| `work.create` | `kind` (`commission` or `errand`), `objective` (string), `title` (optional). An errand also takes `tool`, `model`, `effort`, `branch`, `new_branch` and `mode` (`chat` or `terminal`); a commission takes none of these | one of your own Macs |
+| `work.compare` | `objective` (string), `title` and `branch` (each optional), `claude_model`, `claude_effort`, `grok_model`, `grok_effort` (each optional; a model of the other tool is refused). Starts a Claude and a Grok errand in chat, each on a new branch | one of your own Macs |
+| `session.forget` | no args (`{}`); refused while the errand is open | the errand's Mac |
+| `machine.options` | `repo` (optional, `owner/repo`; the repo's branches are listed only with it) | one of your own Macs |
+
+**The `machine.options` reply** is the Mac's answer, read in your personal space (see [The personal space](cloud-sync.md#the-personal-space)). Its JSON has `tools`, `models` (each model as GET `/v1/models` lists it), `efforts` (per tool), `branches` (only when `repo` was asked for) and `policy`: the same list GET `/v1/work/policy` returns (presets, classes, dispositions, job dials and their wording). Only the sender can read it.
 
 Bodies are snapshots. They never contain local absolute paths, secrets or Keychain values. Times are RFC 3339. Missing keys read as defaults, unknown keys are ignored, and a deleted record has a `null` body.
 

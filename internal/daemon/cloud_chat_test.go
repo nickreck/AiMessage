@@ -284,10 +284,10 @@ func TestCloudSnapshotsNeverReadAPrivateThread(t *testing.T) {
 		}
 	}
 	var read []string
-	l := cloudLocal{s: h.srv, conversation: func(id string) ([]chat.Message, []chat.Permission) {
+	l := cloudLocal{s: h.srv, conversation: func(id string) chat.Snapshot {
 		read = append(read, id)
-		return []chat.Message{{Role: chat.RoleUser, Parts: []chat.Part{{Type: chat.PartText, Text: "hi"}}}},
-			[]chat.Permission{{ID: "p1", Tool: "Bash", Summary: "ls", Input: `{"command":"ls"}`}}
+		return chat.Snapshot{Messages: []chat.Message{{Role: chat.RoleUser, Parts: []chat.Part{{Type: chat.PartText, Text: "hi"}}}},
+			Permissions: []chat.Permission{{ID: "p1", Tool: "Bash", Summary: "ls", Input: `{"command":"ls"}`}}}
 	}}
 	snaps, err := l.Snapshots(cloudsync.Repo{Name: "app", Path: h.home, Slug: "acme/app"})
 	if err != nil {

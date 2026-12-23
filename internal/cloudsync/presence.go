@@ -54,7 +54,7 @@ func (a *Agent) setPresence(slug string, viewers []wire.Viewer) {
 
 func sameViewers(a, b []wire.Viewer) bool {
 	return slices.EqualFunc(a, b, func(x, y wire.Viewer) bool {
-		return x.Login == y.Login && x.MachineID == y.MachineID && x.Kind == y.Kind && x.ID == y.ID &&
+		return x.Login == y.Login && x.MachineID == y.MachineID && x.Device == y.Device && x.Kind == y.Kind && x.ID == y.ID &&
 			x.Active == y.Active && x.Since.Equal(y.Since)
 	})
 }
@@ -90,7 +90,7 @@ func (a *Agent) sendPresence(ctx context.Context, c *client, machine string, r R
 		if slices.Equal(items, sent) && (len(items) == 0 || now.Sub(sentAt) < presenceRepeat) {
 			continue
 		}
-		if err := c.putPresence(ctx, r.Slug, wire.PresencePut{MachineID: machine, Items: items}); err != nil {
+		if err := c.putPresence(ctx, r.Slug, wire.PresencePut{MachineID: machine, Device: wire.DeviceMac, Items: items}); err != nil {
 			slog.Debug("cloud presence not sent; sent again on the next read", "repo", r.Slug, "err", err)
 			continue
 		}

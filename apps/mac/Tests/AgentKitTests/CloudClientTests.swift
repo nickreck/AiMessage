@@ -139,6 +139,132 @@ final class CloudClientTests: XCTestCase {
         XCTAssertEqual(request.url?.absoluteString, "https://\(stub.host)/v1/repos/acme/app/commands/a%2F..%2Fb%3Fc")
     }
 
+    // MARK: Replies
+
+    func testAReplyIsReadFromThePersonsOwnSpace() async throws {
+        let stub = HTTPStub.make(self, ["GET /v1/me/records/reply/c1": [.json(200, """
+            {"command_id":"c1","kind":"ship.text","status":"ok","body":{"title":"Fix login"},"machine_id":"mac-1",
+             "updated_at":"2026-12-22T10:00:00Z"}
+            """)]])
+        let reply = try await client(stub).reply("c1")
+        XCTAssertEqual(reply?.commandID, "c1")
+        XCTAssertEqual(reply?.kind, .shipText)
+        XCTAssertEqual(reply?.body, .object(["title": .string("Fix login")]))
+        let request = try XCTUnwrap(stub.requests.first)
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer ghu_secret")
+    }
+
+    func testNoReplyYetIsNil() async throws {
+        let stub = HTTPStub.make(self, ["GET /v1/me/records/reply/c1": [.json(404, #"{"error":"no such reply","code":"not_found"}"#)]])
+        let reply = try await client(stub).reply("c1")
+        XCTAssertNil(reply, "not written yet, expired, or someone else's")
+    }
+
+    func testAReplyRefusedForAnyOtherReasonThrows() async throws {
+        let stub = HTTPStub.make(self, ["GET /v1/me/records/reply/c1": [.json(401, #"{"error":"GitHub refused the token"}"#)]])
+        do {
+            _ = try await client(stub).reply("c1")
+            XCTFail("a refusal is not a missing reply")
+        } catch {
+            XCTAssertEqual(error as? CloudError, .signInAgain)
+        }
+    }
+
+    func testAReplyThatDoesNotDecodeIsABadAnswer() async throws {
+        let stub = HTTPStub.make(self, ["GET /v1/me/records/reply/c1": [.json(200, #"{"command_id":"c1","kind":"diff","status":"ok"}"#)]])
+        do {
+            _ = try await client(stub).reply("c1")
+            XCTFail("a kind the app does not know is not a reply it can use")
+        } catch {
+            guard case .badAnswer? = error as? CloudError else { return XCTFail("\(error)") }
+        }
+    }
+
+    func testAReplysCommandIDIsOnePathSegment() async throws {
+        let stub = HTTPStub.make(self, ["GET /v1/me/records/reply/a/../b?c": [.json(404, "{}")]])
+        _ = try await client(stub).reply("a/../b?c")
+        let request = try XCTUnwrap(stub.requests.first)
+        XCTAssertEqual(request.url?.absoluteString, "https://\(stub.host)/v1/me/records/reply/a%2F..%2Fb%3Fc")
+    }
+
+    // MARK: Presence and push
+
+    func testPutPresenceSendsWhatThePhoneShowsAndReturnsEveryoneInTheRepo() async throws {
+        let stub = HTTPStub.make(self, ["PUT /v1/repos/acme/app/presence": [.json(200, """
+            {"viewers":[{"login":"ana","machine_id":"phone-1","device":"phone","kind":"work","id":"w1","active":true,
+                         "since":"2026-12-22T10:00:00Z"},
+                        {"login":"bo","machine_id":"mac-2","kind":"work","id":"w1","active":false}]}
+            """)]])
+        let viewers = try await client(stub).putPresence(Self.repo, deviceID: "phone-1", device: .phone,
+                                                         items: [CloudPresenceItem(kind: "work", id: "w1", active: true)])
+        XCTAssertEqual(viewers.map(\.login), ["ana", "bo"])
+        XCTAssertEqual(viewers.map(\.device), [.phone, .mac], "a viewer without a device is a Mac")
+        XCTAssertEqual(viewers.map(\.repo), ["acme/app", "acme/app"], "the answer is about the repo of the call")
+        let request = try XCTUnwrap(stub.requests.first)
+        XCTAssertEqual(request.httpMethod, "PUT")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: requestBody(request)) as? NSDictionary, [
+            "machine_id": "phone-1", "device": "phone", "items": [["kind": "work", "id": "w1", "active": true]],
+        ] as NSDictionary)
+    }
+
+    func testPutPresenceWithNothingOnScreenSendsNoItems() async throws {
+        let stub = HTTPStub.make(self, ["PUT /v1/repos/acme/app/presence": [.json(200, #"{"viewers":[]}"#)]])
+        let viewers = try await client(stub).putPresence(Self.repo, deviceID: "phone-1", device: .phone, items: [])
+        XCTAssertTrue(viewers.isEmpty)
+        let sent = try XCTUnwrap(JSONSerialization.jsonObject(with: requestBody(try XCTUnwrap(stub.requests.first))) as? JSON)
+        XCTAssertEqual(sent.list("items").count, 0)
+        XCTAssertNotNil(sent["items"], "an empty list, not a missing one")
+    }
+
+    func testAPhoneTooManyIsRefusedWithItsOwnError() async throws {
+        let stub = HTTPStub.make(self, ["PUT /v1/repos/acme/app/presence": [
+            .json(429, #"{"error":"ana already has 8 phones live in acme/app","code":"too_many_devices"}"#),
+        ]])
+        do {
+            _ = try await client(stub).putPresence(Self.repo, deviceID: "phone-9", device: .phone, items: [])
+            XCTFail("a ninth phone is refused")
+        } catch {
+            XCTAssertEqual(error as? CloudError, .tooManyDevices("ana already has 8 phones live in acme/app"))
+            XCTAssertFalse((error as? CloudError)?.isRetryable ?? true, "only signing out on another phone helps")
+        }
+    }
+
+    func testRegisterPushPutsTheTokenUnderTheDevice() async throws {
+        let stub = HTTPStub.make(self, ["PUT /v1/repos/acme/app/push/phone-1": [.http(204, [])]])
+        try await client(stub).registerPush(Self.repo, CloudPushDevice(deviceID: "phone-1", token: "ab12", environment: .sandbox,
+                                                                       teammates: true))
+        let request = try XCTUnwrap(stub.requests.first)
+        XCTAssertEqual(request.httpMethod, "PUT")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: requestBody(request)) as? NSDictionary, [
+            "device_id": "phone-1", "token": "ab12", "environment": "sandbox", "teammates": true,
+        ] as NSDictionary)
+    }
+
+    func testUnregisterPushDeletesTheDevice() async throws {
+        let stub = HTTPStub.make(self, ["DELETE /v1/repos/acme/app/push/phone/1": [.http(204, [])]])
+        try await client(stub).unregisterPush(Self.repo, deviceID: "phone/1")
+        let request = try XCTUnwrap(stub.requests.first)
+        XCTAssertEqual(request.httpMethod, "DELETE")
+        XCTAssertEqual(request.url?.absoluteString, "https://\(stub.host)/v1/repos/acme/app/push/phone%2F1", "the id is one path segment")
+        XCTAssertNil(request.httpBody)
+    }
+
+    func testARefusedRegistrationThrowsItsError() async throws {
+        let stub = HTTPStub.make(self, ["PUT /v1/repos/acme/app/push/phone-1": [
+            .json(400, #"{"error":"token must be 64 to 200 hex characters","code":"bad_request"}"#),
+        ]])
+        do {
+            try await client(stub).registerPush(Self.repo, CloudPushDevice(deviceID: "phone-1", token: "zz", environment: .production,
+                                                                           teammates: false))
+            XCTFail("a bad token is refused")
+        } catch {
+            XCTAssertEqual(error as? CloudError,
+                           .refused(status: 400, code: "bad_request", message: "token must be 64 to 200 hex characters"))
+        }
+    }
+
     // MARK: Errors
 
     func testEachRefusalMapsToItsOwnError() async throws {
@@ -149,8 +275,10 @@ final class CloudClientTests: XCTestCase {
             (409, #"{"error":"bound to another account","code":"machine"}"#, .machineRefused("bound to another account")),
             (503, #"{"error":"cannot reach GitHub","code":"github_unreachable"}"#, .githubUnreachable),
             (409, #"{"error":"mac-2 owns it","code":"not_owner"}"#, .notOwner("mac-2 owns it")),
+            (403, #"{"error":"only octo may skip a piece","code":"owner_only"}"#, .ownerOnly("only octo may skip a piece")),
             (409, #"{"error":"already answered","code":"answered"}"#, .alreadyAnswered("already answered")),
             (404, #"{"error":"no such record","code":"not_found"}"#, .notFound("no such record")),
+            (429, #"{"error":"ana already has 8 phones","code":"too_many_devices"}"#, .tooManyDevices("ana already has 8 phones")),
             (413, #"{"error":"too big","code":"too_large"}"#, .refused(status: 413, code: "too_large", message: "too big")),
             (502, "<html>Bad gateway</html>", .refused(status: 502, code: "", message: "")),
         ]
@@ -167,11 +295,12 @@ final class CloudClientTests: XCTestCase {
     }
 
     func testEveryErrorHasAPlainMessage() {
-        let all: [CloudError] = [.signInAgain, .noRepoAccess(""), .machineRefused(""), .githubUnreachable, .notOwner(""),
-                                 .alreadyAnswered(""), .notFound(""), .refused(status: 500, code: "", message: ""),
+        let all: [CloudError] = [.signInAgain, .noRepoAccess(""), .machineRefused(""), .githubUnreachable, .ownerOnly(""), .notOwner(""),
+                                 .alreadyAnswered(""), .notFound(""), .tooManyDevices(""), .refused(status: 500, code: "", message: ""),
                                  .unreachable("offline"), .badAnswer("x")]
         XCTAssertEqual(Set(all.map(\.localizedDescription)).count, all.count)
         XCTAssertEqual(CloudError.signInAgain.localizedDescription, "Sign in with GitHub again.")
+        XCTAssertEqual(CloudError.ownerOnly("only octo may").localizedDescription, "Only the commission's owner can skip a piece.")
     }
 
     func testOnlyNetworkAndServerTroubleIsRetryable() {
@@ -179,7 +308,7 @@ final class CloudClientTests: XCTestCase {
         XCTAssertTrue(CloudError.unreachable("x").isRetryable)
         XCTAssertTrue(CloudError.refused(status: 502, code: "", message: "").isRetryable)
         XCTAssertTrue(CloudError.refused(status: 429, code: "", message: "").isRetryable)
-        for error in [CloudError.signInAgain, .noRepoAccess(""), .machineRefused(""), .notOwner(""), .notFound(""),
+        for error in [CloudError.signInAgain, .noRepoAccess(""), .machineRefused(""), .ownerOnly(""), .notOwner(""), .notFound(""), .tooManyDevices(""),
                       .refused(status: 400, code: "bad_request", message: ""), .badAnswer("")] {
             XCTAssertFalse(error.isRetryable, "\(error)")
         }
@@ -299,6 +428,9 @@ final class CloudClientTests: XCTestCase {
             event: command_result
             data: {"id":"c0","kind":"work","target_id":"w1","action":"work.message","args":{"text":"hi"},"status":"rejected","message":"closed"}
 
+            event: presence
+            data: {"viewers":[{"login":"ana","machine_id":"phone-1","device":"phone","kind":"session","id":"s1","active":false}]}
+
             event: something_new
             data: {}
 
@@ -307,18 +439,21 @@ final class CloudClientTests: XCTestCase {
 
 
             """)]])
-        let (events, ended) = try await take(client(stub).feed(Self.repo, machineID: "mac-1"), 6)
+        let (events, ended) = try await take(client(stub).feed(Self.repo, machineID: "mac-1"), 7)
         XCTAssertFalse(ended)
-        XCTAssertEqual(events.count, 6)
+        XCTAssertEqual(events.count, 7)
         XCTAssertEqual(events[0], .connected)
         guard case .record(let record) = events[1], case .command(let command) = events[2],
-              case .commandResult(let result) = events[3] else { return XCTFail("got \(events)") }
+              case .commandResult(let result) = events[3], case .presence(let viewers) = events[4] else { return XCTFail("got \(events)") }
+        XCTAssertEqual(viewers.map(\.login), ["ana"])
+        XCTAssertEqual(viewers.map(\.device), [.phone])
+        XCTAssertEqual(viewers.map(\.repo), ["acme/app"], "the feed's repo, which the event does not name")
         XCTAssertEqual(record.seq, 7)
         XCTAssertEqual(command.request, .todoUpdate(done: true))
         XCTAssertEqual(result.status, .rejected)
         XCTAssertEqual(result.message, "closed")
-        XCTAssertEqual(events[4], .skipped(.badAnswer("record event: The given data was not valid JSON.")))
-        XCTAssertEqual(events[5], .dropped(nil), "an unknown event name is passed over, then the stream ends")
+        XCTAssertEqual(events[5], .skipped(.badAnswer("record event: The given data was not valid JSON.")))
+        XCTAssertEqual(events[6], .dropped(nil), "an unknown event name is passed over, then the stream ends")
 
         let request = try XCTUnwrap(stub.requests.first)
         XCTAssertEqual(request.url?.absoluteString, "https://\(stub.host)/v1/repos/acme/app/feed?machine_id=mac-1")

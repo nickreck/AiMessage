@@ -31,6 +31,26 @@ final class CredentialTests: XCTestCase {
         XCTAssertNil(rig.defaults.object(forKey: CredentialStore.addedReposKey))
     }
 
+    func testThePhoneIDIsMadeOnceAndKeptInTheKeychainPastSigningOut() throws {
+        let rig = Rig(self)
+        XCTAssertNil(rig.secrets.values[.phoneID])
+        let id = rig.credentials.phoneID
+        XCTAssertNotNil(UUID(uuidString: id), "a fresh id: \(id)")
+        XCTAssertEqual(rig.secrets.values[.phoneID], id)
+        XCTAssertEqual(rig.credentials.phoneID, id, "asked again, the same id")
+        XCTAssertEqual(CredentialStore(secrets: rig.secrets, defaults: rig.defaults).phoneID, id, "and on the next launch")
+        rig.credentials.signOut()
+        XCTAssertEqual(rig.credentials.phoneID, id, "it names the phone, not the person")
+        XCTAssertNil(rig.defaults.dictionaryRepresentation().values.first { "\($0)" == id }, "never in UserDefaults")
+    }
+
+    func testAPhoneIDTheKeychainCannotKeepStaysTheSameForTheRun() {
+        let credentials = CredentialStore(secrets: RefusingSecrets(), defaults: isolatedDefaults(self))
+        let id = credentials.phoneID
+        XCTAssertNotNil(UUID(uuidString: id))
+        XCTAssertEqual(credentials.phoneID, id, "every read in a run agrees")
+    }
+
     func testForgettingTheTokensKeepsTheAddress() {
         let rig = Rig(self)
         rig.credentials.forgetTokens()
@@ -218,4 +238,13 @@ final class CredentialTests: XCTestCase {
         _ = try await link.call { try await $0.machines() }
         XCTAssertEqual(rig.cloud.clientTokens, ["ghu_old"])
     }
+}
+
+/// A Keychain that holds nothing and refuses every write.
+private struct RefusingSecrets: SecretStore {
+    struct Refused: Error {}
+
+    func secret(_ key: SecretKey) -> String? { nil }
+    func setSecret(_ value: String, _ key: SecretKey) throws { throw Refused() }
+    func removeSecret(_ key: SecretKey) {}
 }

@@ -7,7 +7,8 @@
 #   deploy.sh <commit sha> <linux/arm64 guild-cloud binary>
 #
 # Needs tofu, aws, jq and curl. GUILD_CLOUD_ALERT_EMAIL is the address the budget alarm writes to. It is a repository variable and
-# never part of the repository.
+# never part of the repository. GUILD_CLOUD_APNS_KEY, GUILD_CLOUD_APNS_KEY_ID and GUILD_CLOUD_APNS_TEAM_ID, repository secrets,
+# turn push notifications on; push-keys.sh carries them to the host.
 set -euo pipefail
 
 usage='usage: deploy.sh <commit sha> <guild-cloud binary>'
@@ -46,11 +47,12 @@ export TF_VAR_alert_email="$email"
 export TF_VAR_region="$region"
 echo "Applying the OpenTofu configuration in $region."
 tofu_here apply -input=false -auto-approve
+"$here/push-keys.sh" store
 
 # Stage the release where the host can read it.
 bucket=$(output deploy_bucket)
 prefix=releases/$sha
-for file in "$binary" "$here/guild-cloud.service" "$here/host-setup.sh"; do
+for file in "$binary" "$here/guild-cloud.service" "$here/host-setup.sh" "$here/push-keys.sh"; do
 	aws s3 cp --only-show-errors "$file" "s3://$bucket/$prefix/$(basename "$file")"
 done
 
@@ -69,8 +71,8 @@ parameters=$(jq -n --arg bucket "$bucket" --arg prefix "$prefix" --arg sha "$sha
 		"set -eu",
 		"dir=$(mktemp -d)",
 		"trap '\''rm -rf \"$dir\"'\'' EXIT",
-		"for f in guild-cloud guild-cloud.service host-setup.sh; do aws s3 cp --only-show-errors --region \($region) s3://\($bucket)/\($prefix)/$f \"$dir/$f\"; done",
-		"bash \"$dir/host-setup.sh\" \"$dir\" \($sha) \($volume)"
+		"for f in guild-cloud guild-cloud.service host-setup.sh push-keys.sh; do aws s3 cp --only-show-errors --region \($region) s3://\($bucket)/\($prefix)/$f \"$dir/$f\"; done",
+		"bash \"$dir/host-setup.sh\" \"$dir\" \($sha) \($volume) \($region)"
 	]}')
 command=$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript \
 	--comment "guild-cloud ${sha:0:12}" --parameters "$parameters" \

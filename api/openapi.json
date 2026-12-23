@@ -8828,6 +8828,9 @@
           "active": {
             "type": "boolean"
           },
+          "device": {
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },

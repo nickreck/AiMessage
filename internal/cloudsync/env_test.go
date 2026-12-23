@@ -27,12 +27,13 @@ const (
 )
 
 // fakeLocal is the daemon side of an agent: snapshots set by the test, and commands recorded and
-// answered by result.
+// answered by result, or by reply for those that ask for a reply.
 type fakeLocal struct {
 	mu     sync.Mutex
 	snaps  map[string][]Snapshot // slug → records
 	runs   []wire.Command
 	result func(wire.Command) (string, error)
+	reply  func(wire.Command) (json.RawMessage, error)
 	shown  map[string][]wire.PresenceItem // slug → what is on screen
 	counts UsageCounts
 }
@@ -52,6 +53,17 @@ func (f *fakeLocal) Run(r Repo, c wire.Command) (string, error) {
 		return "", nil
 	}
 	return result(c)
+}
+
+func (f *fakeLocal) Reply(r Repo, c wire.Command) (json.RawMessage, error) {
+	f.mu.Lock()
+	f.runs = append(f.runs, c)
+	reply := f.reply
+	f.mu.Unlock()
+	if reply == nil {
+		return json.RawMessage(`{}`), nil
+	}
+	return reply(c)
 }
 
 func (f *fakeLocal) Presence(r Repo) []wire.PresenceItem {

@@ -24,6 +24,9 @@ const (
 	// CodeMachine: the machine is bound to another account, is not the caller's, or does not sync
 	// the repo (403 or 409).
 	CodeMachine = "machine"
+	// CodeOwnerOnly: only the account that owns the target record may send this action, as only a
+	// commission's owner may skip a piece (403).
+	CodeOwnerOnly = "owner_only"
 	// CodeNotOwner: another machine owns this record (409).
 	CodeNotOwner = "not_owner"
 	// CodeTooLarge: the request body is over MaxBody, or over the route's own smaller limit
@@ -35,6 +38,9 @@ const (
 	CodeNotFound = "not_found"
 	// CodeAnswered: the command already has its result (409).
 	CodeAnswered = "answered"
+	// CodeTooManyDevices: the account already has MaxPhones phones live in the repo's presence
+	// (429).
+	CodeTooManyDevices = "too_many_devices"
 	// CodeInternal: the service failed (500).
 	CodeInternal = "internal"
 )
@@ -158,10 +164,21 @@ const EventPresence = "presence"
 // MaxPresenceItems is the most items one machine may say it is looking at in one repo.
 const MaxPresenceItems = 16
 
+// Presence devices. A Mac reports with the id of a machine bound to the account; a phone with its
+// own id, which binds to nothing. An empty device means a Mac.
+const (
+	DeviceMac   = "mac"
+	DevicePhone = "phone"
+)
+
+// MaxPhones is the most phones one account may have live in one repo's presence.
+const MaxPhones = 8
+
 // PresencePut is the body of PUT /v1/repos/{o}/{r}/presence: everything the machine shows of
 // the repo now. It replaces what the machine said before; an empty Items means nothing.
 type PresencePut struct {
 	MachineID string         `json:"machine_id"`
+	Device    string         `json:"device,omitempty"`
 	Items     []PresenceItem `json:"items"`
 }
 
@@ -179,13 +196,77 @@ type Presence struct {
 	Viewers []Viewer `json:"viewers"`
 }
 
-// Viewer is one account's machine looking at one item. Since is when that machine started
-// looking at it, kept across heartbeats while the item stays on its screen.
+// Viewer is one account's machine looking at one item. Device is DeviceMac or DevicePhone. Since
+// is when that machine started looking at it, kept across heartbeats while the item stays on its
+// screen.
 type Viewer struct {
 	Login     string    `json:"login"`
 	MachineID string    `json:"machine_id"`
+	Device    string    `json:"device,omitempty"`
 	Kind      string    `json:"kind"`
 	ID        string    `json:"id"`
 	Active    bool      `json:"active"`
 	Since     time.Time `json:"since"`
+}
+
+// Push environments: the APNs server a device token belongs to.
+const (
+	PushSandbox    = "sandbox"
+	PushProduction = "production"
+)
+
+// PushDevice is the body of PUT /v1/repos/{o}/{r}/push/{device}: a phone's APNs token for the
+// repo. Teammates asks for notifications about other accounts' items too. DELETE of the same path
+// unregisters the device. Read access is enough for both.
+type PushDevice struct {
+	DeviceID    string `json:"device_id"`
+	Token       string `json:"token"`
+	Environment string `json:"environment"`
+	Teammates   bool   `json:"teammates"`
+}
+
+// Reply kinds: what a reply answers.
+const (
+	ReplyAnalytics      = "analytics.report"
+	ReplyShipText       = "ship.text"
+	ReplyMachineOptions = "machine.options"
+)
+
+// Reply states. An error reply says why in Error and has no body.
+const (
+	ReplyOK    = "ok"
+	ReplyError = "error"
+)
+
+// ReplyLife is how long the service keeps a reply after its last write.
+const ReplyLife = 7 * 24 * time.Hour
+
+// MaxReplies is the most replies the service keeps for one account; a new one drops the oldest.
+const MaxReplies = 200
+
+// Reply is a machine's answer to a command that asks for one (analytics.report, session.ship_text,
+// machine.options). Body is the answer itself: the Mac's own JSON for the asked route, unchanged,
+// or for machine.options its tools, models, efforts by tool and the repo's branches.
+type Reply struct {
+	CommandID string          `json:"command_id"`
+	Kind      string          `json:"kind"`
+	Status    string          `json:"status"`
+	Error     string          `json:"error,omitempty"`
+	Body      json.RawMessage `json:"body,omitempty"`
+}
+
+// ReplyPut is the body of PUT /v1/me/records/reply/{id}, where id is the command's. Only the
+// machine that runs the command writes it, while the command is pending; the reply belongs to the
+// account that sent the command.
+type ReplyPut struct {
+	MachineID string `json:"machine_id"`
+	Body      Reply  `json:"body"`
+}
+
+// StoredReply is a reply as the service keeps it, and GET /v1/me/records/reply/{id}. Only the
+// account that sent the command may read it; to anyone else it does not exist (404).
+type StoredReply struct {
+	Reply
+	MachineID string    `json:"machine_id"`
+	UpdatedAt time.Time `json:"updated_at"`
 }

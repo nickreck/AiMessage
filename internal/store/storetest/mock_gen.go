@@ -139,6 +139,7 @@ type Mock struct {
 	SaveTodoFunc               func(td store.Todo) error
 	SaveWorkFunc               func(w store.Work) error
 	SessionsCostMicrosFunc     func(ids []string, before time.Time) (int64, error)
+	SessionsOfWorkFunc         func(workID string) ([]store.Session, error)
 	SetCloudImportedFunc       func(repo string, seq int64) error
 	SetCloudPushedFunc         func(repo string, p store.CloudPushed) error
 	SetCloudSeqFunc            func(repo string, seq int64) error
@@ -1150,6 +1151,14 @@ func (m *Mock) SessionsCostMicros(a0 []string, a1 time.Time) (r0 int64, r1 error
 	m.record("SessionsCostMicros", a0, a1)
 	if m.SessionsCostMicrosFunc != nil {
 		return m.SessionsCostMicrosFunc(a0, a1)
+	}
+	return
+}
+
+func (m *Mock) SessionsOfWork(a0 string) (r0 []store.Session, r1 error) {
+	m.record("SessionsOfWork", a0)
+	if m.SessionsOfWorkFunc != nil {
+		return m.SessionsOfWorkFunc(a0)
 	}
 	return
 }
