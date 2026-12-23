@@ -1,6 +1,7 @@
 // Package wire is version 1 of the Guild cloud contract: the JSON the cloud service, the Mac
 // daemon and the iOS app send each other. Every route lives under /v1 and is authorized by
-// "Authorization: Bearer <GitHub user token>"; GET /healthz needs no sign-in.
+// "Authorization: Bearer <GitHub user token>", apart from the admin sign-in relays
+// (POST /v1/admin/signin and /v1/admin/signin/poll); GET /healthz needs no sign-in.
 package wire
 
 import (
@@ -25,7 +26,8 @@ const (
 	CodeMachine = "machine"
 	// CodeNotOwner: another machine owns this record (409).
 	CodeNotOwner = "not_owner"
-	// CodeTooLarge: the request body is over MaxBody (413).
+	// CodeTooLarge: the request body is over MaxBody, or over the route's own smaller limit
+	// (413).
 	CodeTooLarge = "too_large"
 	// CodeBadRequest: the request is malformed (400).
 	CodeBadRequest = "bad_request"

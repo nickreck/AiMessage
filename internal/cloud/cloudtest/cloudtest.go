@@ -1,5 +1,6 @@
 // Package cloudtest has the fakes the Guild cloud tests share: a GitHub API that answers
-// GET /user and GET /repos/{owner}/{repo}, and a clock moved by hand.
+// GET /user and GET /repos/{owner}/{repo}, GitHub's OAuth device flow endpoints, and a clock
+// moved by hand.
 package cloudtest
 
 import (
@@ -59,11 +60,13 @@ type user struct {
 // Perm is a token's access to one repo.
 type Perm int
 
-// None sees the repo (GitHub says pull and push false), Read is pull access and Write push.
+// None sees the repo (GitHub says pull, push and admin false), Read is pull access, Write push
+// and Admin admin.
 const (
 	None Perm = iota
 	Read
 	Write
+	Admin
 )
 
 // NewGitHub starts the fake GitHub API.
@@ -109,8 +112,8 @@ func NewGitHub(t *testing.T) *GitHub {
 		case r.URL.Path == "/user":
 			fmt.Fprintf(w, `{"login":%q,"id":%d}`, u.login, u.id)
 		case strings.HasPrefix(r.URL.Path, "/repos/") && hasRepo:
-			fmt.Fprintf(w, `{"full_name":%q,"permissions":{"admin":false,"push":%t,"pull":%t}}`,
-				strings.TrimPrefix(r.URL.Path, "/repos/"), perm == Write, perm >= Read)
+			fmt.Fprintf(w, `{"full_name":%q,"permissions":{"admin":%t,"push":%t,"pull":%t}}`,
+				strings.TrimPrefix(r.URL.Path, "/repos/"), perm >= Admin, perm >= Write, perm >= Read)
 		case strings.HasPrefix(r.URL.Path, "/repos/"):
 			w.WriteHeader(http.StatusNotFound)
 		default:
