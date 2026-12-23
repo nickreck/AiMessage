@@ -39,6 +39,7 @@ type config struct {
 	outputs   map[string]*block
 	locals    map[string]*block // local name -> the locals block that sets it
 	providers []*block
+	imports   []*block
 }
 
 // block is a parsed block and the source it came from, so expressions can be compared as written.
@@ -88,6 +89,8 @@ func loadConfig(t *testing.T) config {
 				}
 			case "provider":
 				c.providers = append(c.providers, bl)
+			case "import":
+				c.imports = append(c.imports, bl)
 			}
 		}
 	}
@@ -545,21 +548,20 @@ func TestCloudFront(t *testing.T) {
 		t.Error("the origin sets a response completion timeout, which would end the feeds")
 	}
 
-	// The custom domain goes on only once its certificate is issued; until then, and with no
-	// domain, the distribution keeps CloudFront's own certificate and name.
-	const issued = "local.domain_certificate_issued"
-	if got := dist.attr("aliases"); got != issued+" ? [var.domain] : []" {
-		t.Errorf("aliases = %s, want the domain only once its certificate is issued", got)
+	// With a domain, the distribution takes it and its certificate, through the validation so that
+	// it waits for ACM to issue it; with none, it keeps CloudFront's own certificate and name.
+	if got := dist.attr("aliases"); got != `var.domain == "" ? [] : [var.domain]` {
+		t.Errorf("aliases = %s, want the domain when there is one", got)
 	}
 	cert := dist.sub(t, "viewer_certificate")
 	if len(cert.Body.Blocks) > 0 {
 		t.Error("viewer_certificate has nested (dynamic) blocks; use plain conditional attributes")
 	}
 	for k, want := range map[string]string{
-		"cloudfront_default_certificate": "!" + issued,
-		"acm_certificate_arn":            issued + " ? aws_acm_certificate.domain[0].arn : null",
-		"ssl_support_method":             issued + ` ? "sni-only" : null`,
-		"minimum_protocol_version":       issued + ` ? "TLSv1.2_2021" : null`,
+		"cloudfront_default_certificate": `var.domain == ""`,
+		"acm_certificate_arn":            `var.domain == "" ? null : aws_acm_certificate_validation.domain[0].certificate_arn`,
+		"ssl_support_method":             `var.domain == "" ? null : "sni-only"`,
+		"minimum_protocol_version":       `var.domain == "" ? null : "TLSv1.2_2021"`,
 	} {
 		if got := cert.attr(k); got != want {
 			t.Errorf("viewer_certificate %s = %s, want %s", k, got, want)
@@ -586,26 +588,33 @@ func TestDomainCertificate(t *testing.T) {
 	if cert.sub(t, "lifecycle").attr("create_before_destroy") != "true" {
 		t.Error("certificate lacks create_before_destroy; replacing it would take the domain off first")
 	}
-	// A validation resource would hold every apply until someone adds the DNS record by hand, and
-	// the DNS lives outside AWS.
+	// The apply waits for ACM, so the domain goes on in the same deploy that creates its records.
+	validation := c.only(t, "aws_acm_certificate_validation")
+	for k, want := range map[string]string{
+		"count":                   `var.domain == "" ? 0 : 1`,
+		"provider":                "aws.us_east_1",
+		"certificate_arn":         "aws_acm_certificate.domain[0].arn",
+		"validation_record_fqdns": "[for r in cloudflare_dns_record.domain_validation : r.name]",
+	} {
+		if got := validation.attr(k); got != want {
+			t.Errorf("certificate validation %s = %s, want %s", k, got, want)
+		}
+	}
+	if got := validation.sub(t, "timeouts").attr("create"); got != `"30m"` {
+		t.Errorf("certificate validation create timeout = %s, want 30m, inside the deploy job's 90 minutes", got)
+	}
 	for name := range c.resources {
-		if strings.HasPrefix(name, "aws_acm_certificate_validation.") || strings.HasPrefix(name, "aws_route53") {
-			t.Errorf("unexpected %s: the deploy must not wait for or manage DNS", name)
+		if strings.HasPrefix(name, "aws_route53") {
+			t.Errorf("unexpected %s: the domain's DNS is in Cloudflare", name)
+		}
+	}
+	for _, name := range []string{"domain_certificate_issued", "domain_certificate_status"} {
+		if _, ok := c.locals[name]; ok {
+			t.Errorf("local %s is left over from waiting for the certificate by hand", name)
 		}
 	}
 
-	locals, ok := c.locals["domain_certificate_issued"]
-	if !ok {
-		t.Fatal("no local domain_certificate_issued")
-	}
-	if got, want := locals.attr("domain_certificate_issued"), `var.domain != "" && local.domain_certificate_status == "ISSUED"`; got != want {
-		t.Errorf("domain_certificate_issued = %s, want %s", got, want)
-	}
-	if got, want := locals.attr("domain_certificate_status"), `try(aws_acm_certificate.domain[0].status, "")`; got != want {
-		t.Errorf("domain_certificate_status = %s, want %s", got, want)
-	}
-
-	for _, name := range []string{"public_url", "domain", "domain_certificate_status", "domain_validation_records", "domain_cname_target"} {
+	for _, name := range []string{"public_url", "domain", "cloudfront_url"} {
 		out, ok := c.outputs[name]
 		if !ok {
 			t.Errorf("no output %s", name)
@@ -615,8 +624,16 @@ func TestDomainCertificate(t *testing.T) {
 			t.Errorf("output %s has no description", name)
 		}
 	}
-	if got := c.outputs["public_url"].attr("value"); !strings.HasPrefix(got, "local.domain_certificate_issued ? \"https://${var.domain}\" : ") {
-		t.Errorf("public_url = %s, want the domain only once it is on the distribution", got)
+	for _, name := range []string{"domain_certificate_status", "domain_validation_records", "domain_cname_target"} {
+		if _, ok := c.outputs[name]; ok {
+			t.Errorf("output %s is left over from adding the records by hand", name)
+		}
+	}
+	if got, want := c.outputs["public_url"].attr("value"), `var.domain == "" ? "https://${aws_cloudfront_distribution.main.domain_name}" : "https://${var.domain}"`; got != want {
+		t.Errorf("public_url = %s, want %s", got, want)
+	}
+	if got := c.outputs["domain"].attr("value"); got != "var.domain" {
+		t.Errorf("domain output = %s, want var.domain", got)
 	}
 	if got := c.outputs["cloudfront_url"].attr("value"); got != `"https://${aws_cloudfront_distribution.main.domain_name}"` {
 		t.Errorf("cloudfront_url = %s; the health check and existing clients rely on it", got)
@@ -643,21 +660,16 @@ func TestUsEast1ProviderAlias(t *testing.T) {
 	}
 }
 
-// domainPattern reads the regex the domain variable's validation applies.
-func domainPattern(t *testing.T, c config) *regexp.Regexp {
+// validationPattern reads the regex of a variable's validation condition can(regex("...", var.<name>)).
+func validationPattern(t *testing.T, condition, name string) *regexp.Regexp {
 	t.Helper()
-	v, ok := c.variables["domain"]
-	if !ok {
-		t.Fatal("no variable domain")
-	}
-	cond := v.sub(t, "validation").attr("condition")
-	m := regexp.MustCompile(`^can\(regex\(("(?:[^"\\]|\\.)*"), var\.domain\)\)$`).FindStringSubmatch(cond)
+	m := regexp.MustCompile(`^can\(regex\(("(?:[^"\\]|\\.)*"), var\.` + name + `\)\)$`).FindStringSubmatch(condition)
 	if m == nil {
-		t.Fatalf("domain validation = %s, want can(regex(\"...\", var.domain))", cond)
+		t.Fatalf("%s validation = %s, want can(regex(\"...\", var.%s))", name, condition, name)
 	}
 	pattern, err := strconv.Unquote(m[1])
 	if err != nil {
-		t.Fatalf("domain pattern %s: %v", m[1], err)
+		t.Fatalf("%s pattern %s: %v", name, m[1], err)
 	}
 	return regexp.MustCompile(pattern)
 }
@@ -671,7 +683,7 @@ func TestDomainVariable(t *testing.T) {
 	if v.attr("default") != `""` || v.attr("type") != "string" || v.attr("description") == "" {
 		t.Errorf("domain = type %s default %s, want a described string defaulting to empty", v.attr("type"), v.attr("default"))
 	}
-	re := domainPattern(t, c)
+	re := validationPattern(t, v.sub(t, "validation").attr("condition"), "domain")
 	for _, good := range []string{"", "api.guild.com", "a.b.co", "my-api.example.org"} {
 		if !re.MatchString(good) {
 			t.Errorf("domain %q is refused", good)
@@ -681,6 +693,193 @@ func TestDomainVariable(t *testing.T) {
 		if re.MatchString(bad) {
 			t.Errorf("domain %q is accepted", bad)
 		}
+	}
+}
+
+func TestCloudflareZoneVariable(t *testing.T) {
+	c := loadConfig(t)
+	v := c.variables["cloudflare_zone_id"]
+	if v == nil {
+		t.Fatal("no variable cloudflare_zone_id")
+	}
+	if v.attr("default") != `""` || v.attr("type") != "string" || v.attr("description") == "" {
+		t.Errorf("cloudflare_zone_id = type %s default %s, want a described string defaulting to empty", v.attr("type"), v.attr("default"))
+	}
+	validations := v.subs("validation")
+	if len(validations) != 2 {
+		t.Fatalf("cloudflare_zone_id has %d validations, want its format and its need with a domain", len(validations))
+	}
+	re := validationPattern(t, validations[0].attr("condition"), "cloudflare_zone_id")
+	for _, good := range []string{"", "0123456789abcdef0123456789abcdef"} {
+		if !re.MatchString(good) {
+			t.Errorf("zone id %q is refused", good)
+		}
+	}
+	for _, bad := range []string{"0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef0123456789abcde", "0123456789abcdef0123456789abcdef0", "0123456789abcdef0123456789abcdeg", " 0123456789abcdef0123456789abcdef"} {
+		if re.MatchString(bad) {
+			t.Errorf("zone id %q is accepted", bad)
+		}
+	}
+	required := validations[1]
+	if got, want := required.attr("condition"), `var.domain == "" || var.cloudflare_zone_id != ""`; got != want {
+		t.Errorf("cloudflare_zone_id's second validation = %s, want %s", got, want)
+	}
+	if msg := required.attr("error_message"); !strings.Contains(msg, "GUILD_CLOUD_CLOUDFLARE_ZONE_ID") || !strings.Contains(msg, "GUILD_CLOUD_DOMAIN") {
+		t.Errorf("error message %s does not name the repository variables to set", msg)
+	}
+}
+
+// TestCloudflareRecords checks that OpenTofu manages exactly the domain's two records in
+// Cloudflare, unproxied, and nothing else in the zone.
+func TestCloudflareRecords(t *testing.T) {
+	c := loadConfig(t)
+	var managed []string
+	for name := range c.resources {
+		if strings.HasPrefix(name, "cloudflare_") {
+			managed = append(managed, name)
+		}
+	}
+	slices.Sort(managed)
+	if want := []string{"cloudflare_dns_record.domain", "cloudflare_dns_record.domain_validation"}; !slices.Equal(managed, want) {
+		t.Fatalf("Cloudflare resources = %v, want only %v", managed, want)
+	}
+	for _, name := range managed {
+		r := c.resources[name]
+		for k, want := range map[string]string{
+			"zone_id": "var.cloudflare_zone_id",
+			"proxied": "false", // proxied would break ACM's check and CloudFront's TLS
+			"ttl":     "1",
+		} {
+			if got := r.attr(k); got != want {
+				t.Errorf("%s %s = %s, want %s", name, k, got, want)
+			}
+		}
+		if !strings.Contains(r.attr("comment"), "managed by OpenTofu") {
+			t.Errorf("%s comment = %s, want it to say OpenTofu manages it", name, r.attr("comment"))
+		}
+	}
+
+	host := c.resources["cloudflare_dns_record.domain"]
+	for k, want := range map[string]string{
+		"count":   `var.domain == "" ? 0 : 1`,
+		"name":    "var.domain",
+		"type":    `"CNAME"`,
+		"content": "aws_cloudfront_distribution.main.domain_name",
+	} {
+		if got := host.attr(k); got != want {
+			t.Errorf("host record %s = %s, want %s", k, got, want)
+		}
+	}
+
+	// Cloudflare stores names and targets without ACM's trailing dot; with it, every plan would differ.
+	validation := c.resources["cloudflare_dns_record.domain_validation"]
+	for k, want := range map[string]string{
+		"for_each": "{ for o in local.domain_validation_options : o.domain_name => o }",
+		"name":     `trimsuffix(each.value.resource_record_name, ".")`,
+		"type":     "each.value.resource_record_type",
+		"content":  `trimsuffix(each.value.resource_record_value, ".")`,
+	} {
+		if got := validation.attr(k); got != want {
+			t.Errorf("validation record %s = %s, want %s", k, got, want)
+		}
+	}
+	options, ok := c.locals["domain_validation_options"]
+	if !ok {
+		t.Fatal("no local domain_validation_options")
+	}
+	if got, want := options.attr("domain_validation_options"), "flatten([for cert in aws_acm_certificate.domain : cert.domain_validation_options])"; got != want {
+		t.Errorf("domain_validation_options = %s, want %s", got, want)
+	}
+}
+
+// The Cloudflare token is a repository secret; in the configuration it would end up in the state.
+func TestCloudflareProviderTakesTokenFromEnvironment(t *testing.T) {
+	c := loadConfig(t)
+	var cloudflare []*block
+	for _, p := range c.providers {
+		if p.Labels[0] == "cloudflare" {
+			cloudflare = append(cloudflare, p)
+		}
+	}
+	if len(cloudflare) != 1 {
+		t.Fatalf("cloudflare providers = %d, want one", len(cloudflare))
+	}
+	for _, k := range []string{"api_token", "api_key", "email", "api_user_service_key"} {
+		if cloudflare[0].attr(k) != "" {
+			t.Errorf("the cloudflare provider sets %s; it must read CLOUDFLARE_API_TOKEN from the environment", k)
+		}
+	}
+	if !regexp.MustCompile(`cloudflare = \{\s+source\s+= "cloudflare/cloudflare"\s+version = "~> 5\.[0-9]+"\s+\}`).Match(c.src["versions.tf"]) {
+		t.Error(`versions.tf does not pin cloudflare/cloudflare at "~> 5.x"`)
+	}
+	lock := string(readFile(t, ".terraform.lock.hcl"))
+	if !strings.Contains(lock, `provider "registry.opentofu.org/cloudflare/cloudflare" {`) {
+		t.Error(".terraform.lock.hcl does not lock the cloudflare provider")
+	}
+}
+
+// cloudflare_adopt.tf takes over the records the owner added by hand. It must import only those
+// records, and only with a domain set, so it is harmless without one.
+func TestCloudflareAdoptsOnlyTheDomainRecords(t *testing.T) {
+	c := loadConfig(t)
+	if _, ok := c.src["cloudflare_adopt.tf"]; !ok {
+		t.Fatal("no cloudflare_adopt.tf")
+	}
+	targets := map[string]string{
+		"cloudflare_dns_record.domain[0]":                     "domain",
+		"cloudflare_dns_record.domain_validation[var.domain]": "domain_validation",
+	}
+	var got []string
+	for _, imp := range c.imports {
+		to := imp.attr("to")
+		got = append(got, to)
+		lookup, ok := targets[to]
+		if !ok {
+			t.Errorf("import to %s; only the domain's two records may be adopted", to)
+			continue
+		}
+		// Only one of the records may exist, so each import hangs on its own lookup alone.
+		if want := `toset(var.domain == "" ? [] : data.cloudflare_dns_records.` + lookup + `[0].result[*].id)`; imp.attr("for_each") != want {
+			t.Errorf("import to %s for_each = %s, want %s", to, imp.attr("for_each"), want)
+		}
+		for other, otherLookup := range targets {
+			if other != to && strings.Contains(imp.attr("for_each"), "data.cloudflare_dns_records."+otherLookup+"[") {
+				t.Errorf("import to %s is guarded by %s's lookup too; it would skip or import with the wrong record", to, other)
+			}
+		}
+		if want := `"${var.cloudflare_zone_id}/${each.value}"`; imp.attr("id") != want {
+			t.Errorf("import to %s id = %s, want %s (zone/record)", to, imp.attr("id"), want)
+		}
+	}
+	slices.Sort(got)
+	if want := slices.Sorted(maps.Keys(targets)); !slices.Equal(got, want) {
+		t.Errorf("imports = %v, want %v", got, want)
+	}
+
+	// The lookups read Cloudflare only with a domain, and filter only on values known at plan, so a
+	// first plan (with no certificate yet) still works.
+	for name, d := range c.data {
+		if !strings.HasPrefix(name, "cloudflare_") {
+			continue
+		}
+		if d.attr("count") != `var.domain == "" ? 0 : 1` || d.attr("zone_id") != "var.cloudflare_zone_id" || d.attr("type") != `"CNAME"` {
+			t.Errorf("%s = count %s zone %s type %s, want a CNAME lookup in the zone only with a domain", name, d.attr("count"), d.attr("zone_id"), d.attr("type"))
+		}
+		for _, k := range []string{"name", "content"} {
+			if strings.Contains(d.attr(k), "aws_") {
+				t.Errorf("%s %s = %s depends on AWS, which is unknown at plan on a new setup", name, k, d.attr(k))
+			}
+		}
+	}
+	host, validation := c.data["cloudflare_dns_records.domain"], c.data["cloudflare_dns_records.domain_validation"]
+	if host == nil || validation == nil {
+		t.Fatalf("Cloudflare lookups = %v, want domain and domain_validation", slices.Sorted(maps.Keys(c.data)))
+	}
+	if host.attr("name") != "{ exact = var.domain }" {
+		t.Errorf("host lookup name = %s, want exactly the domain", host.attr("name"))
+	}
+	if validation.attr("match") != `"all"` || validation.attr("name") != `{ endswith = ".${var.domain}" }` || validation.attr("content") != `{ endswith = ".acm-validations.aws" }` {
+		t.Errorf("validation lookup = match %s name %s content %s, want ACM's record under the domain", validation.attr("match"), validation.attr("name"), validation.attr("content"))
 	}
 }
 
@@ -979,6 +1178,16 @@ func TestWorkflow(t *testing.T) {
 			if !strings.Contains(job, "          GUILD_CLOUD_DOMAIN: ${{ vars.GUILD_CLOUD_DOMAIN }}\n") {
 				t.Errorf("%s does not pass GUILD_CLOUD_DOMAIN, so its plan or deploy would drop the domain", name)
 			}
+			for _, want := range []string{
+				"          GUILD_CLOUD_CLOUDFLARE_ZONE_ID: ${{ vars.GUILD_CLOUD_CLOUDFLARE_ZONE_ID }}\n",
+				"          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}\n",
+			} {
+				if !strings.Contains(job, want) {
+					t.Errorf("%s lacks %q, so it cannot keep the domain's records in Cloudflare", name, want)
+				}
+			}
+		} else if strings.Contains(job, "CLOUDFLARE_API_TOKEN") {
+			t.Errorf("%s gets the Cloudflare token; only the plan and deploy jobs need it", name)
 		}
 		if role != strings.Contains(job, "role-to-assume:") {
 			t.Errorf("%s: role-to-assume does not match its name", name)
@@ -1162,95 +1371,149 @@ func TestDeployHealthCheckUsesCloudFront(t *testing.T) {
 }
 
 func TestDeployDomainSummary(t *testing.T) {
-	const (
-		domain  = "api.example.test"
-		target  = "d123.cloudfront.net"
-		records = `[{"name":"_abc.api.example.test.","type":"CNAME","value":"_def.acm-validations.aws."}]`
-	)
+	const domain = "api.example.test"
 	// summary runs domain_summary with curl replaced by a stub that logs its arguments and prints
 	// healthz's answer.
-	summary := func(t *testing.T, domain, status, healthz string) (out, calls string) {
+	summary := func(t *testing.T, domain, healthz string) (out, calls string) {
 		t.Helper()
 		log := filepath.Join(t.TempDir(), "curl")
 		stub := `curl() { echo "$*" >>"$CURL_LOG"; [ -n "$HEALTHZ" ] && echo "$HEALTHZ"; }; `
-		snippet := stub + `domain_summary "$DOMAIN" "$STATUS" "$RECORDS" "$TARGET"; echo "exit=$?"`
-		out = bashFunc(t, "deploy.sh", []string{"CURL_LOG=" + log, "HEALTHZ=" + healthz, "DOMAIN=" + domain,
-			"STATUS=" + status, "RECORDS=" + records, "TARGET=" + target}, snippet)
+		out = bashFunc(t, "deploy.sh", []string{"CURL_LOG=" + log, "HEALTHZ=" + healthz, "DOMAIN=" + domain},
+			stub+`domain_summary "$DOMAIN"; echo "exit=$?"`)
 		b, err := os.ReadFile(log)
 		if err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
 		return out, string(b)
 	}
-	hostRecord := "| `" + domain + "` | CNAME | `" + target + "` |"
-
-	t.Run("pending", func(t *testing.T) {
-		out, calls := summary(t, domain, "PENDING_VALIDATION", "ok")
-		for _, want := range []string{
-			"### Custom domain",
-			"PENDING_VALIDATION",
-			"| `_abc.api.example.test.` | CNAME | `_def.acm-validations.aws.` |",
-			hostRecord,
-			"**DNS only**",
-			"Run workflow",
-			"exit=0",
-		} {
-			if !strings.Contains(out, want) {
-				t.Errorf("summary lacks %q:\n%s", want, out)
+	// The records are OpenTofu's now: nothing is left for the owner to add or re-run.
+	noManualSteps := func(t *testing.T, out string) {
+		t.Helper()
+		for _, never := range []string{"| Name | Type | Value |", "CNAME", "Run workflow", "run this workflow again"} {
+			if strings.Contains(out, never) {
+				t.Errorf("summary still asks for manual DNS work (%q):\n%s", never, out)
 			}
 		}
-		if calls != "" {
-			t.Errorf("checked the domain before its certificate was issued: %s", calls)
-		}
-	})
-	t.Run("issued and answering", func(t *testing.T) {
-		out, calls := summary(t, domain, "ISSUED", "ok")
-		if !strings.Contains(out, "`https://"+domain+"` answers.") || strings.Contains(out, "does not answer") || !strings.Contains(out, "exit=0") {
-			t.Errorf("summary does not say the domain answers:\n%s", out)
-		}
-		if strings.Contains(out, "_abc.api.example.test.") || strings.Contains(out, hostRecord) {
-			t.Errorf("summary still lists DNS records:\n%s", out)
-		}
-		if want := "-fsS --max-time 10 https://" + domain + "/healthz\n"; calls != want {
-			t.Errorf("curl calls = %q, want one: %q", calls, want)
-		}
-	})
-	t.Run("issued and not answering", func(t *testing.T) {
-		out, calls := summary(t, domain, "ISSUED", "")
-		for _, want := range []string{"does not answer yet", hostRecord, "exit=0"} {
-			if !strings.Contains(out, want) {
-				t.Errorf("summary lacks %q:\n%s", want, out)
-			}
-		}
-		if strings.Contains(out, "_abc.api.example.test.") {
-			t.Errorf("summary lists the validation record after issue:\n%s", out)
-		}
-		if strings.Count(calls, "\n") != 1 {
-			t.Errorf("curl calls = %q, want exactly one", calls)
-		}
-	})
-	for _, status := range []string{"VALIDATION_TIMED_OUT", "FAILED"} {
-		t.Run(status, func(t *testing.T) {
-			out, calls := summary(t, domain, status, "ok")
-			for _, want := range []string{status, "Request it again", "TF_VAR_alert_email=<address> TF_VAR_domain=" + domain + " tofu -chdir=deploy/cloud/aws apply -replace='aws_acm_certificate.domain[0]'", "GUILD_CLOUD_DOMAIN", "exit=0"} {
-				if !strings.Contains(out, want) {
-					t.Errorf("summary lacks %q:\n%s", want, out)
-				}
-			}
-			for _, never := range []string{"Run workflow", "_abc.api.example.test."} {
-				if strings.Contains(out, never) {
-					t.Errorf("summary for a certificate that will never be issued holds %q:\n%s", never, out)
-				}
-			}
-			if calls != "" {
-				t.Errorf("checked a domain with no certificate: %s", calls)
-			}
-		})
 	}
+	oneCheck := "-fsS --max-time 10 https://" + domain + "/healthz\n"
+
+	t.Run("answering", func(t *testing.T) {
+		out, calls := summary(t, domain, "ok")
+		for _, want := range []string{"### Custom domain", "`https://" + domain + "` answers.", "exit=0"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("summary lacks %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "does not answer") {
+			t.Errorf("summary says the answering domain does not answer:\n%s", out)
+		}
+		noManualSteps(t, out)
+		if calls != oneCheck {
+			t.Errorf("curl calls = %q, want one: %q", calls, oneCheck)
+		}
+	})
+	t.Run("not answering", func(t *testing.T) {
+		out, calls := summary(t, domain, "")
+		for _, want := range []string{"### Custom domain", "`https://" + domain + "` does not answer yet", "few minutes", "managed by OpenTofu in Cloudflare", "exit=0"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("summary lacks %q:\n%s", want, out)
+			}
+		}
+		noManualSteps(t, out)
+		if calls != oneCheck {
+			t.Errorf("curl calls = %q, want one: %q", calls, oneCheck)
+		}
+	})
 	t.Run("no domain", func(t *testing.T) {
-		out, calls := summary(t, "", "", "ok")
+		out, calls := summary(t, "", "ok")
 		if strings.TrimSpace(out) != "exit=0" || calls != "" {
 			t.Errorf("summary with no domain = %q (curl %q), want nothing", out, calls)
 		}
 	})
+}
+
+// runStubbed runs script with args and env, with aws and tofu replaced by stubs that log their
+// calls and fail. It returns the output, whether the script failed, and the stubs' calls.
+func runStubbed(t *testing.T, script string, env []string, args ...string) (out string, failed bool, calls string) {
+	t.Helper()
+	bin := t.TempDir()
+	log := filepath.Join(t.TempDir(), "calls")
+	for _, name := range []string{"aws", "tofu"} {
+		stub := "#!/bin/sh\necho \"" + name + " $*\" >>\"$STUB_LOG\"\nexit 1\n"
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("bash", append([]string{script}, args...)...)
+	cmd.Env = append([]string{"PATH=" + bin + ":" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "AWS_REGION=us-east-2", "STUB_LOG=" + log}, env...)
+	b, err := cmd.CombinedOutput()
+	if err != nil {
+		if _, ok := err.(*exec.ExitError); !ok {
+			t.Fatal(err)
+		}
+	}
+	logged, err := os.ReadFile(log)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return string(b), !cmd.ProcessState.Success(), string(logged)
+}
+
+// tokenCases are the Cloudflare settings the scripts check before they touch AWS: only a domain
+// without a token stops them.
+var tokenCases = []struct {
+	name    string
+	env     []string
+	stopped bool
+}{
+	{"domain without token", []string{"GUILD_CLOUD_DOMAIN=api.example.test"}, true},
+	{"domain with token", []string{"GUILD_CLOUD_DOMAIN=api.example.test", "CLOUDFLARE_API_TOKEN=not-a-real-token"}, false},
+	{"no domain, no token", nil, false},
+}
+
+func TestDeployNeedsCloudflareTokenWithDomain(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "guild-cloud")
+	if err := os.WriteFile(binary, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const message = "Set the repository secret CLOUDFLARE_API_TOKEN"
+	for _, tc := range tokenCases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := append([]string{"GUILD_CLOUD_ALERT_EMAIL=owner@example.test"}, tc.env...)
+			out, failed, calls := runStubbed(t, "./deploy.sh", env, strings.Repeat("a1", 20), binary)
+			if !failed {
+				t.Fatalf("deploy.sh succeeded against failing aws and tofu stubs:\n%s", out)
+			}
+			if got := strings.Contains(out, message); got != tc.stopped {
+				t.Errorf("asks for the token = %v, want %v:\n%s", got, tc.stopped, out)
+			}
+			if touched := calls != ""; touched == tc.stopped {
+				t.Errorf("calls to aws or tofu = %q; want them only when the check passes", calls)
+			}
+		})
+	}
+}
+
+func TestPlanNeedsCloudflareTokenWithDomain(t *testing.T) {
+	const message = "**The plan could not run.** Set the repository secret `CLOUDFLARE_API_TOKEN`."
+	for _, tc := range tokenCases {
+		t.Run(tc.name, func(t *testing.T) {
+			planOut := t.TempDir()
+			env := append([]string{"GUILD_CLOUD_ALERT_EMAIL=owner@example.test", "PLAN_OUT=" + planOut}, tc.env...)
+			out, failed, calls := runStubbed(t, "./plan.sh", env, strings.Repeat("a1", 20), "https://example.test/run")
+			if !failed {
+				t.Fatalf("plan.sh succeeded against failing aws and tofu stubs:\n%s", out)
+			}
+			comment := string(readFile(t, filepath.Join(planOut, "plan-comment.md")))
+			if got := strings.Contains(comment, message); got != tc.stopped {
+				t.Errorf("comment asks for the token = %v, want %v:\n%s", got, tc.stopped, comment)
+			}
+			if tc.stopped && !strings.Contains(out, "::error::Set the repository secret CLOUDFLARE_API_TOKEN.") {
+				t.Errorf("plan.sh does not report the missing token in the log:\n%s", out)
+			}
+			if touched := calls != ""; touched == tc.stopped {
+				t.Errorf("calls to aws or tofu = %q; want them only when the check passes", calls)
+			}
+		})
+	}
 }

@@ -1,5 +1,6 @@
-# The Guild cloud's AWS infrastructure, run with OpenTofu by deploy.sh (see
-# .github/workflows/cloud-deploy.yml). The state bucket is passed with -backend-config.
+# The Guild cloud's AWS infrastructure and the custom domain's records in Cloudflare, run with
+# OpenTofu by deploy.sh (see .github/workflows/cloud-deploy.yml). The state bucket is passed with
+# -backend-config.
 terraform {
   required_version = ">= 1.10"
 
@@ -7,6 +8,10 @@ terraform {
     aws = {
       source  = "hashicorp/aws"
       version = "~> 6.0"
+    }
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "~> 5.0"
     }
   }
 
@@ -38,3 +43,6 @@ provider "aws" {
     }
   }
 }
+
+# The token comes from CLOUDFLARE_API_TOKEN in the environment, so it is never in the configuration.
+provider "cloudflare" {}
