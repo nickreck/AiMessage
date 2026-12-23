@@ -82,6 +82,26 @@ func TestReplyBelongsToTheCommandsSender(t *testing.T) {
 	e.do(http.MethodGet, replyPath(cmd.ID), alice, nil).refused(t, http.StatusNotFound, wire.CodeNotFound)
 }
 
+// A machine.options reply is the sender's, like every reply, and only a machine.options command
+// takes one.
+func TestMachineOptionsReply(t *testing.T) {
+	e := commandEnv(t)
+	cmd := e.mustSend(alice, wire.CommandPost{Kind: wire.KindMachine, ID: "m1", Action: wire.ActionMachineOptions,
+		Args: json.RawMessage(`{"repo":"acme/app"}`), IdemKey: "o1"})
+	body := `{"tools":["claude","grok"],"models":["opus"],"efforts":{"claude":["high"]},"branches":["main"]}`
+	options := wire.Reply{CommandID: cmd.ID, Kind: wire.ReplyMachineOptions, Status: wire.ReplyOK, Body: json.RawMessage(body)}
+	e.putReply(alice, "m1", cmd.ID, okReply(cmd.ID, `{}`)).refused(t, http.StatusBadRequest, wire.CodeBadRequest)
+	e.putReply(alice, "m1", cmd.ID, options).ok(t, http.StatusOK, nil)
+	var got wire.StoredReply
+	e.do(http.MethodGet, replyPath(cmd.ID), alice, nil).ok(t, http.StatusOK, &got)
+	if got.Kind != wire.ReplyMachineOptions || string(got.Body) != body {
+		t.Fatalf("reply %+v", got)
+	}
+	report := e.analyticsReport("a1")
+	e.putReply(alice, "m1", report.ID, wire.Reply{CommandID: report.ID, Kind: wire.ReplyMachineOptions, Status: wire.ReplyOK,
+		Body: json.RawMessage(body)}).refused(t, http.StatusBadRequest, wire.CodeBadRequest)
+}
+
 // Only the machine that runs the command writes its reply, and only as that machine's account.
 func TestReplyFromAnyOtherMachineIs403(t *testing.T) {
 	e := commandEnv(t)

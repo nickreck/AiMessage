@@ -77,6 +77,14 @@ const (
 	ActionBugStart          = "bug.start"
 	ActionBugReopen         = "bug.reopen"
 	ActionBugDeployed       = "bug.deployed"
+
+	ActionWorkCompare    = "work.compare"
+	ActionWorkPieceRoute = "work.piece.route"
+	ActionWorkPieceRetry = "work.piece.retry"
+	ActionWorkPieceSkip  = "work.piece.skip"
+	ActionWorkRestart    = "work.restart"
+	ActionSessionForget  = "session.forget"
+	ActionMachineOptions = "machine.options"
 )
 
 // Autonomy levels a work.autonomy may set, the range of the Mac's involvement slider.
@@ -118,11 +126,86 @@ type TodoUpdateArgs struct {
 	Notes *string `json:"notes,omitempty"`
 }
 
-// WorkCreateArgs starts a commission or an errand on the target machine.
+// Work kinds a work.create starts.
+const (
+	WorkKindCommission = "commission"
+	WorkKindErrand     = "errand"
+)
+
+// Tools an errand may run, auto letting the Mac choose.
+const (
+	ToolClaude = "claude"
+	ToolGrok   = "grok"
+	ToolAuto   = "auto"
+)
+
+// Ways an errand runs: a chat the phone can follow, or the agent's own terminal on the Mac.
+const (
+	ModeChat     = "chat"
+	ModeTerminal = "terminal"
+)
+
+// MaxOptionLen is the longest model, effort or branch name a command may carry, in bytes.
+const MaxOptionLen = 256
+
+// WorkCreateArgs starts a commission or an errand on the target machine. The errand options
+// (tool, model, effort, branch, new_branch, mode) are refused on a commission; empty ones take the
+// Mac's defaults. NewBranch makes Branch a new branch, so it needs one.
 type WorkCreateArgs struct {
 	Kind      string `json:"kind"`
 	Objective string `json:"objective"`
 	Title     string `json:"title,omitempty"`
+	ErrandOptions
+}
+
+// ErrandOptions are the choices of the Mac's new-errand wizard.
+type ErrandOptions struct {
+	Tool      string `json:"tool,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Effort    string `json:"effort,omitempty"`
+	Branch    string `json:"branch,omitempty"`
+	NewBranch bool   `json:"new_branch,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+}
+
+// WorkCompareArgs starts the same errand twice on the target machine, once with Claude and once
+// with Grok, each in chat on its own branch, as the Mac's Compare does. An empty branch takes the
+// Mac's default.
+type WorkCompareArgs struct {
+	Objective string `json:"objective"`
+	Title     string `json:"title,omitempty"`
+	Branch    string `json:"branch,omitempty"`
+}
+
+// PieceArgs names one piece of a commission built by pieces.
+type PieceArgs struct {
+	Piece string `json:"piece"`
+}
+
+// WorkPieceRouteArgs moves a piece to another model, and optionally another effort.
+type WorkPieceRouteArgs struct {
+	PieceArgs
+	Model  string `json:"model"`
+	Effort string `json:"effort,omitempty"`
+}
+
+// Roles a work.restart restarts.
+const (
+	RoleManager = "manager"
+	RoleWorker  = "worker"
+)
+
+// WorkRestartArgs restarts a work item's manager, or its worker; Piece names the piece whose
+// builder restarts and is allowed only with the worker.
+type WorkRestartArgs struct {
+	Role  string `json:"role"`
+	Piece string `json:"piece,omitempty"`
+}
+
+// MachineOptionsArgs asks the target machine for the choices of its new-errand form: its tools,
+// models and efforts, and the local branches of Repo ("owner/repo") when one is given.
+type MachineOptionsArgs struct {
+	Repo string `json:"repo,omitempty"`
 }
 
 // WorkCapArgs sets a work item's budget in US dollars.
@@ -130,9 +213,44 @@ type WorkCapArgs struct {
 	USD float64 `json:"usd"`
 }
 
-// WorkAutonomyArgs resets a work item's involvement to a preset level.
+// WorkAutonomyArgs resets a work item's involvement to a preset level, or with Dials fine-tunes
+// it. With dials, level 0 keeps the work item's level.
 type WorkAutonomyArgs struct {
-	Level int `json:"level"`
+	Level int    `json:"level"`
+	Dials *Dials `json:"dials,omitempty"`
+}
+
+// Range of one involvement dial; 0 takes the preset's value.
+const (
+	MinDial = 1
+	MaxDial = 5
+)
+
+// Dials are the involvement dials of the Mac's fine-tune editor, each MinDial to MaxDial, or 0 for
+// the preset's value. The Mac keeps code review and test level at the strictest whatever is sent.
+type Dials struct {
+	Discovery      int `json:"discovery,omitempty"`
+	Requirements   int `json:"requirements,omitempty"`
+	PlannerFreedom int `json:"planner_freedom,omitempty"`
+	PlanDetail     int `json:"plan_detail,omitempty"`
+	Supervision    int `json:"supervision,omitempty"`
+	ConsultRights  int `json:"consult_rights,omitempty"`
+	CodeReview     int `json:"code_review,omitempty"`
+	TestLevel      int `json:"test_level,omitempty"`
+}
+
+type namedDial struct {
+	name  string
+	value int
+}
+
+// values lists the dials by their JSON names, in the Mac's display order.
+func (d Dials) values() []namedDial {
+	return []namedDial{
+		{"discovery", d.Discovery}, {"requirements", d.Requirements}, {"planner_freedom", d.PlannerFreedom},
+		{"plan_detail", d.PlanDetail}, {"supervision", d.Supervision}, {"consult_rights", d.ConsultRights},
+		{"code_review", d.CodeReview}, {"test_level", d.TestLevel},
+	}
 }
 
 // TodoCreateArgs adds a todo to the target machine's list for the repo.
@@ -221,10 +339,12 @@ const (
 	MendFixComments = "comments"
 )
 
-// WorkMendArgs starts a Mend run on a work item's pull request.
+// WorkMendArgs starts a Mend run on a work item's pull request. An empty model takes the Mac's
+// default.
 type WorkMendArgs struct {
-	Fix  string `json:"fix,omitempty"`
-	Note string `json:"note,omitempty"`
+	Fix   string `json:"fix,omitempty"`
+	Note  string `json:"note,omitempty"`
+	Model string `json:"model,omitempty"`
 }
 
 // MendStartArgs starts a Mend run on pull request PR of the command's repo, on the target
@@ -291,11 +411,24 @@ var actions = map[string]actionSpec{
 		}
 		return nil
 	})},
-	ActionWorkCreate: {KindMachine, argsCheck(func(a WorkCreateArgs) error {
-		if a.Kind != "commission" && a.Kind != "errand" {
-			return fmt.Errorf("kind must be commission or errand, not %q", a.Kind)
+	ActionWorkCreate: {KindMachine, argsCheck(checkWorkCreate)},
+	ActionWorkCompare: {KindMachine, argsCheck(func(a WorkCompareArgs) error {
+		return errors.Join(requireText("objective", a.Objective), checkOption("branch", a.Branch))
+	})},
+	ActionWorkPieceRoute: {KindWork, argsCheck(func(a WorkPieceRouteArgs) error {
+		return errors.Join(checkPiece(a.PieceArgs), requireText("model", a.Model), checkOption("model", a.Model),
+			checkOption("effort", a.Effort))
+	})},
+	ActionWorkPieceRetry: {KindWork, argsCheck(checkPiece)},
+	ActionWorkPieceSkip:  {KindWork, argsCheck(checkPiece)},
+	ActionWorkRestart:    {KindWork, argsCheck(checkWorkRestart)},
+	ActionSessionForget:  {KindSession, noArgs},
+	ActionMachineOptions: {KindMachine, argsCheck(func(a MachineOptionsArgs) error {
+		if a.Repo == "" {
+			return nil
 		}
-		return requireText("objective", a.Objective)
+		_, err := ParseSlug(a.Repo)
+		return err
 	})},
 	ActionWorkPause:     {KindWork, noArgs},
 	ActionWorkResume:    {KindWork, noArgs},
@@ -309,13 +442,8 @@ var actions = map[string]actionSpec{
 		}
 		return nil
 	})},
-	ActionWorkAutonomy: {KindWork, argsCheck(func(a WorkAutonomyArgs) error {
-		if a.Level < MinAutonomyLevel || a.Level > MaxAutonomyLevel {
-			return fmt.Errorf("level must be %d to %d", MinAutonomyLevel, MaxAutonomyLevel)
-		}
-		return nil
-	})},
-	ActionTodoCreate: {KindMachine, argsCheck(func(a TodoCreateArgs) error { return requireText("title", a.Title) })},
+	ActionWorkAutonomy: {KindWork, argsCheck(checkWorkAutonomy)},
+	ActionTodoCreate:   {KindMachine, argsCheck(func(a TodoCreateArgs) error { return requireText("title", a.Title) })},
 	ActionTodoRun: {KindTodo, argsCheck(func(a TodoRunArgs) error {
 		if a.As != "errand" && a.As != "commission" {
 			return fmt.Errorf("as must be errand or commission, not %q", a.As)
@@ -336,12 +464,12 @@ var actions = map[string]actionSpec{
 	ActionWorkPRMerge:       {KindWork, noArgs},
 	ActionWorkPRMergeCancel: {KindWork, noArgs},
 	ActionWorkPRRetry:       {KindWork, noArgs},
-	ActionWorkMend:          {KindWork, argsCheck(func(a WorkMendArgs) error { return checkMendFix(a.Fix) })},
+	ActionWorkMend:          {KindWork, argsCheck(checkWorkMend)},
 	ActionMendStart: {KindMachine, argsCheck(func(a MendStartArgs) error {
 		if a.PR <= 0 {
 			return errors.New("pr must be above 0")
 		}
-		return checkMendFix(a.Fix)
+		return checkWorkMend(a.WorkMendArgs)
 	})},
 	ActionBugFile: {KindWork, argsCheck(func(a BugFileArgs) error {
 		if n := utf8.RuneCountInString(a.Description); n > MaxBugDescription {
@@ -360,7 +488,16 @@ var actions = map[string]actionSpec{
 }
 
 // replyKinds maps each action that asks for a reply to the kind of reply it gets.
-var replyKinds = map[string]string{ActionAnalyticsReport: ReplyAnalytics, ActionSessionShipText: ReplyShipText}
+var replyKinds = map[string]string{
+	ActionAnalyticsReport: ReplyAnalytics, ActionSessionShipText: ReplyShipText, ActionMachineOptions: ReplyMachineOptions,
+}
+
+// OwnerOnly reports whether only the account of the machine that owns the target record may send
+// action, as only a commission's owner may skip one of its pieces on the Mac.
+func OwnerOnly(action string) bool { return ownerOnlyActions[action] }
+
+// ownerOnlyActions are the actions only the target record's owner may send.
+var ownerOnlyActions = map[string]bool{ActionWorkPieceSkip: true}
 
 // ReplyKind returns the kind of reply the action asks for, and false when it asks for none.
 func ReplyKind(action string) (string, bool) {
@@ -491,6 +628,96 @@ func checkWord(field, w string) error {
 		return fmt.Errorf("%s %q holds a comma or a control character", field, w)
 	}
 	return nil
+}
+
+// checkWorkCreate checks a commission or an errand; only an errand takes the errand options.
+func checkWorkCreate(a WorkCreateArgs) error {
+	switch a.Kind {
+	case WorkKindErrand:
+		return errors.Join(requireText("objective", a.Objective), checkErrandOptions(a.ErrandOptions))
+	case WorkKindCommission:
+		if a.ErrandOptions != (ErrandOptions{}) {
+			return errors.New("a commission takes no tool, model, effort, branch, new_branch or mode")
+		}
+		return requireText("objective", a.Objective)
+	}
+	return fmt.Errorf("kind must be %s or %s, not %q", WorkKindCommission, WorkKindErrand, a.Kind)
+}
+
+func checkErrandOptions(o ErrandOptions) error {
+	errs := []error{checkOption("model", o.Model), checkOption("effort", o.Effort), checkOption("branch", o.Branch)}
+	switch o.Tool {
+	case "", ToolClaude, ToolGrok, ToolAuto:
+	default:
+		errs = append(errs, fmt.Errorf("tool must be %s, %s or %s, not %q", ToolClaude, ToolGrok, ToolAuto, o.Tool))
+	}
+	switch o.Mode {
+	case "", ModeChat, ModeTerminal:
+	default:
+		errs = append(errs, fmt.Errorf("mode must be %s or %s, not %q", ModeChat, ModeTerminal, o.Mode))
+	}
+	if o.NewBranch && o.Branch == "" {
+		errs = append(errs, errors.New("new_branch needs a branch"))
+	}
+	return errors.Join(errs...)
+}
+
+// checkOption checks a model, effort or branch name: empty for the Mac's default, else at most
+// MaxOptionLen bytes with no surrounding spaces and no control character.
+func checkOption(field, s string) error {
+	if s == "" {
+		return nil
+	}
+	if len(s) > MaxOptionLen || strings.TrimSpace(s) != s || strings.IndexFunc(s, unicode.IsControl) >= 0 {
+		return fmt.Errorf("%s must be at most %d bytes, with no surrounding spaces or control characters", field, MaxOptionLen)
+	}
+	return nil
+}
+
+func checkPiece(a PieceArgs) error {
+	if err := requireText("piece", a.Piece); err != nil {
+		return err
+	}
+	return CheckID(a.Piece)
+}
+
+func checkWorkRestart(a WorkRestartArgs) error {
+	switch a.Role {
+	case RoleManager:
+		if a.Piece != "" {
+			return errors.New("piece is only for the worker")
+		}
+		return nil
+	case RoleWorker:
+		if a.Piece == "" {
+			return nil
+		}
+		return checkPiece(PieceArgs{Piece: a.Piece})
+	}
+	return fmt.Errorf("role must be %s or %s, not %q", RoleManager, RoleWorker, a.Role)
+}
+
+// checkWorkAutonomy checks a preset level, or with dials a level of 0 (keep the work item's) and
+// every dial 0 to MaxDial.
+func checkWorkAutonomy(a WorkAutonomyArgs) error {
+	keepsLevel := a.Dials != nil && a.Level == 0
+	if !keepsLevel && (a.Level < MinAutonomyLevel || a.Level > MaxAutonomyLevel) {
+		return fmt.Errorf("level must be %d to %d", MinAutonomyLevel, MaxAutonomyLevel)
+	}
+	if a.Dials == nil {
+		return nil
+	}
+	var errs []error
+	for _, dial := range a.Dials.values() {
+		if dial.value < 0 || dial.value > MaxDial {
+			errs = append(errs, fmt.Errorf("dial %s must be %d to %d, or 0 for the preset's", dial.name, MinDial, MaxDial))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func checkWorkMend(a WorkMendArgs) error {
+	return errors.Join(checkMendFix(a.Fix), checkOption("model", a.Model))
 }
 
 // checkMendFix checks what a Mend run fixes; empty means both.
