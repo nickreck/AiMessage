@@ -92,13 +92,14 @@ final class AnalyticsModelTests: XCTestCase {
 
     // MARK: What each tab asks
 
-    func testEachTabAsksTheChosenMacForWhatItShowsInItsFirstRepo() async {
+    func testEachTabAsksTheChosenMacForWhatItShowsInItsFirstRepo() async throws {
         let model = await model()
         for tab in AnalyticsTab.allCases {
             model.tab = tab
             await model.load()
         }
-        let expected = distinct(AnalyticsTab.allCases.flatMap { $0.asks.map { $0.action(.month, page: 0) } })
+        let exploreQuestion = try XCTUnwrap(model.exploreAsk).action(.month, page: 0)
+        let expected = distinct(AnalyticsTab.allCases.flatMap { $0.asks.map { $0.action(.month, page: 0) } } + [exploreQuestion])
         XCTAssertEqual(asked.count, expected.count, "an answer kept is not asked for again")
         XCTAssertTrue(expected.allSatisfy(asked.contains))
         XCTAssertTrue(rig.cloud.sent.allSatisfy { $0.target == "m1" && $0.repo == Samples.shop && $0.token == "ghu_old" })
@@ -191,10 +192,45 @@ final class AnalyticsModelTests: XCTestCase {
         let ask = try XCTUnwrap(model.exploreAsk)
         let expected = ExploreQuery(dataset: "activity", by: ["day"], measures: ["active_sec"], facets: ["day", "repo", "model"])
         XCTAssertEqual(ask, .question(expected))
-        XCTAssertFalse(asked.contains(.analyticsReport(view: .explore, period: .month, page: 0, explore: expected)))
-        await model.loadExplore()
-        XCTAssertEqual(asked.last, .analyticsReport(view: .explore, period: .month, page: 0, explore: expected))
+        let schema = try XCTUnwrap(asked.firstIndex(of: .analyticsReport(view: .schema)))
+        let question = try XCTUnwrap(asked.firstIndex(of: .analyticsReport(view: .explore, period: .month, page: 0, explore: expected)))
+        XCTAssertLessThan(schema, question)
         XCTAssertNotNil(model.figure(ask).json)
+        let before = asked.count
+        await model.loadExplore()
+        XCTAssertEqual(asked.count, before, "the question's answer is kept")
+    }
+
+    func testExploreAsksItsQuestionAgainForAnotherPeriodOrPage() async throws {
+        let model = await model()
+        model.tab = .explore
+        await model.load()
+        await model.loadExplore()
+        let query = try XCTUnwrap(model.exploreAsk?.explore)
+        model.period = .week
+        await model.load()
+        XCTAssertEqual(asked.last, .analyticsReport(view: .explore, period: .week, page: 0, explore: query))
+        model.page = 1
+        await model.load()
+        XCTAssertEqual(asked.last, .analyticsReport(view: .explore, period: .week, page: 1, explore: query))
+    }
+
+    func testAnotherMacStartsExploresFiltersOver() async {
+        rig.cloud.answerEachCommand { command in
+            guard case let .analyticsReport(view, _, _, explore)? = command.request else { return nil }
+            var body = Self.body(view, explore)
+            if view == .explore { body["facets"] = ["repo": [["value": "guild"]]] }
+            return Samples.analyticsReply(command.id, body: body)
+        }
+        let model = await model(machines: [Self.studio, Samples.machine("m2", name: "Laptop", repos: [Samples.shop])], answering: false)
+        model.machineID = "m1"
+        model.tab = .explore
+        await model.load()
+        XCTAssertFalse(model.facets.isEmpty)
+        model.machineID = "m1"
+        XCTAssertFalse(model.facets.isEmpty, "the same Mac keeps them")
+        model.machineID = "m2"
+        XCTAssertTrue(model.facets.isEmpty)
     }
 
     func testExploreTakesItsFiltersFromTheFirstAnswerAndADatasetStartsThemOver() async throws {
@@ -329,6 +365,17 @@ final class AnalyticsModelTests: XCTestCase {
         XCTAssertNil(model.figure(.report(.business)).problem)
     }
 
+    func testFailedAsksAreRememberedOnlyForTheTabOnScreenAndAnswersKept() async {
+        let model = await model(answering: false, pollLimit: 1)
+        for page in 0..<12 {
+            model.page = page
+            await ticking { await model.load() }
+            XCTAssertLessThanOrEqual(model.problemCount, AnalyticsTab.overview.asks.count, "page \(page)")
+        }
+        XCTAssertGreaterThan(asked.count, AnalyticsModel.capacity)
+        XCTAssertEqual(model.figure(.report(.business)).problem, "Your Mac didn't answer. Pull down to try again when it is online.")
+    }
+
     func testWithNothingKeptAQuestionTheMacDoesNotAnswerSaysToTryAgain() async {
         let model = await model(answering: false)
         model.tab = .delivery
@@ -350,6 +397,22 @@ final class AnalyticsModelTests: XCTestCase {
         await load.value
         XCTAssertEqual(model.questions?.items.count, 3)
         XCTAssertEqual(rig.cloud.calls.filter { $0.hasPrefix("command cmd-") }.count, 1)
+    }
+
+    func testAReplyThatArrivesDuringTheLastWaitIsTaken() async {
+        let model = await model(answering: false, pollLimit: 2)
+        model.tab = .questions
+        let load = Task { await model.load() }
+        await eventually("the first wait") { ticker.held == 1 }
+        ticker.tick()
+        await eventually("the last wait") { ticker.waits.count == 2 && ticker.held == 1 }
+        let id = rig.cloud.sent[0].idemKey
+        rig.cloud.answerReply("cmd-\(id)", Samples.analyticsReply("cmd-\(id)", body: MacFixtures.questions))
+        ticker.tick()
+        await load.value
+        XCTAssertEqual(model.questions?.items.count, 3)
+        XCTAssertNil(model.figure(.report(.questions)).problem)
+        XCTAssertEqual(ticker.waits.count, 2)
     }
 
     func testAnErrorReplySaysWhy() async {
@@ -395,7 +458,7 @@ final class AnalyticsModelTests: XCTestCase {
         model.tab = .questions
         rig.cloud.failNextSend(CloudError.notFound("no such machine"))
         await model.load()
-        XCTAssertNotNil(model.figure(.report(.questions)).problem)
+        XCTAssertEqual(model.figure(.report(.questions)).problem, "It's no longer there.")
         XCTAssertNil(model.questions)
     }
 

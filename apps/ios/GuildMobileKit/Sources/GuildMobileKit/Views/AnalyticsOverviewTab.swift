@@ -167,18 +167,14 @@ private struct BudgetBar: View {
     }
 }
 
-/// A value on a chart's x axis in one of the three kinds of time.
-private struct KindPoint: Identifiable {
-    let id = UUID()
-    let x: String
-    let kind: String
-    let hours: Double
-
+/// The three kinds of time the hours charts split by, as the Mac names and colours them.
+private enum TimeKind {
     static let kinds = [("Typed", "typed_sec"), ("Viewed", "viewed_sec"), ("Agents", "agent_sec")]
     static let colors = [ReportTone.blue, ReportTone.orange, ReportTone.aqua]
 
-    static func points(_ rows: [JSON], label: (JSON) -> String) -> [KindPoint] {
-        rows.flatMap { r in kinds.map { KindPoint(x: label(r), kind: $0.0, hours: Double(r.int($0.1) ?? 0) / 3600) } }
+    /// Each row's hours of each kind, at the row's label.
+    static func points(_ rows: [JSON], label: (JSON) -> String) -> [ChartPoint] {
+        rows.flatMap { r in kinds.map { ChartPoint(x: label(r), series: $0.0, y: Double(r.int($0.1) ?? 0) / 3600) } }
     }
 }
 
@@ -187,8 +183,8 @@ private struct DaysChart: View {
     let days: [JSON]
 
     var body: some View {
-        let points = KindPoint.points(days) { String($0.str("day").suffix(5)) }
-        if points.allSatisfy({ $0.hours == 0 }) {
+        let points = TimeKind.points(days) { String($0.str("day").suffix(5)) }
+        if points.allSatisfy({ $0.y == 0 }) {
             NothingRecorded()
         } else {
             KindChart(points: points, legend: true).frame(height: 170)
@@ -201,34 +197,35 @@ private struct HourTrends: View {
     let report: JSON
 
     var body: some View {
-        let hours = KindPoint.points(report.list("hours")) { String(format: "%02d", Int($0.int("hour") ?? 0)) }
-        let days = KindPoint.points(report.list("weekdays")) { String($0.str("name").prefix(3)) }
+        let hours = TimeKind.points(report.list("hours")) { String(format: "%02d", Int($0.int("hour") ?? 0)) }
+        let days = TimeKind.points(report.list("weekdays")) { String($0.str("name").prefix(3)) }
         VStack(alignment: .leading, spacing: 14) {
-            if hours.allSatisfy({ $0.hours == 0 }) && days.allSatisfy({ $0.hours == 0 }) {
+            if hours.allSatisfy({ $0.y == 0 }) && days.allSatisfy({ $0.y == 0 }) {
                 NothingRecorded()
             } else {
                 ChartBlock(title: "By hour of day") { KindChart(points: hours, legend: false) }
                 ChartBlock(title: "By day of week") { KindChart(points: days, legend: false) }
-                LegendRow(items: zip(KindPoint.kinds.map(\.0), KindPoint.colors).map { ($0, $1) })
+                LegendRow(items: zip(TimeKind.kinds.map(\.0), TimeKind.colors).map { ($0, $1) })
             }
         }
         .padding(.top, 8)
     }
 }
 
+/// Each label's hours of the three kinds, stacked.
 private struct KindChart: View {
-    let points: [KindPoint]
+    let points: [ChartPoint]
     let legend: Bool
 
     var body: some View {
         var seen = Set<String>()
         let xs = points.map(\.x).filter { seen.insert($0).inserted }
         return Chart(points) { p in
-            BarMark(x: .value("When", p.x), y: .value("Hours", p.hours)).foregroundStyle(by: .value("Kind", p.kind)).cornerRadius(2)
+            BarMark(x: .value("When", p.x), y: .value("Hours", p.y)).foregroundStyle(by: .value("Kind", p.series)).cornerRadius(2)
         }
         .chartXScale(domain: xs)
         .sparseXAxis(xs.count)
-        .chartForegroundStyleScale(domain: KindPoint.kinds.map(\.0), range: KindPoint.colors)
+        .chartForegroundStyleScale(domain: TimeKind.kinds.map(\.0), range: TimeKind.colors)
         .chartLegend(legend ? .visible : .hidden)
         .chartYAxisLabel("hours")
     }

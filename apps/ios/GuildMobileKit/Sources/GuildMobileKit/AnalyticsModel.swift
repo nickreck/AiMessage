@@ -22,8 +22,10 @@ public final class AnalyticsModel {
         public let problem: String?
     }
 
-    /// The Mac asked; the one seen most recently to start with.
-    public var machineID: String
+    /// The Mac asked; the one seen most recently to start with. Another Mac's Explore filters are its own.
+    public var machineID: String {
+        didSet { if oldValue != machineID { facets = [:] } }
+    }
     /// The tab on screen.
     public var tab: AnalyticsTab = .overview
     /// The period every tab but Questions follows; choosing another goes back to the current one.
@@ -72,6 +74,9 @@ public final class AnalyticsModel {
 
     /// How many answers are kept.
     var keptCount: Int { entries.count }
+
+    /// How many failed asks are remembered.
+    var problemCount: Int { problems.count }
 
     /// The person's own Macs, the only ones Analytics is asked of.
     public var machines: [CloudMachine] { home.machines }
@@ -151,9 +156,12 @@ public final class AnalyticsModel {
 
     // MARK: Asking
 
-    /// Asks the chosen Mac for whatever the tab needs that isn't kept fresh, at most inFlight at once. Explore's own
-    /// question is loadExplore's.
-    public func load() async { await fetch(tab.asks.map(key), force: false) }
+    /// Asks the chosen Mac for whatever the tab needs that isn't kept fresh, at most inFlight at once, Explore's question
+    /// too.
+    public func load() async {
+        await fetch(tab.asks.map(key), force: false)
+        if tab == .explore { await loadExplore() }
+    }
 
     /// Asks the chosen Mac for everything the tab shows again, Explore's question too.
     public func refresh() async {
@@ -200,7 +208,7 @@ public final class AnalyticsModel {
     private func refresh(_ key: Key) async {
         guard let machine = home.machines.first(where: { $0.machineID == key.machineID }) else { return }
         guard let repo = machine.repos.first else {
-            problems[key] = .failed("This Mac syncs no repos, so it can't be asked.")
+            keep(.failed("This Mac syncs no repos, so it can't be asked."), for: key)
             return
         }
         asking[key, default: 0] += 1
@@ -212,10 +220,18 @@ public final class AnalyticsModel {
         } catch is CancellationError {
             return
         } catch let problem as Problem {
-            problems[key] = problem
+            keep(problem, for: key)
         } catch {
-            problems[key] = .failed(CloudLink.text(error))
+            keep(.failed(CloudLink.text(error)), for: key)
         }
+    }
+
+    /// Notes why key's ask failed, keeping problems only for the tab on screen and for answers still kept, so they
+    /// can't pile up.
+    private func keep(_ problem: Problem, for key: Key) {
+        let shown = Set(asks.map(self.key))
+        problems = problems.filter { shown.contains($0.key) || entries[$0.key] != nil }
+        problems[key] = problem
     }
 
     /// Sends action to the Mac and looks for its reply until it comes, the command ends without one, or the Mac takes too
@@ -223,11 +239,12 @@ public final class AnalyticsModel {
     private func ask(_ action: CloudAction, of machineID: String, in repo: CloudRepo) async throws -> CloudReply {
         let link = home.link
         var command = try await link.call { try await $0.send(action, to: machineID, in: repo, idemKey: UUID().uuidString) }
-        for _ in 0..<pollLimit {
+        for look in 0...pollLimit {
             // Seen before the look, since the Mac writes its reply before it ends the command.
             let ended = command.status != .pending
             if let reply = try await link.call({ try await $0.reply(command.id) }) { return reply }
             if ended { throw Problem.ended(command) }
+            guard look < pollLimit else { break }
             try await wait(pollEvery)
             let id = command.id
             command = try await link.call { try await $0.command(id, in: repo) }
