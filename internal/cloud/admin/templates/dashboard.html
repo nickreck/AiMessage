@@ -1,0 +1,62 @@
+{{define "dashboard"}}<span id="updated" class="muted" hx-swap-oob="true">Updated {{.Updated}}</span>
+<div class="tiles">
+{{- range .Tiles}}
+  <div class="tile"><div class="tile-label">{{.Label}}</div><div class="tile-value">{{.Value}}</div><div class="tile-note">{{.Note}}</div></div>
+{{- end}}
+</div>
+<div class="grid">
+  <section class="card">
+    <h2>App versions <span class="muted">machines seen in the last 30 days</span></h2>
+    <div class="chart">{{with .Versions}}{{template "chart" .}}{{else}}<p class="muted">No reports in the last 30 days.</p>{{end}}</div>
+  </section>
+  <section class="card">
+    <h2>Daily active users <span class="muted">last 30 days, UTC</span></h2>
+    <div class="chart">{{template "chart" .Daily}}</div>
+    <details>
+      <summary>Show as a table</summary>
+      {{template "table" .DailyTable}}
+    </details>
+  </section>
+  <section class="card">
+    <h2>Agents <span class="muted">machines seen in the last 30 days</span></h2>
+    {{template "table" .Agents}}
+  </section>
+  <section class="card">
+    <h2>Audience <span class="muted">machines seen in the last 30 days</span></h2>
+    {{template "table" .Audiences}}
+  </section>
+  <section class="card">
+    <h2>Spend by agent <span class="muted">{{.SpendPeriod}}</span></h2>
+    {{template "table" .Spend}}
+  </section>
+</div>
+<section class="card">
+  <h2>Users <span class="muted">most recently seen first</span></h2>
+  <div class="scroll">{{template "table" .Users}}</div>
+</section>
+{{end}}
+
+{{define "table"}}{{if .Rows}}<table>
+<thead><tr>{{range .Columns}}<th scope="col"{{if .Numeric}} class="num"{{end}}>{{.Text}}</th>{{end}}</tr></thead>
+<tbody>
+{{- range .Rows}}
+<tr>{{range .}}<td{{if .Numeric}} class="num"{{end}}>{{.Text}}</td>{{end}}</tr>
+{{- end}}
+</tbody>
+</table>{{else}}<p class="muted">{{.Empty}}</p>{{end}}{{end}}
+
+{{define "chart"}}<svg viewBox="0 0 {{num .Width}} {{num .Height}}" role="img" aria-label="{{.Label}}">
+{{- range .Lines}}
+<line class="{{.Class}}" x1="{{num .X1}}" x2="{{num .X2}}" y1="{{num .Y1}}" y2="{{num .Y2}}"/>
+{{- end}}
+{{- range .Marks}}
+<g class="mark"><title>{{.Title}}</title><rect class="hit" x="{{num .Hit.X}}" y="{{num .Hit.Y}}" width="{{num .Hit.Width}}" height="{{num .Hit.Height}}"/>
+{{- with .Bar}}<path class="bar" d="{{.}}"/>{{end}}
+{{- range .Texts}}{{template "text" .}}{{end}}</g>
+{{- end}}
+{{- range .Texts}}
+{{template "text" .}}
+{{- end}}
+</svg>{{end}}
+
+{{define "text"}}<text class="{{.Class}}" x="{{num .X}}" y="{{num .Y}}"{{with .Anchor}} text-anchor="{{.}}"{{end}}>{{.Text}}</text>{{end}}

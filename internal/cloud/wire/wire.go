@@ -1,7 +1,7 @@
 // Package wire is version 1 of the Guild cloud contract: the JSON the cloud service, the Mac
 // daemon and the iOS app send each other. Every route lives under /v1 and is authorized by
-// "Authorization: Bearer <GitHub user token>", apart from the admin sign-in relays
-// (POST /v1/admin/signin and /v1/admin/signin/poll); GET /healthz needs no sign-in.
+// "Authorization: Bearer <GitHub user token>"; GET /healthz needs no sign-in. The admin
+// dashboard's page and its sign-in fragments live under /admin.
 package wire
 
 import (
