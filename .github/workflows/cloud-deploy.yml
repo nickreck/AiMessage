@@ -9,7 +9,9 @@
 # variable AWS_ROLE_ARN for a role GitHub's OIDC token can assume instead, and the variable
 # GUILD_CLOUD_ALERT_EMAIL for the budget alarm. The secrets GUILD_CLOUD_APNS_KEY (the .p8 file's
 # contents), GUILD_CLOUD_APNS_KEY_ID and GUILD_CLOUD_APNS_TEAM_ID turn push notifications on; only
-# the deploy jobs get them, and without them push is off.
+# the deploy jobs get them, and without them push is off. The optional variable GUILD_CLOUD_DOMAIN
+# (a host name such as api.example.com) puts the service at that name as well as CloudFront's; the
+# deploy's job summary lists the DNS records to add.
 name: Cloud deploy
 
 on:
@@ -120,6 +122,7 @@ jobs:
         id: plan
         env:
           GUILD_CLOUD_ALERT_EMAIL: ${{ vars.GUILD_CLOUD_ALERT_EMAIL }}
+          GUILD_CLOUD_DOMAIN: ${{ vars.GUILD_CLOUD_DOMAIN }}
           PLAN_OUT: ${{ runner.temp }}/plan
           SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -157,6 +160,7 @@ jobs:
         id: plan
         env:
           GUILD_CLOUD_ALERT_EMAIL: ${{ vars.GUILD_CLOUD_ALERT_EMAIL }}
+          GUILD_CLOUD_DOMAIN: ${{ vars.GUILD_CLOUD_DOMAIN }}
           PLAN_OUT: ${{ runner.temp }}/plan
           SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -195,6 +199,7 @@ jobs:
       - name: Deploy
         env:
           GUILD_CLOUD_ALERT_EMAIL: ${{ vars.GUILD_CLOUD_ALERT_EMAIL }}
+          GUILD_CLOUD_DOMAIN: ${{ vars.GUILD_CLOUD_DOMAIN }}
           GUILD_CLOUD_APNS_KEY: ${{ secrets.GUILD_CLOUD_APNS_KEY }}
           GUILD_CLOUD_APNS_KEY_ID: ${{ secrets.GUILD_CLOUD_APNS_KEY_ID }}
           GUILD_CLOUD_APNS_TEAM_ID: ${{ secrets.GUILD_CLOUD_APNS_TEAM_ID }}
@@ -228,6 +233,7 @@ jobs:
       - name: Deploy
         env:
           GUILD_CLOUD_ALERT_EMAIL: ${{ vars.GUILD_CLOUD_ALERT_EMAIL }}
+          GUILD_CLOUD_DOMAIN: ${{ vars.GUILD_CLOUD_DOMAIN }}
           GUILD_CLOUD_APNS_KEY: ${{ secrets.GUILD_CLOUD_APNS_KEY }}
           GUILD_CLOUD_APNS_KEY_ID: ${{ secrets.GUILD_CLOUD_APNS_KEY_ID }}
           GUILD_CLOUD_APNS_TEAM_ID: ${{ secrets.GUILD_CLOUD_APNS_TEAM_ID }}

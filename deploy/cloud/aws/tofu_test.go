@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -36,6 +37,8 @@ type config struct {
 	data      map[string]*block // "aws_security_group.cloudfront_origin"
 	variables map[string]*block
 	outputs   map[string]*block
+	locals    map[string]*block // local name -> the locals block that sets it
+	providers []*block
 }
 
 // block is a parsed block and the source it came from, so expressions can be compared as written.
@@ -60,7 +63,7 @@ func loadConfig(t *testing.T) config {
 		t.Fatalf("no .tf files: %v", err)
 	}
 	c := config{src: map[string][]byte{}, resources: map[string]*block{}, data: map[string]*block{},
-		variables: map[string]*block{}, outputs: map[string]*block{}}
+		variables: map[string]*block{}, outputs: map[string]*block{}, locals: map[string]*block{}}
 	for _, f := range files {
 		src := readFile(t, f)
 		c.src[f] = src
@@ -79,6 +82,12 @@ func loadConfig(t *testing.T) config {
 				c.variables[b.Labels[0]] = bl
 			case "output":
 				c.outputs[b.Labels[0]] = bl
+			case "locals":
+				for name := range b.Body.Attributes {
+					c.locals[name] = bl
+				}
+			case "provider":
+				c.providers = append(c.providers, bl)
 			}
 		}
 	}
@@ -535,6 +544,144 @@ func TestCloudFront(t *testing.T) {
 	if origin.attr("response_completion_timeout") != "" {
 		t.Error("the origin sets a response completion timeout, which would end the feeds")
 	}
+
+	// The custom domain goes on only once its certificate is issued; until then, and with no
+	// domain, the distribution keeps CloudFront's own certificate and name.
+	const issued = "local.domain_certificate_issued"
+	if got := dist.attr("aliases"); got != issued+" ? [var.domain] : []" {
+		t.Errorf("aliases = %s, want the domain only once its certificate is issued", got)
+	}
+	cert := dist.sub(t, "viewer_certificate")
+	if len(cert.Body.Blocks) > 0 {
+		t.Error("viewer_certificate has nested (dynamic) blocks; use plain conditional attributes")
+	}
+	for k, want := range map[string]string{
+		"cloudfront_default_certificate": "!" + issued,
+		"acm_certificate_arn":            issued + " ? aws_acm_certificate.domain[0].arn : null",
+		"ssl_support_method":             issued + ` ? "sni-only" : null`,
+		"minimum_protocol_version":       issued + ` ? "TLSv1.2_2021" : null`,
+	} {
+		if got := cert.attr(k); got != want {
+			t.Errorf("viewer_certificate %s = %s, want %s", k, got, want)
+		}
+	}
+	if n := len(cert.Body.Attributes); n != 4 {
+		t.Errorf("viewer_certificate has %d attributes, want the 4 checked here", n)
+	}
+}
+
+func TestDomainCertificate(t *testing.T) {
+	c := loadConfig(t)
+	cert := c.only(t, "aws_acm_certificate")
+	for k, want := range map[string]string{
+		"count":             `var.domain == "" ? 0 : 1`,
+		"provider":          "aws.us_east_1",
+		"domain_name":       "var.domain",
+		"validation_method": `"DNS"`,
+	} {
+		if got := cert.attr(k); got != want {
+			t.Errorf("certificate %s = %s, want %s", k, got, want)
+		}
+	}
+	if cert.sub(t, "lifecycle").attr("create_before_destroy") != "true" {
+		t.Error("certificate lacks create_before_destroy; replacing it would take the domain off first")
+	}
+	// A validation resource would hold every apply until someone adds the DNS record by hand, and
+	// the DNS lives outside AWS.
+	for name := range c.resources {
+		if strings.HasPrefix(name, "aws_acm_certificate_validation.") || strings.HasPrefix(name, "aws_route53") {
+			t.Errorf("unexpected %s: the deploy must not wait for or manage DNS", name)
+		}
+	}
+
+	locals, ok := c.locals["domain_certificate_issued"]
+	if !ok {
+		t.Fatal("no local domain_certificate_issued")
+	}
+	if got, want := locals.attr("domain_certificate_issued"), `var.domain != "" && local.domain_certificate_status == "ISSUED"`; got != want {
+		t.Errorf("domain_certificate_issued = %s, want %s", got, want)
+	}
+	if got, want := locals.attr("domain_certificate_status"), `try(aws_acm_certificate.domain[0].status, "")`; got != want {
+		t.Errorf("domain_certificate_status = %s, want %s", got, want)
+	}
+
+	for _, name := range []string{"public_url", "domain", "domain_certificate_status", "domain_validation_records", "domain_cname_target"} {
+		out, ok := c.outputs[name]
+		if !ok {
+			t.Errorf("no output %s", name)
+			continue
+		}
+		if out.attr("description") == "" {
+			t.Errorf("output %s has no description", name)
+		}
+	}
+	if got := c.outputs["public_url"].attr("value"); !strings.HasPrefix(got, "local.domain_certificate_issued ? \"https://${var.domain}\" : ") {
+		t.Errorf("public_url = %s, want the domain only once it is on the distribution", got)
+	}
+	if got := c.outputs["cloudfront_url"].attr("value"); got != `"https://${aws_cloudfront_distribution.main.domain_name}"` {
+		t.Errorf("cloudfront_url = %s; the health check and existing clients rely on it", got)
+	}
+}
+
+func TestUsEast1ProviderAlias(t *testing.T) {
+	c := loadConfig(t)
+	var aliased []*block
+	for _, p := range c.providers {
+		if p.Labels[0] == "aws" && p.attr("alias") != "" {
+			aliased = append(aliased, p)
+		}
+	}
+	if len(aliased) != 1 {
+		t.Fatalf("aliased aws providers = %d, want one", len(aliased))
+	}
+	p := aliased[0]
+	if p.attr("alias") != `"us_east_1"` || p.attr("region") != `"us-east-1"` {
+		t.Errorf("provider alias %s region %s, want us_east_1 in us-east-1 (where CloudFront takes certificates from)", p.attr("alias"), p.attr("region"))
+	}
+	if !strings.Contains(p.sub(t, "default_tags").attr("tags"), `app = "guild-cloud"`) {
+		t.Error("the us-east-1 provider does not tag what it creates app = guild-cloud")
+	}
+}
+
+// domainPattern reads the regex the domain variable's validation applies.
+func domainPattern(t *testing.T, c config) *regexp.Regexp {
+	t.Helper()
+	v, ok := c.variables["domain"]
+	if !ok {
+		t.Fatal("no variable domain")
+	}
+	cond := v.sub(t, "validation").attr("condition")
+	m := regexp.MustCompile(`^can\(regex\(("(?:[^"\\]|\\.)*"), var\.domain\)\)$`).FindStringSubmatch(cond)
+	if m == nil {
+		t.Fatalf("domain validation = %s, want can(regex(\"...\", var.domain))", cond)
+	}
+	pattern, err := strconv.Unquote(m[1])
+	if err != nil {
+		t.Fatalf("domain pattern %s: %v", m[1], err)
+	}
+	return regexp.MustCompile(pattern)
+}
+
+func TestDomainVariable(t *testing.T) {
+	c := loadConfig(t)
+	v := c.variables["domain"]
+	if v == nil {
+		t.Fatal("no variable domain")
+	}
+	if v.attr("default") != `""` || v.attr("type") != "string" || v.attr("description") == "" {
+		t.Errorf("domain = type %s default %s, want a described string defaulting to empty", v.attr("type"), v.attr("default"))
+	}
+	re := domainPattern(t, c)
+	for _, good := range []string{"", "api.guild.com", "a.b.co", "my-api.example.org"} {
+		if !re.MatchString(good) {
+			t.Errorf("domain %q is refused", good)
+		}
+	}
+	for _, bad := range []string{"https://api.guild.com", "api.guild.com/", "API.guild.com", "api.guild.com.", "guild", "-a.guild.com", "a-.guild.com", "a_b.guild.com", "api.guild.com:443", " api.guild.com"} {
+		if re.MatchString(bad) {
+			t.Errorf("domain %q is accepted", bad)
+		}
+	}
 }
 
 func TestBudgetIs25DollarsAMonth(t *testing.T) {
@@ -735,7 +882,7 @@ func TestDeployScriptMatchesConfig(t *testing.T) {
 		}
 		return names
 	}
-	for _, name := range used(`\$\(output ([a-z_]+)\)`) {
+	for _, name := range used(`\$\(output(?:_json)? ([a-z_]+)\)`) {
 		if _, ok := c.outputs[name]; !ok {
 			t.Errorf("deploy.sh reads the output %s, which the configuration lacks", name)
 		}
@@ -829,6 +976,9 @@ func TestWorkflow(t *testing.T) {
 			if !strings.Contains(job, "    needs: build\n") {
 				t.Errorf("%s does not need the build job (the tests)", name)
 			}
+			if !strings.Contains(job, "          GUILD_CLOUD_DOMAIN: ${{ vars.GUILD_CLOUD_DOMAIN }}\n") {
+				t.Errorf("%s does not pass GUILD_CLOUD_DOMAIN, so its plan or deploy would drop the domain", name)
+			}
 		}
 		if role != strings.Contains(job, "role-to-assume:") {
 			t.Errorf("%s: role-to-assume does not match its name", name)
@@ -871,10 +1021,11 @@ func TestWorkflow(t *testing.T) {
 	}
 }
 
-// bashFunc runs a shell snippet after sourcing plan.sh, which then defines only its functions.
-func bashFunc(t *testing.T, env []string, snippet string) string {
+// bashFunc runs a shell snippet after sourcing script (plan.sh or deploy.sh), which then defines
+// only its functions.
+func bashFunc(t *testing.T, script string, env []string, snippet string) string {
 	t.Helper()
-	cmd := exec.Command("bash", "-c", `source ./plan.sh && `+snippet)
+	cmd := exec.Command("bash", "-c", "source ./"+script+" && "+snippet)
 	cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}, env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -885,7 +1036,7 @@ func bashFunc(t *testing.T, env []string, snippet string) string {
 
 func TestPlanHidesAccountIdAndEmail(t *testing.T) {
 	plan := "arn:aws:iam::123456789012:role/x\nbucket guild-cloud-tfstate-123456789012-us-east-2\nowner@example.test gets mail\nsize = 8\n"
-	got := bashFunc(t, []string{"TF_VAR_alert_email=owner@example.test"}, "mask_secrets <<'EOF'\n"+plan+"EOF")
+	got := bashFunc(t, "plan.sh", []string{"TF_VAR_alert_email=owner@example.test"}, "mask_secrets <<'EOF'\n"+plan+"EOF")
 	for _, leak := range []string{"123456789012", "owner@example.test"} {
 		if strings.Contains(got, leak) {
 			t.Errorf("masked plan still holds %q:\n%s", leak, got)
@@ -897,21 +1048,21 @@ func TestPlanHidesAccountIdAndEmail(t *testing.T) {
 		}
 	}
 	// Two ids side by side are both caught.
-	if got := bashFunc(t, nil, "mask_secrets <<'EOF'\n111111111111 222222222222\nEOF"); strings.Contains(got, "1111") || strings.Contains(got, "2222") {
+	if got := bashFunc(t, "plan.sh", nil, "mask_secrets <<'EOF'\n111111111111 222222222222\nEOF"); strings.Contains(got, "1111") || strings.Contains(got, "2222") {
 		t.Errorf("adjacent ids not masked: %q", got)
 	}
 }
 
 func TestPlanCommentIsCutToTheLimit(t *testing.T) {
 	long := strings.Repeat("a line of the plan\n", 200)
-	got := bashFunc(t, []string{"PLAN_LIMIT=500"}, "cut_to_limit <<'EOF'\n"+long+"EOF")
+	got := bashFunc(t, "plan.sh", []string{"PLAN_LIMIT=500"}, "cut_to_limit <<'EOF'\n"+long+"EOF")
 	if len(got) > 500+200 || !strings.Contains(got, "cut here") {
 		t.Errorf("a long plan came back %d bytes without the note:\n%s", len(got), got)
 	}
 	if strings.Contains(got, "a line of the pl\n") {
 		t.Error("the cut landed inside a line")
 	}
-	short := bashFunc(t, []string{"PLAN_LIMIT=500"}, "cut_to_limit <<'EOF'\nPlan: 1 to add.\nEOF")
+	short := bashFunc(t, "plan.sh", []string{"PLAN_LIMIT=500"}, "cut_to_limit <<'EOF'\nPlan: 1 to add.\nEOF")
 	if strings.TrimSpace(short) != "Plan: 1 to add." {
 		t.Errorf("a short plan changed: %q", short)
 	}
@@ -998,4 +1149,108 @@ func TestScriptsAcceptFullCommitShas(t *testing.T) {
 			t.Errorf("host-setup.sh with %q: want %q, got:\n%s", c.sha, wantHost, host)
 		}
 	}
+}
+
+// The deploy's health check must pass before any DNS exists, so it asks CloudFront's own name.
+func TestDeployHealthCheckUsesCloudFront(t *testing.T) {
+	script := string(readFile(t, "deploy.sh"))
+	for _, want := range []string{"url=$(output cloudfront_url)\n", `wait_until "$url/healthz to answer" 900 answers "$url"`} {
+		if !strings.Contains(script, want) {
+			t.Errorf("deploy.sh lacks %q", want)
+		}
+	}
+}
+
+func TestDeployDomainSummary(t *testing.T) {
+	const (
+		domain  = "api.example.test"
+		target  = "d123.cloudfront.net"
+		records = `[{"name":"_abc.api.example.test.","type":"CNAME","value":"_def.acm-validations.aws."}]`
+	)
+	// summary runs domain_summary with curl replaced by a stub that logs its arguments and prints
+	// healthz's answer.
+	summary := func(t *testing.T, domain, status, healthz string) (out, calls string) {
+		t.Helper()
+		log := filepath.Join(t.TempDir(), "curl")
+		stub := `curl() { echo "$*" >>"$CURL_LOG"; [ -n "$HEALTHZ" ] && echo "$HEALTHZ"; }; `
+		snippet := stub + `domain_summary "$DOMAIN" "$STATUS" "$RECORDS" "$TARGET"; echo "exit=$?"`
+		out = bashFunc(t, "deploy.sh", []string{"CURL_LOG=" + log, "HEALTHZ=" + healthz, "DOMAIN=" + domain,
+			"STATUS=" + status, "RECORDS=" + records, "TARGET=" + target}, snippet)
+		b, err := os.ReadFile(log)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return out, string(b)
+	}
+	hostRecord := "| `" + domain + "` | CNAME | `" + target + "` |"
+
+	t.Run("pending", func(t *testing.T) {
+		out, calls := summary(t, domain, "PENDING_VALIDATION", "ok")
+		for _, want := range []string{
+			"### Custom domain",
+			"PENDING_VALIDATION",
+			"| `_abc.api.example.test.` | CNAME | `_def.acm-validations.aws.` |",
+			hostRecord,
+			"**DNS only**",
+			"Run workflow",
+			"exit=0",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("summary lacks %q:\n%s", want, out)
+			}
+		}
+		if calls != "" {
+			t.Errorf("checked the domain before its certificate was issued: %s", calls)
+		}
+	})
+	t.Run("issued and answering", func(t *testing.T) {
+		out, calls := summary(t, domain, "ISSUED", "ok")
+		if !strings.Contains(out, "`https://"+domain+"` answers.") || strings.Contains(out, "does not answer") || !strings.Contains(out, "exit=0") {
+			t.Errorf("summary does not say the domain answers:\n%s", out)
+		}
+		if strings.Contains(out, "_abc.api.example.test.") || strings.Contains(out, hostRecord) {
+			t.Errorf("summary still lists DNS records:\n%s", out)
+		}
+		if want := "-fsS --max-time 10 https://" + domain + "/healthz\n"; calls != want {
+			t.Errorf("curl calls = %q, want one: %q", calls, want)
+		}
+	})
+	t.Run("issued and not answering", func(t *testing.T) {
+		out, calls := summary(t, domain, "ISSUED", "")
+		for _, want := range []string{"does not answer yet", hostRecord, "exit=0"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("summary lacks %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "_abc.api.example.test.") {
+			t.Errorf("summary lists the validation record after issue:\n%s", out)
+		}
+		if strings.Count(calls, "\n") != 1 {
+			t.Errorf("curl calls = %q, want exactly one", calls)
+		}
+	})
+	for _, status := range []string{"VALIDATION_TIMED_OUT", "FAILED"} {
+		t.Run(status, func(t *testing.T) {
+			out, calls := summary(t, domain, status, "ok")
+			for _, want := range []string{status, "Request it again", "TF_VAR_alert_email=<address> TF_VAR_domain=" + domain + " tofu -chdir=deploy/cloud/aws apply -replace='aws_acm_certificate.domain[0]'", "GUILD_CLOUD_DOMAIN", "exit=0"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("summary lacks %q:\n%s", want, out)
+				}
+			}
+			for _, never := range []string{"Run workflow", "_abc.api.example.test."} {
+				if strings.Contains(out, never) {
+					t.Errorf("summary for a certificate that will never be issued holds %q:\n%s", never, out)
+				}
+			}
+			if calls != "" {
+				t.Errorf("checked a domain with no certificate: %s", calls)
+			}
+		})
+	}
+	t.Run("no domain", func(t *testing.T) {
+		out, calls := summary(t, "", "", "ok")
+		if strings.TrimSpace(out) != "exit=0" || calls != "" {
+			t.Errorf("summary with no domain = %q (curl %q), want nothing", out, calls)
+		}
+	})
 }
