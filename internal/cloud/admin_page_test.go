@@ -11,8 +11,9 @@ import (
 	"testing"
 )
 
-// The dashboard's page, script and style sheet are served to anyone, each with its own type, a
-// policy that allows only the service's own files and no referrer, and nothing else under /admin.
+// The dashboard's page, script, style sheet and htmx are served to anyone, each with its own
+// type, a policy that allows only the service's own files and no referrer, and nothing else
+// under /admin.
 func TestAdminPageIsServedWithItsPolicy(t *testing.T) {
 	e := newEnv(t)
 	const csp = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
@@ -21,6 +22,7 @@ func TestAdminPageIsServedWithItsPolicy(t *testing.T) {
 		{"/admin", "index.html", "text/html; charset=utf-8"},
 		{"/admin/app.js", "app.js", "text/javascript; charset=utf-8"},
 		{"/admin/app.css", "app.css", "text/css; charset=utf-8"},
+		{"/admin/htmx.min.js", "htmx.min.js", "text/javascript; charset=utf-8"},
 	} {
 		resp, err := http.Get(e.url + tc.path)
 		if err != nil {
@@ -51,7 +53,7 @@ func TestAdminPageIsServedWithItsPolicy(t *testing.T) {
 			t.Errorf("GET %s: body is not admin/%s", tc.path, tc.file)
 		}
 	}
-	for _, path := range []string{"/admin/", "/admin/index.html", "/admin/admin.go"} {
+	for _, path := range []string{"/admin/", "/admin/index.html", "/admin/admin.go", "/admin/templates/signin.html"} {
 		if r := e.do(http.MethodGet, path, "", nil); r.status != http.StatusNotFound {
 			t.Errorf("GET %s: status %d, want 404", path, r.status)
 		}
@@ -61,13 +63,23 @@ func TestAdminPageIsServedWithItsPolicy(t *testing.T) {
 	}
 }
 
-// The page loads its script and style sheet from the paths the service serves them at.
+// The page loads htmx, then its script, and its style sheet from the paths the service serves
+// them at.
 func TestAdminPageLoadsItsOwnFiles(t *testing.T) {
 	e := newEnv(t)
 	page := string(e.do(http.MethodGet, "/admin", "", nil).body)
-	for _, ref := range []string{`<script src="/admin/app.js" defer></script>`, `<link rel="stylesheet" href="/admin/app.css">`} {
-		if !strings.Contains(page, ref) {
-			t.Errorf("the page does not load %s", ref)
+	at := -1
+	for _, ref := range []string{`<link rel="stylesheet" href="/admin/app.css">`,
+		`<script src="/admin/htmx.min.js" defer></script>`, `<script src="/admin/app.js" defer></script>`} {
+		i := strings.Index(page, ref)
+		if i < at {
+			t.Errorf("the page does not load %s after the files before it", ref)
+		}
+		at = i
+	}
+	for _, path := range []string{`hx-get="/admin/dashboard"`, `hx-post="/admin/signin"`} {
+		if !strings.Contains(page, path) {
+			t.Errorf("the page does not use %s", path)
 		}
 	}
 }

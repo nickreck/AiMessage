@@ -145,36 +145,3 @@ type AdminUser struct {
 	Projects        int       `json:"projects"`
 	CostMonthMicros int64     `json:"cost_month_micros"`
 }
-
-// AdminSignIn is POST /v1/admin/signin: a GitHub device flow the service started for a browser.
-// The browser shows UserCode, sends the user to VerificationURI, and polls with DeviceCode every
-// Interval seconds until ExpiresIn seconds have passed.
-type AdminSignIn struct {
-	DeviceCode      string `json:"device_code"`
-	UserCode        string `json:"user_code"`
-	VerificationURI string `json:"verification_uri"`
-	ExpiresIn       int64  `json:"expires_in"`
-	Interval        int64  `json:"interval"`
-}
-
-// AdminSignInPoll is the body of POST /v1/admin/signin/poll.
-type AdminSignInPoll struct {
-	DeviceCode string `json:"device_code"`
-}
-
-// Sign-in states a poll answers with.
-const (
-	SignInPending  = "pending"   // the code has not been entered yet
-	SignInSlowDown = "slow_down" // polling too often: wait Interval seconds from now on
-	SignInDone     = "signed_in" // AccessToken is the user's GitHub token
-	SignInExpired  = "expired"   // the code expired; start again
-	SignInDenied   = "denied"    // the user refused the sign-in on GitHub
-)
-
-// AdminSignInState answers POST /v1/admin/signin/poll. AccessToken is set only when Status is
-// SignInDone, Interval only when GitHub gave a new one.
-type AdminSignInState struct {
-	Status      string `json:"status"`
-	AccessToken string `json:"access_token,omitempty"`
-	Interval    int64  `json:"interval,omitempty"`
-}

@@ -24,7 +24,7 @@ func concrete(pattern string) (method, path string) {
 }
 
 // Every route the service declares is guarded by the middleware: the only public ones are
-// /healthz, the admin sign-in relays and the dashboard page's files, and a route that asks for
+// /healthz, the admin sign-in fragments and the dashboard page's files, and a route that asks for
 // sign-in refuses a request with no token, an unknown token and a revoked one before its handler
 // runs.
 func TestEveryRouteIsGuarded(t *testing.T) {
@@ -48,8 +48,8 @@ func TestEveryRouteIsGuarded(t *testing.T) {
 			e.do(method, path, token, body).refused(t, http.StatusUnauthorized, wire.CodeGitHub)
 		}
 	}
-	want := []string{"GET /healthz", "POST /v1/admin/signin", "POST /v1/admin/signin/poll",
-		"GET /admin", "GET /admin/app.js", "GET /admin/app.css"}
+	want := []string{"GET /healthz", "POST /admin/signin", "POST /admin/signin/poll",
+		"GET /admin", "GET /admin/app.js", "GET /admin/app.css", "GET /admin/htmx.min.js"}
 	if !slices.Equal(public, want) {
 		t.Errorf("public routes = %v, want %v", public, want)
 	}
@@ -67,15 +67,17 @@ func TestAdminRoutesNeedAdminOfTheAdminRepo(t *testing.T) {
 		admin = append(admin, rt.pattern)
 		method, path := concrete(rt.pattern)
 		for _, token := range []string{alice, bob, dave} {
-			r := e.do(method, path, token, nil)
+			r := e.fromPage(method, path, token, nil)
 			r.refused(t, http.StatusForbidden, wire.CodeAdmin)
 			if !strings.Contains(string(r.body), "admin access to "+adminRepo) {
 				t.Errorf("%s refusal: %s", rt.pattern, r.body)
 			}
 		}
-		e.do(method, path, erin, nil).ok(t, http.StatusOK, nil)
+		if r := e.fromPage(method, path, erin, nil); r.status != http.StatusOK {
+			t.Errorf("%s as an admin: %d %s", rt.pattern, r.status, r.body)
+		}
 	}
-	if want := []string{"GET /v1/admin/summary", "GET /v1/admin/users"}; !slices.Equal(admin, want) {
+	if want := []string{"GET /v1/admin/summary", "GET /v1/admin/users", "GET /admin/dashboard"}; !slices.Equal(admin, want) {
 		t.Errorf("admin routes = %v, want %v", admin, want)
 	}
 
@@ -84,8 +86,8 @@ func TestAdminRoutesNeedAdminOfTheAdminRepo(t *testing.T) {
 	e.gh.SetRepo("tok-frank", adminRepo, cloudtest.Admin)
 	e.do(http.MethodGet, "/v1/me", "tok-frank", nil).ok(t, http.StatusOK, nil)
 	e.gh.SetStatus("tok-frank", http.StatusServiceUnavailable)
-	for _, path := range []string{"/v1/admin/summary", "/v1/admin/users"} {
-		e.do(http.MethodGet, path, "tok-frank", nil).refused(t, http.StatusServiceUnavailable, wire.CodeGitHubUnreachable)
+	for _, path := range []string{"/v1/admin/summary", "/v1/admin/users", "/admin/dashboard"} {
+		e.fromPage(http.MethodGet, path, "tok-frank", nil).refused(t, http.StatusServiceUnavailable, wire.CodeGitHubUnreachable)
 	}
 }
 

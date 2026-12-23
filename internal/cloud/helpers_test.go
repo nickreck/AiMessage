@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -94,9 +95,10 @@ func newEnvWith(t *testing.T, set func(*Options)) *testEnv {
 	return &testEnv{t: t, gh: gh, oauth: oauth, clock: clock, srv: srv, url: hs.URL, dbPath: o.DB}
 }
 
-// response is a status and body the service answered.
+// response is a status, headers and body the service answered.
 type response struct {
 	status int
+	header http.Header
 	body   []byte
 }
 
@@ -120,6 +122,31 @@ func (e *testEnv) do(method, path, token string, body any) response {
 	if err != nil {
 		e.t.Fatal(err)
 	}
+	return e.roundTrip(req, token)
+}
+
+// fromPage sends a request the way the admin page's htmx does: with HX-Request, the token (none
+// when empty) and a form body (none when nil).
+func (e *testEnv) fromPage(method, path, token string, form url.Values) response {
+	e.t.Helper()
+	var r io.Reader
+	if form != nil {
+		r = strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequest(method, e.url+path, r)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	req.Header.Set("HX-Request", "true")
+	if form != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	return e.roundTrip(req, token)
+}
+
+// roundTrip sends req with token (none when empty) and reads the whole answer.
+func (e *testEnv) roundTrip(req *http.Request, token string) response {
+	e.t.Helper()
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -132,7 +159,7 @@ func (e *testEnv) do(method, path, token string, body any) response {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	return response{resp.StatusCode, data}
+	return response{resp.StatusCode, resp.Header, data}
 }
 
 // ok checks the response has the status and decodes its body into v (when not nil).
