@@ -16,10 +16,7 @@ permissions:
   actions: read   # download the bundle CI built
   pull-requests: read   # release labels of the merged PRs
 
-env:
-  HOMEBREW_NO_AUTO_UPDATE: "1"
-  HOMEBREW_NO_INSTALL_CLEANUP: "1"
-  # GH_TOKEN is the GitHub App's token, set by each job's "Use the app token" step.
+# GH_TOKEN is the GitHub App's token, set by each job's "Use the app token" step.
 
 jobs:
   # Decides whether to release and which version. Commits nothing: the release
@@ -73,10 +70,12 @@ jobs:
           TRIGGER_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: scripts/release-decide.sh
 
+  # Builds nothing: it publishes the bundle CI built and smoke tested (artifact
+  # `release-bundle`), so it runs on Linux. A missing or mismatched bundle fails the job.
   release:
     needs: decide
     if: needs.decide.outputs.action == 'release'
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     env:
       # The commit the release is built from (latest master); the release commit goes on top of it.
       HEAD_SHA: ${{ needs.decide.outputs.head_sha }}
@@ -110,10 +109,6 @@ jobs:
           ref: ${{ needs.decide.outputs.head_sha }}
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.26"
-          check-latest: true
 
       - name: Version
         id: version
@@ -129,13 +124,6 @@ jobs:
             echo "tag=v$v"
             echo "asset=Guild-$v.zip"
           } >> "$GITHUB_OUTPUT"
-
-      - name: Test (manual runs)
-        if: github.event_name == 'workflow_dispatch'
-        run: |
-          go test ./...
-          go test -tags integration ./...
-          swift test --package-path apps/mac
 
       - name: Inspect release state
         id: state
@@ -165,7 +153,7 @@ jobs:
               if [ -z "$sha" ]; then
                 mkdir -p "$RUNNER_TEMP/dl"
                 gh release download "$TAG" -p "$ASSET" -D "$RUNNER_TEMP/dl" --clobber
-                sha=$(shasum -a 256 "$RUNNER_TEMP/dl/$ASSET" | awk '{print $1}')
+                sha=$(sha256sum "$RUNNER_TEMP/dl/$ASSET" | awk '{print $1}')
               fi
               echo "SHA=$sha" >> "$GITHUB_ENV"
             elif [ -n "$tag_sha" ] && git merge-base --is-ancestor "$tag_sha" origin/master; then
@@ -184,108 +172,62 @@ jobs:
             echo "tag_exists=$([ -n "$tag_sha" ] && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
 
-      # CI built and smoke tested the bundle for this version already (release-bundle).
+      # The CI run that built this commit's bundle. A manual run looks it up.
+      - name: Find the CI run
+        id: ci
+        if: steps.state.outputs.mode != 'reconcile'
+        env:
+          EVENT: ${{ github.event_name }}
+          TRIGGERING_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          if [ "$EVENT" = workflow_run ]; then
+            id=$TRIGGERING_RUN
+          else
+            id=$(gh run list --workflow ci.yml --branch master --event push --status success \
+              --commit "$HEAD_SHA" --json databaseId --jq '.[0].databaseId // empty')
+          fi
+          [ -n "$id" ] || { echo "::error::No successful CI run on master for $HEAD_SHA, so there is no bundle to release. Wait for CI or re-run it."; exit 1; }
+          echo "run_id=$id" >> "$GITHUB_OUTPUT"
+
+      # CI built and smoke tested the bundle for this version (release-bundle).
       - name: Download CI bundle
         id: download
-        if: steps.state.outputs.mode != 'reconcile' && github.event_name == 'workflow_run'
-        continue-on-error: true
+        if: steps.state.outputs.mode != 'reconcile'
         uses: actions/download-artifact@v8
         with:
           name: release-bundle
           path: ci-bundle
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ steps.ci.outputs.run_id }}
           github-token: ${{ github.token }}
 
-      # continue-on-error shows a failed download as a green step, so say so.
-      - name: Note a missing CI bundle
-        if: steps.state.outputs.mode != 'reconcile' && github.event_name == 'workflow_run' && steps.download.outcome != 'success'
-        run: echo "::notice::No CI bundle to download from run ${{ github.event.workflow_run.id }}; building from source."
-
-      - name: Use the CI bundle
-        id: reuse
-        if: steps.state.outputs.mode != 'reconcile' && steps.download.outcome == 'success'
-        env:
-          V: ${{ steps.version.outputs.version }}
-          ASSET: ${{ steps.version.outputs.asset }}
-        run: |
-          # Any mismatch (master moved, a different version) falls back to building.
-          fallback() { echo "::notice::Not reusing the CI bundle: $1"; exit 0; }
-          zip="ci-bundle/$ASSET"
-          [ -f "$zip" ] && [ -f "$zip.sha256" ] || fallback "no $ASSET in the artifact"
-          (cd ci-bundle && shasum -a 256 -c "$ASSET.sha256") || fallback "checksum mismatch"
-          [ "$(cat ci-bundle/version.txt)" = "$V" ] || fallback "built for $(cat ci-bundle/version.txt), releasing $V"
-          built=$(cat ci-bundle/commit.txt)
-          git cat-file -e "$built^{commit}" 2>/dev/null || fallback "built from unknown commit $built"
-          # Only the version spots and the cask may differ from what CI built.
-          extra=$(git diff --name-only "$built" "$HEAD_SHA" -- . ':!internal/version/version.go' ':!cmd/guild/main.go' ':!Casks' ':!docs' ':!*.md' ':!.cursor')
-          [ -z "$extra" ] || fallback "code changed since CI built $built: $extra"
-          rm -rf "$RUNNER_TEMP/unzip" && mkdir -p "$RUNNER_TEMP/unzip"
-          ditto -x -k "$zip" "$RUNNER_TEMP/unzip"
-          app="$RUNNER_TEMP/unzip/Guild.app"
-          codesign --verify --deep --strict "$app" || fallback "signature check failed"
-          test -f "$app/Contents/Frameworks/libonnxruntime.dylib" || fallback "no onnxruntime in the bundle"
-          pv=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
-          [ "$pv" = "$V" ] || fallback "plist version $pv"
-          [ "$("$app/Contents/MacOS/guild-cli" version)" = "guild $V" ] || fallback "cli version differs"
-          mkdir -p dist
-          cp "$zip" "dist/$ASSET"
-          echo "SHA=$(shasum -a 256 "dist/$ASSET" | awk '{print $1}')" >> "$GITHUB_ENV"
-          echo "reused=true" >> "$GITHUB_OUTPUT"
-          echo "Reusing the bundle CI built from $built"
-
-      - name: Build and smoke test
-        if: steps.state.outputs.mode != 'reconcile' && steps.reuse.outputs.reused != 'true'
-        env:
-          V: ${{ steps.version.outputs.version }}
-          ASSET: ${{ steps.version.outputs.asset }}
-        run: |
-          VERSION="$V" GUILD_REQUIRE_ONNX=1 scripts/build-mac-app.sh
-          app=dist/Guild.app
-          test -x "$app/Contents/MacOS/Guild"
-          test -x "$app/Contents/MacOS/guild-cli"
-          test -f "$app/Contents/Frameworks/libonnxruntime.dylib"
-          codesign --verify --deep --strict "$app"
-          pv=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
-          test "$pv" = "$V"
-          test "$("$app/Contents/MacOS/guild-cli" version)" = "guild $V"
-          EXPECT_VERSION="$V" scripts/smoke-test.sh "$app"
-
-          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/$ASSET"
-          # The cask installs the unzipped bundle, so verify that copy.
-          rm -rf "$RUNNER_TEMP/unzip"
-          mkdir -p "$RUNNER_TEMP/unzip"
-          ditto -x -k "dist/$ASSET" "$RUNNER_TEMP/unzip"
-          codesign --verify --deep --strict "$RUNNER_TEMP/unzip/Guild.app"
-          echo "SHA=$(shasum -a 256 "dist/$ASSET" | awk '{print $1}')" >> "$GITHUB_ENV"
-
-      # The cask sha256 is known now (the zip exists), so validate the cask before
-      # anything is committed or published. brew installs from the local zip; the
-      # real download URL is checked after publishing.
-      - name: Validate cask
+      - name: Check the CI bundle
         if: steps.state.outputs.mode != 'reconcile'
         env:
           V: ${{ steps.version.outputs.version }}
           ASSET: ${{ steps.version.outputs.asset }}
         run: |
-          [ -n "$SHA" ]
-          brew tap-new --no-git local/ci
-          brew trust local/ci
-          dir="$(brew --repository local/ci)/Casks"
-          mkdir -p "$dir"
-          cp Casks/guild.rb "$dir/guild.rb"
-          sed -i '' -E "s/^  version \".*\"/  version \"$V\"/" "$dir/guild.rb"
-          sed -i '' -E "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" "$dir/guild.rb"
-          sed -i '' -E "s|^  url \".*\"|  url \"file://$PWD/dist/$ASSET\"|" "$dir/guild.rb"
-          brew style "$dir/guild.rb"
-          brew audit --cask local/ci/guild || echo "::warning::brew audit reported problems"
-          brew install --cask local/ci/guild
-          guild version | tee "$RUNNER_TEMP/brew-version.txt"
-          grep -q "$V" "$RUNNER_TEMP/brew-version.txt"
-          if xattr -p com.apple.quarantine /Applications/Guild.app 2>/dev/null; then
-            echo "::error::Quarantine attribute was not cleared"
-            exit 1
-          fi
-          brew uninstall --cask local/ci/guild
+          # CI signed and smoke tested this zip; here only check it is the one for this release.
+          fail() { echo "::error::Cannot release the CI bundle: $1"; exit 1; }
+          zip="ci-bundle/$ASSET"
+          [ -f "$zip" ] && [ -f "$zip.sha256" ] || fail "no $ASSET in the artifact"
+          (cd ci-bundle && sha256sum -c "$ASSET.sha256") || fail "checksum mismatch"
+          [ "$(cat ci-bundle/version.txt)" = "$V" ] || fail "built for $(cat ci-bundle/version.txt), releasing $V"
+          built=$(cat ci-bundle/commit.txt)
+          git cat-file -e "$built^{commit}" 2>/dev/null || fail "built from unknown commit $built"
+          # Only the version spots and the cask may differ from what CI built.
+          extra=$(git diff --name-only "$built" "$HEAD_SHA" -- . ':!internal/version/version.go' ':!cmd/guild/main.go' ':!Casks' ':!docs' ':!*.md' ':!.cursor')
+          [ -z "$extra" ] || fail "code changed since CI built $built: $extra"
+          listing=$(unzip -Z1 "$zip")
+          for f in Contents/MacOS/Guild Contents/MacOS/guild-cli Contents/Frameworks/libonnxruntime.dylib Contents/Info.plist; do
+            grep -qxF "Guild.app/$f" <<<"$listing" || fail "no $f in the bundle"
+          done
+          pv=$(unzip -p "$zip" Guild.app/Contents/Info.plist \
+            | python3 -c 'import plistlib,sys; print(plistlib.loads(sys.stdin.buffer.read())["CFBundleShortVersionString"])')
+          [ "$pv" = "$V" ] || fail "plist version $pv, releasing $V"
+          mkdir -p dist
+          cp "$zip" "dist/$ASSET"
+          echo "SHA=$(sha256sum "dist/$ASSET" | awk '{print $1}')" >> "$GITHUB_ENV"
+          echo "Releasing the bundle CI built from $built"
 
       # One commit holds the version bump and the cask, and the tag points at it.
       - name: Commit release
@@ -300,10 +242,11 @@ jobs:
           export GIT_AUTHOR_EMAIL=41898282+github-actions[bot]@users.noreply.github.com
           export GIT_COMMITTER_EMAIL=41898282+github-actions[bot]@users.noreply.github.com
           write_cask() {
-            sed -i '' -E "s/^  version \".*\"/  version \"$V\"/" Casks/guild.rb
-            sed -i '' -E "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" Casks/guild.rb
+            sed -i -E "s/^  version \".*\"/  version \"$V\"/" Casks/guild.rb
+            sed -i -E "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" Casks/guild.rb
           }
           write_cask
+          grep -qE "^  version \"$V\"" Casks/guild.rb && grep -qE "^  sha256 \"$SHA\"" Casks/guild.rb
           git add internal/version/version.go cmd/guild/main.go Casks/guild.rb
           if git diff --cached --quiet; then
             echo "Nothing to commit; releasing $(git rev-parse --short HEAD)."
@@ -365,7 +308,7 @@ jobs:
           # The cask downloads this URL, so check what it would get.
           curl -fsSL --retry 5 --retry-delay 3 -o "$RUNNER_TEMP/published.zip" \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET"
-          [ "$(shasum -a 256 "$RUNNER_TEMP/published.zip" | awk '{print $1}')" = "$SHA" ] \
+          [ "$(sha256sum "$RUNNER_TEMP/published.zip" | awk '{print $1}')" = "$SHA" ] \
             || { echo "::error::The published $ASSET does not match the cask sha256"; exit 1; }
 
       - name: Summary

@@ -38,10 +38,9 @@ The bundle is built once, in CI.
 1. On a push to `master`, the `bundle` job in `ci.yml` first runs `DRY_RUN=1 scripts/release-decide.sh`: the same decision and next version as below, with no commit or push.
 2. The `bundle` job (the Go checks run in the parallel Linux `test` job, and the Swift tests in `swift-test`, which PRs skip when no Swift or API file changed) builds `Guild.app` with that version and `GUILD_REQUIRE_ONNX=1`, runs `scripts/smoke-test.sh` on it, and uploads the artifact `release-bundle` (`Guild-X.Y.Z.zip`, its `.sha256`, and the commit and version it was built from).
 3. When CI succeeds, `.github/workflows/release.yml` decides again against the latest `master` and either skips or goes on.
-4. It downloads `release-bundle` from the triggering CI run and reuses it when the checksum, the plist version and `guild-cli version` equal the version being released, and nothing but the version files, the cask and docs changed since CI built it. Otherwise (master moved, a manual `workflow_dispatch` run, an expired artifact) it builds and smoke tests the bundle itself, so a release is correct either way.
-5. Validates the cask by installing it with Homebrew from a temporary tap, pointed at the local zip.
-6. Commits the version bump and the cask to `master` as one `Release X.Y.Z [skip ci]` commit.
-7. Tags `vX.Y.Z` at that commit, publishes the GitHub release with the zip and checks that the download URL serves the zip the cask hashes.
+4. It runs on Linux and builds nothing. It downloads `release-bundle` from the triggering CI run (a manual `workflow_dispatch` run looks up the successful CI run for the latest `master` commit) and checks that the checksum, the plist version and the bundle's files match the version being released, and that nothing but the version files, the cask and docs changed since CI built it. If any check fails, or there is no such artifact (master moved, no successful CI run, an expired artifact), the release fails with an error: let CI run on the latest `master` (or re-run it), then re-run the release.
+5. Commits the version bump and the cask to `master` as one `Release X.Y.Z [skip ci]` commit.
+6. Tags `vX.Y.Z` at that commit, publishes the GitHub release with the zip and checks that the download URL serves the zip the cask hashes.
 
 Re-running is safe. A leftover draft is deleted, an already published version only reconciles the cask, and a tag that is not on `master` fails instead of being moved. Re-running after a finished release only reconciles (nothing to publish or commit). Re-run with `gh run rerun` or `gh workflow run release.yml --ref master`.
 

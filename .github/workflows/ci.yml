@@ -23,8 +23,8 @@ jobs:
       - name: Version files agree
         run: scripts/check-versions.sh --cask
 
-  # The release job runs brew style on the cask after a merge; a style error
-  # there blocks the release, so catch it on the pull request.
+  # The release job runs on Linux and cannot run brew, so this is the only
+  # style check of the cask.
   cask:
     runs-on: macos-latest
     steps:
