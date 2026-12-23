@@ -380,7 +380,7 @@ struct MemoryPanel: View {
 
     var body: some View {
         AnalyticsSections(period: period, page: page) {
-            Loader(queries: [Q.totals], period: period, page: page) { a in
+            Loader(queries: Q.Block.figures, period: period, page: page) { a in
                 let t = a[0]
                 ReportGrid {
                     ReportFigure(label: "Recalled by hook", value: AnalyticsFormat.measure("count", t.total("recalls")), note: "\(AnalyticsFormat.measure("tokens", t.total("injected_tokens"))) handed to agents")
@@ -391,21 +391,21 @@ struct MemoryPanel: View {
                     ReportFigure(label: "Graph explored", value: AnalyticsFormat.measure("count", t.total("explores")))
                 }
             }
-            Loader(queries: [Q.perDay], period: period, page: page) { a in
+            Loader(queries: Q.Block.perDay, period: period, page: page) { a in
                 ReportSection("Memory use per day", note: "Hook recall against lookups the agent made itself") {
                     AnswerChart(answer: a[0], measure: "events", height: 170)
                 }
             }
-            Loader(queries: [Q.byProject, Q.bySession], period: period, page: page) { a in
+            Loader(queries: Q.Block.projects, period: period, page: page) { a in
                 VStack(alignment: .leading, spacing: AppSpacing.xl) {
                     ReportSection("By project") { AnswerTable(answer: a[0], dimLabels: ["repo": "Project"]) }
                     ReportSection("By session") { AnswerTable(answer: a[1], dimLabels: ["session": "Session"]) }
                 }
             }
-            Loader(queries: [Q.searches], period: period, page: page) { a in
+            Loader(queries: Q.Block.searches, period: period, page: page) { a in
                 ReportSection("What agents searched for") { AnswerTable(answer: a[0], dimLabels: ["query": "Query"]) }
             }
-            Loader(queries: [Q.emptyRecalls], period: period, page: page) { a in
+            Loader(queries: Q.Block.gaps, period: period, page: page) { a in
                 ReportSection("Prompts that recalled nothing", note: "Gaps worth recording") { AnswerTable(answer: a[0], dimLabels: ["query": "Prompt"]) }
             }
         }

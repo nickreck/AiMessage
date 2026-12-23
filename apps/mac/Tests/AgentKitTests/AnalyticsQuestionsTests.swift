@@ -176,11 +176,34 @@ struct AnalyticsQuestionsTests {
             e + "dataset=memory&period=month&page=0&by=query&measures=searches%2Chits%2Cempty&sort=-searches&limit=15&where=kind%3Dsearch%2Ccontext",
             e + "dataset=memory&period=month&page=0&by=query&measures=recalls%2Chits&sort=-recalls&limit=15&where=result%3Dno&where=kind%3Drecall",
         ])
-        #expect(paths(.agents).count == 14 && Set(paths(.agents)).count == 14)
-        #expect(paths(.agents).contains(e + "dataset=activity&period=month&page=0&by=tool_name&measures=tool_calls%2Ctool_errors%2Ctool_denied%2Ctool_error_rate%2Clines_added&sort=-tool_calls&limit=25&where=tool_name%21%3D%28none%29"))
-        #expect(paths(.agents).contains(e + "dataset=sessions&period=month&page=0&by=repo&measures=sessions%2Cworking_sec%2Cwaiting_sec%2Capproval_sec%2Ccost%2Ccommits%2Cprs%2Cprs_merged&sort=-sessions&limit=15"))
-        #expect(paths(.code).count == 10 && Set(paths(.code)).count == 10)
-        #expect(paths(.code).contains(e + "dataset=git&period=month&page=0&by=repo%2Cday&measures=commits%2Cadditions%2Cdeletions%2Cprs_opened%2Cprs_merged%2Cprs_closed%2Ccomments%2Creviews%2Cinline_comments%2Cissues_opened%2Cissues_closed&limit=400"))
+        #expect(paths(.agents) == [
+            e + "dataset=activity&period=month&page=0&measures=input_tokens%2Coutput_tokens%2Ccache_read_tokens%2Ccache_write_tokens%2Cthinking_tokens%2Ctotal_tokens%2Ccache_hit_rate%2Ccost_per_prompt%2Cprompts%2Ctool_calls%2Ctool_errors%2Ctool_denied%2Ctool_error_rate%2Clines_added%2Clines_removed%2Cweb_searches%2Cweb_fetches%2Capi_errors%2Ccompactions",
+            e + "dataset=activity&period=month&page=0&by=day&measures=prompts",
+            e + "dataset=activity&period=month&page=0&by=model&measures=cost%2Ctotal_tokens%2Coutput_tokens%2Cmessages%2Coutput_per_reply%2Ccache_hit_rate%2Cthinking_tokens%2Cactive_sec%2Cagent_sec&sort=-cost&where=model%21%3D%28none%29",
+            e + "dataset=activity&period=month&page=0&by=day%2Cmodel&measures=messages&where=model%21%3D%28none%29",
+            e + "dataset=activity&period=month&page=0&by=agent&measures=cost%2Ctotal_tokens%2Cagent_sec%2Cprompts%2Ctool_calls&sort=-cost",
+            e + "dataset=activity&period=month&page=0&by=effort&measures=cost%2Coutput_tokens%2Cmessages%2Coutput_per_reply&where=effort%21%3D%28none%29",
+            e + "dataset=activity&period=month&page=0&by=entrypoint&measures=messages%2Ccost&where=entrypoint%21%3D%28none%29",
+            e + "dataset=activity&period=month&page=0&by=permission_mode&measures=tool_calls%2Ctool_denied",
+            e + "dataset=activity&period=month&page=0&by=tool_name&measures=tool_calls%2Ctool_errors%2Ctool_denied%2Ctool_error_rate%2Clines_added&sort=-tool_calls&limit=25&where=tool_name%21%3D%28none%29",
+            e + "dataset=activity&period=month&page=0&by=day%2Ctool_name&measures=tool_calls&where=tool_name%21%3D%28none%29",
+            e + "dataset=activity&period=month&page=0&by=subagent&measures=tool_calls%2Coutput_tokens%2Ccost",
+            e + "dataset=sessions&period=month&page=0&measures=sessions%2Cavg_lifetime_sec%2Cworking_sec%2Cwaiting_sec%2Capproval_sec%2Cwaiting_share%2Ccost_per_session%2Cfallbacks",
+            e + "dataset=sessions&period=month&page=0&by=day&measures=sessions",
+            e + "dataset=sessions&period=month&page=0&by=repo&measures=sessions%2Cworking_sec%2Cwaiting_sec%2Capproval_sec%2Ccost%2Ccommits%2Cprs%2Cprs_merged&sort=-sessions&limit=15",
+        ])
+        #expect(paths(.code) == [
+            e + "dataset=git&period=month&page=0&measures=commits%2Cadditions%2Cdeletions%2Cprs_opened%2Cprs_merged%2Cprs_closed%2Ccomments%2Creviews%2Cinline_comments%2Cissues_opened%2Cissues_closed%2Cfiles%2Cnet_lines%2Cavg_commit_size",
+            e + "dataset=prs&period=month&page=0&measures=prs%2Cmerged%2Cmerge_rate%2Cavg_time_to_merge_sec%2Cavg_size%2Ccomments%2Cci_failing%2Cfailing_checks",
+            e + "dataset=git&period=month&page=0&by=day%2Ckind&measures=events",
+            e + "dataset=git&period=month&page=0&by=day%2Crepo&measures=commits%2Cadditions%2Cdeletions&where=repo%21%3D%28none%29",
+            e + "dataset=prs&period=month&page=0&by=state&measures=prs%2Cavg_time_to_merge_sec%2Cavg_size%2Ccomments",
+            e + "dataset=todos&period=month&page=0&by=state&measures=todos%2Cavg_cycle_sec",
+            e + "dataset=git&period=month&page=0&by=repo&measures=commits%2Cadditions%2Cdeletions%2Cprs_opened%2Cprs_merged%2Cprs_closed%2Ccomments%2Creviews%2Cinline_comments%2Cissues_opened%2Cissues_closed&sort=-commits&limit=25",
+            e + "dataset=git&period=month&page=0&by=repo%2Cday&measures=commits%2Cadditions%2Cdeletions%2Cprs_opened%2Cprs_merged%2Cprs_closed%2Ccomments%2Creviews%2Cinline_comments%2Cissues_opened%2Cissues_closed&limit=400",
+            e + "dataset=git&period=month&page=0&by=kind&measures=events&sort=-events",
+            e + "dataset=git&period=month&page=0&by=author&measures=commits%2Cadditions%2Cdeletions%2Cprs_opened%2Ccomments%2Creviews&sort=-commits&limit=15&where=author%21%3D%28none%29",
+        ])
         for tab in [AnalyticsTab.delivery, .quality, .questions, .explore] { #expect(paths(tab).isEmpty, "\(tab)") }
     }
 

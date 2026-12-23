@@ -177,7 +177,7 @@ struct OverviewPanel: View {
 
     var body: some View {
         AnalyticsSections(period: period, page: page) {
-            Loader(queries: [Q.totals], previous: [Q.totals], period: period, page: page) { a in
+            Loader(queries: Q.Block.headline, previous: Q.Block.headline, period: period, page: page) { a in
                 let all = BusinessReport.Metric(value: a[0].total("cost"), previous: a[1].total("cost"))
                 let allSpend = ReportTileItem(label: "All spend", value: BusinessFormat.money(all.value), metric: all, better: .neither)
                 if let business {
@@ -191,14 +191,14 @@ struct OverviewPanel: View {
                 Text("\"All spend\" is every errand and commission, estimated from the agents' token use; the other money figures count commissions only.")
                     .font(AppFont.meta).foregroundStyle(.secondary)
             }
-            Loader(queries: [Q.daily], period: period, page: page) { a in
+            Loader(queries: Q.Block.spend, period: period, page: page) { a in
                 ReportSection("Spend per day", note: "Everything the agents spent, split by model.") {
                     AnswerChart(answer: a[0], measure: "cost", height: 170)
                 }
             }
             // The totals again, for active time; the cache answers them.
-            Loader(queries: [Q.totals], period: period, page: page) { a in yourTime(active: a[0].total("active_sec")) }
-            Loader(queries: [Q.heat], period: period, page: page) { a in
+            Loader(queries: Q.Block.yourTime, period: period, page: page) { a in yourTime(active: a[0].total("active_sec")) }
+            Loader(queries: Q.Block.whenYouWork, period: period, page: page) { a in
                 ReportSection("When you work", note: "Active time by hour and day of the week.") {
                     Heatmap(answer: a[0])
                     DisclosureGroup("By hour and weekday", isExpanded: $showTrends) { trends }

@@ -89,13 +89,13 @@ struct CostsPanel: View {
                     }
                 }
                 agentSpend
-                Loader(queries: [Q.byErrand, Q.byProject], period: period.rawValue, page: page) { a in
+                Loader(queries: Q.Block.spend, period: period.rawValue, page: page) { a in
                     HStack(alignment: .top, spacing: AppSpacing.xl) {
                         ReportSection("All spend by errand", note: "The ten costliest errands and commission agents.") { AnswerBars(answer: a[0], measure: "cost", limit: 10) }
                         ReportSection("All spend by project", note: "Errands and commissions together.") { AnswerBars(answer: a[1], measure: "cost", limit: 10) }
                     }
                 }
-                Loader(queries: [Q.commissionAgents, Q.byCommission, Q.byRole], period: period.rawValue, page: page) { a in
+                Loader(queries: Q.Block.commissions, period: period.rawValue, page: page) { a in
                     let (agents, commissions, roles) = (a[0], a[1], a[2])
                     if !agents.groups.isEmpty || !commissions.groups.isEmpty {
                         HStack(alignment: .top, spacing: AppSpacing.xl) {
@@ -164,11 +164,11 @@ struct AgentsPanel: View {
     var body: some View {
         AnalyticsSections(period: period, page: page) {
             // The totals are asked by two sections; the window's cache answers the second.
-            Loader(queries: [Q.totals, Q.promptsPerDay], period: period, page: page) { a in tokens(totals: a[0], perDay: a[1]) }
-            Loader(queries: [Q.byModel, Q.repliesPerDay], period: period, page: page) { a in models(byModel: a[0], perDay: a[1]) }
-            Loader(queries: [Q.byAgent, Q.effort, Q.entryPoint, Q.permissionMode], period: period, page: page) { a in running(byAgent: a[0], effort: a[1], entry: a[2], mode: a[3]) }
-            Loader(queries: [Q.totals, Q.byTool, Q.toolsPerDay, Q.subagents], period: period, page: page) { a in tools(totals: a[0], byTool: a[1], perDay: a[2], subagents: a[3]) }
-            Loader(queries: [Q.sessions, Q.sessionsPerDay, Q.sessionsByRepo], period: period, page: page) { a in sessions(totals: a[0], perDay: a[1], byRepo: a[2]) }
+            Loader(queries: Q.Block.tokens, period: period, page: page) { a in tokens(totals: a[0], perDay: a[1]) }
+            Loader(queries: Q.Block.models, period: period, page: page) { a in models(byModel: a[0], perDay: a[1]) }
+            Loader(queries: Q.Block.running, period: period, page: page) { a in running(byAgent: a[0], effort: a[1], entry: a[2], mode: a[3]) }
+            Loader(queries: Q.Block.tools, period: period, page: page) { a in tools(totals: a[0], byTool: a[1], perDay: a[2], subagents: a[3]) }
+            Loader(queries: Q.Block.sessions, period: period, page: page) { a in sessions(totals: a[0], perDay: a[1], byRepo: a[2]) }
         }
     }
 
@@ -274,15 +274,15 @@ struct CodePanel: View {
 
     var body: some View {
         AnalyticsSections(period: period, page: page) {
-            Loader(queries: [Q.git, Q.prs], period: period, page: page) { a in figures(git: a[0], prs: a[1]) }
-            Loader(queries: [Q.gitPerDay], period: period, page: page) { a in
+            Loader(queries: Q.Block.figures, period: period, page: page) { a in figures(git: a[0], prs: a[1]) }
+            Loader(queries: Q.Block.activity, period: period, page: page) { a in
                 ReportSection("Git activity per day", note: "Commits, pull request steps, comments and issues.") { AnswerChart(answer: a[0], measure: "events", height: 170) }
             }
-            Loader(queries: [Q.commitsPerDay], period: period, page: page) { a in
+            Loader(queries: Q.Block.commits, period: period, page: page) { a in
                 ReportSection("Commits per day, by project") { AnswerChart(answer: a[0], measure: "commits", height: 170) }
             }
             ReportSection("Pull requests", note: "Each pull request of the period, with the time you and the agents spent on it.") { pullRequestTable() }
-            Loader(queries: [Q.prsByState, Q.todosByState], period: period, page: page) { a in
+            Loader(queries: Q.Block.states, period: period, page: page) { a in
                 HStack(alignment: .top, spacing: AppSpacing.xl) {
                     ReportSection("Pull requests by state") { AnswerTable(answer: a[0], dimLabels: ["state": "State"]) }
                     ReportSection("To-dos by state") { AnswerTable(answer: a[1], dimLabels: ["state": "State"]) }
@@ -294,7 +294,7 @@ struct CodePanel: View {
                               rows: report.list("branches").map { [$0.str("repo"), $0.str("branch"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec")] })
                 }
             }
-            Loader(queries: [Q.byProject, Q.byProjectAndDay], period: period, page: page) { a in
+            Loader(queries: Q.Block.projects, period: period, page: page) { a in
                 ReportSection("By project") {
                     AnswerTable(answer: a[0], dimLabels: ["repo": "Project"])
                     DisclosureGroup("Every number for every project on every day", isExpanded: $showDays) {
@@ -302,7 +302,7 @@ struct CodePanel: View {
                     }
                 }
             }
-            Loader(queries: [Q.byKind, Q.byAuthor], period: period, page: page) { a in
+            Loader(queries: Q.Block.kinds, period: period, page: page) { a in
                 HStack(alignment: .top, spacing: AppSpacing.xl) {
                     ReportSection("By kind of event") { AnswerTable(answer: a[0], dimLabels: ["kind": "Kind"]) }
                     ReportSection("By author") { AnswerTable(answer: a[1], dimLabels: ["author": "Author"]) }

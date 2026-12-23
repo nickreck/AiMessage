@@ -264,6 +264,21 @@ public enum AnalyticsQuestions {
         public static let totals = ExploreQuery(dataset: "activity", measures: ["cost", "active_sec"])
         public static let daily = ExploreQuery(dataset: "activity", by: ["day", "model"], measures: ["cost"])
         public static let heat = ExploreQuery(dataset: "activity", by: ["weekday", "hour"], measures: ["active_sec"], limit: 500)
+
+        /// The questions behind each block of the tab, in the order the tab shows them.
+        public enum Block {
+            /// The headline figures, also asked of the period before to show how they moved.
+            public static let headline = [Overview.totals]
+            /// Spend per day.
+            public static let spend = [Overview.daily]
+            /// Your time: the totals again, for active time.
+            public static let yourTime = [Overview.totals]
+            /// When you work.
+            public static let whenYouWork = [Overview.heat]
+        }
+
+        /// Every question the tab asks, once each, in the order it shows them.
+        public static let asked = once([Block.headline, Block.spend, Block.yourTime, Block.whenYouWork])
     }
 
     /// Costs: all spend by errand and project, then each commission's agents, spend by commission and by role.
@@ -277,6 +292,17 @@ public enum AnalyticsQuestions {
                                                       wheres: [.init(dim: "work", values: ["(none)"], not: true)], sort: "-cost", limit: 15)
         public static let byRole = ExploreQuery(dataset: "activity", by: ["role"], measures: ["cost", "total_tokens"],
                                                 wheres: [.init(dim: "role", values: ["(none)", "ordinary"], not: true)], sort: "-cost")
+
+        /// The questions behind each block of the tab, in the order the tab shows them.
+        public enum Block {
+            /// All spend by errand and by project.
+            public static let spend = [Costs.byErrand, Costs.byProject]
+            /// Each commission's agents, spend by commission and by role.
+            public static let commissions = [Costs.commissionAgents, Costs.byCommission, Costs.byRole]
+        }
+
+        /// Every question the tab asks, once each, in the order it shows them.
+        public static let asked = once([Block.spend, Block.commissions])
     }
 
     /// Agents: tokens, models, how they ran, tools and sessions.
@@ -313,6 +339,23 @@ public enum AnalyticsQuestions {
         public static let sessionsByRepo = ExploreQuery(
             dataset: "sessions", by: ["repo"], measures: ["sessions", "working_sec", "waiting_sec", "approval_sec", "cost", "commits", "prs", "prs_merged"],
             sort: "-sessions", limit: 15)
+
+        /// The questions behind each block of the tab, in the order the tab shows them.
+        public enum Block {
+            /// Tokens and prompts.
+            public static let tokens = [Agents.totals, Agents.promptsPerDay]
+            /// Models and their replies per day.
+            public static let models = [Agents.byModel, Agents.repliesPerDay]
+            /// How the agents ran: by agent, effort, entry point and permission mode.
+            public static let running = [Agents.byAgent, Agents.effort, Agents.entryPoint, Agents.permissionMode]
+            /// Tools: the totals again, by tool, per day and subagents.
+            public static let tools = [Agents.totals, Agents.byTool, Agents.toolsPerDay, Agents.subagents]
+            /// Sessions: totals, per day and by project.
+            public static let sessions = [Agents.sessions, Agents.sessionsPerDay, Agents.sessionsByRepo]
+        }
+
+        /// Every question the tab asks, once each, in the order it shows them.
+        public static let asked = once([Block.tokens, Block.models, Block.running, Block.tools, Block.sessions])
     }
 
     /// Code: git, the agents' pull requests and to-dos.
@@ -331,6 +374,25 @@ public enum AnalyticsQuestions {
         public static let prs = ExploreQuery(dataset: "prs", measures: ["prs", "merged", "merge_rate", "avg_time_to_merge_sec", "avg_size", "comments", "ci_failing", "failing_checks"])
         public static let prsByState = ExploreQuery(dataset: "prs", by: ["state"], measures: ["prs", "avg_time_to_merge_sec", "avg_size", "comments"])
         public static let todosByState = ExploreQuery(dataset: "todos", by: ["state"], measures: ["todos", "avg_cycle_sec"])
+
+        /// The questions behind each block of the tab, in the order the tab shows them.
+        public enum Block {
+            /// The headline figures: git and pull requests.
+            public static let figures = [Code.git, Code.prs]
+            /// Git activity per day.
+            public static let activity = [Code.gitPerDay]
+            /// Commits per day by project.
+            public static let commits = [Code.commitsPerDay]
+            /// Pull requests and to-dos by state.
+            public static let states = [Code.prsByState, Code.todosByState]
+            /// By project, and by project and day.
+            public static let projects = [Code.byProject, Code.byProjectAndDay]
+            /// By kind of event and by author.
+            public static let kinds = [Code.byKind, Code.byAuthor]
+        }
+
+        /// Every question the tab asks, once each, in the order it shows them.
+        public static let asked = once([Block.figures, Block.activity, Block.commits, Block.states, Block.projects, Block.kinds])
     }
 
     /// Memory: what hooks recalled, what agents looked up and saved.
@@ -347,6 +409,31 @@ public enum AnalyticsQuestions {
         public static let emptyRecalls = ExploreQuery(dataset: "memory", by: ["query"], measures: ["recalls", "hits"],
                                                       wheres: [.init(dim: "result", values: ["no"]), .init(dim: "kind", values: ["recall"])],
                                                       sort: "-recalls", limit: 15)
+
+        /// The questions behind each block of the tab, in the order the tab shows them.
+        public enum Block {
+            /// The headline figures.
+            public static let figures = [Memory.totals]
+            /// Memory use per day.
+            public static let perDay = [Memory.perDay]
+            /// By project and by session.
+            public static let projects = [Memory.byProject, Memory.bySession]
+            /// What agents searched for.
+            public static let searches = [Memory.searches]
+            /// Prompts that recalled nothing.
+            public static let gaps = [Memory.emptyRecalls]
+        }
+
+        /// Every question the tab asks, once each, in the order it shows them.
+        public static let asked = once([Block.figures, Block.perDay, Block.projects, Block.searches, Block.gaps])
+    }
+}
+
+extension AnalyticsQuestions {
+    /// The questions of blocks, each once, in first-seen order.
+    static func once(_ blocks: [[ExploreQuery]]) -> [ExploreQuery] {
+        var seen = Set<ExploreQuery>()
+        return blocks.joined().filter { seen.insert($0).inserted }
     }
 }
 
@@ -403,23 +490,13 @@ public extension AnalyticsTab {
         switch self {
         case .overview:
             typealias Q = AnalyticsQuestions.Overview
-            return hours + ask([Q.totals, Q.daily, Q.heat]) + [.question(Q.totals, previous: true)]
+            return hours + ask(Q.asked) + Q.Block.headline.map { .question($0, previous: true) }
         case .delivery: return business + [.report(.delivery)]
         case .quality: return business + [.report(.quality)]
-        case .costs:
-            typealias Q = AnalyticsQuestions.Costs
-            return hours + ask([Q.byErrand, Q.byProject, Q.commissionAgents, Q.byCommission, Q.byRole])
-        case .agents:
-            typealias Q = AnalyticsQuestions.Agents
-            return hours + ask([Q.totals, Q.promptsPerDay, Q.byModel, Q.repliesPerDay, Q.byAgent, Q.effort, Q.entryPoint, Q.permissionMode,
-                                Q.byTool, Q.toolsPerDay, Q.subagents, Q.sessions, Q.sessionsPerDay, Q.sessionsByRepo])
-        case .code:
-            typealias Q = AnalyticsQuestions.Code
-            return hours + ask([Q.git, Q.prs, Q.gitPerDay, Q.commitsPerDay, Q.prsByState, Q.todosByState, Q.byProject, Q.byProjectAndDay,
-                                Q.byKind, Q.byAuthor])
-        case .memory:
-            typealias Q = AnalyticsQuestions.Memory
-            return business + ask([Q.totals, Q.perDay, Q.byProject, Q.bySession, Q.searches, Q.emptyRecalls])
+        case .costs: return hours + ask(AnalyticsQuestions.Costs.asked)
+        case .agents: return hours + ask(AnalyticsQuestions.Agents.asked)
+        case .code: return hours + ask(AnalyticsQuestions.Code.asked)
+        case .memory: return business + ask(AnalyticsQuestions.Memory.asked)
         case .questions: return [.report(.questions)]
         case .explore: return business + [.report(.schema)]
         }
