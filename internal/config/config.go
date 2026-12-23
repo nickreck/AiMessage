@@ -880,10 +880,12 @@ var (
 )
 
 // unsafeEnv are the variables that change which program runs, how the shell reads a command, where
-// git or the guard look, or what counts as temp. A read-only session may never set them.
+// git or the guard look, or what counts as temp. A read-only session may never set them, in any
+// case: zsh ties lowercase path, cdpath, fpath, manpath and module_path to their uppercase twins.
 var unsafeEnv = map[string]bool{
 	"PATH": true, "IFS": true, "BASH_ENV": true, "ENV": true, "CDPATH": true, "SHELLOPTS": true,
-	"PROMPT_COMMAND": true, "HOME": true, "TMPDIR": true,
+	"PROMPT_COMMAND": true, "HOME": true, "TMPDIR": true, "FPATH": true, "ZDOTDIR": true,
+	"MANPATH": true, "MODULE_PATH": true,
 }
 
 var unsafeEnvPrefixes = []string{"LD_", "DYLD_", "GIT_", "GUILD_SOCK"}
@@ -892,7 +894,7 @@ func validateAllowEnv(name string) error {
 	if !envNamePattern.MatchString(name) {
 		return fmt.Errorf("%q is not a variable name (letters, digits and _, not starting with a digit)", name)
 	}
-	if unsafeEnv[name] {
+	if unsafeEnv[strings.ToUpper(name)] {
 		return fmt.Errorf("%q cannot be allowed: it changes which programs run or where files go", name)
 	}
 	for _, p := range unsafeEnvPrefixes {

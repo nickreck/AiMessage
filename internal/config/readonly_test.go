@@ -86,10 +86,10 @@ func TestReadonlyAllowedHostsDefaultsAndOldConfig(t *testing.T) {
 
 func TestReadonlyAllowEnvAndHostsSet(t *testing.T) {
 	c := Default()
-	if err := SetKey(&c, "readonly_allow_env", "GOFLAGS, MY_VAR"); err != nil {
+	if err := SetKey(&c, "readonly_allow_env", "MY_VAR, OTHER_VAR"); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(c.ReadonlyAllowEnv, []string{"GOFLAGS", "MY_VAR"}) {
+	if !reflect.DeepEqual(c.ReadonlyAllowEnv, []string{"MY_VAR", "OTHER_VAR"}) {
 		t.Fatalf("env %#v", c.ReadonlyAllowEnv)
 	}
 	if err := SetKey(&c, "readonly_allowed_hosts", "registry.npmjs.org,*.githubusercontent.com"); err != nil {
@@ -110,6 +110,7 @@ func TestReadonlyAllowEnvRefused(t *testing.T) {
 	for _, bad := range []string{
 		"", "1X", "A-B", "A B", "$X", "X=1",
 		"PATH", "IFS", "BASH_ENV", "ENV", "CDPATH", "SHELLOPTS", "PROMPT_COMMAND", "HOME", "TMPDIR",
+		"FPATH", "ZDOTDIR", "MANPATH", "MODULE_PATH", "path", "cdpath", "fpath", "manpath", "module_path",
 		"LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "GIT_DIR", "GUILD_SOCK", "GUILD_SOCKET",
 	} {
 		c := Default()
@@ -124,7 +125,7 @@ func TestReadonlyAllowEnvRefused(t *testing.T) {
 		}
 	}
 	c := Default()
-	c.ReadonlyAllowEnv = []string{"GOFLAGS", "_x1", "GUILD_HOME_X"}
+	c.ReadonlyAllowEnv = []string{"MY_VAR", "_x1", "GUILD_HOME_X"}
 	if err := Validate(&c); err != nil {
 		t.Fatalf("good names refused: %v", err)
 	}

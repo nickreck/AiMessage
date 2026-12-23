@@ -342,7 +342,7 @@ func TestNetworkForBothRolesHasLocalhostAndHostsOnce(t *testing.T) {
 func TestFromConfigCarriesTheLists(t *testing.T) {
 	cfg := config.Default()
 	cfg.ReadonlyAllowCommands = []string{"make lint"}
-	cfg.ReadonlyAllowEnv = []string{"GOFLAGS", "MY_VAR"}
+	cfg.ReadonlyAllowEnv = []string{"MY_VAR", "OTHER_VAR"}
 	o := FromConfig(cfg, "/opt/guild", "/w")
 	if !reflect.DeepEqual(o.AllowEnv, cfg.ReadonlyAllowEnv) || !reflect.DeepEqual(o.AllowedHosts, config.DefaultReadonlyAllowedHosts()) ||
 		!reflect.DeepEqual(o.AllowCommands, cfg.ReadonlyAllowCommands) {
@@ -352,8 +352,8 @@ func TestFromConfigCarriesTheLists(t *testing.T) {
 
 func TestProfileEnvCarriesAllowEnvOnlyWhenSet(t *testing.T) {
 	isolate(t)
-	p := Profile(Options{Exe: "x", Workdir: t.TempDir(), AllowEnv: []string{"GOFLAGS", "MY_VAR"}})
-	if !slices.Contains(p.Env, hooks.GuardVarsEnv+"=GOFLAGS\nMY_VAR") {
+	p := Profile(Options{Exe: "x", Workdir: t.TempDir(), AllowEnv: []string{"MY_VAR", "OTHER_VAR"}})
+	if !slices.Contains(p.Env, hooks.GuardVarsEnv+"=MY_VAR\nOTHER_VAR") {
 		t.Errorf("env %q", p.Env)
 	}
 	p = Profile(Options{Exe: "x", Workdir: t.TempDir()})

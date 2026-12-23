@@ -402,7 +402,7 @@ func TestReadonlyProfileCarriesTheSettings(t *testing.T) {
 	t.Setenv("GUILD_HOME", t.TempDir())
 	cfg := config.Default()
 	cfg.ReadonlyAllowCommands = []string{"make lint"}
-	cfg.ReadonlyAllowEnv = []string{"GOFLAGS"}
+	cfg.ReadonlyAllowEnv = []string{"MY_VAR"}
 	cfg.ReadonlyAllowedHosts = []string{"registry.npmjs.org"}
 	for _, role := range []string{"", sessions.RoleReviewer} {
 		p := readonlyProfile(store.Session{Role: role}, cfg, "/opt/guild")
@@ -410,7 +410,7 @@ func TestReadonlyProfileCarriesTheSettings(t *testing.T) {
 			t.Fatalf("role %q: %v", role, p.Err)
 		}
 		env := strings.Join(p.Env, "|")
-		if !strings.Contains(env, hooks.GuardEnv+"=make lint") || !strings.Contains(env, hooks.GuardVarsEnv+"=GOFLAGS") {
+		if !strings.Contains(env, hooks.GuardEnv+"=make lint") || !strings.Contains(env, hooks.GuardVarsEnv+"=MY_VAR") {
 			t.Errorf("role %q: env %q", role, env)
 		}
 		net := p.SettingsExtra["sandbox"].(map[string]any)["network"].(map[string]any)

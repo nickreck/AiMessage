@@ -241,8 +241,11 @@ func TestGuardTempDirFromEnv(t *testing.T) {
 	if denied, reason := runGuard(t, in); denied {
 		t.Errorf("redirect into TMPDIR denied: %s", reason)
 	}
-	if denied, _ := runGuard(t, bashInput("git log > "+filepath.Join(tmp, "..", "x"))); !denied {
-		t.Error("redirect out of TMPDIR allowed")
+	if denied, _ := runGuard(t, bashInput("git log > "+tmp+"/../x")); !denied {
+		t.Error("redirect climbing out of TMPDIR with .. allowed")
+	}
+	if denied, _ := runGuard(t, bashInput("git log > "+filepath.Join(filepath.Dir(tmp), "sibling"))); !denied {
+		t.Error("redirect into a sibling of TMPDIR allowed")
 	}
 }
 
