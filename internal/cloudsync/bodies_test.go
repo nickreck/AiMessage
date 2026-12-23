@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/store"
@@ -69,7 +70,7 @@ func TestWorkBodyKeys(t *testing.T) {
 	b := NewWorkBody("acme/app", sampleWork())
 	wantKeys(t, "work", keysOf(t, b), "id", "title", "objective", "repo_slug", "kind", "phase", "status", "spend_usd", "autonomy",
 		"plan", "questions", "entries", "updated_at", "paused", "pieces", "pieces_done", "pieces_total", "cap_usd", "pull_request",
-		"overlaps", "consults", "health", "plan_waiting", "budget_waiting", "final_report", "agents")
+		"overlaps", "consults", "health", "plan_waiting", "budget_waiting", "final_report", "agents", "bugs")
 	wantKeys(t, "plan", keysOf(t, b.Plan), "version", "body")
 	wantKeys(t, "question", keysOf(t, b.Questions[0]), "entry", "text", "context", "options", "class")
 	wantKeys(t, "entry", keysOf(t, b.Entries[0]), "id", "at", "kind", "from_role", "to_role", "title", "class", "body")
@@ -149,14 +150,52 @@ func cleaned[T any](t *testing.T, body any) T {
 
 func TestWorkBodyTruncatesLongText(t *testing.T) {
 	in := sampleWork()
-	in.Recent = []store.WorkEntry{{ID: 1, Body: strings.Repeat("é", entryCut.n+10)}}
-	in.Plan.Body = strings.Repeat("p", planCut.n+1)
+	in.Recent = []store.WorkEntry{{ID: 1, Body: strings.Repeat("é", entryCut.bytes)}}
+	in.Plan.Body = strings.Repeat("p", planCut.bytes+1)
 	b := cleaned[WorkBody](t, NewWorkBody("acme/app", in))
-	if n := len([]rune(b.Entries[0].Body)); n != entryCut.n+1 || !strings.HasSuffix(b.Entries[0].Body, "…") {
-		t.Errorf("entry body is %d runes", n)
+	if body := b.Entries[0].Body; len(body) != entryCut.bytes+len("…") || !strings.HasSuffix(body, "…") || !utf8.ValidString(body) {
+		t.Errorf("entry body is %d bytes", len(body))
 	}
-	if n := len([]rune(b.Plan.Body)); n != planCut.n+1 {
-		t.Errorf("plan body is %d runes", n)
+	if n := len(b.Plan.Body); n != planCut.bytes+len("…") {
+		t.Errorf("plan body is %d bytes", n)
+	}
+}
+
+// truncate keeps the longest whole runes that fit in n bytes, in any script, and marks the cut.
+func TestTruncateCutsBytesOnARuneBoundary(t *testing.T) {
+	for _, text := range []string{"🙂🙂🙂🙂🙂🙂", "日本語の文章です", "e\u0301e\u0301e\u0301e\u0301", "aé🙂日b"} {
+		for n := range len(text) + 2 {
+			got := truncate(text, n)
+			if n >= len(text) {
+				if got != text {
+					t.Errorf("truncate(%q, %d) = %q, want it whole", text, n, got)
+				}
+				continue
+			}
+			kept, ok := strings.CutSuffix(got, "…")
+			next, size := utf8.DecodeRuneInString(text[len(kept):])
+			if !ok || !strings.HasPrefix(text, kept) || len(kept) > n || len(kept)+size <= n || next == utf8.RuneError || !utf8.ValidString(got) {
+				t.Errorf("truncate(%q, %d) = %q", text, n, got)
+			}
+		}
+	}
+}
+
+// For ASCII text the byte cut is the rune cut it replaced, at every cut a body uses.
+func TestTruncateOfASCIIIsUnchanged(t *testing.T) {
+	runeCut := func(s string, n int) string {
+		if r := []rune(s); len(r) > n {
+			return string(r[:n]) + "…"
+		}
+		return s
+	}
+	text := strings.Repeat("Ship it, then check. ", 20_000)
+	for _, c := range []cut{entryCut, bugCut, planCut, questionCut, nameCut, textCut, thoughtCut, toolCut} {
+		for _, s := range []string{text, text[:c.bytes], text[:c.bytes+1]} {
+			if got, want := truncate(s, c.bytes), runeCut(s, c.bytes); got != want {
+				t.Errorf("cut %d of %d ASCII bytes: %d bytes, want %d", c.bytes, len(s), len(got), len(want))
+			}
+		}
 	}
 }
 
@@ -189,8 +228,8 @@ func wantKeyRedactedAtTheCut(t *testing.T, what, got string) {
 
 func TestWorkBodyTextsAreCleanedBeforeTheyAreCut(t *testing.T) {
 	in := sampleWork()
-	in.Recent = []store.WorkEntry{{ID: 1, Body: keyAtTheCut("", entryCut.n)}}
-	in.Plan.Body = keyAtTheCut("", planCut.n)
+	in.Recent = []store.WorkEntry{{ID: 1, Body: keyAtTheCut("", entryCut.bytes)}}
+	in.Plan.Body = keyAtTheCut("", planCut.bytes)
 	b := cleaned[WorkBody](t, NewWorkBody("acme/app", in))
 	wantKeyRedactedAtTheCut(t, "entry body", b.Entries[0].Body)
 	wantKeyRedactedAtTheCut(t, "plan", b.Plan.Body)

@@ -10,6 +10,7 @@ package cloudsync
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -61,6 +62,9 @@ type Local interface {
 	// An error made by Reject is the item refusing (a question already answered); any other
 	// error is a failure.
 	Run(r Repo, c wire.Command) (workID string, err error)
+	// Reply carries out a command that asks for a reply (wire.ReplyKind), as Run does, and returns
+	// its answer: the JSON of the route that answers it. Its errors are Run's.
+	Reply(r Repo, c wire.Command) (json.RawMessage, error)
 	// Presence is what this Mac shows of the repo now: its own pushed items and teammates' items
 	// on screen, each active when the owner typed or sent in it within the last minute. It is
 	// sorted by kind and id, and holds at most wire.MaxPresenceItems.

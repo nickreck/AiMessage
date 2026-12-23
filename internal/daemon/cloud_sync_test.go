@@ -369,3 +369,43 @@ func TestWorkSessionsAreTheCommissionsOwn(t *testing.T) {
 		t.Errorf("a commission with no sessions: %v", none)
 	}
 }
+
+// The work record lists the commission's own bugs, newest first.
+func TestCloudWorkRecordCarriesItsBugs(t *testing.T) {
+	h := newHarness(t)
+	wk := seedCommissionPage(t, h)
+	saveWork(t, h, store.Work{ID: "w2", Title: "Other", Repo: "app", UpdatedAt: time.Now()})
+	found := time.Now().Add(-time.Hour).Truncate(time.Millisecond)
+	for i, b := range []store.Bug{
+		{ID: "b-old", WorkID: wk.ID, Title: "Login loops", Description: "Every time.", FoundAt: found},
+		{ID: "b-new", WorkID: wk.ID, Title: "Totals are off", Description: "By one.", FoundAt: found.Add(time.Minute)},
+		{ID: "b-other", WorkID: "w2", Title: "Not this one", FoundAt: found},
+		{ID: "b-loose", Title: "On its own", FoundAt: found},
+	} {
+		b.Repo = "app"
+		if _, err := h.srv.store.FileBug(b); err != nil {
+			t.Fatalf("bug %d: %v", i, err)
+		}
+	}
+	if _, err := h.srv.store.UpdateBug("b-new", func(b *store.Bug) ([]store.BugNote, error) {
+		b.Severity, b.Impact, b.TriageKind = store.SeverityHigh, store.ImpactSome, store.BugFixCommission
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snaps, err := cloudLocal{s: h.srv}.Snapshots(cloudApp(h))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bugs := workBodyOf(t, snaps, wk.ID).Bugs
+	if len(bugs) != 2 || bugs[0].ID != "b-new" || bugs[1].ID != "b-old" {
+		t.Fatalf("the bugs of %s: %+v", wk.ID, bugs)
+	}
+	if b := bugs[0]; b.Title != "Totals are off" || b.Description != "By one." || b.State != store.BugOpen || b.Severity != store.SeverityHigh ||
+		b.Impact != store.ImpactSome || b.FixKindSuggested != store.BugFixCommission || !b.CreatedAt.Equal(found.Add(time.Minute)) || b.DeployedAt != nil {
+		t.Errorf("the newest bug %+v", b)
+	}
+	if other := workBodyOf(t, snaps, "w2").Bugs; len(other) != 1 || other[0].ID != "b-other" {
+		t.Errorf("the other commission's bugs: %+v", other)
+	}
+}

@@ -171,6 +171,10 @@ func (c *client) commandResult(ctx context.Context, slug, cid string, res wire.C
 	return c.do(ctx, http.MethodPost, repoPath(slug, "commands", cid, "result"), res, nil)
 }
 
+func (c *client) putReply(ctx context.Context, cid string, put wire.ReplyPut) error {
+	return c.do(ctx, http.MethodPut, "/v1/me/records/reply/"+url.PathEscape(cid), put, nil)
+}
+
 // feed opens the repo's event stream for the machine, replaying the records after seq. The caller
 // reads and closes the body; cancelling ctx ends the stream.
 func (c *client) feed(ctx context.Context, slug, machineID string, seq int64) (io.ReadCloser, error) {

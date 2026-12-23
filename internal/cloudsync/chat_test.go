@@ -290,7 +290,7 @@ func TestCleanThenCutRemembersWhatItCleaned(t *testing.T) {
 		t.Fatalf("a second clean: %q, %d texts remembered", again, len(cleanedTexts.m))
 	}
 	// Another cut, or other folders, make another text of it, so neither is taken from the memo.
-	if short := sc.cleanThenCut(text, cut{n: 4}); short != "Bash…" || len(cleanedTexts.m) != 2 {
+	if short := sc.cleanThenCut(text, cut{bytes: 4}); short != "Bash…" || len(cleanedTexts.m) != 2 {
 		t.Fatalf("a shorter cut: %q, %d texts remembered", short, len(cleanedTexts.m))
 	}
 	other := newScrubber(root{"/Users/a/src", "[src]"})

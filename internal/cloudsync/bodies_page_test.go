@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/cloud/wire"
@@ -77,7 +78,7 @@ func TestWorkBodyCarriesTheCommissionPage(t *testing.T) {
 func TestWorkBodyWithoutTheCommissionPage(t *testing.T) {
 	b := NewWorkBody("acme/app", WorkWith{Work: store.Work{ID: "w"}, Deliverables: []work.Deliverable{{Kind: "branch", URL: "x"}}, Report: " \n"})
 	raw, _ := json.Marshal(b)
-	for _, want := range []string{`"pieces":[]`, `"overlaps":[]`, `"consults":[]`, `"agents":[]`, `"pull_request":null`, `"final_report":null`,
+	for _, want := range []string{`"pieces":[]`, `"overlaps":[]`, `"consults":[]`, `"agents":[]`, `"bugs":[]`, `"pull_request":null`, `"final_report":null`,
 		`"budget_waiting":null`, `"plan_waiting":0`, `"cap_usd":0`, `"paused":false`} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("body lacks %s: %s", want, raw)
@@ -142,9 +143,9 @@ func TestWorkBodyPageTextsAreCleaned(t *testing.T) {
 	}
 
 	in = samplePage()
-	in.Pieces[0].Title = keyAtTheCut("", nameCut.n)
-	in.Consults[0].Data["question"] = keyAtTheCut("", questionCut.n)
-	in.Report = keyAtTheCut("", entryCut.n)
+	in.Pieces[0].Title = keyAtTheCut("", nameCut.bytes)
+	in.Consults[0].Data["question"] = keyAtTheCut("", questionCut.bytes)
+	in.Report = keyAtTheCut("", entryCut.bytes)
 	b = cleaned[WorkBody](t, NewWorkBody("acme/app", in))
 	wantKeyRedactedAtTheCut(t, "piece title", b.Pieces[0].Title)
 	wantKeyRedactedAtTheCut(t, "consult", b.Consults[0].Question)
@@ -152,12 +153,36 @@ func TestWorkBodyPageTextsAreCleaned(t *testing.T) {
 }
 
 // A commission with more of everything than a body lists, each text as long as it may be, still
-// fits the cloud's 1 MiB with room to spare, and the names read as one line.
+// fits the cloud's 1 MiB with room to spare in any script, and the names read as one line.
 func TestWorkBodyOfALongCommissionStaysUnderTheCloudLimit(t *testing.T) {
-	long := strings.Repeat("word ", 2*entryCut.n)
+	for script, word := range map[string]string{"ascii": "word ", "emoji": "🙂🙂 ", "cjk": "日本語 "} {
+		t.Run(script, func(t *testing.T) {
+			b, size := longCommission(t, word)
+			t.Logf("%s: %d bytes", script, size)
+			if size > wire.MaxBody*3/4 {
+				t.Errorf("the body is %d bytes, over three quarters of the cloud's %d", size, wire.MaxBody)
+			}
+			if len(b.Pieces) != MaxListed || len(b.Overlaps) != MaxListed || len(b.Consults) != MaxListed || len(b.Agents) != MaxListed ||
+				len(b.Bugs) != MaxListed {
+				t.Errorf("listed %d pieces, %d overlaps, %d consults, %d agents, %d bugs; want %d of each", len(b.Pieces), len(b.Overlaps),
+					len(b.Consults), len(b.Agents), len(b.Bugs), MaxListed)
+			}
+			title := b.Pieces[0].Title
+			if n := len(title); n > nameCut.bytes+len("…") || n < nameCut.bytes-utf8.UTFMax || strings.Contains(title, "  ") || !utf8.ValidString(title) {
+				t.Errorf("a piece title is %d bytes: %q", n, title)
+			}
+		})
+	}
+}
+
+// longCommission is a commission with more of everything than a body lists, each text word
+// repeated past its cut, cleaned as a push sends it, and its size.
+func longCommission(t *testing.T, word string) (WorkBody, int) {
+	t.Helper()
+	long := strings.Repeat(word, 2*entryCut.bytes)
 	in := samplePage()
-	in.Plan.Body = strings.Repeat("p", planCut.n)
-	in.Recent, in.Pieces, in.Overlaps, in.Consults, in.Sessions = nil, nil, nil, nil, nil
+	in.Plan.Body = strings.Repeat(word, planCut.bytes)
+	in.Recent, in.Pieces, in.Overlaps, in.Consults, in.Sessions, in.Bugs = nil, nil, nil, nil, nil, nil
 	for range RecentEntries {
 		in.Recent = append(in.Recent, store.WorkEntry{Body: long})
 	}
@@ -166,6 +191,7 @@ func TestWorkBodyOfALongCommissionStaysUnderTheCloudLimit(t *testing.T) {
 		in.Overlaps = append(in.Overlaps, work.Overlap{Title: long, Paths: []string{long, long, long}})
 		in.Consults = append(in.Consults, store.WorkEntry{Body: long})
 		in.Sessions = append(in.Sessions, store.Session{Name: long, Model: long})
+		in.Bugs = append(in.Bugs, store.Bug{Title: long, Description: long})
 	}
 	in.Report = long
 	resetCleanMemo()
@@ -174,19 +200,11 @@ func TestWorkBodyOfALongCommissionStaysUnderTheCloudLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(raw) > wire.MaxBody*3/4 {
-		t.Errorf("the body is %d bytes, over three quarters of the cloud's %d", len(raw), wire.MaxBody)
-	}
 	var b WorkBody
 	if err := json.Unmarshal(raw, &b); err != nil {
 		t.Fatal(err)
 	}
-	if len(b.Pieces) != MaxListed || len(b.Overlaps) != MaxListed || len(b.Consults) != MaxListed || len(b.Agents) != MaxListed {
-		t.Errorf("listed %d pieces, %d overlaps, %d consults, %d agents; want %d of each", len(b.Pieces), len(b.Overlaps), len(b.Consults), len(b.Agents), MaxListed)
-	}
-	if n := len([]rune(b.Pieces[0].Title)); n != nameCut.n+1 || strings.Contains(b.Pieces[0].Title, "  ") {
-		t.Errorf("a piece title is %d runes: %q", n, b.Pieces[0].Title)
-	}
+	return b, len(raw)
 }
 
 func TestSessionBodyStatus(t *testing.T) {

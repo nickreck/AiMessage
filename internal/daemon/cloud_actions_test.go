@@ -2,13 +2,18 @@ package daemon
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/nickreck/guild/internal/cloud/wire"
 	"github.com/nickreck/guild/internal/cloudsync"
 	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
 )
 
 func TestCloudRouteOfEachAction(t *testing.T) {
@@ -36,21 +41,38 @@ func TestCloudRouteOfEachAction(t *testing.T) {
 		{wire.ActionTodoRun, wire.KindTodo, `{"as":"errand"}`, "/v1/todos/T/run", `{}`},
 		{wire.ActionWorkCreate, wire.KindMachine, `{"kind":"commission","objective":"o","title":"t"}`, "/v1/work", `"client_key":"cloud:C"`},
 		{wire.ActionWorkCreate, wire.KindMachine, `{"kind":"errand","objective":"o"}`, "/v1/sessions", `"prompt":"o"`},
+		{wire.ActionSessionShip, wire.KindSession, `{"commit":true,"message":"m","push":true,"open_pr":true,"title":"t","body":"b","draft":true}`,
+			"/v1/sessions/T/ship", `{"commit":true,"message":"m","push":true,"open_pr":true,"title":"t","body":"b","base":"","draft":true}`},
+		{wire.ActionSessionShip, wire.KindSession, `{"commit":true,"message":"m"}`, "/v1/sessions/T/ship",
+			`{"commit":true,"message":"m","push":false,"open_pr":false,"title":"","body":"","base":""}`},
+		{wire.ActionSessionMerge, wire.KindSession, `{}`, "/v1/sessions/T/merge", `{}`},
+		{wire.ActionSessionReopen, wire.KindSession, `{}`, "/v1/history/T/reopen", `{}`},
+		{wire.ActionWorkPRReady, wire.KindWork, `{}`, "/v1/work/T/pr/ready", `{}`},
+		{wire.ActionWorkPRMerge, wire.KindWork, `{}`, "/v1/work/T/pr/merge", `{}`},
+		{wire.ActionWorkPRMergeCancel, wire.KindWork, `{}`, "/v1/work/T/pr/merge/cancel", `{}`},
+		{wire.ActionWorkPRRetry, wire.KindWork, `{}`, "/v1/work/T/pr/retry", `{}`},
+		{wire.ActionWorkMend, wire.KindWork, `{"fix":"ci","note":"lint"}`, "/v1/work/T/mend", `{"fix":"ci","note":"lint"}`},
+		{wire.ActionMendStart, wire.KindMachine, `{"pr":12,"fix":"comments","note":"n"}`, "/v1/mend", `{"repo":"app","pr":12,"fix":"comments","note":"n"}`},
+		{wire.ActionBugFile, wire.KindWork, `{"description":"Totals are off"}`, "/v1/work/T/bugs", `{"description":"Totals are off"}`},
 	} {
 		call, err := cloudLocal{}.cloudRoute(r, wire.Command{ID: "C", Kind: c.kind, TargetID: "T", Action: c.action, Args: json.RawMessage(c.args)})
 		raw, _ := json.Marshal(call.body)
 		if err != nil || call.path != c.path || !strings.Contains(string(raw), c.body) || call.linkTodo != "" {
 			t.Errorf("%s %s: %+v %s %v", c.action, c.args, call, raw, err)
 		}
-		if (c.action == wire.ActionWorkCreate || c.action == wire.ActionTodoCreate) && !strings.Contains(string(raw), `"repo":"app"`) {
+		if (c.action == wire.ActionWorkCreate || c.action == wire.ActionTodoCreate || c.action == wire.ActionMendStart) &&
+			!strings.Contains(string(raw), `"repo":"app"`) {
 			t.Errorf("%s does not go to the local repo: %s", c.action, raw)
 		}
 	}
 	if _, err := (cloudLocal{}).cloudRoute(r, wire.Command{Action: "work.delete"}); err == nil {
 		t.Error("an unknown action has a route")
 	}
-	if _, err := (cloudLocal{}).cloudRoute(r, wire.Command{Action: wire.ActionWorkCap, Args: json.RawMessage(`{"usd":"lots"}`)}); err == nil {
-		t.Error("arguments that do not decode have a route")
+	for action, args := range map[string]string{wire.ActionWorkCap: `{"usd":"lots"}`, wire.ActionSessionShip: `{"commit":1}`,
+		wire.ActionWorkMend: `{"fix":2}`, wire.ActionMendStart: `{"pr":"x"}`, wire.ActionBugFile: `{"description":2}`} {
+		if _, err := (cloudLocal{}).cloudRoute(r, wire.Command{Action: action, Args: json.RawMessage(args)}); err == nil {
+			t.Errorf("arguments of %s that do not decode have a route", action)
+		}
 	}
 }
 
@@ -295,5 +317,250 @@ func TestCloudTeammateControlsACommission(t *testing.T) {
 	pause := CloudCommandRequest{Repo: "acme/app", CommandPost: wire.CommandPost{Kind: wire.KindWork, ID: closed.ID, Action: wire.ActionWorkPause}}
 	if cmd := b.command(pause); cmd.Status != wire.StatusRejected {
 		t.Errorf("work.pause on a closed commission: %+v", cmd)
+	}
+}
+
+// The pull request commands take the paths the Mac's buttons take, each refused (409) when the Mac
+// would not offer it.
+func TestCloudPullRequestCommandsOfACommission(t *testing.T) {
+	h := newPRHarness(t)
+	run := func(action, args string) error {
+		t.Helper()
+		_, err := cloudRun(h.harness, h.repo, wire.KindWork, h.work, action, args)
+		return err
+	}
+	if err := run(wire.ActionWorkPRMerge, `{}`); !cloudsync.IsRejected(err) {
+		t.Errorf("merging a draft: %v", err)
+	}
+	if err := run(wire.ActionWorkPRRetry, `{}`); !cloudsync.IsRejected(err) {
+		t.Errorf("retrying a pull request that is open: %v", err)
+	}
+
+	if err := run(wire.ActionWorkMend, `{"fix":"ci","note":"only the lint job"}`); err != nil {
+		t.Fatalf("work.mend: %v", err)
+	}
+	waitFor(t, "the Mend run is launched", func() bool { return h.launched("only the lint job") >= 1 })
+	if runs := h.mendRuns(); len(runs) != 1 {
+		t.Errorf("Mend runs %+v", runs)
+	}
+	if err := run(wire.ActionWorkMend, `{}`); !cloudsync.IsRejected(err) {
+		t.Errorf("a second Mend run while one is open: %v", err)
+	}
+
+	h.setPR(fakePR{State: "OPEN", SHA: "aaa111", CI: "pending"})
+	if err := run(wire.ActionWorkPRReady, `{}`); err != nil || h.phase() != work.PhaseInReview {
+		t.Fatalf("work.pr.ready: %v, phase %s", err, h.phase())
+	}
+	if err := run(wire.ActionWorkPRReady, `{}`); !cloudsync.IsRejected(err) {
+		t.Errorf("marking ready twice: %v", err)
+	}
+	h.setPR(fakePR{State: "OPEN", SHA: "aaa111", CI: "passing", MergeState: "BLOCKED"})
+	if err := run(wire.ActionWorkPRMerge, `{}`); err != nil || h.pr().Merge == nil {
+		t.Fatalf("work.pr.merge: %v, merge %+v", err, h.pr().Merge)
+	}
+	if err := run(wire.ActionWorkPRMergeCancel, `{}`); err != nil || h.pr().Merge != nil {
+		t.Fatalf("work.pr.merge_cancel: %v, merge %+v", err, h.pr().Merge)
+	}
+	if err := run(wire.ActionWorkPRMergeCancel, `{}`); !cloudsync.IsRejected(err) {
+		t.Errorf("cancelling a merge that does not wait: %v", err)
+	}
+}
+
+// mend.start runs the Mend a PR panel's route on the command's repo, under its name on this Mac.
+func TestCloudMendStartOfAPullRequest(t *testing.T) {
+	h := newPRHarness(t)
+	h.setPR(fakePR{State: "OPEN", SHA: "eee555", CI: "failing"})
+	if _, err := cloudRun(h.harness, h.repo, wire.KindMachine, "this-mac", wire.ActionMendStart, `{"pr":7,"fix":"ci","note":"the lint job"}`); err != nil {
+		t.Fatalf("mend.start: %v", err)
+	}
+	waitFor(t, "the Mend session is launched", func() bool { return h.launched("Mend pull request #7") >= 1 })
+	if h.launched("the lint job") != 1 || h.launched("gh pr view 7 --comments") != 0 {
+		t.Error("the prompt is not the one asked for")
+	}
+	if _, err := cloudRun(h.harness, "nowhere", wire.KindMachine, "this-mac", wire.ActionMendStart, `{"pr":7}`); err == nil || cloudsync.IsRejected(err) ||
+		!strings.Contains(err.Error(), "unknown repo") {
+		t.Errorf("mend.start in a repo this Mac does not have: %v", err)
+	}
+	h.setPR(fakePR{State: "CLOSED", SHA: "eee555", CI: "failing"})
+	if _, err := cloudRun(h.harness, h.repo, wire.KindMachine, "this-mac", wire.ActionMendStart, `{"pr":7}`); !cloudsync.IsRejected(err) {
+		t.Errorf("mend.start on a closed pull request: %v", err)
+	}
+}
+
+// setBugStatus moves the bug to status, as the Mac's own flow would have.
+func setBugStatus(t *testing.T, h *harness, bugID, status string) {
+	t.Helper()
+	if _, err := h.srv.store.UpdateBug(bugID, func(b *store.Bug) ([]store.BugNote, error) {
+		b.Status = status
+		return []store.BugNote{{Kind: store.BugEventMergedAwaitingDeploy}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func bugStatus(t *testing.T, h *harness, bugID string) string {
+	t.Helper()
+	b, err := h.srv.store.GetBug(bugID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.Status
+}
+
+// A bug filed from the cloud is the owner's description, filed in the commission.
+func TestCloudBugFileFilesItInTheCommission(t *testing.T) {
+	h := newBugHarness(t)
+	h.triageReplies(goodTriage)
+	if _, err := cloudRun(h.harness, h.repo, wire.KindWork, h.feature, wire.ActionBugFile, `{"description":"The totals row is off by one"}`); err != nil {
+		t.Fatalf("bug.file: %v", err)
+	}
+	bugs, err := h.srv.store.ListBugs(store.BugQuery{WorkID: h.feature})
+	if err != nil || len(bugs) != 1 || bugs[0].Description != "The totals row is off by one" || bugs[0].Source != store.BugSourceOwner {
+		t.Fatalf("the commission's bugs: %+v %v", bugs, err)
+	}
+	h.triaged(bugs[0].ID)
+	if _, err := cloudRun(h.harness, h.repo, wire.KindWork, "nope", wire.ActionBugFile, `{"description":"x"}`); err == nil || cloudsync.IsRejected(err) {
+		t.Errorf("filing in a commission that is not here: %v", err)
+	}
+}
+
+// bug.start takes the way to fix it the phone chose, else triage's, else an errand.
+func TestCloudBugStartTakesTheWayToFixIt(t *testing.T) {
+	h := newBugHarness(t)
+	l, r := cloudLocal{s: h.srv}, cloudsync.Repo{Name: h.repo, Slug: "acme/app"}
+	suggested := store.Bug{ID: "b-suggested", WorkID: h.feature, Repo: h.repo, Title: "Suggested"}
+	plain := store.Bug{ID: "b-plain", WorkID: h.feature, Repo: h.repo, Title: "Plain"}
+	for _, b := range []store.Bug{suggested, plain} {
+		if _, err := h.srv.store.FileBug(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.srv.store.UpdateBug(suggested.ID, func(b *store.Bug) ([]store.BugNote, error) {
+		b.TriageKind = store.BugFixCommission
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ bug, args, as string }{
+		{suggested.ID, `"as":"errand"`, store.BugFixErrand},
+		{plain.ID, `"as":"commission"`, store.BugFixCommission},
+		{suggested.ID, `"as":""`, store.BugFixCommission},
+		{plain.ID, `"as":""`, store.BugFixErrand},
+	} {
+		cmd := wire.Command{Kind: wire.KindWork, TargetID: h.feature, Action: wire.ActionBugStart, Args: json.RawMessage(`{"bug_id":"` + c.bug + `",` + c.args + `}`)}
+		call, err := l.cloudRoute(r, cmd)
+		if err != nil || call.path != "/v1/bugs/"+c.bug+"/start" || call.body != (BugStartRequest{As: c.as}) {
+			t.Errorf("%s with %s: %+v %v, want as %s", c.bug, c.args, call, err, c.as)
+		}
+	}
+
+	if _, err := cloudRun(h.harness, h.repo, wire.KindWork, h.feature, wire.ActionBugStart, `{"bug_id":"b-plain"}`); err != nil {
+		t.Fatalf("bug.start: %v", err)
+	}
+	if b, _ := h.srv.store.GetBug(plain.ID); b.Status != store.BugFixing || b.FixKind != store.BugFixErrand || b.FixSessionID == "" {
+		t.Errorf("the bug after bug.start: %+v", b)
+	}
+	if _, err := cloudRun(h.harness, h.repo, wire.KindWork, h.feature, wire.ActionBugStart, `{"bug_id":"b-plain"}`); !cloudsync.IsRejected(err) {
+		t.Errorf("starting the fix of a bug being fixed: %v", err)
+	}
+}
+
+// bug.reopen and bug.deployed act as the Mac's buttons do, and are refused where the Mac shows no
+// button.
+func TestCloudBugReopenAndDeployed(t *testing.T) {
+	h := newBugHarness(t)
+	b := store.Bug{ID: "b1", WorkID: h.feature, Repo: h.repo, Title: "Deploy broke"}
+	if _, err := h.srv.store.FileBug(b); err != nil {
+		t.Fatal(err)
+	}
+	run := func(action string) error {
+		t.Helper()
+		_, err := cloudRun(h.harness, h.repo, wire.KindWork, h.feature, action, `{"bug_id":"b1"}`)
+		return err
+	}
+	for _, action := range []string{wire.ActionBugReopen, wire.ActionBugDeployed} {
+		if err := run(action); !cloudsync.IsRejected(err) {
+			t.Errorf("%s on an open bug: %v", action, err)
+		}
+	}
+	setBugStatus(t, h.harness, b.ID, store.BugAwaitingDeploy)
+	if err := run(wire.ActionBugDeployed); err != nil || bugStatus(t, h.harness, b.ID) != store.BugFixed {
+		t.Fatalf("bug.deployed: %v, status %s", err, bugStatus(t, h.harness, b.ID))
+	}
+	if err := run(wire.ActionBugReopen); err != nil || bugStatus(t, h.harness, b.ID) != store.BugOpen {
+		t.Fatalf("bug.reopen: %v, status %s", err, bugStatus(t, h.harness, b.ID))
+	}
+}
+
+// A command on a bug runs only on a bug of its commission: another commission's, or one that is not
+// here, fails and is left alone.
+func TestCloudBugCommandsStayInTheirCommission(t *testing.T) {
+	h := newBugHarness(t)
+	other := h.saveFeature()
+	theirs := store.Bug{ID: "b-theirs", WorkID: other, Repo: h.repo, Title: "Theirs"}
+	loose := store.Bug{ID: "b-loose", Repo: h.repo, Title: "Filed on its own"}
+	for _, b := range []store.Bug{theirs, loose} {
+		if _, err := h.srv.store.FileBug(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setBugStatus(t, h.harness, theirs.ID, store.BugAwaitingDeploy)
+	for _, bug := range []string{theirs.ID, loose.ID, "b-ghost"} {
+		for _, action := range []string{wire.ActionBugStart, wire.ActionBugReopen, wire.ActionBugDeployed} {
+			_, err := cloudRun(h.harness, h.repo, wire.KindWork, h.feature, action, `{"bug_id":"`+bug+`"}`)
+			if err == nil || cloudsync.IsRejected(err) || !strings.Contains(err.Error(), "has no bug "+bug) {
+				t.Errorf("%s of %s through commission %s: %v", action, bug, h.feature, err)
+			}
+		}
+	}
+	if s := bugStatus(t, h.harness, theirs.ID); s != store.BugAwaitingDeploy {
+		t.Errorf("the other commission's bug is %s", s)
+	}
+	if s := bugStatus(t, h.harness, loose.ID); s != store.BugOpen {
+		t.Errorf("the bug on its own is %s", s)
+	}
+}
+
+// session.reopen reopens a closed errand, as History's Reopen does.
+func TestCloudSessionReopen(t *testing.T) {
+	h := newHarness(t)
+	row := h.newSession("tidy the docs")
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/close", nil, nil)
+	if _, err := cloudRun(h, "app", wire.KindSession, row.ID, wire.ActionSessionReopen, `{}`); err != nil {
+		t.Fatalf("session.reopen: %v", err)
+	}
+	if sess, err := h.srv.store.GetSession(row.ID); err != nil || sess.Closed {
+		t.Fatalf("the reopened session: %+v %v", sess, err)
+	}
+	if _, err := cloudRun(h, "app", wire.KindSession, "ghost", wire.ActionSessionReopen, `{}`); err == nil || cloudsync.IsRejected(err) {
+		t.Errorf("reopening a session that is not here: %v", err)
+	}
+}
+
+// session.ship commits as the Ship sheet does, against the Mac's default base; session.merge of a
+// session with no pull request fails without asking GitHub.
+func TestCloudSessionShipAndMerge(t *testing.T) {
+	h, ghLog := shortHarness(t)
+	repo := gitRepo(t)
+	h.want(200, "POST", "/v1/repos", RepoAddRequest{Path: repo}, nil)
+	var row sessions.Row
+	h.want(200, "POST", "/v1/sessions", sessions.CreateRequest{Repo: "proj", Tool: "claude", Model: "opus", Prompt: "go", Name: "s"}, &row)
+	if err := os.WriteFile(filepath.Join(row.Worktree, "new.txt"), []byte("n\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cloudRun(h, "proj", wire.KindSession, row.ID, wire.ActionSessionShip, `{"commit":true,"message":"Add the new file"}`); err != nil {
+		t.Fatalf("session.ship: %v", err)
+	}
+	if out, err := exec.Command("git", "-C", row.Worktree, "log", "-1", "--format=%s").Output(); err != nil || strings.TrimSpace(string(out)) != "Add the new file" {
+		t.Errorf("the last commit: %q %v", out, err)
+	}
+	if _, err := cloudRun(h, "proj", wire.KindSession, row.ID, wire.ActionSessionShip, `{"commit":true,"message":" "}`); err == nil || cloudsync.IsRejected(err) {
+		t.Errorf("a commit with no message: %v", err)
+	}
+	if _, err := cloudRun(h, "proj", wire.KindSession, row.ID, wire.ActionSessionMerge, `{}`); err == nil || cloudsync.IsRejected(err) {
+		t.Errorf("merging a session with no pull request: %v", err)
+	}
+	if raw, _ := os.ReadFile(ghLog); strings.Contains(string(raw), "pr merge") {
+		t.Errorf("gh was asked to merge: %s", raw)
 	}
 }
