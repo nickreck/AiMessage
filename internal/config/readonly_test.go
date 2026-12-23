@@ -1,8 +1,11 @@
 package config
 
 import (
+	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -55,5 +58,97 @@ func TestExpandPaths(t *testing.T) {
 	want := []string{filepath.Join(home, "a"), filepath.Join(home, "mod"), "/abs/b"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v want %#v", got, want)
+	}
+}
+
+func TestReadonlyAllowedHostsDefaultsAndOldConfig(t *testing.T) {
+	if got := Default().ReadonlyAllowedHosts; !reflect.DeepEqual(got, DefaultReadonlyAllowedHosts()) {
+		t.Fatalf("default hosts %#v", got)
+	}
+	old := Default()
+	if err := json.Unmarshal([]byte(`{"model":"opus","readonly_allow_commands":["make lint"]}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(old.ReadonlyAllowedHosts, DefaultReadonlyAllowedHosts()) || len(old.ReadonlyAllowEnv) != 0 {
+		t.Fatalf("old config: hosts %#v env %#v", old.ReadonlyAllowedHosts, old.ReadonlyAllowEnv)
+	}
+	if err := Validate(&old); err != nil {
+		t.Fatalf("old config invalid: %v", err)
+	}
+	empty := Default()
+	if err := json.Unmarshal([]byte(`{"readonly_allowed_hosts":[]}`), &empty); err != nil {
+		t.Fatal(err)
+	}
+	if empty.ReadonlyAllowedHosts == nil || len(empty.ReadonlyAllowedHosts) != 0 {
+		t.Fatalf("explicit empty list became %#v", empty.ReadonlyAllowedHosts)
+	}
+}
+
+func TestReadonlyAllowEnvAndHostsSet(t *testing.T) {
+	c := Default()
+	if err := SetKey(&c, "readonly_allow_env", "GOFLAGS, MY_VAR"); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(c.ReadonlyAllowEnv, []string{"GOFLAGS", "MY_VAR"}) {
+		t.Fatalf("env %#v", c.ReadonlyAllowEnv)
+	}
+	if err := SetKey(&c, "readonly_allowed_hosts", "registry.npmjs.org,*.githubusercontent.com"); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(c.ReadonlyAllowedHosts, []string{"registry.npmjs.org", "*.githubusercontent.com"}) {
+		t.Fatalf("hosts %#v", c.ReadonlyAllowedHosts)
+	}
+	if err := SetKey(&c, "readonly_allowed_hosts", "[]"); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.ReadonlyAllowedHosts) != 0 {
+		t.Fatalf("hosts not emptied: %#v", c.ReadonlyAllowedHosts)
+	}
+}
+
+func TestReadonlyAllowEnvRefused(t *testing.T) {
+	for _, bad := range []string{
+		"", "1X", "A-B", "A B", "$X", "X=1",
+		"PATH", "IFS", "BASH_ENV", "ENV", "CDPATH", "SHELLOPTS", "PROMPT_COMMAND", "HOME", "TMPDIR",
+		"LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "GIT_DIR", "GUILD_SOCK", "GUILD_SOCKET",
+	} {
+		c := Default()
+		c.ReadonlyAllowEnv = []string{bad}
+		err := Validate(&c)
+		if err == nil {
+			t.Errorf("%q accepted", bad)
+			continue
+		}
+		if !strings.Contains(err.Error(), "readonly_allow_env") || !strings.Contains(err.Error(), fmt.Sprintf("%q", bad)) {
+			t.Errorf("%q: error does not name the setting and entry: %v", bad, err)
+		}
+	}
+	c := Default()
+	c.ReadonlyAllowEnv = []string{"GOFLAGS", "_x1", "GUILD_HOME_X"}
+	if err := Validate(&c); err != nil {
+		t.Fatalf("good names refused: %v", err)
+	}
+}
+
+func TestReadonlyAllowedHostsRefused(t *testing.T) {
+	for _, bad := range []string{
+		"", "*", "GitHub.com", "https://github.com", "github.com:443", "github.com/x", "*github.com",
+		"a.*.com", "-a.com", "a-.com", "a..com", ".com", "a.com.", "user@a.com", " a.com",
+	} {
+		c := Default()
+		c.ReadonlyAllowedHosts = []string{bad}
+		err := Validate(&c)
+		if err == nil {
+			t.Errorf("%q accepted", bad)
+			continue
+		}
+		if !strings.Contains(err.Error(), "readonly_allowed_hosts") {
+			t.Errorf("%q: error does not name the setting: %v", bad, err)
+		}
+	}
+	c := Default()
+	c.ReadonlyAllowedHosts = []string{"localhost", "127.0.0.1", "*.github.com", "registry.npmjs.org", "x1-y.example.org"}
+	if err := Validate(&c); err != nil {
+		t.Fatalf("good hosts refused: %v", err)
 	}
 }

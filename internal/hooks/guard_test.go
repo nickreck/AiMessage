@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"strconv"
+	"io"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -18,6 +19,8 @@ func isolateGuard(t *testing.T) {
 	t.Setenv("GUILD_SOCK", dir+"/nothing.sock")
 	t.Setenv("GUILD_SESSION", "s1")
 	t.Setenv(GuardEnv, "")
+	t.Setenv(GuardVarsEnv, "")
+	t.Setenv("TMPDIR", "")
 }
 
 type guardOut struct {
@@ -28,21 +31,35 @@ type guardOut struct {
 	} `json:"hookSpecificOutput"`
 }
 
-func runGuard(t *testing.T, in string) (denied bool, reason string) {
+// hookDecision runs hook on in and returns the decision it printed ("" when it printed nothing) and
+// its reason.
+func hookDecision(t *testing.T, hook func(io.Reader, io.Writer), in string) (decision, reason string) {
 	t.Helper()
 	var out bytes.Buffer
-	GuardReadOnly(strings.NewReader(in), &out)
+	hook(strings.NewReader(in), &out)
 	if strings.TrimSpace(out.String()) == "" {
-		return false, ""
+		return "", ""
 	}
 	var g guardOut
 	if err := json.Unmarshal(out.Bytes(), &g); err != nil {
 		t.Fatalf("hook printed %q: %v", out.String(), err)
 	}
-	if g.HookSpecificOutput.HookEventName != "PreToolUse" || g.HookSpecificOutput.PermissionDecision != "deny" {
+	d := g.HookSpecificOutput.PermissionDecision
+	if g.HookSpecificOutput.HookEventName != "PreToolUse" || (d != "deny" && d != "allow") {
 		t.Fatalf("unexpected decision: %s", out.String())
 	}
-	return true, g.HookSpecificOutput.PermissionDecisionReason
+	return d, g.HookSpecificOutput.PermissionDecisionReason
+}
+
+func runGuard(t *testing.T, in string) (denied bool, reason string) {
+	t.Helper()
+	d, reason := hookDecision(t, GuardReadOnly, in)
+	return d == "deny", reason
+}
+
+func bashInput(cmd string) string {
+	in, _ := json.Marshal(map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": cmd}})
+	return string(in)
 }
 
 func TestGuardDeniesWriteTools(t *testing.T) {
@@ -70,12 +87,13 @@ func TestGuardBash(t *testing.T) {
 		"bash -c 'git add .'":    true,
 		"ls && rm -rf .":         true,
 		"make deploy":            true,
-		"cat $(find . -name x)":  true,
+		"cat $(find . -name x)":  false,
+		"cat $(rm x)":            true,
+		"export FOO=1":           true,
 		"python -c 'import os'":  true,
 		"curl --unix-socket x y": true,
 	} {
-		in, _ := json.Marshal(map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": cmd}})
-		denied, reason := runGuard(t, string(in))
+		denied, reason := runGuard(t, bashInput(cmd))
 		if denied != want {
 			t.Errorf("%q: denied=%v, want %v (%s)", cmd, denied, want, reason)
 		}
@@ -146,30 +164,28 @@ func TestGuardExtraRunnersFromEnv(t *testing.T) {
 
 func runVerifyGuard(t *testing.T, in string) (denied bool, reason string) {
 	t.Helper()
-	var out bytes.Buffer
-	GuardVerify(strings.NewReader(in), &out)
-	if strings.TrimSpace(out.String()) == "" {
-		return false, ""
-	}
-	var g guardOut
-	if err := json.Unmarshal(out.Bytes(), &g); err != nil {
-		t.Fatalf("hook printed %q: %v", out.String(), err)
-	}
-	if g.HookSpecificOutput.PermissionDecision != "deny" {
-		t.Fatalf("unexpected decision: %s", out.String())
-	}
-	return true, g.HookSpecificOutput.PermissionDecisionReason
+	d, reason := hookDecision(t, GuardVerify, in)
+	return d == "deny", reason
 }
 
 func TestGuardVerifyRunsChecksButKeepsWritesOut(t *testing.T) {
 	isolateGuard(t)
-	for _, cmd := range []string{"./scripts/preview.sh", "go run ./cmd/guild api-schema", "export DEVELOPER_DIR=/x && swift test --disable-sandbox"} {
-		in := `{"tool_name":"Bash","tool_input":{"command":` + strconv.Quote(cmd) + `}}`
+	for _, cmd := range []string{"python3 -c 1", "echo hi > f", "/opt/x/query", "npx something"} {
+		in := bashInput(cmd)
 		if denied, reason := runVerifyGuard(t, in); denied {
 			t.Errorf("%q refused: %s", cmd, reason)
 		}
 		if denied, _ := runGuard(t, in); !denied {
 			t.Errorf("%q must stay refused in a read-only session", cmd)
+		}
+	}
+	for _, cmd := range []string{"./scripts/preview.sh", "go run ./cmd/guild api-schema", "export DEVELOPER_DIR=/x && swift test --disable-sandbox"} {
+		in := bashInput(cmd)
+		if denied, reason := runVerifyGuard(t, in); denied {
+			t.Errorf("verify: %q refused: %s", cmd, reason)
+		}
+		if denied, reason := runGuard(t, in); denied {
+			t.Errorf("read-only: %q refused: %s", cmd, reason)
 		}
 	}
 	denied, reason := runVerifyGuard(t, `{"tool_name":"Bash","tool_input":{"command":"git push"}}`)
@@ -183,5 +199,62 @@ func TestGuardVerifyRunsChecksButKeepsWritesOut(t *testing.T) {
 	}
 	if denied, _ := runVerifyGuard(t, `not json`); !denied {
 		t.Error("the verify guard must fail closed")
+	}
+}
+
+func TestGuardAnswersAllowForBashOnly(t *testing.T) {
+	isolateGuard(t)
+	for _, hook := range []func(io.Reader, io.Writer){GuardReadOnly, GuardVerify} {
+		d, reason := hookDecision(t, hook, bashInput("for f in a.txt; do cat $f; done && echo $(git rev-parse --short HEAD)"))
+		if d != "allow" || !strings.Contains(reason, "sandbox still applies") {
+			t.Errorf("allowed Bash: decision %q reason %q", d, reason)
+		}
+		if d, _ := hookDecision(t, hook, `{"tool_name":"Read","tool_input":{"file_path":"/x"}}`); d != "" {
+			t.Errorf("Read got decision %q; other tools must be left to the permission rules", d)
+		}
+		if d, _ := hookDecision(t, hook, bashInput("git push")); d != "deny" {
+			t.Errorf("git push: decision %q", d)
+		}
+	}
+}
+
+func TestGuardExtraEnvFromEnv(t *testing.T) {
+	isolateGuard(t)
+	in := bashInput("export MY_FLAG=1 && go test ./...")
+	if denied, _ := runGuard(t, in); !denied {
+		t.Fatal("unlisted variable allowed")
+	}
+	t.Setenv(GuardVarsEnv, "OTHER\nMY_FLAG\n")
+	if denied, reason := runGuard(t, in); denied {
+		t.Errorf("configured variable denied: %s", reason)
+	}
+}
+
+func TestGuardTempDirFromEnv(t *testing.T) {
+	isolateGuard(t)
+	tmp := t.TempDir()
+	in := bashInput("git log > $TMPDIR/log.txt")
+	if denied, _ := runGuard(t, in); !denied {
+		t.Fatal("redirect allowed with no TMPDIR")
+	}
+	t.Setenv("TMPDIR", tmp)
+	if denied, reason := runGuard(t, in); denied {
+		t.Errorf("redirect into TMPDIR denied: %s", reason)
+	}
+	if denied, _ := runGuard(t, bashInput("git log > "+filepath.Join(tmp, "..", "x"))); !denied {
+		t.Error("redirect out of TMPDIR allowed")
+	}
+}
+
+func TestGuardCodeRootsAreGuildWorktrees(t *testing.T) {
+	isolateGuard(t)
+	home := t.TempDir()
+	t.Setenv("GUILD_HOME", home)
+	inside := filepath.Join(home, "worktrees", "x")
+	if denied, reason := runGuard(t, bashInput("go test -C "+inside+" ./...")); denied {
+		t.Errorf("test in a Guild worktree denied: %s", reason)
+	}
+	if denied, _ := runGuard(t, bashInput("go test -C /elsewhere ./...")); !denied {
+		t.Error("test outside Guild's worktrees allowed")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -125,6 +126,12 @@ type Config struct {
 	// ReadonlyAllowCommands are extra commands a read-only session may run, each a command
 	// prefix such as "make lint" or "./scripts/ci". The read-only guard allows them.
 	ReadonlyAllowCommands []string `json:"readonly_allow_commands"`
+	// ReadonlyAllowEnv are extra environment variable names a read-only session may set with
+	// export or in front of a command, besides the built-in safe ones (CI, LANG, DEVELOPER_DIR, ...).
+	ReadonlyAllowEnv []string `json:"readonly_allow_env"`
+	// ReadonlyAllowedHosts are the hosts a read-only session's sandbox may reach besides
+	// localhost: a host name, or *.name for its subdomains.
+	ReadonlyAllowedHosts []string `json:"readonly_allowed_hosts"`
 	// Skills is the skill library: plugin folders, MCP servers and secret references a session can be given.
 	Skills []Skill `json:"skills"`
 	// RubricLibrary lists the owner's old written rubrics (markdown and Python checks under
@@ -368,6 +375,12 @@ func DefaultReadonlyWritePaths() []string {
 	}
 }
 
+// DefaultReadonlyAllowedHosts are the Go module proxy and checksum database, so builds fetch
+// modules, and GitHub, so gh can read pull requests and issues.
+func DefaultReadonlyAllowedHosts() []string {
+	return []string{"proxy.golang.org", "sum.golang.org", "api.github.com", "github.com"}
+}
+
 // ExpandPaths expands "~" and $VARS in each path and drops the ones that come out empty or
 // relative (an unset $GOCACHE, say), keeping the order and removing repeats.
 func ExpandPaths(list []string) []string {
@@ -410,36 +423,37 @@ func (c Config) DefaultTool() string {
 // Default is a new install's settings.
 func Default() Config {
 	return Config{
-		Version:             ConfigVersion,
-		Model:               "opusplan",
-		Tools:               []string{},
-		MonthlyBudget:       map[string]float64{},
-		MonthlyTokenBudget:  map[string]int64{},
-		WindowBudget:        map[string]float64{},
-		WindowTokenBudget:   map[string]int64{},
-		UsageMode:           "cost",
-		Notify:              true,
-		ActivityLog:         true,
-		Keymap:              map[string][]string{},
-		Schemes:             BuiltinSchemes(),
-		ActiveScheme:        "system",
-		AutoFallback:        true,
-		WorktreeCopy:        []string{".env", ".env.*", "*.local"},
-		ReadonlyWritePaths:  DefaultReadonlyWritePaths(),
-		WorkAutonomy:        5,
-		WorkLoopRounds:      6,
-		WorkMaxBuilders:     DefaultWorkMaxBuilders,
-		WorkConsultLimit:    DefaultWorkConsultLimit,
-		PrSummary:           true,
-		SwitchSummary:       true,
-		TimesheetIdleMin:    5,
-		TimesheetCategories: map[string]string{},
-		IssueRepo:           "nickreck/Guild",
-		CloudGitHubClientID: DefaultCloudGitHubClientID,
-		CloudRepos:          []string{},
-		MemoryEnabled:       true,
-		Embedder:            "auto",
-		Repos:               []Repo{},
+		Version:              ConfigVersion,
+		Model:                "opusplan",
+		Tools:                []string{},
+		MonthlyBudget:        map[string]float64{},
+		MonthlyTokenBudget:   map[string]int64{},
+		WindowBudget:         map[string]float64{},
+		WindowTokenBudget:    map[string]int64{},
+		UsageMode:            "cost",
+		Notify:               true,
+		ActivityLog:          true,
+		Keymap:               map[string][]string{},
+		Schemes:              BuiltinSchemes(),
+		ActiveScheme:         "system",
+		AutoFallback:         true,
+		WorktreeCopy:         []string{".env", ".env.*", "*.local"},
+		ReadonlyWritePaths:   DefaultReadonlyWritePaths(),
+		ReadonlyAllowedHosts: DefaultReadonlyAllowedHosts(),
+		WorkAutonomy:         5,
+		WorkLoopRounds:       6,
+		WorkMaxBuilders:      DefaultWorkMaxBuilders,
+		WorkConsultLimit:     DefaultWorkConsultLimit,
+		PrSummary:            true,
+		SwitchSummary:        true,
+		TimesheetIdleMin:     5,
+		TimesheetCategories:  map[string]string{},
+		IssueRepo:            "nickreck/Guild",
+		CloudGitHubClientID:  DefaultCloudGitHubClientID,
+		CloudRepos:           []string{},
+		MemoryEnabled:        true,
+		Embedder:             "auto",
+		Repos:                []Repo{},
 	}
 }
 
@@ -598,7 +612,7 @@ func SetKey(c *Config, key, value string) error {
 
 func parseValue(key, value string) (any, error) {
 	switch key {
-	case "tools", "worktree_copy", "claude_args", "grok_args", "readonly_write_paths", "readonly_allow_commands", "cloud_repos":
+	case "tools", "worktree_copy", "claude_args", "grok_args", "readonly_write_paths", "readonly_allow_commands", "readonly_allow_env", "readonly_allowed_hosts", "cloud_repos":
 		if strings.HasPrefix(strings.TrimSpace(value), "[") {
 			break
 		}
@@ -738,6 +752,16 @@ func Validate(c *Config) error {
 			return fmt.Errorf("readonly_allow_commands must not contain an empty command")
 		}
 	}
+	for _, name := range c.ReadonlyAllowEnv {
+		if err := validateAllowEnv(name); err != nil {
+			return fmt.Errorf("readonly_allow_env: %w", err)
+		}
+	}
+	for _, host := range c.ReadonlyAllowedHosts {
+		if err := validateAllowedHost(host); err != nil {
+			return fmt.Errorf("readonly_allowed_hosts: %w", err)
+		}
+	}
 	if err := ValidateSkills(c.Skills); err != nil {
 		return err
 	}
@@ -848,4 +872,43 @@ func (c Config) PlannerEffort() string {
 		return c.WorkPlannerEffort
 	}
 	return c.WorkManagerEffort
+}
+
+var (
+	envNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	hostPattern    = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
+)
+
+// unsafeEnv are the variables that change which program runs, how the shell reads a command, where
+// git or the guard look, or what counts as temp. A read-only session may never set them.
+var unsafeEnv = map[string]bool{
+	"PATH": true, "IFS": true, "BASH_ENV": true, "ENV": true, "CDPATH": true, "SHELLOPTS": true,
+	"PROMPT_COMMAND": true, "HOME": true, "TMPDIR": true,
+}
+
+var unsafeEnvPrefixes = []string{"LD_", "DYLD_", "GIT_", "GUILD_SOCK"}
+
+func validateAllowEnv(name string) error {
+	if !envNamePattern.MatchString(name) {
+		return fmt.Errorf("%q is not a variable name (letters, digits and _, not starting with a digit)", name)
+	}
+	if unsafeEnv[name] {
+		return fmt.Errorf("%q cannot be allowed: it changes which programs run or where files go", name)
+	}
+	for _, p := range unsafeEnvPrefixes {
+		if strings.HasPrefix(name, p) {
+			return fmt.Errorf("%q cannot be allowed: no variable starting with %s may be", name, p)
+		}
+	}
+	return nil
+}
+
+func validateAllowedHost(host string) error {
+	if host == "*" {
+		return fmt.Errorf("%q would allow every host; name the hosts", host)
+	}
+	if !hostPattern.MatchString(host) {
+		return fmt.Errorf("%q must be a lowercase host name such as github.com or *.github.com, with no scheme, port or path", host)
+	}
+	return nil
 }
