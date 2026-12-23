@@ -91,6 +91,21 @@ Settings, General asks who you are. An **Engineer** sees key hints everywhere (t
 
 Guide: [Settings](settings.md)
 
+## On your iPhone
+
+The iPhone app works from the same synced repos, once you sign in with GitHub (see [Cloud sync](cloud-sync.md)).
+
+- **Home** lists commissions and errands together. Items that need you come first, then each project, then **Earlier** for finished work, with **Show more**. Filter by Needs me, Working or Done, by kind, by project, or by whose work it is (Mine, Others, or one person). Search finds any item by title, project or person.
+- **A commission** is one page, in the Mac's order: decisions waiting for you, the pieces, the pull request, the agents, the spend against the budget, how involved you want to be, and the activity in plain sentences. **Pause**, **Change budget**, **Cancel** and **Close** are in its menu, and they take effect on the Mac that runs the work.
+- **An errand** shows its cost and pull request, with **Stop** while it works and **Close** in its menu. Once closed, it opens read-only.
+- **To-dos** can be added, edited, marked done, run as an errand or planned as a commission.
+- **Settings** choose **Engineer** or **Domain expert** (domain experts see no model names, branches or tool details), and whether you are told about teammates' work. **Your Macs** lists each Mac read-only; nothing on the phone changes a Mac's tools or permissions.
+- **Faces** at the top of a page show who else is looking, with a laptop or iPhone glyph.
+
+The app has the Guild icon, and it shows no key hints.
+
+Guide: [Cloud sync](cloud-sync.md)
+
 ## And the rest
 
 - **History** (`gh`): closed sessions, with Reopen and Forget.

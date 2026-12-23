@@ -43,8 +43,10 @@ Guild signs in through a GitHub OAuth app the project owner registered. It is al
 
 **Syncs, for each synced repo:**
 
-- open commissions, with their plan, status, questions and the last 50 ledger entries;
-- sessions, including errands (an errand is a session with no commission);
+- open commissions, with their plan, status, questions and the last 50 ledger entries. Each also carries its pieces (title, state, builder model, cost), pieces done of total, the spend and budget cap, the pull request with its checks state, the overlaps with other work, the builder questions still open, the health lines, the final report, and the agents. A budget approval that waits for you is published too, with its kind (start or cap) and cap;
+- the activity entries of a commission, as an allow-listed copy of their data: flags and a few fixed words only, never free text or file paths;
+- the newest 50 closed commissions and the newest 50 closed errands of each repo, marked closed. Closed builder sessions are not published;
+- sessions, including errands (an errand is a session with no commission). An errand also carries its cost, the context left, its branch, its pull request and whether it is closed;
 - chat as text. Thinking and tool steps go up as short summaries, and an attachment goes up as its name only;
 - all to-dos of the repo;
 - the repo's project memory (records about that project);
@@ -72,7 +74,41 @@ When someone opens one of a synced project's commissions, errands or sessions, t
 - **Always on** for the projects that sync. There is no switch. After you turn sync off for a project or sign out, teammates stop seeing you within 45 seconds.
 - **Private sessions are never shared**, and neither are helper terminals: only items your Mac has synced are announced.
 - **In memory only on the service.** Presence is never written to its database and has no history; a restart of the service forgets it until the next report.
-- **The iPhone does not take part yet:** it neither shows who is looking nor says that you are.
+- **The iPhone takes part too.** While the app is in the foreground with a commission or an errand open, it tells the cloud what it shows every 5 seconds, and it says "active" for a minute after you type or send. Leaving the page, backgrounding the app or signing out clears it. Each face carries a laptop or an iPhone glyph, and the wording says where someone is: "alice is watching on a phone", "alice is active now on a Mac", or "You, on your phone" / "You, on another Mac" for yourself. A login may have at most 8 phones looking at one repo at once; a ninth presence report gets `429` with `too_many_devices`.
+
+## What the iPhone can send
+
+The phone acts only by sending commands, and the Mac that owns the item carries each one out. Anyone with push access to the repo may send these, as with approve; there is no owner-only check.
+
+- Commissions: `work.pause`, `work.resume`, `work.cancel`, `work.close`, `work.cap` (the budget), and `work.autonomy` (how involved you want to be, level 1 to 9).
+- Errands: `chat.interrupt` (Stop) and `session.close` (Close).
+- To-dos: `todo.create`, `todo.update` and `todo.run` (as an errand, or as a commission). Saving new notes on a to-do clears its stored prompt, so the next run uses the new notes. The title is kept.
+
+The phone's settings that configure a Mac (projects, tools, read-only permission lists, Doctor, keys) are read-only on the phone. No command changes a Mac's sandbox, tools or permission lists.
+
+## Notifications
+
+With push on, the phone gets a notification when:
+
+- a plan waits for your approval ("Plan ready for your approval");
+- a question is asked of you ("Needs your decision");
+- an errand waits for permission ("Needs your approval");
+- work is delivered, once per commission ("Delivered").
+
+A notification carries only the item's title and these plain words. Plan text, code, file names and tool input never go through Apple's servers. Tapping one opens that commission or errand. There is no banner for the item the app is already showing.
+
+Your own items always notify. Teammates' items notify only when **Notify me about teammates' work** is on in the phone's Settings. It is **off by default**, as on the Mac.
+
+A phone's registration lasts 30 days after it last opened the app: the app registers again on every launch and every move to the foreground. A teammate whose repo access was revoked can keep getting titles for up to 30 days, unless they sign out.
+
+**Turning push on.** Until these steps are done, push is off, and nothing else changes.
+
+1. Create an APNs key for the bundle id `dev.guild.mobile` in the Apple developer account. Keep its `.p8` file.
+2. Set three GitHub repo secrets: `GUILD_CLOUD_APNS_KEY` (the `.p8` file's contents), `GUILD_CLOUD_APNS_KEY_ID` (the key id) and `GUILD_CLOUD_APNS_TEAM_ID` (the team id).
+3. Make sure the deploy identity has `ssm:PutParameter` on `/guild-cloud/apns/*`; the deploy needs it once the secrets are set. Also grant `ssm:DeleteParameters` on the same path: the deploy uses it only to clear a parameter whose secret was removed. If it is denied, the deploy warns and leaves the parameter in place.
+4. Redeploy (run the cloud deploy workflow, or merge a change to the service). The deploy stores the three values as SecureStrings under `/guild-cloud/apns/`. The host writes the key to `/etc/guild-cloud/apns.p8` (mode 600, owned by the service user) and the ids to its environment file.
+
+With no secrets set, push is off, and the deploy makes no AWS calls for push. The service then sends nothing, and everything else works.
 
 ## Security model
 
@@ -133,6 +169,5 @@ This part is for whoever deploys the service.
 
 - An agent's "ask the user" question (AskUserQuestion) is answered only on the Mac that runs it. The phone and teammates see that it is waiting, but cannot answer it.
 - Only public repos can sync, because the sign-in asks for no scopes. Private repos need a sign-in that can see them, which is not built yet.
-- The iPhone has no to-dos and no Stop button.
 - Presence ("Who's looking") is kept in the service's memory, so it is right only while the service runs as a single instance, as the AWS deploy does. Running several instances behind a load balancer would split it.
 - "Forget shared secrets" when sync is turned off is not available yet. Shared secrets stay in the Keychain until you remove them.
