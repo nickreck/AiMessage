@@ -867,8 +867,6 @@ public struct CloudMemoryRules: Decodable, Equatable, Sendable {
 
 // MARK: Commands
 
-/// What a command asks the Mac that owns its target to do. The target is a record of the
-/// action's kind, or, for a machine action such as work.create, one of the person's own Macs.
 /// A model and an effort chosen for one tool; an empty value takes the tool's default.
 public struct CloudModelChoice: Equatable, Sendable {
     /// The model's name, or empty for the tool's default.
@@ -883,6 +881,8 @@ public struct CloudModelChoice: Equatable, Sendable {
     }
 }
 
+/// What a command asks the Mac that owns its target to do. The target is a record of the
+/// action's kind, or, for a machine action such as work.create, one of the person's own Macs.
 public enum CloudAction: Equatable, Sendable {
     /// Answers an open question: answers keyed by question, free text, or youDecide to leave it
     /// to the manager.
