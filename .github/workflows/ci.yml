@@ -52,9 +52,10 @@ jobs:
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
 
-  # Decides whether the Swift tests (run in the bundle job) are needed. macOS
-  # runners are the scarce ones, so a PR that touches no Swift or API-contract
-  # file skips them. The bundle job still compiles the app on every run.
+  # Decides whether the Swift tests (run in the bundle job) and the root
+  # AgentKit package build are needed. macOS runners are the scarce ones, so a
+  # PR that touches no Swift, Package.swift or API-contract file skips them.
+  # The bundle job still compiles the app on every run.
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -74,7 +75,7 @@ jobs:
             echo "swift=true" >> "$GITHUB_OUTPUT"   # master is always fully checked
             exit 0
           fi
-          if git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -qE '^(apps/mac/|api/|\.github/workflows/ci\.yml$)'; then
+          if git diff --name-only "$BASE_SHA...$HEAD_SHA" | grep -qE '^(apps/mac/|api/|Package\.swift$|\.github/workflows/ci\.yml$)'; then
             echo "swift=true" >> "$GITHUB_OUTPUT"
           else
             echo "swift=false" >> "$GITHUB_OUTPUT"
@@ -148,7 +149,22 @@ jobs:
           GOOS=darwin GOARCH=arm64 go vet ./...
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./...
 
-  # The one macOS job. Runs the Swift tests (when `changes` says so), builds the app bundle once and smoke tests it.
+  # The root Package.swift exports AgentKit so other repositories can depend on it. Build it the way
+  # they do: for macOS and for the iOS Simulator.
+  agentkit-package:
+    needs: changes
+    if: needs.changes.outputs.swift == 'true'
+    runs-on: macos-latest
+    env:
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build AgentKit for macOS
+        run: swift build
+      - name: Build AgentKit for the iOS Simulator
+        run: xcodebuild build -scheme AgentKit -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/agentkit"
+
+  # The macOS app job. Runs the Swift tests (when `changes` says so), builds the app bundle once and smoke tests it.
   #   push to master: the bundle is the release (version from the dry-run decision); release.yml reuses it
   #   pull request:   the bundle is an installable preview, "Guild Preview"
   bundle:
