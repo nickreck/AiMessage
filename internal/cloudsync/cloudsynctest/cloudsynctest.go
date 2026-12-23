@@ -64,9 +64,9 @@ func (c *Cloud) Records(token, slug string) []wire.Record {
 	after := int64(0)
 	for {
 		var page wire.RecordPage
-		c.Get(token, fmt.Sprintf("/v1/repos/%s/records?after=%d&limit=500", slug, after), &page)
+		c.Get(token, fmt.Sprintf("/v1/repos/%s/records?after=%d&limit=%d", slug, after, wire.MaxRecordPage), &page)
 		out = append(out, page.Records...)
-		if len(page.Records) < 500 {
+		if len(page.Records) < wire.MaxRecordPage {
 			return out
 		}
 		after = page.Next

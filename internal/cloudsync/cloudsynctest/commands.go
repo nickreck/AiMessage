@@ -9,16 +9,13 @@ import (
 	"github.com/nickreck/guild/cloudapi/wire"
 )
 
-// maxIdemKeyLen is the longest idempotency key, in bytes.
-const maxIdemKeyLen = 256
-
 func (f *fakeCloud) sendCommand(w http.ResponseWriter, r *http.Request, c caller, slug string) error {
 	var in wire.CommandPost
 	if err := readBody(w, r, &in, false); err != nil {
 		return err
 	}
-	if in.IdemKey == "" || len(in.IdemKey) > maxIdemKeyLen {
-		return refuse(http.StatusBadRequest, wire.CodeBadRequest, "idem_key must be 1 to %d bytes", maxIdemKeyLen)
+	if in.IdemKey == "" || len(in.IdemKey) > wire.MaxIdemKey {
+		return refuse(http.StatusBadRequest, wire.CodeBadRequest, "idem_key must be 1 to %d bytes", wire.MaxIdemKey)
 	}
 	if err := wire.CheckCommand(in.Kind, in.Action, in.Args); err != nil {
 		return badRequest(err)
@@ -44,6 +41,8 @@ func (f *fakeCloud) sendCommand(w http.ResponseWriter, r *http.Request, c caller
 		Status: wire.StatusPending, CreatedAt: now, UpdatedAt: now,
 	}}
 	f.commands[cmd.ID], f.sent[idem] = cmd, cmd.ID
+	repo := f.repoLocked(slug)
+	repo.pending[target] = append(repo.pending[target], cmd.ID)
 	f.logCommandLocked(cmd)
 	writeJSON(w, http.StatusCreated, cmd.Command)
 	return nil
@@ -80,6 +79,17 @@ func (f *fakeCloud) logCommandLocked(cmd *fakeCommand) {
 	repo.commandLog = append(repo.commandLog, cmd.ID)
 	cmd.change = int64(len(repo.commandLog))
 	f.changedLocked()
+}
+
+// answered takes the command out of its machine's pending ones: O(that machine's pending
+// commands).
+func (r *fakeRepo) answered(cmd *fakeCommand) {
+	left := slices.DeleteFunc(r.pending[cmd.target], func(id string) bool { return id == cmd.ID })
+	if len(left) == 0 {
+		delete(r.pending, cmd.target)
+		return
+	}
+	r.pending[cmd.target] = left
 }
 
 // commandsAfterLocked is the repo's commands last written after the change counter reached
@@ -137,6 +147,7 @@ func (f *fakeCloud) commandResult(w http.ResponseWriter, r *http.Request, c call
 		return refuse(http.StatusConflict, wire.CodeAnswered, "this command already has its result")
 	}
 	cmd.Status, cmd.Message, cmd.WorkID, cmd.UpdatedAt = in.Status, in.Message, in.WorkID, f.stamp()
+	f.repoLocked(slug).answered(cmd)
 	f.logCommandLocked(cmd)
 	f.touchLocked(cmd.target)
 	writeJSON(w, http.StatusOK, cmd.Command)

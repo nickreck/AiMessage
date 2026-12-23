@@ -166,7 +166,7 @@ func TestMachineBoundToAnotherAccountIs409(t *testing.T) {
 
 func TestBadMachineBinds(t *testing.T) {
 	e := newEnv(t)
-	long := make([]byte, maxNameLen+1)
+	long := make([]byte, wire.MaxMachineName+1)
 	for i := range long {
 		long[i] = 'x'
 	}

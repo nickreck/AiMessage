@@ -50,7 +50,11 @@ type fakeRepo struct {
 	records    map[recordKey]wire.Record
 	log        []recordKey
 	commandLog []string
-	presence   map[presenceKey][]wire.Viewer
+	// pending is the ids of each machine's pending commands, oldest first.
+	pending  map[string][]string
+	presence map[presenceKey][]wire.Viewer
+	// presenceVersion counts the changes to presence, so a feed builds a snapshot only after one.
+	presenceVersion int64
 }
 
 type (
@@ -122,7 +126,7 @@ func (f *fakeCloud) changedLocked() {
 func (f *fakeCloud) repoLocked(slug string) *fakeRepo {
 	r := f.repos[slug]
 	if r == nil {
-		r = &fakeRepo{records: map[recordKey]wire.Record{}, presence: map[presenceKey][]wire.Viewer{}}
+		r = &fakeRepo{records: map[recordKey]wire.Record{}, pending: map[string][]string{}, presence: map[presenceKey][]wire.Viewer{}}
 		f.repos[slug] = r
 	}
 	return r
@@ -165,7 +169,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(v); err != nil {
-		slog.Debug("fake cloud answer not written", "err", err)
+		slog.Warn("fake cloud answer not written; ignored, since the client went away", "err", err)
 	}
 }
 
@@ -277,9 +281,6 @@ func (f *fakeCloud) me(w http.ResponseWriter, _ *http.Request, c caller) error {
 	return nil
 }
 
-// maxNameLen is the longest machine name, in bytes.
-const maxNameLen = 200
-
 func (f *fakeCloud) bindMachine(w http.ResponseWriter, r *http.Request, c caller) error {
 	var in wire.MachineBind
 	if err := readBody(w, r, &in, false); err != nil {
@@ -289,8 +290,8 @@ func (f *fakeCloud) bindMachine(w http.ResponseWriter, r *http.Request, c caller
 		return badRequest(err)
 	}
 	m := wire.Machine{MachineID: in.MachineID, Name: cmp.Or(strings.TrimSpace(in.Name), in.MachineID), LastSeenAt: f.stamp()}
-	if len(m.Name) > maxNameLen {
-		return refuse(http.StatusBadRequest, wire.CodeBadRequest, "the name is over %d bytes", maxNameLen)
+	if len(m.Name) > wire.MaxMachineName {
+		return refuse(http.StatusBadRequest, wire.CodeBadRequest, "the name is over %d bytes", wire.MaxMachineName)
 	}
 	repos, err := slugSet(in.Repos)
 	if err != nil {
@@ -391,19 +392,13 @@ func (f *fakeCloud) putRecord(w http.ResponseWriter, r *http.Request, c caller, 
 	return nil
 }
 
-// Page sizes of GET /v1/repos/{o}/{r}/records.
-const (
-	defaultPage = 200
-	maxPage     = 500
-)
-
 func (f *fakeCloud) records(w http.ResponseWriter, r *http.Request, _ caller, slug string) error {
 	q := r.URL.Query()
 	after, err := queryInt(q.Get("after"), 0, 0, math.MaxInt64)
 	if err != nil {
 		return badRequest(fmt.Errorf("after: %w", err))
 	}
-	limit, err := queryInt(q.Get("limit"), defaultPage, 1, maxPage)
+	limit, err := queryInt(q.Get("limit"), wire.DefaultRecordPage, 1, wire.MaxRecordPage)
 	if err != nil {
 		return badRequest(fmt.Errorf("limit: %w", err))
 	}

@@ -9,17 +9,14 @@ import (
 	"github.com/nickreck/guild/cloudapi/wire"
 )
 
-// maxIdemKeyLen is the longest idempotency key, in bytes.
-const maxIdemKeyLen = 256
-
 func (s *Server) sendCommand(w http.ResponseWriter, r *http.Request) error {
 	c, slug := callerOf(r), repoOf(r)
 	var in wire.CommandPost
 	if err := readJSON(w, r, &in); err != nil {
 		return err
 	}
-	if in.IdemKey == "" || len(in.IdemKey) > maxIdemKeyLen {
-		return fail(http.StatusBadRequest, wire.CodeBadRequest, "idem_key must be 1 to %d bytes", maxIdemKeyLen)
+	if in.IdemKey == "" || len(in.IdemKey) > wire.MaxIdemKey {
+		return fail(http.StatusBadRequest, wire.CodeBadRequest, "idem_key must be 1 to %d bytes", wire.MaxIdemKey)
 	}
 	if err := wire.CheckCommand(in.Kind, in.Action, in.Args); err != nil {
 		return badRequest(err)

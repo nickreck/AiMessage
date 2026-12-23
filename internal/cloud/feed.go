@@ -188,7 +188,7 @@ func (f *feedStream) catchUp(ctx context.Context) error {
 // sendRecords sends every record after f.seq, a page at a time.
 func (f *feedStream) sendRecords(ctx context.Context) error {
 	for {
-		recs, err := f.s.store.recordsAfter(ctx, f.repo, f.seq, maxPage)
+		recs, err := f.s.store.recordsAfter(ctx, f.repo, f.seq, wire.MaxRecordPage)
 		if err != nil {
 			return err
 		}
@@ -198,7 +198,7 @@ func (f *feedStream) sendRecords(ctx context.Context) error {
 			}
 			f.seq = rec.Seq
 		}
-		if len(recs) < maxPage {
+		if len(recs) < wire.MaxRecordPage {
 			return nil
 		}
 	}

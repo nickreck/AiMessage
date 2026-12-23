@@ -3,6 +3,7 @@ package conformance
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"slices"
@@ -154,7 +155,7 @@ func testRecords(t *testing.T, start Start) {
 	if page.Records == nil || len(page.Records) != 0 || page.Next != 4 {
 		t.Errorf("past the end: %+v, want an empty list of records and next 4", page)
 	}
-	for _, q := range []string{"?after=-1", "?after=x", "?limit=0", "?limit=501", "?limit=x"} {
+	for _, q := range []string{"?after=-1", "?after=x", "?limit=0", fmt.Sprintf("?limit=%d", wire.MaxRecordPage+1), "?limit=x"} {
 		c.refused(http.StatusBadRequest, wire.CodeBadRequest, request{token: alice, method: http.MethodGet, path: repoPath("records") + q})
 	}
 }

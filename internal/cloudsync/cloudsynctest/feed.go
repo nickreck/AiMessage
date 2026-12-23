@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -73,14 +74,16 @@ func (f *fakeCloud) feed(w http.ResponseWriter, r *http.Request, c caller, slug 
 			msg, err = f.feedCatchUpLocked(s, f.repoLocked(slug))
 			f.mu.Unlock()
 		case <-ping.C:
-			if err = f.checkAccess(ctx, c, slug, needPull); err == nil {
-				f.mu.Lock()
-				msg, err = f.presenceChangeLocked(s, f.repoLocked(slug))
-				f.mu.Unlock()
-				msg += ": ping\n\n"
+			if err := f.checkAccess(ctx, c, slug, needPull); err != nil {
+				return nil // the caller lost access, or GitHub cannot say: the stream just ends
 			}
+			f.mu.Lock()
+			msg, err = f.presenceChangeLocked(s, f.repoLocked(slug))
+			f.mu.Unlock()
+			msg += ": ping\n\n"
 		}
 		if err != nil {
+			slog.Warn("fake cloud feed ended: an event did not encode", "repo", slug, "err", err)
 			return nil // the response has begun: the stream just ends
 		}
 	}
@@ -94,22 +97,24 @@ type feedStream struct {
 	change    int64           // last command change read
 	sent      map[string]bool // ids of the pending commands sent to the machine
 	presence  wire.Presence   // last presence sent
+	// presenceVersion is the repo's presenceVersion when presence was sent.
+	presenceVersion int64
 }
 
 // feedStartLocked is what a feed sends first: the presence, the machine's pending commands,
-// oldest first, and the records after the stream's start. The caller holds mu.
+// oldest first, and the records after the stream's start. The pending commands come from the
+// machine's index, O(its pending commands). The caller holds mu.
 func (f *fakeCloud) feedStartLocked(s *feedStream, repo *fakeRepo) (string, error) {
 	var b strings.Builder
-	s.presence = repo.snapshot()
+	s.presence, s.presenceVersion = repo.snapshot(), repo.presenceVersion
 	if err := writeEvent(&b, wire.EventPresence, "", s.presence); err != nil {
 		return "", err
 	}
-	for _, cmd := range f.commandsAfterLocked(repo, 0) {
-		if cmd.Status == wire.StatusPending && cmd.target == s.machineID && s.machineID != "" {
-			s.sent[cmd.ID] = true
-			if err := writeEvent(&b, wire.EventCommand, "", cmd.Command); err != nil {
-				return "", err
-			}
+	for _, id := range repo.pending[s.machineID] {
+		cmd := f.commands[id]
+		s.sent[id] = true
+		if err := writeEvent(&b, wire.EventCommand, "", cmd.Command); err != nil {
+			return "", err
 		}
 	}
 	if err := s.writeRecords(&b, repo); err != nil {
@@ -159,11 +164,16 @@ func (s *feedStream) writeRecords(b *strings.Builder, repo *fakeRepo) error {
 }
 
 // presenceChangeLocked is the presence event when the repo's presence differs from the last the
-// feed sent, and "" otherwise. The caller holds mu.
+// feed sent, and "" otherwise. It is O(1) until the presence changes; only then does it build
+// and sort a snapshot, O(v log v) for v viewers. The caller holds mu.
 func (f *fakeCloud) presenceChangeLocked(s *feedStream, repo *fakeRepo) (string, error) {
+	if s.presenceVersion == repo.presenceVersion {
+		return "", nil
+	}
+	s.presenceVersion = repo.presenceVersion
 	p := repo.snapshot()
 	if samePresence(p, s.presence) {
-		return "", nil
+		return "", nil // changes that undid each other
 	}
 	s.presence = p
 	var b strings.Builder
@@ -205,22 +215,21 @@ func (f *fakeCloud) putPresence(w http.ResponseWriter, r *http.Request, c caller
 		}
 	}
 	repo := f.repoLocked(slug)
-	before := repo.snapshot()
-	repo.show(k, in.Items, f.stamp())
-	after := repo.snapshot()
-	if !samePresence(before, after) {
+	if repo.show(k, in.Items, f.stamp()) {
+		repo.presenceVersion++
 		f.changedLocked()
 	}
-	writeJSON(w, http.StatusOK, after)
+	writeJSON(w, http.StatusOK, repo.snapshot())
 	return nil
 }
 
-// show replaces what the machine k shows, keeping the Since of each item it still shows; no
-// items take it out of the presence.
-func (r *fakeRepo) show(k presenceKey, items []wire.PresenceItem, now time.Time) {
+// show replaces what the machine k shows, keeping the Since of each item it still shows, and
+// reports whether that changed what k shows; no items take it out of the presence.
+func (r *fakeRepo) show(k presenceKey, items []wire.PresenceItem, now time.Time) bool {
+	before := r.presence[k]
 	if len(items) == 0 {
 		delete(r.presence, k)
-		return
+		return len(before) > 0
 	}
 	since := map[wire.PresenceItem]time.Time{}
 	for _, v := range r.presence[k] {
@@ -235,6 +244,7 @@ func (r *fakeRepo) show(k presenceKey, items []wire.PresenceItem, now time.Time)
 		viewers[i] = wire.Viewer{Login: k.login, MachineID: k.machineID, Device: k.device, Kind: it.Kind, ID: it.ID, Active: it.Active, Since: at}
 	}
 	r.presence[k] = viewers
+	return !slices.EqualFunc(before, viewers, sameViewer)
 }
 
 // snapshot is every viewer of the repo, sorted by kind, id, login, machine and device.
@@ -250,10 +260,10 @@ func (r *fakeRepo) snapshot() wire.Presence {
 	return wire.Presence{Viewers: viewers}
 }
 
-func samePresence(a, b wire.Presence) bool {
-	return slices.EqualFunc(a.Viewers, b.Viewers, func(x, y wire.Viewer) bool {
-		sx, sy := x.Since, y.Since
-		x.Since, y.Since = time.Time{}, time.Time{}
-		return x == y && sx.Equal(sy)
-	})
+func samePresence(a, b wire.Presence) bool { return slices.EqualFunc(a.Viewers, b.Viewers, sameViewer) }
+
+func sameViewer(x, y wire.Viewer) bool {
+	sx, sy := x.Since, y.Since
+	x.Since, y.Since = time.Time{}, time.Time{}
+	return x == y && sx.Equal(sy)
 }

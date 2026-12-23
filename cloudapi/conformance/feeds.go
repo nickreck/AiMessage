@@ -188,7 +188,7 @@ func testCommands(t *testing.T, start Start) {
 		c.refused(http.StatusBadRequest, wire.CodeBadRequest, request{token: bob, method: http.MethodPost, path: repoPath("commands"), body: post})
 	}
 	refusedPost(message("w1", ""))
-	refusedPost(message("w1", strings.Repeat("k", 257)))
+	refusedPost(message("w1", strings.Repeat("k", wire.MaxIdemKey+1)))
 	refusedPost(wire.CommandPost{Kind: wire.KindWork, ID: "w1", Action: "work.nonsense", IdemKey: "k3"})
 	refusedPost(wire.CommandPost{Kind: wire.KindTodo, ID: "w1", Action: wire.ActionWorkMessage, Args: []byte(`{"text":"x"}`), IdemKey: "k3"})
 	refusedPost(wire.CommandPost{Kind: wire.KindWork, ID: "w1", Action: wire.ActionWorkMessage, Args: []byte(`{"text":""}`), IdemKey: "k3"})

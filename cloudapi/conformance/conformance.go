@@ -55,6 +55,10 @@ const (
 // arrives while they run.
 const idleFeed = time.Hour
 
+// requests sends every request but the feed's, which lasts until its test ends. A service that
+// never answers fails the test at the same deadline a missing feed event does.
+var requests = &http.Client{Timeout: eventWait}
+
 // cloud is a started service and the accounts it knows.
 type cloud struct {
 	t   *testing.T
@@ -118,7 +122,7 @@ func (c *cloud) send(r request) *http.Response {
 	if r.body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := requests.Do(req)
 	if err != nil {
 		c.t.Fatalf("%s %s: %v", r.method, r.path, err)
 	}
