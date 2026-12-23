@@ -65,6 +65,21 @@ final class NavigationTests: XCTestCase {
         XCTAssertFalse(e("a").needsMe)
     }
 
+    func testTheKindsWordsAreTheListsOwn() {
+        XCTAssertEqual(NavKind.job.word, "Commission")
+        XCTAssertEqual(NavKind.task.word, "Errand")
+    }
+
+    func testTheLineNamesTheKindProjectAndStandingLeavingOutEmptyParts() {
+        let job = NavEntry(id: "w:1", title: "Login", subtitle: "API", status: "Building", needsYou: 0, isFinished: false)
+        XCTAssertEqual(navLine(job), "Commission · API · Building")
+        let task = NavEntry(id: "s1", title: "Fix", subtitle: "", status: "Waiting", needsYou: 1, isFinished: false, kind: .task)
+        XCTAssertEqual(navLine(task), "Errand · Waiting")
+        let unseen = NavEntry(id: "s2", title: "Fix", subtitle: "API", status: "", needsYou: 0, isFinished: true,
+                              unseenResult: true, kind: .task)
+        XCTAssertEqual(navLine(unseen), "Errand · API · Finished · take a look", "a result not yet opened says what to do")
+    }
+
     func testRequestEntryCarriesTheRequest() {
         let item = RequestItem(id: "w:1", title: "Add login", project: "api", status: "Building", progress: 0.5,
                                needsYou: 1, isFast: false, isFinished: false, updatedAt: nil)
