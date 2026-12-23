@@ -867,6 +867,20 @@ public struct CloudMemoryRules: Decodable, Equatable, Sendable {
 
 // MARK: Commands
 
+/// A model and an effort chosen for one tool; an empty value takes the tool's default.
+public struct CloudModelChoice: Equatable, Sendable {
+    /// The model's name, or empty for the tool's default.
+    public var model: String
+    /// The effort, or empty for the default effort.
+    public var effort: String
+
+    /// A choice of model and effort; both default to the tool's own.
+    public init(model: String = "", effort: String = "") {
+        self.model = model
+        self.effort = effort
+    }
+}
+
 /// What a command asks the Mac that owns its target to do. The target is a record of the
 /// action's kind, or, for a machine action such as work.create, one of the person's own Macs.
 public enum CloudAction: Equatable, Sendable {
@@ -935,8 +949,10 @@ public enum CloudAction: Equatable, Sendable {
     /// Marks a bug's fix as deployed.
     case bugDeployed(bugID: String)
     /// Starts the same errand twice on the target Mac, once with Claude and once with Grok, each in chat on its own
-    /// branch from branch (empty for the Mac's default). The command's comparedSessions names the two errands.
-    case workCompare(objective: String, title: String = "", branch: String = "")
+    /// branch from branch (empty for the Mac's default). Each side takes its own model and effort; an empty choice keeps
+    /// that tool's default. The command's comparedSessions names the two errands.
+    case workCompare(objective: String, title: String = "", branch: String = "",
+                     claude: CloudModelChoice = CloudModelChoice(), grok: CloudModelChoice = CloudModelChoice())
     /// Moves a piece of the work item to another model, and another effort unless effort is empty.
     case workPieceRoute(piece: String, model: String, effort: String = "")
     /// Builds a failed or blocked piece again.
@@ -1055,9 +1071,13 @@ public enum CloudAction: Equatable, Sendable {
             return try encoder.encode(BugStartArgs(bugID: bugID, as: kind))
         case let .bugReopen(bugID), let .bugDeployed(bugID):
             return try encoder.encode(BugArgs(bugID: bugID))
-        case let .workCompare(objective, title, branch):
+        case let .workCompare(objective, title, branch, claude, grok):
             return try encoder.encode(CompareArgs(objective: objective, title: title.isEmpty ? nil : title,
-                                                  branch: branch.isEmpty ? nil : branch))
+                                                  branch: branch.isEmpty ? nil : branch,
+                                                  claudeModel: claude.model.isEmpty ? nil : claude.model,
+                                                  claudeEffort: claude.effort.isEmpty ? nil : claude.effort,
+                                                  grokModel: grok.model.isEmpty ? nil : grok.model,
+                                                  grokEffort: grok.effort.isEmpty ? nil : grok.effort))
         case let .workPieceRoute(piece, model, effort):
             return try encoder.encode(PieceRouteArgs(piece: piece, model: model, effort: effort.isEmpty ? nil : effort))
         case let .workPieceRetry(piece), let .workPieceSkip(piece):
@@ -1132,7 +1152,9 @@ public enum CloudAction: Equatable, Sendable {
         case "bug.deployed": self = .bugDeployed(bugID: try BugArgs(from: decoder).bugID)
         case "work.compare":
             let a = try CompareArgs(from: decoder)
-            self = .workCompare(objective: a.objective, title: a.title ?? "", branch: a.branch ?? "")
+            self = .workCompare(objective: a.objective, title: a.title ?? "", branch: a.branch ?? "",
+                                claude: CloudModelChoice(model: a.claudeModel ?? "", effort: a.claudeEffort ?? ""),
+                                grok: CloudModelChoice(model: a.grokModel ?? "", effort: a.grokEffort ?? ""))
         case "work.piece.route":
             let a = try PieceRouteArgs(from: decoder)
             self = .workPieceRoute(piece: a.piece, model: a.model, effort: a.effort ?? "")
@@ -1229,8 +1251,16 @@ public enum CloudAction: Equatable, Sendable {
         var objective: String
         var title: String?
         var branch: String?
+        var claudeModel: String?
+        var claudeEffort: String?
+        var grokModel: String?
+        var grokEffort: String?
 
-        enum CodingKeys: String, CodingKey, CaseIterable { case objective, title, branch }
+        enum CodingKeys: String, CodingKey, CaseIterable {
+            case objective, title, branch
+            case claudeModel = "claude_model", claudeEffort = "claude_effort"
+            case grokModel = "grok_model", grokEffort = "grok_effort"
+        }
     }
 
     struct PieceArgs: Codable {
@@ -1689,7 +1719,7 @@ public struct CloudComparedSessions: Equatable, Sendable {
     static let separator: Character = ","
 
     /// The sessions a work_id of "<claude id>,<grok id>" or "<claude id>" names; nil for an empty one.
-    init?(workID: String) {
+    public init?(workID: String) {
         let ids = workID.split(separator: Self.separator, maxSplits: 1).map(String.init)
         guard let claude = ids.first else { return nil }
         self.claude = claude
