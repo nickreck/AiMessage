@@ -1,5 +1,4 @@
 import AgentKit
-import AppKit
 import SwiftUI
 
 /// Settings > Cloud sync: the GitHub sign-in (and the cloud's address, when none ships with Guild or you use your own), which projects sync, which of your sessions stay
@@ -8,7 +7,6 @@ struct CloudSyncPane: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var cloud = AppModel.shared.cloudSync
     @State private var url = ""
-    @State private var signInTask: Task<Void, Never>?
 
     private var status: CloudSyncStatus? { cloud.status }
     private var signedIn: Bool { status?.signedIn == true }
@@ -27,6 +25,7 @@ struct CloudSyncPane: View {
             }
             addressSection
             accountSection
+            usageSection
             projectsSection
             privateSection
             sharedSection
@@ -36,10 +35,8 @@ struct CloudSyncPane: View {
         .task {
             await cloud.load()
             url = customURL
-            await cloud.pollSignIn() // a sign-in started before the pane was opened
         }
         .task(id: model.cloudRevision) { if status != nil { await cloud.load() } }
-        .onDisappear { signInTask?.cancel() }
     }
 
     // MARK: Address
@@ -49,7 +46,7 @@ struct CloudSyncPane: View {
             Section {
                 DisclosureGroup("Use a different cloud") { addressField }
             } header: { Text("Cloud") } footer: {
-                Text("Guild's own cloud is used. Nothing leaves this Mac until you sign in and switch on a project.")
+                Text("Guild's own cloud is used. Nothing leaves this Mac until you sign in: then it sends the usage report below, and a project's work only once you switch that project on.")
             }
         } else {
             Section {
@@ -57,7 +54,7 @@ struct CloudSyncPane: View {
             } header: { Text("Cloud") } footer: {
                 Text(status?.custom == true
                      ? "Your own cloud is used. Leave the address empty to go back to Guild's own cloud."
-                     : "The address of your team's Guild cloud, from its deploy summary. Nothing leaves this Mac until you sign in and switch on a project.")
+                     : "The address of your team's Guild cloud, from its deploy summary. Nothing leaves this Mac until you sign in: then it sends the usage report below, and a project's work only once you switch that project on.")
             }
         }
     }
@@ -82,41 +79,26 @@ struct CloudSyncPane: View {
     private var accountSection: some View {
         Section {
             if signedIn {
-                LabeledContent("Signed in as", value: status?.login.isEmpty == false ? status!.login : "your GitHub account")
+                LabeledContent("Signed in as", value: CloudSignInView.account(status))
                 if let name = status?.machineName, !name.isEmpty {
                     LabeledContent("This Mac shows as", value: name)
                 }
                 Button("Sign out") { Task { await cloud.signOut() } }.disabled(cloud.busy)
-            } else if let code = cloud.signIn {
-                signInCode(code)
             } else {
-                Button("Sign in with GitHub") {
-                    signInTask?.cancel()
-                    signInTask = Task { await cloud.startSignIn() }
-                }
-                .disabled(status?.url.isEmpty != false || cloud.busy)
+                CloudSignInView(cloud: cloud)
             }
         } header: { Text("GitHub account") } footer: {
             Text("Your GitHub account says which repos you can see and change. Guild asks only for your account's name; it never sees your password or your code.")
         }
     }
 
-    private func signInCode(_ code: CloudSignIn) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text("Enter this code on GitHub:").font(AppFont.body)
-            Text(code.userCode).font(AppFont.system(size: 24, weight: .semibold, design: .monospaced)).textSelection(.enabled)
-                .accessibilityLabel("Code \(code.userCode)")
-            HStack {
-                Button("Copy code") { copyToPasteboard(code.userCode) }
-                if let link = code.gitHubLink {
-                    Button("Open GitHub") { NSWorkspace.shared.open(link) }
-                } else {
-                    Text("Open github.com/login/device in your browser.").font(AppFont.body)
-                }
-                Spacer()
-                ProgressView().controlSize(.small)
-                Text("Waiting for you to enter it").font(AppFont.meta).foregroundStyle(.secondary)
-            }
+    // MARK: Usage statistics
+
+    private var usageSection: some View {
+        Section {
+            UsageStatisticsView(audience: model.audience)
+        } header: { Text("What this Mac sends") } footer: {
+            Text(UsageStatisticsView.explanation)
         }
     }
 
