@@ -21,7 +21,11 @@ public final class MachineOptionsModel {
     /// Where the last ask stands.
     public private(set) var state = State.idle
     /// The options of the Mac and repo asked about last; empty until they are loaded.
-    public private(set) var options: CloudMachineOptions?
+    public private(set) var options: CloudMachineOptions? {
+        didSet { models = Self.ordered(options?.models ?? []) }
+    }
+    /// The Mac's models, Claude's first, then Grok's, then the rest, each tool in the Mac's order.
+    public private(set) var models: [CloudModel] = []
 
     /// A Mac and a repo, which the options belong to.
     private struct Key: Hashable {
@@ -71,7 +75,7 @@ public final class MachineOptionsModel {
             options = found
             state = .loaded
         } catch is CancellationError {
-            return
+            if asking == token { state = .idle }
         } catch {
             guard asking == token else { return }
             state = .failed(CloudLink.text(error))
@@ -103,11 +107,9 @@ public final class MachineOptionsModel {
 
     // MARK: What the forms offer
 
-    /// The Mac's models, Claude's first, then Grok's, then the rest, each tool in the Mac's order.
-    public var models: [CloudModel] {
-        let all = options?.models ?? []
+    private static func ordered(_ models: [CloudModel]) -> [CloudModel] {
         let rank = { (model: CloudModel) in ["claude": 0, "grok": 1][model.tool] ?? 2 }
-        return all.enumerated()
+        return models.enumerated()
             .sorted { rank($0.element) != rank($1.element) ? rank($0.element) < rank($1.element) : $0.offset < $1.offset }
             .map(\.element)
     }

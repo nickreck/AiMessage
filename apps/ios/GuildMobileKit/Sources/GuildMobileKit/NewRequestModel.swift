@@ -83,9 +83,13 @@ public final class NewRequestModel {
 
     private var trimmedText: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    private var newBranchUnnamed: Bool {
+        kind == .errand && newBranch && branch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     /// Whether Start can be pressed.
     public var canStart: Bool {
-        !busy && !trimmedText.isEmpty && choice.machine != nil && !(newBranch && errandOptions.branch.isEmpty && kind == .errand)
+        !busy && !trimmedText.isEmpty && choice.machine != nil && !newBranchUnnamed
     }
 
     /// Asks the chosen Mac to start it. Returns the command, which Home follows until the Mac

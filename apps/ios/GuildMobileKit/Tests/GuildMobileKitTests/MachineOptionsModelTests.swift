@@ -104,6 +104,13 @@ final class MachineOptionsModelTests: XCTestCase {
         XCTAssertEqual(model.state, .failed("Didn't work: the Mac restarted"))
     }
 
+    func testACancelledLoadIsNotLeftLoading() async {
+        model = MachineOptionsModel(home: home, wait: { _ in throw CancellationError() }, pollEvery: .seconds(1), pollLimit: 2)
+        await model.load(mac: mac("m1"), repo: Samples.shop)
+        XCTAssertEqual(model.state, .idle)
+        XCTAssertNil(model.options)
+    }
+
     func testAnOlderAskThatEndsLateChangesNothing() async {
         rig.cloud.answerOptions(branches: ["shop-branch"])
         rig.cloud.holdSends()

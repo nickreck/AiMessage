@@ -81,7 +81,8 @@ public final class CompareModel {
         }
     }
 
-    /// The Claude errand a work.compare's work_id of "<claude id>,<grok id>" or "<claude id>" names.
+    /// The Claude errand a work.compare's work_id of "<claude id>,<grok id>" or "<claude id>" names. It mirrors AgentKit's
+    /// CloudComparedSessions, and is replaced by it once its init is public.
     static func claudeErrand(workID: String, in repo: CloudRepo) -> Destination? {
         workID.split(separator: ",").first.map { .errand(repo: repo, id: String($0)) }
     }
