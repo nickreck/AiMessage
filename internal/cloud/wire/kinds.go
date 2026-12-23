@@ -61,6 +61,22 @@ const (
 	ActionSessionClose   = "session.close"
 	ActionTodoCreate     = "todo.create"
 	ActionTodoRun        = "todo.run"
+
+	ActionAnalyticsReport   = "analytics.report"
+	ActionSessionShip       = "session.ship"
+	ActionSessionShipText   = "session.ship_text"
+	ActionSessionMerge      = "session.merge"
+	ActionSessionReopen     = "session.reopen"
+	ActionWorkPRReady       = "work.pr.ready"
+	ActionWorkPRMerge       = "work.pr.merge"
+	ActionWorkPRMergeCancel = "work.pr.merge_cancel"
+	ActionWorkPRRetry       = "work.pr.retry"
+	ActionWorkMend          = "work.mend"
+	ActionMendStart         = "mend.start"
+	ActionBugFile           = "bug.file"
+	ActionBugStart          = "bug.start"
+	ActionBugReopen         = "bug.reopen"
+	ActionBugDeployed       = "bug.deployed"
 )
 
 // Autonomy levels a work.autonomy may set, the range of the Mac's involvement slider.
@@ -128,6 +144,107 @@ type TodoCreateArgs struct {
 // TodoRunArgs starts work on a todo, as an errand or as a commission.
 type TodoRunArgs struct {
 	As string `json:"as"`
+}
+
+// Analytics views an analytics.report may ask for, each one of the Mac's Analytics requests.
+// Schema and questions ignore the period and take no page.
+const (
+	ViewOverview  = "overview"
+	ViewDelivery  = "delivery"
+	ViewQuality   = "quality"
+	ViewBusiness  = "business"
+	ViewExplore   = "explore"
+	ViewSchema    = "schema"
+	ViewQuestions = "questions"
+)
+
+// Analytics periods, the Mac's period picker.
+const (
+	PeriodDay     = "day"
+	PeriodWeek    = "week"
+	PeriodMonth   = "month"
+	PeriodQuarter = "quarter"
+	PeriodYear    = "year"
+)
+
+// Limits of an Explore question in an analytics.report.
+const (
+	MaxExploreList  = 16
+	MaxExploreWord  = 100
+	MaxExploreLimit = 1000
+)
+
+// AnalyticsReportArgs asks the target machine for one of its Analytics answers. Page counts back
+// from the current period (0 is this one). Explore is the question of the explore view and is
+// refused on any other.
+type AnalyticsReportArgs struct {
+	View    string       `json:"view"`
+	Period  string       `json:"period,omitempty"`
+	Page    int          `json:"page,omitempty"`
+	Explore *ExploreArgs `json:"explore,omitempty"`
+}
+
+// ExploreArgs is a question of any dataset, as the Mac's Explore tab asks it.
+type ExploreArgs struct {
+	Dataset  string          `json:"dataset,omitempty"`
+	By       []string        `json:"by,omitempty"`
+	Measures []string        `json:"measures,omitempty"`
+	Where    []ExploreClause `json:"where,omitempty"`
+	Sort     string          `json:"sort,omitempty"`
+	Limit    int             `json:"limit,omitempty"`
+	Facets   []string        `json:"facets,omitempty"`
+}
+
+// ExploreClause keeps the rows whose dimension Dim has one of Values, or none of them when Not.
+type ExploreClause struct {
+	Dim    string   `json:"dim"`
+	Values []string `json:"values"`
+	Not    bool     `json:"not,omitempty"`
+}
+
+// SessionShipArgs commits, pushes and opens a pull request for a session's changes, as the Mac's
+// Ship sheet does; the pull request's base is the Mac's default.
+type SessionShipArgs struct {
+	Commit  bool   `json:"commit"`
+	Message string `json:"message,omitempty"`
+	Push    bool   `json:"push"`
+	OpenPR  bool   `json:"open_pr"`
+	Title   string `json:"title,omitempty"`
+	Body    string `json:"body,omitempty"`
+	Draft   bool   `json:"draft,omitempty"`
+}
+
+// Mend focuses: what a Mend run fixes. Empty means MendFixBoth.
+const (
+	MendFixBoth     = "both"
+	MendFixCI       = "ci"
+	MendFixComments = "comments"
+)
+
+// WorkMendArgs starts a Mend run on a work item's pull request.
+type WorkMendArgs struct {
+	Fix  string `json:"fix,omitempty"`
+	Note string `json:"note,omitempty"`
+}
+
+// MendStartArgs starts a Mend run on pull request PR of the command's repo, on the target
+// machine.
+type MendStartArgs struct {
+	PR int `json:"pr"`
+	WorkMendArgs
+}
+
+// MaxBugDescription is the longest bug description, in characters, the Mac's own limit.
+const MaxBugDescription = 20000
+
+// BugFileArgs reports a bug against a work item in the owner's words; the Mac titles it.
+type BugFileArgs struct {
+	Description string `json:"description"`
+}
+
+// BugArgs names one of the work item's bugs.
+type BugArgs struct {
+	BugID string `json:"bug_id"`
 }
 
 // actionSpec is the target kind of an action and the check of its arguments.
@@ -198,6 +315,175 @@ var actions = map[string]actionSpec{
 		}
 		return nil
 	})},
+	ActionAnalyticsReport: {KindMachine, argsCheck(checkAnalyticsReport)},
+	ActionSessionShip: {KindSession, argsCheck(func(a SessionShipArgs) error {
+		if !a.Commit && !a.Push && !a.OpenPR {
+			return errors.New("set commit, push or open_pr")
+		}
+		return nil
+	})},
+	ActionSessionShipText:   {KindSession, noArgs},
+	ActionSessionMerge:      {KindSession, noArgs},
+	ActionSessionReopen:     {KindSession, noArgs},
+	ActionWorkPRReady:       {KindWork, noArgs},
+	ActionWorkPRMerge:       {KindWork, noArgs},
+	ActionWorkPRMergeCancel: {KindWork, noArgs},
+	ActionWorkPRRetry:       {KindWork, noArgs},
+	ActionWorkMend:          {KindWork, argsCheck(func(a WorkMendArgs) error { return checkMendFix(a.Fix) })},
+	ActionMendStart: {KindMachine, argsCheck(func(a MendStartArgs) error {
+		if a.PR <= 0 {
+			return errors.New("pr must be above 0")
+		}
+		return checkMendFix(a.Fix)
+	})},
+	ActionBugFile: {KindWork, argsCheck(func(a BugFileArgs) error {
+		if n := utf8.RuneCountInString(a.Description); n > MaxBugDescription {
+			return fmt.Errorf("description is %d characters, at most %d", n, MaxBugDescription)
+		}
+		return requireText("description", a.Description)
+	})},
+	ActionBugStart:    {KindWork, argsCheck(checkBug)},
+	ActionBugReopen:   {KindWork, argsCheck(checkBug)},
+	ActionBugDeployed: {KindWork, argsCheck(checkBug)},
+}
+
+// replyKinds maps each action that asks for a reply to the kind of reply it gets.
+var replyKinds = map[string]string{ActionAnalyticsReport: ReplyAnalytics, ActionSessionShipText: ReplyShipText}
+
+// ReplyKind returns the kind of reply the action asks for, and false when it asks for none.
+func ReplyKind(action string) (string, bool) {
+	kind, ok := replyKinds[action]
+	return kind, ok
+}
+
+// CheckReply checks a reply to the command commandID: its own id, a kind some action asks for,
+// and either an ok answer with a body or an error with its reason and no body.
+func CheckReply(commandID string, r Reply) error {
+	if r.CommandID != commandID {
+		return fmt.Errorf("command_id %q is not the path's %q", r.CommandID, commandID)
+	}
+	if r.Kind != ReplyAnalytics && r.Kind != ReplyShipText {
+		return fmt.Errorf("unknown reply kind %q", r.Kind)
+	}
+	hasBody := len(r.Body) > 0 && string(bytes.TrimSpace(r.Body)) != "null"
+	switch r.Status {
+	case ReplyOK:
+		if r.Error != "" {
+			return errors.New("an ok reply has no error")
+		}
+		if !hasBody {
+			return errors.New("an ok reply needs a body")
+		}
+	case ReplyError:
+		if hasBody {
+			return errors.New("an error reply has no body")
+		}
+		return requireText("error", r.Error)
+	default:
+		return fmt.Errorf("status must be %s or %s, not %q", ReplyOK, ReplyError, r.Status)
+	}
+	return nil
+}
+
+// periods and views are the values an analytics.report may name.
+var (
+	periods = map[string]bool{PeriodDay: true, PeriodWeek: true, PeriodMonth: true, PeriodQuarter: true, PeriodYear: true}
+	views   = map[string]bool{
+		ViewOverview: true, ViewDelivery: true, ViewQuality: true, ViewBusiness: true, ViewExplore: true,
+		ViewSchema: true, ViewQuestions: true,
+	}
+)
+
+// checkAnalyticsReport checks a view and its period: every view but schema and questions needs a
+// period, those two take no page, and only explore takes a question.
+func checkAnalyticsReport(a AnalyticsReportArgs) error {
+	if !views[a.View] {
+		return fmt.Errorf("unknown view %q", a.View)
+	}
+	periodless := a.View == ViewSchema || a.View == ViewQuestions
+	switch {
+	case a.Period != "" && !periods[a.Period]:
+		return fmt.Errorf("unknown period %q", a.Period)
+	case a.Period == "" && !periodless:
+		return errors.New("period is required")
+	case a.Page < 0:
+		return errors.New("page must be 0 or more")
+	case a.Page > 0 && periodless:
+		return fmt.Errorf("%s takes no page", a.View)
+	case a.Explore != nil && a.View != ViewExplore:
+		return fmt.Errorf("%s takes no explore question", a.View)
+	case a.Explore != nil:
+		return checkExplore(*a.Explore)
+	}
+	return nil
+}
+
+// checkExplore holds an Explore question to its limits. The Mac checks the names themselves; a
+// word here only has to survive the Mac's query, which splits lists at commas.
+func checkExplore(q ExploreArgs) error {
+	if q.Limit < 0 || q.Limit > MaxExploreLimit {
+		return fmt.Errorf("limit must be 0 to %d", MaxExploreLimit)
+	}
+	if len(q.Where) > MaxExploreList {
+		return fmt.Errorf("where has %d clauses, at most %d", len(q.Where), MaxExploreList)
+	}
+	errs := []error{checkWords("by", q.By), checkWords("measures", q.Measures), checkWords("facets", q.Facets)}
+	if q.Dataset != "" {
+		errs = append(errs, checkWord("dataset", q.Dataset))
+	}
+	if q.Sort != "" {
+		errs = append(errs, checkWord("sort", q.Sort))
+	}
+	for _, c := range q.Where {
+		if strings.ContainsAny(c.Dim, "=!") {
+			errs = append(errs, fmt.Errorf("where dim %q holds = or !", c.Dim))
+		}
+		if len(c.Values) == 0 {
+			errs = append(errs, fmt.Errorf("where %q has no values", c.Dim))
+		}
+		errs = append(errs, checkWord("where dim", c.Dim), checkWords("where values", c.Values))
+	}
+	return errors.Join(errs...)
+}
+
+// checkWords checks a list of at most MaxExploreList words.
+func checkWords(field string, words []string) error {
+	if len(words) > MaxExploreList {
+		return fmt.Errorf("%s has %d items, at most %d", field, len(words), MaxExploreList)
+	}
+	errs := make([]error, len(words))
+	for i, w := range words {
+		errs[i] = checkWord(field, w)
+	}
+	return errors.Join(errs...)
+}
+
+// checkWord checks one word of an Explore question: 1 to MaxExploreWord bytes, with no comma and
+// no control character.
+func checkWord(field, w string) error {
+	if w == "" || len(w) > MaxExploreWord {
+		return fmt.Errorf("%s must be 1 to %d bytes", field, MaxExploreWord)
+	}
+	if strings.ContainsRune(w, ',') || strings.IndexFunc(w, unicode.IsControl) >= 0 {
+		return fmt.Errorf("%s %q holds a comma or a control character", field, w)
+	}
+	return nil
+}
+
+// checkMendFix checks what a Mend run fixes; empty means both.
+func checkMendFix(fix string) error {
+	switch fix {
+	case "", MendFixBoth, MendFixCI, MendFixComments:
+		return nil
+	}
+	return fmt.Errorf("fix must be %s, %s or %s, not %q", MendFixBoth, MendFixCI, MendFixComments, fix)
+}
+
+func checkBug(a BugArgs) error {
+	if err := requireText("bug_id", a.BugID); err != nil {
+		return err
+	}
+	return CheckID(a.BugID)
 }
 
 // noArgs checks the arguments of an action that takes none: only an empty object passes.
