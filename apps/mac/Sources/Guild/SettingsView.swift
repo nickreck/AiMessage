@@ -457,8 +457,11 @@ private struct ToolsPane: View {
     @State private var claudeArgs = ""
     @State private var grokArgs = ""
     @State private var copyGlobs = ""
+    /// Extra commands read-only sessions may run (readonly_allow_commands), comma-separated.
     @State private var readonlyCommands = ""
+    /// Extra environment settings read-only sessions may set (readonly_allow_env), comma-separated.
     @State private var readonlyEnv = ""
+    /// Websites read-only sessions may reach (readonly_allowed_hosts), comma-separated.
     @State private var readonlyHosts = ""
     @State private var checks: [String: String] = [:]
     @State private var checking: Set<String> = []
@@ -485,7 +488,7 @@ private struct ToolsPane: View {
                 Section {
                     TextField("Files copied into new worktrees (comma separated)", text: $copyGlobs)
                 } header: { Text("Worktrees") } footer: { Text("Glob patterns such as .env, .env.*") }
-                ReadonlySection(commands: $readonlyCommands, settings: $readonlyEnv, websites: $readonlyHosts)
+                ReadonlySection(commands: $readonlyCommands, envNames: $readonlyEnv, hosts: $readonlyHosts)
                 Section {
                     Button("Set up again…") {
                         NSApp.windows.first(where: { $0.canBecomeMain })?.makeKeyAndOrderFront(nil)
