@@ -81,7 +81,7 @@ public final class ChatModel {
     public var canShip: Bool { !isReadOnly }
 
     /// The Ship sheet of this errand.
-    public func shipSheet() -> ShipModel { ShipModel(repo: repo, sessionID: sessionID, home: home) }
+    public func shipSheet() -> ShipModel { ShipModel(repo: repo, sessionID: sessionID, name: name, home: home) }
 
     /// Whether Merge pull request shows: the errand is the person's to direct and its pull
     /// request is open, as the Mac offers Merge for a session's pull request.
@@ -108,7 +108,13 @@ public final class ChatModel {
 
     public var session: CloudSession? { home.mirrors[repo]?.session(sessionID)?.body }
     public var messages: [CloudChatMessage] { home.mirrors[repo]?.messages(sessionID) ?? [] }
-    public var name: String { session?.name.isEmpty == false ? session!.name : "Errand" }
+    public var name: String { Self.errandName(session) }
+
+    /// What an errand is called: its name, or "Errand" when it has none or is no longer shared.
+    nonisolated static func errandName(_ session: CloudSession?) -> String {
+        guard let name = session?.name, !name.isEmpty else { return "Errand" }
+        return name
+    }
     public var statusText: String { session.map { StatusGlyph.words($0.status) } ?? "" }
     /// The steps the agent waits to be allowed, each answered from here with Allow or Deny.
     public var permissions: [CloudPermission] { session?.pendingPermissions ?? [] }

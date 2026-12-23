@@ -374,6 +374,13 @@ final class ChatModelTests: XCTestCase {
         XCTAssertEqual(model.lastCommand?.title, "Reopen Fix the footer")
     }
 
+    func testAnErrandWithNoNameIsCalledErrand() {
+        let unnamed: CloudSession = Samples.decode(["id": "s9", "name": "", "status": "idle"])
+        XCTAssertEqual(ChatModel.errandName(unnamed), "Errand")
+        XCTAssertEqual(ChatModel.errandName(nil), "Errand")
+        XCTAssertEqual(HistoryEntry(repo: Samples.shop, session: unnamed).name, "Errand")
+    }
+
     func testAClosedCommissionAgentCannotBeReopened() async throws {
         try await show(richSession(status: "finished", closed: true, workID: "w1"))
         await eventually("an agent") { self.model.session?.closed == true }
@@ -395,6 +402,7 @@ final class ChatModelTests: XCTestCase {
     func testShipShowsOnlyOnAnErrandThePersonDirects() async throws {
         XCTAssertTrue(model.canShip)
         XCTAssertEqual(model.shipSheet().sessionID, "s1")
+        XCTAssertEqual(model.shipSheet().name, "Fix the footer")
         try await show(richSession(workID: "w1"))
         await eventually("an agent") { self.model.isReadOnly }
         XCTAssertFalse(model.canShip)

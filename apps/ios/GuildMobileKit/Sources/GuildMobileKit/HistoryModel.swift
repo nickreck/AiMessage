@@ -3,13 +3,17 @@ import Foundation
 
 /// A closed errand, as History lists it.
 public struct HistoryEntry: Identifiable, Equatable, Sendable {
+    /// The repo whose Mac shares it.
     public let repo: CloudRepo
+    /// The errand, as its Mac last shared it.
     public let session: CloudSession
 
+    /// The repo and session id, since two repos may share a session id.
     public var id: String { "\(repo.slug)/\(session.id)" }
     /// The page it opens: the errand, read-only, with Reopen.
     public var destination: Destination { .errand(repo: repo, id: session.id) }
-    public var name: String { session.name.isEmpty ? "Errand" : session.name }
+    /// What the errand is called, as the chat page names it.
+    public var name: String { ChatModel.errandName(session) }
 }
 
 /// History, as the Mac's: the errands that were closed, newest first, each opening read-only

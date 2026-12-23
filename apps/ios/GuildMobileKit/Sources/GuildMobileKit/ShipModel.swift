@@ -9,13 +9,23 @@ import Observation
 @MainActor
 @Observable
 public final class ShipModel: Identifiable {
+    /// The repo of the errand shipped.
     public let repo: CloudRepo
+    /// The errand shipped.
     public let sessionID: String
+    /// What the errand is called, for the sheet's title and the list of sent commands.
+    public let name: String
+    /// The commit message; needed when commit is on.
     public var message = ""
+    /// The pull request's title.
     public var title = ""
+    /// The pull request's description.
     public var body = ""
+    /// Commits the errand's changes.
     public var commit = true
+    /// Pushes the errand's branch.
     public var push = true
+    /// Opens a pull request for the branch.
     public var openPR = true
     /// Opens the pull request as a draft; only with openPR.
     public var draft = false
@@ -23,6 +33,7 @@ public final class ShipModel: Identifiable {
     public private(set) var drafting = false
     /// True while the ship command is on its way to the cloud.
     public private(set) var shipping = false
+    /// Why the last ship or Draft with AI didn't work, in plain words.
     public private(set) var error: String?
 
     /// What the sheet says in place of a diff.
@@ -34,19 +45,17 @@ public final class ShipModel: Identifiable {
     @ObservationIgnored private let pollLimit: Int
 
     /// wait is the pause between looks for the Mac's text, pollEvery long, at most pollLimit times.
-    public init(repo: CloudRepo, sessionID: String, home: HomeModel,
+    public init(repo: CloudRepo, sessionID: String, name: String, home: HomeModel,
                 wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
                 pollEvery: Duration = .seconds(2), pollLimit: Int = 90) {
         self.repo = repo
         self.sessionID = sessionID
+        self.name = name
         self.home = home
         self.wait = wait
         self.pollEvery = pollEvery
         self.pollLimit = pollLimit
     }
-
-    public var session: CloudSession? { home.mirrors[repo]?.session(sessionID)?.body }
-    public var name: String { session?.name.isEmpty == false ? session!.name : "Errand" }
 
     /// Why Ship can't go yet, in plain words; nil when it can.
     public var blockedReason: String? {
@@ -57,6 +66,7 @@ public final class ShipModel: Identifiable {
         return nil
     }
 
+    /// Whether Ship can go now: nothing blocks it and nothing is on its way.
     public var canShip: Bool { blockedReason == nil && !shipping && !drafting }
 
     /// What Ship sends: the three switches always, the texts trimmed, draft only with a pull request.

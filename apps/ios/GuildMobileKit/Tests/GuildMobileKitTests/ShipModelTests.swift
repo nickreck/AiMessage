@@ -14,7 +14,7 @@ final class ShipModelTests: XCTestCase {
         rig = Rig(self)
         ticker = StubTicker()
         home = await rig.loadedHome(records: [Samples.session("s1", seq: 1, name: "Fix the footer", status: "idle")])
-        model = ShipModel(repo: Samples.shop, sessionID: "s1", home: home, wait: ticker.wait, pollEvery: .seconds(2), pollLimit: 3)
+        model = ShipModel(repo: Samples.shop, sessionID: "s1", name: "Fix the footer", home: home, wait: ticker.wait, pollEvery: .seconds(2), pollLimit: 3)
         addTeardownBlock { @MainActor [ticker] in ticker?.tick() }
     }
 
@@ -79,7 +79,24 @@ final class ShipModelTests: XCTestCase {
         XCTAssertEqual(model.error, "That Mac is offline.")
     }
 
-    func testTheSheetSaysTheChangesStayOnTheMac() {
+    func testNoDiffIsAskedForOrSent() async throws {
+        let before = rig.cloud.calls.count
+        let (task, id) = try await startDraft()
+        rig.cloud.answerReply(id, Samples.shipTextReply(id, title: "Fix the footer", body: "It overlapped."))
+        ticker.tick()
+        await task.value
+        let shipped = await model.ship()
+        XCTAssertTrue(shipped)
+
+        let calls = rig.cloud.calls.dropFirst(before).map { $0.split(separator: " ").first.map(String.init) ?? "" }
+        XCTAssertTrue(Set(calls).isSubset(of: ["send", "command", "reply"]), "only the commands and their answers: \(calls)")
+        XCTAssertTrue(calls.contains("reply"))
+        XCTAssertEqual(calls.filter { $0 == "send" }.count, 2)
+        XCTAssertEqual(rig.cloud.sent.map(\.action.name), ["session.ship_text", "session.ship"])
+        let shipText = Samples.args(rig.cloud.sent[0].action)
+        let ship = Samples.args(rig.cloud.sent[1].action)
+        XCTAssertTrue(shipText.isEmpty)
+        XCTAssertEqual(Set(ship.keys), ["commit", "message", "push", "open_pr", "title", "body"])
         XCTAssertEqual(ShipModel.changesNote, "The changes stay on your Mac; open them there to read them.")
     }
 

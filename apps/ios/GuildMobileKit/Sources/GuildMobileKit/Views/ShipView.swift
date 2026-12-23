@@ -43,7 +43,8 @@ struct ShipView: View {
                     Section { Text(error).foregroundStyle(.red) }
                 }
             }
-            .navigationTitle("Ship \(model.name)")
+            .navigationTitle("Ship")
+            .navigationSubtitle(model.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
