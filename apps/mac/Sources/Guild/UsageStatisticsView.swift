@@ -33,7 +33,7 @@ struct UsageStatisticsView: View {
             }
         }
         .font(AppFont.body)
-        .task(id: cloud.status) { await load() }
+        .task(id: cloud.status?.signedIn) { await load() }
     }
 
     private func rows(_ preview: UsageReportPreview) -> some View {
