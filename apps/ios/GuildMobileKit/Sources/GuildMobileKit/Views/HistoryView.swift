@@ -18,12 +18,13 @@ struct HistoryView: View {
     var body: some View {
         NavigationStack {
             let entries = model.entries
+            let refusals = model.forgetRefusals()
             List(entries) { entry in
                 Button { open(entry.destination) } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(entry.name).font(.body.weight(.medium)).lineLimit(1)
                         Text(model.subtitle(entry)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                        if let refusal = model.forgetRefusal(entry) { Text(refusal).font(.footnote).foregroundStyle(.red) }
+                        if let refusal = refusals[entry.id] { Text(refusal).font(.footnote).foregroundStyle(.red) }
                     }
                 }
                 .foregroundStyle(.primary)

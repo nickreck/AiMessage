@@ -82,12 +82,17 @@ public final class HistoryModel {
         }
     }
 
-    /// What the Mac said to the newest Forget of the entry, when it did not forget it, such as that the errand is
-    /// still open; nil while it waits or once it is done.
-    public func forgetRefusal(_ entry: HistoryEntry) -> String? {
-        let last = home.sent.first { $0.action == .sessionForget && $0.targetID == entry.session.id && $0.repo == entry.repo }
-        guard let last, [.rejected, .failed].contains(last.status) else { return nil }
-        return last.statusText
+    /// What the Mac said to the newest Forget of each errand it did not forget, such as that the errand is still open,
+    /// by entry id. One pass over the sent commands, newest first; an errand whose Forget waits or is done has none.
+    public func forgetRefusals() -> [String: String] {
+        var newest: Set<String> = []
+        var refusals: [String: String] = [:]
+        for command in home.sent where command.action == .sessionForget {
+            let id = "\(command.repo.slug)/\(command.targetID)"
+            guard newest.insert(id).inserted, [.rejected, .failed].contains(command.status) else { continue }
+            refusals[id] = command.statusText
+        }
+        return refusals
     }
 
     private static func searchText(_ entry: HistoryEntry) -> String {
