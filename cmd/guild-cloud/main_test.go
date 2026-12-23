@@ -86,7 +86,7 @@ func TestAdminFlagsReachTheService(t *testing.T) {
 			t.Errorf("summary as %s: %d, want %d", token, got, want)
 		}
 	}
-	if got := status(t, http.MethodPost, url+"/v1/admin/signin", ""); got != http.StatusOK {
+	if got := status(t, http.MethodPost, url+"/admin/signin", ""); got != http.StatusOK {
 		t.Fatalf("signin: %d", got)
 	}
 	if forms := oauth.Forms(cloudtest.DeviceCodePath); len(forms) != 1 || forms[0].Get("client_id") != "Iv1.flag" {
@@ -127,13 +127,15 @@ func startService(t *testing.T, flags ...string) (string, *syncBuffer) {
 	return url, logs
 }
 
-// status sends a request with the bearer token (none when empty) and returns the status.
+// status sends a request with the bearer token (none when empty) and returns the status. It
+// sends HX-Request too, as the admin page does, which the routes the page does not use ignore.
 func status(t *testing.T, method, url, token string) int {
 	t.Helper()
 	req, err := http.NewRequest(method, url, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.Header.Set("HX-Request", "true")
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}

@@ -138,10 +138,11 @@ func New(o Options) (*Server, error) {
 	s.route("PUT /v1/telemetry", accessSignedIn, s.putTelemetry)
 	s.route("GET /v1/admin/summary", accessAdmin, s.adminSummary)
 	s.route("GET /v1/admin/users", accessAdmin, s.adminUsers)
+	s.route("GET /admin/dashboard", accessAdmin, s.adminDashboard)
 	// The browser cannot call GitHub's OAuth endpoints itself (they send no CORS headers), so
 	// the dashboard signs in through these. They keep nothing and answer only what GitHub said.
-	s.route("POST /v1/admin/signin", accessPublic, s.adminSignIn)
-	s.route("POST /v1/admin/signin/poll", accessPublic, s.adminSignInPoll)
+	s.route("POST /admin/signin", accessPublic, s.adminSignIn)
+	s.route("POST /admin/signin/poll", accessPublic, s.adminSignInPoll)
 	// The dashboard page is public; it shows nothing until its sign-in passes the admin check.
 	for _, a := range admin.Assets() {
 		s.route("GET "+a.Path, accessPublic, func(w http.ResponseWriter, _ *http.Request) error {
@@ -166,7 +167,7 @@ type access int
 
 const (
 	accessUnset     access = iota
-	accessPublic           // anyone, with no sign-in: /healthz, the sign-in relays, the dashboard
+	accessPublic           // anyone, with no sign-in: /healthz, the sign-in relays, the dashboard page
 	accessSignedIn         // any signed-in GitHub account
 	accessRepoRead         // pull access to the repo in the path
 	accessRepoWrite        // push access to the repo in the path
@@ -336,14 +337,20 @@ func readBody(w http.ResponseWriter, r *http.Request, v any, rules bodyRules) er
 			err = errors.New("more than one JSON value")
 		}
 	}
-	var tooLarge *http.MaxBytesError
-	switch {
-	case errors.As(err, &tooLarge):
-		return fail(http.StatusRequestEntityTooLarge, wire.CodeTooLarge, "the request is over %d bytes", rules.max)
-	case err != nil:
-		return fail(http.StatusBadRequest, wire.CodeBadRequest, "bad JSON: %v", err)
+	if err != nil {
+		return bodyError(err, rules.max, "bad JSON")
 	}
 	return nil
+}
+
+// bodyError answers a request body that could not be read: over maxBytes is a 413, anything
+// else a 400 that says what was wrong.
+func bodyError(err error, maxBytes int64, what string) error {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return fail(http.StatusRequestEntityTooLarge, wire.CodeTooLarge, "the request is over %d bytes", maxBytes)
+	}
+	return fail(http.StatusBadRequest, wire.CodeBadRequest, "%s: %v", what, err)
 }
 
 // caller is a signed-in GitHub account and its token.
