@@ -353,6 +353,7 @@ extension CommissionView {
                 Text("The pull request could not be opened.").foregroundStyle(.secondary)
                 Button("Try again") { Task { await model.retryPullRequest() } }
             }
+            if model.mendRunning { Text("A Mend run is working on it.").foregroundStyle(.secondary) }
             if model.canMend { mend }
         }
         .disabled(model.acting)
