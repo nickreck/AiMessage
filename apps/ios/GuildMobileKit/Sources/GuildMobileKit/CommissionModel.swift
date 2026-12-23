@@ -170,7 +170,16 @@ public final class CommissionModel {
         pullRequestOpen && !isReadOnly && [WorkPhase.prOpen, .draftReady].map(\.rawValue).contains(phase)
     }
 
-    /// A merge this phone asked for, which the Mac has not finished.
+    /// What to ask before marking it ready when its checks are not green; nil when there is nothing to warn about.
+    public var readyWarning: String? {
+        switch work?.pullRequest?.checks {
+        case "failing": return "Its checks are failing. Mark it ready for review anyway?"
+        case "pending": return "Its checks are still running. Mark it ready for review anyway?"
+        default: return nil
+        }
+    }
+
+    /// A merge asked for from this phone as its latest command, not rejected and not cancelled from here.
     public var mergeWaiting: Bool {
         guard pullRequestOpen, phase == WorkPhase.inReview.rawValue, let last = lastCommand else { return false }
         return last.action == .workPRMerge && last.status != .rejected

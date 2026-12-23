@@ -9,6 +9,7 @@ struct CommissionView: View {
     @State private var budgetText = ""
     @State private var confirmingCancel = false
     @State private var confirmingMerge = false
+    @State private var confirmingReady = false
     @State private var mendFix = MendFix.both
     @State private var mendNote = ""
     @State private var bugText = ""
@@ -45,6 +46,10 @@ struct CommissionView: View {
             Button("Keep it", role: .cancel) {}
         } message: {
             Text("The master and builders stop. Nothing more is built.")
+        }
+        .confirmationDialog(model.readyWarning ?? "", isPresented: $confirmingReady, titleVisibility: .visible) {
+            Button("Mark ready") { Task { await model.markReady() } }
+            Button("Not now", role: .cancel) {}
         }
         .confirmationDialog("Merge the pull request?", isPresented: $confirmingMerge, titleVisibility: .visible) {
             Button("Merge") { Task { await model.mergePullRequest() } }
@@ -339,7 +344,9 @@ extension CommissionView {
                 if !pr.checks.isEmpty, pr.checks != "none" { LabeledContent("Checks", value: pr.checks.capitalized) }
             }
             if model.mergeWaiting { Text("Waiting to merge. Guild merges it as soon as GitHub allows.").foregroundStyle(.secondary) }
-            if model.canMarkReady { Button("Ready for review") { Task { await model.markReady() } } }
+            if model.canMarkReady { Button("Ready for review") {
+                    if model.readyWarning == nil { Task { await model.markReady() } } else { confirmingReady = true }
+                } }
             if model.canMerge { Button("Merge") { confirmingMerge = true } }
             if model.mergeWaiting { Button("Cancel merge") { Task { await model.cancelMerge() } } }
             if model.canRetryPullRequest {

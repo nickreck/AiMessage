@@ -501,6 +501,22 @@ final class CommissionModelTests: XCTestCase {
         XCTAssertEqual(rig.cloud.sent.map(\.action), [.workPRReady])
     }
 
+    func testReadyAsksFirstOnlyWhenTheChecksAreNotGreen() async {
+        func withChecks(_ checks: String) async -> CommissionModel {
+            await page(["pull_request": ["url": "u", "number": 7, "state": "open", "checks": checks]], phase: "draft_ready")
+        }
+        let passing = await withChecks("passing")
+        XCTAssertNil(passing.readyWarning)
+        let failing = await withChecks("failing")
+        XCTAssertEqual(failing.readyWarning, "Its checks are failing. Mark it ready for review anyway?")
+        let pending = await withChecks("pending")
+        XCTAssertEqual(pending.readyWarning, "Its checks are still running. Mark it ready for review anyway?")
+        XCTAssertTrue(rig.cloud.sent.isEmpty, "asking sends nothing; only markReady does")
+        let confirmed = await pending.markReady()
+        XCTAssertTrue(confirmed)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workPRReady])
+    }
+
     func testMergeShowsInReviewAndWaitsOnceAsked() async {
         let model = await page(Self.pr(), phase: "in_review")
         XCTAssertTrue(model.canMerge)
