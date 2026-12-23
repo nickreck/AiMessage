@@ -5,8 +5,9 @@ import SwiftUI
 /// gg and G jump to the ends, Ctrl-d and Ctrl-u move half a page, and / (or i) searches:
 /// type to narrow the list, Down or Enter go back to it, Esc clears the search. It draws its own
 /// highlight, scrolls to keep the highlighted row in view, and catches the keys itself so they
-/// work as soon as it appears. A text field that has the keyboard keeps its typing.
-struct PickList<ID: Hashable, Row: View>: View {
+/// work as soon as it appears. A text field that has the keyboard keeps its typing. A row can have a
+/// header drawn above it: it scrolls with the row but is never highlighted, hovered or picked.
+struct PickList<ID: Hashable, Row: View, Header: View>: View {
     let ids: [ID]
     @Binding var selection: ID?
     var activate: ((ID) -> Void)?
@@ -16,6 +17,7 @@ struct PickList<ID: Hashable, Row: View>: View {
     /// when no text field has the keyboard. Gets the key and the highlighted row; true means handled.
     var keys: ((String, ID?) -> Bool)?
     @ViewBuilder var row: (ID) -> Row
+    @ViewBuilder var header: (ID) -> Header
 
     @Environment(\.appTheme) private var theme
     @State private var query = ""
@@ -62,17 +64,20 @@ struct PickList<ID: Hashable, Row: View>: View {
                 LazyVStack(spacing: AppSpacing.hairline) {
                     if shown.isEmpty { Text("No results").foregroundStyle(.secondary).padding(AppSpacing.xxl).frame(maxWidth: .infinity) }
                     ForEach(shown, id: \.self) { id in
-                        row(id)
-                            .padding(.horizontal, AppSpacing.lg).padding(.vertical, AppSpacing.sm)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(RoundedRectangle(cornerRadius: AppRadius.control).fill(fill(id)))
-                            .appAnimation(AppMotion.hover, value: hovered)
-                            .appAnimation(AppMotion.select, value: selection)
-                            .contentShape(Rectangle())
-                            .onHover { inside in hovered = inside ? id : (hovered == id ? nil : hovered) }
-                            .onTapGesture(count: 2) { selection = id; activate?(id) }
-                            .onTapGesture { selection = id }
-                            .id(id)
+                        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                            header(id).padding(.horizontal, AppSpacing.lg)
+                            row(id)
+                                .padding(.horizontal, AppSpacing.lg).padding(.vertical, AppSpacing.sm)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: AppRadius.control).fill(fill(id)))
+                                .appAnimation(AppMotion.hover, value: hovered)
+                                .appAnimation(AppMotion.select, value: selection)
+                                .contentShape(Rectangle())
+                                .onHover { inside in hovered = inside ? id : (hovered == id ? nil : hovered) }
+                                .onTapGesture(count: 2) { selection = id; activate?(id) }
+                                .onTapGesture { selection = id }
+                        }
+                        .id(id)
                     }
                 }
                 .padding(AppSpacing.sm)
@@ -144,6 +149,13 @@ struct PickList<ID: Hashable, Row: View>: View {
             return true
         }
         return false
+    }
+}
+
+extension PickList where Header == EmptyView {
+    init(ids: [ID], selection: Binding<ID?>, activate: ((ID) -> Void)? = nil, search: ((ID) -> String)? = nil,
+         keys: ((String, ID?) -> Bool)? = nil, @ViewBuilder row: @escaping (ID) -> Row) {
+        self.init(ids: ids, selection: selection, activate: activate, search: search, keys: keys, row: row, header: { _ in EmptyView() })
     }
 }
 

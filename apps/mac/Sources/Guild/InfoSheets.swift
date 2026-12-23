@@ -195,6 +195,10 @@ struct TodoSheet: View {
     private static let finishedLimit = 10
     /// Tags shown on a row before "+N"; keeps a to-do with many tags one compact row.
     private static let rowTagLimit = 5
+    /// Width and height of each trailing button slot on a row, filled or not, so the buttons form columns.
+    private static let actionSlot: CGFloat = 22
+    /// Width of the column that holds the row checkbox and the section icon, so all text starts at one x.
+    private static let leadingColumn: CGFloat = 20
 
     private struct Group {
         let key: String, title: String, icon: String
@@ -332,12 +336,12 @@ struct TodoSheet: View {
             PickList(ids: rowIDs, selection: $sel, activate: activate, search: searchText, keys: handleKey) { id in
                 if let g = groups.first(where: { Self.moreID($0.key) == id }) {
                     Text(expanded.contains(g.key) ? "Show fewer" : "Show all \(g.items.count)").foregroundStyle(theme.accent)
+                        .padding(.leading, Self.leadingColumn + AppSpacing.sm)
                 } else if let t = todos.first(where: { $0.todoID == id }) {
-                    VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                        if let g = groups.first(where: { shown($0).first?.todoID == id }) { sectionHeader(g) }
-                        row(t)
-                    }
+                    row(t)
                 }
+            } header: { id in
+                if let g = groups.first(where: { shown($0).first?.todoID == id }) { sectionHeader(g) }
             }
             .frame(minHeight: 240)
             HStack(spacing: AppSpacing.sm) {
@@ -394,6 +398,7 @@ struct TodoSheet: View {
             if g.key != groups.first(where: { !$0.items.isEmpty })?.key { Divider().padding(.top, AppSpacing.lg) }
             HStack(spacing: AppSpacing.sm) {
                 Image(systemName: g.icon).foregroundStyle(g.key == "issues" ? theme.accent : .secondary)
+                    .frame(width: Self.leadingColumn)
                 Text(g.title).font(AppFont.style(.subheadline).weight(.semibold))
                 Text("\(g.items.count)").font(AppFont.style(.caption).weight(.medium)).foregroundStyle(.secondary)
                     .padding(.horizontal, AppSpacing.sm).padding(.vertical, 1)
@@ -409,20 +414,23 @@ struct TodoSheet: View {
         let link = t.obj("link")
         let workLink = t.obj("work_link")
         let pri = Int(t.int("priority") ?? 0)
-        return HStack(alignment: .top) {
+        let filled = TodoStyle.filledSlots(done: done, workID: t.str("work_id"), linkedTaskOpen: !link.isEmpty && model.session(link.str("session_id")) != nil,
+                                           canCreateIssue: canCreateIssue(t))
+        return HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
             Button { Task { await change(t, ["done": !done]) } } label: {
                 Image(systemName: done ? "checkmark.circle.fill" : "circle")
             }
             .buttonStyle(.plain)
+            .frame(width: Self.leadingColumn)
             .help(done ? "Reopen" : "Mark done")
             VStack(alignment: .leading, spacing: AppSpacing.hairline) {
                 HStack(spacing: AppSpacing.sm) {
+                    Text(t.str("title")).strikethrough(done).lineLimit(2)
+                        .foregroundStyle(done ? .secondary : .primary)
                     if pri > 0 && !done {
                         Text(TodoStyle.marks(pri)).fontWeight(.bold).foregroundStyle(pri == 3 ? theme.bad : theme.wait)
                             .help("\(TodoStyle.priorities[pri]) priority")
                     }
-                    Text(t.str("title")).strikethrough(done).lineLimit(2)
-                        .foregroundStyle(done ? .secondary : .primary)
                 }
                 HStack(spacing: AppSpacing.md) {
                     if !t.str("repo").isEmpty {
@@ -456,31 +464,9 @@ struct TodoSheet: View {
                     Text("Starting…").font(AppFont.meta).foregroundStyle(.secondary)
                 }
             }
-            ForEach(actions(t), id: \.self) { action in
-                Button { perform(action, t) } label: { Image(systemName: action.symbol) }
-                    .buttonStyle(.plain)
-                    .disabled(starting.contains(t.todoID))
-                    .help(model.tip(action.help))
-                    .accessibilityLabel(action.title)
-                    .popover(isPresented: chooserBinding(t, action), arrowEdge: .bottom) {
-                        TodoRunPanel(todo: t) { choice in await run(t, choice: choice, confirm: false) }
-                            .environmentObject(model)
-                            .onAppear { KeyGate.textPopoverOpen = true }
-                            .onDisappear { KeyGate.textPopoverOpen = false }
-                    }
+            ForEach(TodoStyle.RowButton.allCases, id: \.self) { slot in
+                slotView(slot, t, filled: filled.contains(slot)).frame(width: Self.actionSlot, height: Self.actionSlot)
             }
-            if canCreateIssue(t) {
-                if creatingIssue.contains(t.todoID) {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button { Task { await createIssue(t) } } label: { Image(systemName: "plus.circle") }
-                        .buttonStyle(.plain)
-                        .help(model.tip("Create a GitHub issue for this to-do"))
-                        .accessibilityLabel("Create GitHub issue")
-                }
-            }
-            Button { editing = t } label: { Image(systemName: "pencil") }.buttonStyle(.plain).help("Edit")
-            Button { Task { await remove(t) } } label: { Image(systemName: "trash") }.buttonStyle(.plain).help("Delete")
         }
         .contextMenu {
             ForEach(actions(t), id: \.self) { action in
@@ -495,6 +481,41 @@ struct TodoSheet: View {
                 Button("Priority: \(TodoStyle.priorities[p])") { Task { await change(t, ["priority": p]) } }
             }
         }
+    }
+
+    /// One trailing slot of a row: its button, or nothing when the row has none there.
+    @ViewBuilder private func slotView(_ slot: TodoStyle.RowButton, _ t: JSON, filled: Bool) -> some View {
+        if filled {
+            switch slot {
+            case .run: actionButton(.runAsTask, t)
+            case .plan: actionButton(.planAsJob, t)
+            case .createIssue:
+                if creatingIssue.contains(t.todoID) {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button { Task { await createIssue(t) } } label: { Image(systemName: "plus.circle") }
+                        .buttonStyle(.plain)
+                        .help(model.tip("Create a GitHub issue for this to-do"))
+                        .accessibilityLabel("Create GitHub issue")
+                }
+            case .edit: Button { editing = t } label: { Image(systemName: "pencil") }.buttonStyle(.plain).help("Edit")
+            case .delete: Button { Task { await remove(t) } } label: { Image(systemName: "trash") }.buttonStyle(.plain).help("Delete")
+            }
+        }
+    }
+
+    private func actionButton(_ action: TodoStyle.Action, _ t: JSON) -> some View {
+        Button { perform(action, t) } label: { Image(systemName: action.symbol) }
+            .buttonStyle(.plain)
+            .disabled(starting.contains(t.todoID))
+            .help(model.tip(action.help))
+            .accessibilityLabel(action.title)
+            .popover(isPresented: chooserBinding(t, action), arrowEdge: .bottom) {
+                TodoRunPanel(todo: t) { choice in await run(t, choice: choice, confirm: false) }
+                    .environmentObject(model)
+                    .onAppear { KeyGate.textPopoverOpen = true }
+                    .onDisappear { KeyGate.textPopoverOpen = false }
+            }
     }
 
     @ViewBuilder private func workLinkLine(_ link: JSON) -> some View {

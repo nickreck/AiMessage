@@ -372,6 +372,21 @@ public enum TodoStyle {
         return out
     }
 
+    /// The buttons at the end of a to-do row, in the order of their fixed slots.
+    public enum RowButton: CaseIterable, Sendable {
+        case run, plan, createIssue, edit, delete
+    }
+
+    /// The slots of a row that hold a button. A row always reserves every `RowButton`, so the filled ones never move.
+    public static func filledSlots(done: Bool, workID: String, linkedTaskOpen: Bool, canCreateIssue: Bool) -> Set<RowButton> {
+        let offered = actions(done: done, workID: workID, linkedTaskOpen: linkedTaskOpen)
+        var out: Set<RowButton> = [.edit, .delete]
+        if offered.contains(.runAsTask) { out.insert(.run) }
+        if offered.contains(.planAsJob) { out.insert(.plan) }
+        if canCreateIssue { out.insert(.createIssue) }
+        return out
+    }
+
     /// The body of POST /v1/todos/{id}/run: model and tool only when a model is chosen, confirm_budget only when confirmed.
     public static func runBody(model: String, tool: String, confirm: Bool) -> JSON {
         var body: JSON = [:]
