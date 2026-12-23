@@ -292,9 +292,12 @@ func (s *Store) ListSessions(closed bool) ([]Session, error) {
 	return s.querySessions(`SELECT `+sessionCols+` FROM sessions WHERE closed = ? ORDER BY started_at DESC`, flag)
 }
 
+// sessionsOfWorkQuery reads a work item's sessions in the order of the sessions_work_id index.
+const sessionsOfWorkQuery = `SELECT ` + sessionCols + ` FROM sessions WHERE work_id = ? ORDER BY closed, started_at DESC`
+
 // SessionsOfWork returns a work item's sessions, the open ones first, each newest first.
 func (s *Store) SessionsOfWork(workID string) ([]Session, error) {
-	return s.querySessions(`SELECT `+sessionCols+` FROM sessions WHERE work_id = ? ORDER BY closed, started_at DESC`, workID)
+	return s.querySessions(sessionsOfWorkQuery, workID)
 }
 
 // querySessions runs a query of sessions; no match is an empty list.

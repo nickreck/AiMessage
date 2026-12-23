@@ -272,7 +272,7 @@ func TestSessionsOfWork(t *testing.T) {
 // SessionsOfWork's query reads the sessions_work_id index, in its order, and sorts nothing.
 func TestSessionsOfWorkUsesItsIndex(t *testing.T) {
 	s := openTest(t)
-	rows, err := s.DB.Query(`EXPLAIN QUERY PLAN SELECT `+sessionCols+` FROM sessions WHERE work_id = ? ORDER BY closed, started_at DESC`, "w1")
+	rows, err := s.DB.Query(`EXPLAIN QUERY PLAN `+sessionsOfWorkQuery, "w1")
 	if err != nil {
 		t.Fatal(err)
 	}
