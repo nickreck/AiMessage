@@ -422,6 +422,12 @@ func (s *Service) callSession(workID, role, session, name string, args map[strin
 		return s.answerWorker(workID, args)
 	case "instruct_worker":
 		return s.instructWorker(workID, args, idem)
+	case "message_reviewer":
+		return s.messageReviewer(workID, args, idem)
+	case "manage_session":
+		return s.manageSession(workID, args, idem)
+	case "retry_piece":
+		return s.retryPieceTool(workID, args, idem)
 	case "complete_work":
 		return s.completeWork(workID, args, idem)
 	case "refresh_workspace":
