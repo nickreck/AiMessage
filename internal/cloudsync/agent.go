@@ -58,7 +58,7 @@ type Local interface {
 	Snapshots(r Repo) ([]Snapshot, error)
 	// Run carries out a command on one of this Mac's items in the repo, or a machine command
 	// addressed to this Mac. It returns the id of the commission or session a work.create or a
-	// todo.run started.
+	// todo.run started, and the ids a work.compare started, also when it failed after the first.
 	// An error made by Reject is the item refusing (a question already answered); any other
 	// error is a failure.
 	Run(r Repo, c wire.Command) (workID string, err error)
