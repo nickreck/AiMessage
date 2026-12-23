@@ -3,21 +3,6 @@ import AppKit
 import Charts
 import SwiftUI
 
-// MARK: Formatting
-
-/// Renders a measure the way its unit reads.
-func formatMeasure(_ unit: String, _ v: Double) -> String {
-    switch unit {
-    case "sec":
-        let s = Int64(v.rounded())
-        return s < 60 ? "\(s)s" : Fmt.duration(s)
-    case "usd": return v != 0 && abs(v) < 0.01 ? String(format: "$%.4f", v) : Fmt.dollars(v)
-    case "pct": return String(format: "%.1f%%", v)
-    case "tokens": return Fmt.tokens(Int64(v.rounded()))
-    default: return NumberFormatter.localizedString(from: NSNumber(value: Int64(v.rounded())), number: .decimal)
-    }
-}
-
 // MARK: Query
 
 /// A JSON row with a stable identity, for ForEach.
@@ -30,43 +15,9 @@ func keyed(_ list: [JSON], _ key: String) -> [KeyedJSON] {
     list.enumerated().map { KeyedJSON(json: $1, id: "\($1.str(key))#\($0)") }
 }
 
-/// A chart point: x is the first grouping, series the second.
-struct Pt: Identifiable {
-    let id = UUID()
-    let x: String
-    let series: String
-    let y: Double
-}
-
-/// What an explore answer holds, with typed reads.
-struct Answer {
-    var raw: JSON = [:]
-    var groups: [JSON] { raw.list("groups") }
-    var by: [String] { raw.strings("by") }
-    var measures: [JSON] { raw.list("measures") }
-    var totals: JSON { raw.obj("totals") }
-    var notes: [String] { raw.strings("notes") }
-    var isEmpty: Bool { groups.isEmpty }
-
-    func unit(_ key: String) -> String { measures.first { $0.str("key") == key }?.str("unit") ?? "count" }
-    func label(_ key: String) -> String { measures.first { $0.str("key") == key }?.str("label") ?? key }
-    func total(_ key: String) -> Double { totals.double(key) ?? 0 }
-    func value(_ g: JSON, _ key: String) -> Double { g.obj("values").double(key) ?? 0 }
-
-    func points(_ measure: String) -> [Pt] {
-        groups.map { g in
-            let k = g.obj("keys")
-            return Pt(x: by.first.map { k.str($0) } ?? "", series: by.count > 1 ? k.str(by[1]) : "", y: value(g, measure))
-        }
-    }
-
-    /// The label of one group: its keys joined.
-    func name(_ g: JSON) -> String { by.map { g.obj("keys").str($0) }.joined(separator: " · ") }
-}
-
 extension AppModel {
-    func explore(_ q: ExploreQuery, period: String, page: Int, cache: AnalyticsCache?) async throws -> Answer {
-        Answer(raw: try await cachedJSON(q.path(period: period, page: page), cache: cache))
+    func explore(_ q: ExploreQuery, period: String, page: Int, cache: AnalyticsCache?) async throws -> ExploreAnswer {
+        ExploreAnswer(raw: try await cachedJSON(q.path(period: period, page: page), cache: cache))
     }
 }
 
@@ -213,61 +164,50 @@ struct DataTable: View {
 
 /// A table of an explore answer: group columns, then each measure, and a total row under them.
 struct AnswerTable: View {
-    let answer: Answer
+    let answer: ExploreAnswer
     var dimLabels: [String: String] = [:]
 
     var body: some View {
-        let keys = answer.measures.map { $0.str("key") }
-        let headers = answer.by.map { dimLabels[$0] ?? $0 } + answer.measures.map { $0.str("label") }
-        let rows = answer.groups.map { g in
-            answer.by.map { $0 == "role" ? WorkRole.analyticsLabel(g.obj("keys").str($0)) : g.obj("keys").str($0) } + keys.map { formatMeasure(answer.unit($0), answer.value(g, $0)) }
-        }
-        let total = !answer.by.isEmpty && !rows.isEmpty
-            ? ["Total"] + Array(repeating: "", count: max(0, answer.by.count - 1)) + keys.map { formatMeasure(answer.unit($0), answer.total($0)) }
-            : nil
-        DataTable(headers: headers, rows: rows, total: total)
+        let table = answer.table(dimLabels: dimLabels)
+        DataTable(headers: table.headers, rows: table.rows, total: table.total)
     }
 }
 
 /// Bars or lines for one measure, split into series by the second grouping.
 struct AnswerChart: View {
-    let answer: Answer
+    let answer: ExploreAnswer
     let measure: String
     var kind = "bars"
     var height: CGFloat = 200
 
     var body: some View {
-        let data = answer.points(measure)
-        let xs = data.reduce(into: [String]()) { if !$0.contains($1.x) { $0.append($1.x) } }
-        let series = data.reduce(into: [String]()) { if !$0.contains($1.series) { $0.append($1.series) } }
-        let unit = answer.unit(measure)
-        let names = series.isEmpty ? [answer.label(measure)] : series.map { $0.isEmpty ? answer.label(measure) : $0 }
-        if data.allSatisfy({ $0.y == 0 }) {
+        let plot = answer.plot(measure)
+        if plot.isBlank {
             Text("Nothing recorded in this period.").foregroundStyle(.secondary).padding(.vertical, AppSpacing.md)
         } else {
-            Chart(data) { p in
+            Chart(plot.points) { p in
                 if kind == "lines" {
-                    LineMark(x: .value("Group", p.x), y: .value(answer.label(measure), p.y))
-                        .foregroundStyle(by: .value("Series", p.series.isEmpty ? answer.label(measure) : p.series))
+                    LineMark(x: .value("Group", p.x), y: .value(plot.label, p.y))
+                        .foregroundStyle(by: .value("Series", plot.name(p)))
                         .interpolationMethod(.monotone)
-                    PointMark(x: .value("Group", p.x), y: .value(answer.label(measure), p.y))
-                        .foregroundStyle(by: .value("Series", p.series.isEmpty ? answer.label(measure) : p.series))
+                    PointMark(x: .value("Group", p.x), y: .value(plot.label, p.y))
+                        .foregroundStyle(by: .value("Series", plot.name(p)))
                         .symbolSize(18)
                 } else {
-                    BarMark(x: .value("Group", p.x), y: .value(answer.label(measure), p.y))
-                        .foregroundStyle(by: .value("Series", p.series.isEmpty ? answer.label(measure) : p.series))
+                    BarMark(x: .value("Group", p.x), y: .value(plot.label, p.y))
+                        .foregroundStyle(by: .value("Series", plot.name(p)))
                         .cornerRadius(2)
                 }
             }
-            .chartForegroundStyleScale(domain: names, range: names.indices.map { seriesColors[$0 % seriesColors.count] })
-            .chartXScale(domain: xs)
+            .chartForegroundStyleScale(domain: plot.names, range: plot.names.indices.map { seriesColors[$0 % seriesColors.count] })
+            .chartXScale(domain: plot.xs)
             .chartYAxis {
                 AxisMarks { v in
                     AxisGridLine()
-                    AxisValueLabel { if let d = v.as(Double.self) { Text(formatMeasure(unit, d)) } }
+                    AxisValueLabel { if let d = v.as(Double.self) { Text(AnalyticsFormat.measure(plot.unit, d)) } }
                 }
             }
-            .chartLegend(series.count > 1 ? .visible : .hidden)
+            .chartLegend(plot.split ? .visible : .hidden)
             .frame(height: height)
         }
     }
@@ -275,14 +215,14 @@ struct AnswerChart: View {
 
 /// A ranked bar list of one measure over the first grouping.
 struct AnswerBars: View {
-    let answer: Answer
+    let answer: ExploreAnswer
     let measure: String
     var limit = 12
 
     var body: some View {
         let unit = answer.unit(measure)
         RankedBars(rows: answer.groups.prefix(limit).map { (answer.name($0), answer.value($0, measure)) },
-                   format: { formatMeasure(unit, $0) })
+                   format: { AnalyticsFormat.measure(unit, $0) })
     }
 }
 
@@ -297,8 +237,8 @@ struct Loader<Content: View>: View {
     var previous: [ExploreQuery] = []
     let period: String
     let page: Int
-    @ViewBuilder var content: ([Answer]) -> Content
-    @State private var answers: [Answer] = []
+    @ViewBuilder var content: ([ExploreAnswer]) -> Content
+    @State private var answers: [ExploreAnswer] = []
     /// The period and page `answers` belong to. While another period loads, the old answers stay on screen but their notes are
     /// not handed up, so the tab's notes start again with the new period.
     @State private var answersFor = ""
@@ -323,7 +263,7 @@ struct Loader<Content: View>: View {
     private func load() async {
         error = ""
         if SnapshotFixture.useFixtures {
-            answers = (queries + previous).map { Answer(raw: ExploreFixture.answer($0)) }
+            answers = (queries + previous).map { ExploreAnswer(raw: ExploreFixture.answer($0)) }
             answersFor = "\(period)-\(page)"
             loaded = true
             return
@@ -337,7 +277,7 @@ struct Loader<Content: View>: View {
                     let p = i < current ? page : page + 1
                     group.addTask { try await askExplore(q, index: i, period: period, page: p, model: model, cache: cache) }
                 }
-                var out = Array(repeating: Answer(), count: asks.count)
+                var out = Array(repeating: ExploreAnswer(), count: asks.count)
                 for try await f in group { out[f.index] = f.answer }
                 return out
             }
@@ -355,7 +295,7 @@ struct Loader<Content: View>: View {
 /// the main actor.
 private struct FetchedAnswer: @unchecked Sendable {
     let index: Int
-    let answer: Answer
+    let answer: ExploreAnswer
 }
 
 @MainActor private func askExplore(_ q: ExploreQuery, index: Int, period: String, page: Int, model: AppModel, cache: AnalyticsCache?) async throws -> FetchedAnswer {
@@ -404,24 +344,21 @@ struct AnalyticsSections<Content: View>: View {
 
 /// Hour of day by day of week, shaded by size.
 struct Heatmap: View {
-    let answer: Answer
+    let answer: ExploreAnswer
     private let weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
     var body: some View {
-        let cells = answer.groups.map { g -> (String, String, Double) in
-            let k = g.obj("keys")
-            return (k.str("weekday"), k.str("hour"), answer.value(g, "active_sec"))
-        }
-        let peak = cells.map { $0.2 }.max() ?? 0
+        let cells = answer.cells(row: "weekday", column: "hour", measure: "active_sec")
+        let peak = cells.map(\.value).max() ?? 0
         if peak <= 0 {
             Text("Nothing recorded in this period.").foregroundStyle(.secondary)
         } else {
             Chart(cells.indices, id: \.self) { i in
-                RectangleMark(x: .value("Hour", cells[i].1), y: .value("Day", cells[i].0), width: .ratio(0.92), height: .ratio(0.92))
-                    .foregroundStyle(Color.accentColor.opacity(0.08 + 0.92 * cells[i].2 / peak))
+                RectangleMark(x: .value("Hour", cells[i].column), y: .value("Day", cells[i].row), width: .ratio(0.92), height: .ratio(0.92))
+                    .foregroundStyle(Color.accentColor.opacity(0.08 + 0.92 * cells[i].value / peak))
                     .cornerRadius(2)
-                    .accessibilityLabel("\(cells[i].0) \(cells[i].1):00")
-                    .accessibilityValue(formatMeasure("sec", cells[i].2))
+                    .accessibilityLabel("\(cells[i].row) \(cells[i].column):00")
+                    .accessibilityValue(AnalyticsFormat.measure("sec", cells[i].value))
             }
             .chartXScale(domain: (0..<24).map { String(format: "%02d", $0) })
             .chartYScale(domain: weekdays.reversed())
@@ -439,43 +376,36 @@ struct MemoryPanel: View {
     let period: String
     let page: Int
 
-    private static let queries = [
-        ExploreQuery(dataset: "memory", measures: ["events", "recalls", "searches", "explores", "records", "hits", "empty", "hit_rate", "avg_hits", "injected_tokens", "saves_per_lookup"]),
-        ExploreQuery(dataset: "memory", by: ["day", "source"], measures: ["events"]),
-        ExploreQuery(dataset: "memory", by: ["repo"], measures: ["recalls", "searches", "records", "hit_rate", "empty"], sort: "-recalls", limit: 15),
-        ExploreQuery(dataset: "memory", by: ["session"], measures: ["recalls", "searches", "records", "hit_rate"], sort: "-recalls", limit: 15),
-        ExploreQuery(dataset: "memory", by: ["query"], measures: ["searches", "hits", "empty"], wheres: [.init(dim: "kind", values: ["search", "context"])], sort: "-searches", limit: 15),
-        ExploreQuery(dataset: "memory", by: ["query"], measures: ["recalls", "hits"], wheres: [.init(dim: "result", values: ["no"]), .init(dim: "kind", values: ["recall"])], sort: "-recalls", limit: 15),
-    ]
+    private typealias Q = AnalyticsQuestions.Memory
 
     var body: some View {
         AnalyticsSections(period: period, page: page) {
-            Loader(queries: [Self.queries[0]], period: period, page: page) { a in
+            Loader(queries: [Q.totals], period: period, page: page) { a in
                 let t = a[0]
                 ReportGrid {
-                    ReportFigure(label: "Recalled by hook", value: formatMeasure("count", t.total("recalls")), note: "\(formatMeasure("tokens", t.total("injected_tokens"))) handed to agents")
-                    ReportFigure(label: "Agent searches", value: formatMeasure("count", t.total("searches")), note: t.total("searches") == 0 ? "agents relied on hook recall only" : "agents looked things up themselves")
-                    ReportFigure(label: "Saved", value: formatMeasure("count", t.total("records")), note: "\(formatMeasure("count", t.total("saves_per_lookup"))) per agent search")
-                    ReportFigure(label: "Found something", value: formatMeasure("pct", t.total("hit_rate")), note: "\(formatMeasure("count", t.total("empty"))) found nothing")
-                    ReportFigure(label: "Items per lookup", value: formatMeasure("count", t.total("avg_hits")), note: "average")
-                    ReportFigure(label: "Graph explored", value: formatMeasure("count", t.total("explores")))
+                    ReportFigure(label: "Recalled by hook", value: AnalyticsFormat.measure("count", t.total("recalls")), note: "\(AnalyticsFormat.measure("tokens", t.total("injected_tokens"))) handed to agents")
+                    ReportFigure(label: "Agent searches", value: AnalyticsFormat.measure("count", t.total("searches")), note: t.total("searches") == 0 ? "agents relied on hook recall only" : "agents looked things up themselves")
+                    ReportFigure(label: "Saved", value: AnalyticsFormat.measure("count", t.total("records")), note: "\(AnalyticsFormat.measure("count", t.total("saves_per_lookup"))) per agent search")
+                    ReportFigure(label: "Found something", value: AnalyticsFormat.measure("pct", t.total("hit_rate")), note: "\(AnalyticsFormat.measure("count", t.total("empty"))) found nothing")
+                    ReportFigure(label: "Items per lookup", value: AnalyticsFormat.measure("count", t.total("avg_hits")), note: "average")
+                    ReportFigure(label: "Graph explored", value: AnalyticsFormat.measure("count", t.total("explores")))
                 }
             }
-            Loader(queries: [Self.queries[1]], period: period, page: page) { a in
+            Loader(queries: [Q.perDay], period: period, page: page) { a in
                 ReportSection("Memory use per day", note: "Hook recall against lookups the agent made itself") {
                     AnswerChart(answer: a[0], measure: "events", height: 170)
                 }
             }
-            Loader(queries: [Self.queries[2], Self.queries[3]], period: period, page: page) { a in
+            Loader(queries: [Q.byProject, Q.bySession], period: period, page: page) { a in
                 VStack(alignment: .leading, spacing: AppSpacing.xl) {
                     ReportSection("By project") { AnswerTable(answer: a[0], dimLabels: ["repo": "Project"]) }
                     ReportSection("By session") { AnswerTable(answer: a[1], dimLabels: ["session": "Session"]) }
                 }
             }
-            Loader(queries: [Self.queries[4]], period: period, page: page) { a in
+            Loader(queries: [Q.searches], period: period, page: page) { a in
                 ReportSection("What agents searched for") { AnswerTable(answer: a[0], dimLabels: ["query": "Query"]) }
             }
-            Loader(queries: [Self.queries[5]], period: period, page: page) { a in
+            Loader(queries: [Q.emptyRecalls], period: period, page: page) { a in
                 ReportSection("Prompts that recalled nothing", note: "Gaps worth recording") { AnswerTable(answer: a[0], dimLabels: ["query": "Prompt"]) }
             }
         }
@@ -536,31 +466,20 @@ struct ExplorePanel: View {
     let period: String
     let page: Int
 
-    @State private var schema: [JSON] = []
-    @State private var query = ExploreQuery(dataset: "activity", by: ["day"], measures: ["active_sec"])
-    @State private var second = ""
-    @State private var extra: Set<String> = []
+    @State private var schema = ExploreSchema([:])
+    @State private var draft = ExploreDraft()
     @State private var chart = "bars"
-    @State private var answer: Answer?
+    @State private var answer: ExploreAnswer?
     @State private var facets: [String: [JSON]] = [:]
     @State private var error = ""
     @State private var loading = false
     @State private var copied = false
 
-    private var dataset: JSON { schema.first { $0.str("key") == query.dataset } ?? [:] }
-    private var dims: [JSON] { dataset.list("dims") }
-    private var measures: [JSON] { dataset.list("measures") }
-    private func dimLabel(_ k: String) -> String { dims.first { $0.str("key") == k }?.str("label") ?? k }
-    private func measureLabel(_ k: String) -> String { measures.first { $0.str("key") == k }?.str("label") ?? k }
-
-    private var effective: ExploreQuery {
-        var q = query
-        q.by = [query.by.first, second.isEmpty ? nil : second].compactMap { $0 }.filter { !$0.isEmpty }
-        q.measures = [query.measures.first ?? ""] + measures.map { $0.str("key") }.filter { extra.contains($0) && $0 != query.measures.first }
-        q.facets = dims.map { $0.str("key") }.filter { !($0 == "session" || $0 == "title" || $0 == "work") }
-        q.limit = query.limit
-        return q
-    }
+    private var query: ExploreQuery { draft.query }
+    private var dataset: JSON { schema.dataset(query.dataset) }
+    private var dims: [JSON] { schema.dims(query.dataset) }
+    private var measures: [JSON] { schema.measures(query.dataset) }
+    private var effective: ExploreQuery { draft.effective(schema) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
@@ -570,17 +489,17 @@ struct ExplorePanel: View {
                     HStack(spacing: AppSpacing.xxl) {
                         labeled("Rows") {
                             Picker("", selection: Binding(get: { query.dataset }, set: { setDataset($0) })) {
-                                ForEach(keyed(schema, "key")) { Text($0.json.str("label")).tag($0.id) }
+                                ForEach(keyed(schema.datasets, "key")) { Text($0.json.str("label")).tag($0.id) }
                             }.labelsHidden().fixedSize()
                         }
                         labeled("Group by") {
-                            Picker("", selection: Binding(get: { query.by.first ?? "" }, set: { query.by = $0.isEmpty ? [] : [$0] })) {
+                            Picker("", selection: Binding(get: { query.by.first ?? "" }, set: { draft.query.by = $0.isEmpty ? [] : [$0] })) {
                                 Text("Nothing (one total)").tag("")
                                 ForEach(keyed(dims, "key")) { Text($0.json.str("label")).tag($0.id) }
                             }.labelsHidden().fixedSize()
                         }
                         labeled("then by") {
-                            Picker("", selection: $second) {
+                            Picker("", selection: $draft.second) {
                                 Text("Nothing").tag("")
                                 ForEach(keyed(dims.filter { $0.str("key") != query.by.first }, "key")) { Text($0.json.str("label")).tag($0.id) }
                             }.labelsHidden().fixedSize().disabled(query.by.isEmpty)
@@ -588,22 +507,22 @@ struct ExplorePanel: View {
                     }
                     HStack(spacing: AppSpacing.xxl) {
                         labeled("Measure") {
-                            Picker("", selection: Binding(get: { query.measures.first ?? "" }, set: { query.measures = [$0]; extra.remove($0) })) {
+                            Picker("", selection: Binding(get: { query.measures.first ?? "" }, set: { draft.setMeasure($0) })) {
                                 ForEach(keyed(measures, "key")) { Text($0.json.str("label")).tag($0.id) }
                             }.labelsHidden().fixedSize()
                         }
                         Menu {
                             ForEach(keyed(measures.filter { $0.str("key") != query.measures.first }, "key")) { km in
                                 let m = km.json
-                                Toggle(m.str("label"), isOn: Binding(get: { extra.contains(m.str("key")) },
-                                                                      set: { if $0 { extra.insert(m.str("key")) } else { extra.remove(m.str("key")) } }))
+                                Toggle(m.str("label"), isOn: Binding(get: { draft.extra.contains(m.str("key")) },
+                                                                      set: { if $0 { draft.extra.insert(m.str("key")) } else { draft.extra.remove(m.str("key")) } }))
                             }
-                        } label: { Text(extra.isEmpty ? "More columns" : "\(extra.count) more columns") }
+                        } label: { Text(draft.extra.isEmpty ? "More columns" : "\(draft.extra.count) more columns") }
                             .menuStyle(.borderlessButton).fixedSize()
                         Picker("", selection: $chart) {
                             Text("Bars").tag("bars"); Text("Lines").tag("lines"); Text("Table").tag("table")
                         }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                        Picker("", selection: $query.limit) {
+                        Picker("", selection: $draft.query.limit) {
                             Text("Top 15").tag(15); Text("Top 50").tag(50); Text("All").tag(0)
                         }.labelsHidden().fixedSize()
                         Spacer()
@@ -613,18 +532,18 @@ struct ExplorePanel: View {
                 }
             }
             if let a = answer {
-                ReportSection(titleText(a)) {
+                ReportSection(draft.title(a, schema)) {
                     if a.isEmpty {
                         Text("Nothing recorded in this period.").foregroundStyle(.secondary)
                     } else {
                         if chart != "table", let m = a.measures.first?.str("key"), !a.by.isEmpty {
                             AnswerChart(answer: a, measure: m, kind: chart, height: 230)
                         }
-                        AnswerTable(answer: a, dimLabels: Dictionary(uniqueKeysWithValues: dims.map { ($0.str("key"), $0.str("label")) }))
+                        AnswerTable(answer: a, dimLabels: draft.dimLabels(schema))
                         HStack {
-                            Text(a.raw.int("group_count").map { "\($0) groups" } ?? "").font(AppFont.meta).foregroundStyle(.secondary)
+                            Text(a.groupCountText).font(AppFont.meta).foregroundStyle(.secondary)
                             Spacer()
-                            Button(copied ? "Copied" : "Copy CSV") { copyToPasteboard(csv(a)); copied = true }.controlSize(.small)
+                            Button(copied ? "Copied" : "Copy CSV") { copyToPasteboard(a.csv); copied = true }.controlSize(.small)
                         }
                     }
                 }
@@ -635,11 +554,6 @@ struct ExplorePanel: View {
         .task(id: "\(period)-\(page)-\(effective.path(period: period, page: page))-\(chart == "table")") { await run() }
     }
 
-    private func titleText(_ a: Answer) -> String {
-        let m = a.measures.map { $0.str("label") }.first ?? ""
-        return a.by.isEmpty ? m : "\(m) by \(a.by.map(dimLabel).joined(separator: ", then "))"
-    }
-
     private func labeled<V: View>(_ label: String, @ViewBuilder _ v: () -> V) -> some View {
         HStack(spacing: AppSpacing.sm) { Text(label).font(AppFont.meta).foregroundStyle(.secondary); v() }
     }
@@ -648,9 +562,9 @@ struct ExplorePanel: View {
         HStack(spacing: AppSpacing.sm) {
             Text("Only").font(AppFont.meta).foregroundStyle(.secondary)
             ForEach(Array(query.wheres.enumerated()), id: \.offset) { i, w in
-                Button { query.wheres.remove(at: i) } label: {
+                Button { draft.query.wheres.remove(at: i) } label: {
                     HStack(spacing: AppSpacing.xs) {
-                        Text("\(dimLabel(w.dim)) \(w.not ? "is not" : "is") \(w.values.joined(separator: " or "))").lineLimit(1)
+                        Text(draft.filterText(w, schema)).lineLimit(1)
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, AppSpacing.md).padding(.vertical, 3)
@@ -663,8 +577,8 @@ struct ExplorePanel: View {
                     Menu(d.str("label")) {
                         ForEach(keyed(Array((facets[d.str("key")] ?? []).prefix(40)), "value")) { kf in
                             let f = kf.json
-                            Button(f.str("value")) { addFilter(d.str("key"), f.str("value"), not: false) }
-                            Button("Not " + f.str("value")) { addFilter(d.str("key"), f.str("value"), not: true) }
+                            Button(f.str("value")) { draft.addFilter(d.str("key"), f.str("value"), not: false) }
+                            Button("Not " + f.str("value")) { draft.addFilter(d.str("key"), f.str("value"), not: true) }
                         }
                     }
                 }
@@ -674,22 +588,9 @@ struct ExplorePanel: View {
         }
     }
 
-    private func addFilter(_ dim: String, _ value: String, not: Bool) {
-        if let i = query.wheres.firstIndex(where: { $0.dim == dim && $0.not == not }) {
-            if !query.wheres[i].values.contains(value) { query.wheres[i].values.append(value) }
-        } else {
-            query.wheres.append(.init(dim: dim, values: [value], not: not))
-        }
-    }
-
     private func setDataset(_ key: String) {
         guard key != query.dataset else { return }
-        let d = schema.first { $0.str("key") == key } ?? [:]
-        let first = d.list("measures").first?.str("key") ?? ""
-        let byDefault = d.list("dims").first?.str("key") ?? ""
-        query = ExploreQuery(dataset: key, by: byDefault.isEmpty ? [] : [byDefault], measures: [first], limit: query.limit)
-        second = ""
-        extra = []
+        draft.setDataset(key, in: schema)
         facets = [:]
         answer = nil
     }
@@ -698,31 +599,19 @@ struct ExplorePanel: View {
         guard schema.isEmpty else { return }
         do {
             let s = try await model.cachedJSON(AnalyticsPaths.schema, cache: cache)
-            schema = s.list("datasets")
+            schema = ExploreSchema(s)
         } catch { if !isCancellation(error) { self.error = errorText(error) } }
     }
 
     private func run() async {
-        guard !schema.isEmpty, !(query.measures.first ?? "").isEmpty else { return }
+        guard draft.canAsk(schema) else { return }
         loading = true; error = ""; copied = false
         // A cancelled run is followed by the next one, which owns the spinner.
         defer { if !Task.isCancelled { loading = false } }
         do {
-            var q = effective
-            q.wheres = query.wheres
-            let a = try await model.explore(q, period: period, page: page, cache: cache)
+            let a = try await model.explore(effective, period: period, page: page, cache: cache)
             answer = a
-            if facets.isEmpty { facets = a.raw["facets"] as? [String: [JSON]] ?? [:] }
+            if facets.isEmpty { facets = a.facets }
         } catch { if !isCancellation(error) { self.error = errorText(error) } }
-    }
-
-    private func csv(_ a: Answer) -> String {
-        func cell(_ s: String) -> String { s.contains(",") || s.contains("\"") ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s }
-        let keys = a.measures.map { $0.str("key") }
-        var lines = [(a.by + keys).map(cell).joined(separator: ",")]
-        for g in a.groups {
-            lines.append((a.by.map { cell(g.obj("keys").str($0)) } + keys.map { String(a.value(g, $0)) }).joined(separator: ","))
-        }
-        return lines.joined(separator: "\n") + "\n"
     }
 }

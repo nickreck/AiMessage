@@ -173,13 +173,11 @@ struct OverviewPanel: View {
     @State private var showProjects = SnapshotFixture.openAll
     @State private var showTrends = SnapshotFixture.openAll
 
-    private static let totals = ExploreQuery(dataset: "activity", measures: ["cost", "active_sec"])
-    private static let daily = ExploreQuery(dataset: "activity", by: ["day", "model"], measures: ["cost"])
-    private static let heat = ExploreQuery(dataset: "activity", by: ["weekday", "hour"], measures: ["active_sec"], limit: 500)
+    private typealias Q = AnalyticsQuestions.Overview
 
     var body: some View {
         AnalyticsSections(period: period, page: page) {
-            Loader(queries: [Self.totals], previous: [Self.totals], period: period, page: page) { a in
+            Loader(queries: [Q.totals], previous: [Q.totals], period: period, page: page) { a in
                 let all = BusinessReport.Metric(value: a[0].total("cost"), previous: a[1].total("cost"))
                 let allSpend = ReportTileItem(label: "All spend", value: BusinessFormat.money(all.value), metric: all, better: .neither)
                 if let business {
@@ -193,14 +191,14 @@ struct OverviewPanel: View {
                 Text("\"All spend\" is every errand and commission, estimated from the agents' token use; the other money figures count commissions only.")
                     .font(AppFont.meta).foregroundStyle(.secondary)
             }
-            Loader(queries: [Self.daily], period: period, page: page) { a in
+            Loader(queries: [Q.daily], period: period, page: page) { a in
                 ReportSection("Spend per day", note: "Everything the agents spent, split by model.") {
                     AnswerChart(answer: a[0], measure: "cost", height: 170)
                 }
             }
             // The totals again, for active time; the cache answers them.
-            Loader(queries: [Self.totals], period: period, page: page) { a in yourTime(active: a[0].total("active_sec")) }
-            Loader(queries: [Self.heat], period: period, page: page) { a in
+            Loader(queries: [Q.totals], period: period, page: page) { a in yourTime(active: a[0].total("active_sec")) }
+            Loader(queries: [Q.heat], period: period, page: page) { a in
                 ReportSection("When you work", note: "Active time by hour and day of the week.") {
                     Heatmap(answer: a[0])
                     DisclosureGroup("By hour and weekday", isExpanded: $showTrends) { trends }
@@ -227,7 +225,7 @@ struct OverviewPanel: View {
                 .disabled(report.str("hours_csv").isEmpty)
             }
             ReportGrid(minimum: 150) {
-                ReportFigure(label: "Active time", value: formatMeasure("sec", active), note: "typed, viewed or agents")
+                ReportFigure(label: "Active time", value: AnalyticsFormat.measure("sec", active), note: "typed, viewed or agents")
                 ReportFigure(label: "Typed", value: Fmt.duration(o.int("typed_sec") ?? 0))
                 ReportFigure(label: "Viewed", value: Fmt.duration(o.int("viewed_sec") ?? 0))
                 ReportFigure(label: "Agents working", value: Fmt.duration(o.int("agent_sec") ?? 0))
@@ -281,7 +279,7 @@ struct OverviewPanel: View {
     @ViewBuilder private var daysChart: some View {
         let days = report.list("time").flatMap { r in
             [("Typed", "typed_sec"), ("Viewed", "viewed_sec"), ("Agents", "agent_sec")].map { name, key in
-                Pt(x: String(r.str("day").suffix(5)), series: name, y: Double(r.int(key) ?? 0) / 3600)
+                ChartPoint(x: String(r.str("day").suffix(5)), series: name, y: Double(r.int(key) ?? 0) / 3600)
             }
         }
         if days.allSatisfy({ $0.y == 0 }) {
@@ -316,15 +314,15 @@ struct OverviewPanel: View {
         .padding(.top, AppSpacing.md)
     }
 
-    private func kindPoints(_ rows: [JSON], label: (JSON) -> String) -> [Pt] {
+    private func kindPoints(_ rows: [JSON], label: (JSON) -> String) -> [ChartPoint] {
         rows.flatMap { r in
             [("Typed", "typed_sec"), ("Viewed", "viewed_sec"), ("Agents", "agent_sec")].map { name, key in
-                Pt(x: label(r), series: name, y: Double(r.int(key) ?? 0) / 3600)
+                ChartPoint(x: label(r), series: name, y: Double(r.int(key) ?? 0) / 3600)
             }
         }
     }
 
-    private func kindChart(_ data: [Pt]) -> some View {
+    private func kindChart(_ data: [ChartPoint]) -> some View {
         Chart(data) { p in
             BarMark(x: .value("When", p.x), y: .value("Hours", p.y)).foregroundStyle(by: .value("Kind", p.series)).cornerRadius(2)
         }

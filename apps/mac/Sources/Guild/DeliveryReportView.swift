@@ -53,9 +53,9 @@ struct DeliveryReportBody: View {
     }
 
     private var inFlightList: some View {
-        let groups = Self.group(report.inFlight)
+        let groups = report.inFlightByProject
         return VStack(alignment: .leading, spacing: AppSpacing.xl) {
-            ForEach(groups, id: \.0) { project, rows in
+            ForEach(groups, id: \.project) { project, rows in
                 VStack(alignment: .leading, spacing: 0) {
                     Text(project).font(AppFont.label).padding(.bottom, AppSpacing.sm)
                     Divider()
@@ -66,17 +66,6 @@ struct DeliveryReportBody: View {
                 }
             }
         }
-    }
-
-    /// The requests grouped by project, in the order the projects first appear.
-    static func group(_ rows: [DeliveryReport.InFlight]) -> [(String, [DeliveryReport.InFlight])] {
-        var order: [String] = []
-        var by: [String: [DeliveryReport.InFlight]] = [:]
-        for r in rows {
-            if by[r.project] == nil { order.append(r.project) }
-            by[r.project, default: []].append(r)
-        }
-        return order.map { ($0, by[$0] ?? []) }
     }
 
     // 2. Waiting on you
@@ -200,18 +189,13 @@ struct DeliveryReportBody: View {
                 }
                 HStack(alignment: .top, spacing: AppSpacing.xl) {
                     ReportStat(label: "You approve plans in", value: report.approvalResponse.value > 0 ? BusinessFormat.duration(report.approvalResponse.value) : "None yet",
-                               detail: Self.versus(report.approvalResponse, prev, lowerIsBetter: true))
+                               detail: DeliveryFormat.versus(report.approvalResponse, since: prev))
                     ReportStat(label: "You answer questions in", value: report.answerResponse.value > 0 ? BusinessFormat.duration(report.answerResponse.value) : "None yet",
-                               detail: Self.versus(report.answerResponse, prev, lowerIsBetter: true))
+                               detail: DeliveryFormat.versus(report.answerResponse, since: prev))
                     ReportStat(label: "Time pieces sat blocked", value: BusinessFormat.duration(report.blockedTaskSec), detail: "Pieces that could not go on until you decided.")
                 }
             }
         }
-    }
-
-    /// "Was 3 hrs last month." or an empty line when there is no earlier figure.
-    static func versus(_ m: BusinessReport.Metric, _ since: String, lowerIsBetter: Bool) -> String {
-        m.previous > 0 ? "Average. Was \(BusinessFormat.duration(m.previous)) \(since)." : "Average over this period."
     }
 
     // 5. Scope and quality
