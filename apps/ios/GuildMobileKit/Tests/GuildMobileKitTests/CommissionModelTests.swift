@@ -667,4 +667,220 @@ final class CommissionModelTests: XCTestCase {
         feed.continuation.yield(.presence([bob, mine, other]))
         await eventually("the faces") { model.viewers == [bob] }
     }
+
+    // MARK: Pieces, restart and dials
+
+    private static let pieceList: [String: Any] = ["pieces": [
+        ["id": "p1", "title": "Cart", "state": "merged", "model": "opus"],
+        ["id": "p2", "title": "Pay", "state": "failed", "model": "sonnet"],
+        ["id": "p3", "title": "Ship", "state": "blocked", "model": "sonnet"],
+        ["id": "p4", "title": "Mail", "state": "building", "model": "sonnet"],
+        ["id": "p5", "title": "Docs", "state": "ready", "model": "sonnet"],
+    ]]
+
+    /// A commission on a Mac of the signed-in person (alice) or of another; the Mac lists its models when it is alice's.
+    private func piecesPage(owner: String = "alice", audience: UserAudience = .engineer) async -> CommissionModel {
+        rig = Rig(self)
+        rig.cloud.answerOptions()
+        home = await rig.loadedHome(machines: [Samples.machine("m-\(owner)", name: "Studio", repos: [Samples.shop])],
+                                    records: [Samples.work("w1", seq: 1, login: owner, extra: Self.pieceList)])
+        let model = CommissionModel(repo: Samples.shop, id: "w1", home: home, audience: audience)
+        await model.loadOptions()
+        return model
+    }
+
+    private func piece(_ model: CommissionModel, _ id: String) throws -> CloudPiece {
+        try XCTUnwrap(model.work?.pieces.first { $0.id == id })
+    }
+
+    func testEachPieceOffersWhatItsStatusAllows() async throws {
+        let model = await piecesPage()
+        let offered = try ["p1", "p2", "p3", "p4", "p5"].map { model.controls(for: try piece(model, $0)) }
+        XCTAssertEqual(offered.map(\.canReroute), [false, true, true, false, true], "until a builder works on it")
+        XCTAssertEqual(offered.map(\.canRetry), [false, true, true, false, false], "failed or blocked")
+        XCTAssertEqual(offered.map(\.canSkip), [false, true, true, false, false])
+        XCTAssertEqual(offered.map(\.canRestartBuilder), [false, false, false, true, false], "a builder is working")
+    }
+
+    func testWithoutTheMacsModelsThereIsNoBuilderToPick() async throws {
+        let model = await page(Self.pieceList)
+        await model.loadOptions()
+        let failed = try piece(model, "p2")
+        XCTAssertFalse(model.controls(for: failed).canReroute)
+        XCTAssertTrue(model.controls(for: failed).canRetry)
+        let routed = await model.route(failed, model: "opus")
+        XCTAssertFalse(routed)
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
+    }
+
+    func testRoutingSendsTheModelAndAnEffortItTakes() async throws {
+        let model = await piecesPage()
+        let failed = try piece(model, "p2")
+        let routed = await model.route(failed, model: "opus", effort: "high")
+        XCTAssertTrue(routed)
+        let again = await model.route(failed, model: "grok-4", effort: "xhigh")
+        XCTAssertTrue(again)
+        let unlisted = await model.route(failed, model: "gpt-9")
+        XCTAssertFalse(unlisted, "only the Mac's models")
+        let commands = rig.cloud.sent.filter { $0.action != .machineOptions(repo: Samples.shop) }
+        XCTAssertEqual(commands.map(\.action), [.workPieceRoute(piece: "p2", model: "opus", effort: "high"),
+                                                .workPieceRoute(piece: "p2", model: "grok-4", effort: "")],
+                       "an effort the model's tool does not take is left out")
+        XCTAssertTrue(commands.allSatisfy { $0.target == "w1" && $0.repo == Samples.shop })
+        let building = try piece(model, "p4")
+        let late = await model.route(building, model: "opus")
+        XCTAssertFalse(late)
+        XCTAssertEqual(rig.cloud.sent.filter { $0.action != .machineOptions(repo: Samples.shop) }.count, 2)
+    }
+
+    func testRetryIsOnlyForAFailedOrBlockedPiece() async throws {
+        let model = await piecesPage()
+        let results = [await model.retry(try piece(model, "p2")), await model.retry(try piece(model, "p3")),
+                       await model.retry(try piece(model, "p1")), await model.retry(try piece(model, "p4"))]
+        XCTAssertEqual(results, [true, true, false, false])
+        XCTAssertEqual(rig.cloud.sent.map(\.action).filter { $0 != .machineOptions(repo: Samples.shop) },
+                       [.workPieceRetry(piece: "p2"), .workPieceRetry(piece: "p3")])
+    }
+
+    func testTheOwnerSkipsAStuckPieceOnly() async throws {
+        let model = await piecesPage()
+        XCTAssertTrue(model.isOwner)
+        let skipped = await model.skip(try piece(model, "p3"))
+        let running = await model.skip(try piece(model, "p4"))
+        XCTAssertEqual([skipped, running], [true, false])
+        XCTAssertEqual(rig.cloud.sent.map(\.action).last, .workPieceSkip(piece: "p3"))
+        XCTAssertEqual(rig.cloud.sent.filter { $0.action == .workPieceSkip(piece: "p4") }.count, 0)
+    }
+
+    func testATeammateSeesNoSkipAndSendsNone() async throws {
+        let model = await piecesPage(owner: "bob")
+        XCTAssertFalse(model.isOwner)
+        let failed = try piece(model, "p2")
+        XCTAssertTrue(model.controls(for: failed).canRetry, "retry stays for anyone who may send work commands")
+        XCTAssertFalse(model.controls(for: failed).canSkip)
+        let skipped = await model.skip(failed)
+        XCTAssertFalse(skipped)
+        XCTAssertTrue(rig.cloud.sent.filter { $0.action != .machineOptions(repo: Samples.shop) }.isEmpty)
+    }
+
+    func testTheCloudsOwnerOnlyRefusalOfASkipIsShown() async throws {
+        let model = await piecesPage()
+        rig.cloud.failNextSend(CloudError.ownerOnly("only the owner"))
+        let skipped = await model.skip(try piece(model, "p2"))
+        XCTAssertFalse(skipped)
+        XCTAssertEqual(model.error, "Only the commission's owner can skip a piece.")
+    }
+
+    func testAClosedCommissionOffersNoPieceControls() async throws {
+        rig = Rig(self)
+        rig.cloud.answerOptions()
+        home = await rig.loadedHome(machines: [Samples.machine("m-alice", name: "Studio", repos: [Samples.shop])],
+                                    records: [Samples.work("w1", seq: 1, status: "closed", extra: Self.pieceList)])
+        let model = CommissionModel(repo: Samples.shop, id: "w1", home: home)
+        await model.loadOptions()
+        let failed = try piece(model, "p2")
+        XCTAssertEqual(model.controls(for: failed), .init(canReroute: false, canRetry: false, canSkip: false, canRestartBuilder: false))
+        let results = [await model.retry(failed), await model.skip(failed), await model.restart(.manager)]
+        XCTAssertEqual(results, [false, false, false])
+        XCTAssertEqual(rig.cloud.sent.filter { $0.action != .machineOptions(repo: Samples.shop) }.count, 0)
+    }
+
+    func testRestartingTheMasterAndABuilder() async throws {
+        let model = await page(Self.pieceList)
+        let master = await model.restart(.manager)
+        let builder = await model.restart(.worker(piece: "p4"))
+        XCTAssertTrue(master && builder)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workRestart(.manager), .workRestart(.worker(piece: "p4"))])
+        XCTAssertEqual(Samples.args(.workRestart(.worker(piece: "p4")))["role"] as? String, "worker")
+        XCTAssertEqual(CommissionModel.restartTitle(.manager), "Restart Master")
+        XCTAssertEqual(CommissionModel.restartTitle(.worker(piece: "p4")), "Restart Builder")
+        XCTAssertEqual(model.restartQuestion(.manager), "Restart Master for \u{201C}Checkout\u{201D}?")
+    }
+
+    func testARefusedRestartSaysWhy() async {
+        let model = await page(Self.pieceList)
+        rig.cloud.failNextSend(CloudError.noRepoAccess("needs push"))
+        let restarted = await model.restart(.manager)
+        XCTAssertFalse(restarted)
+        XCTAssertEqual(model.error, "Your GitHub account can't do this in that repo.")
+    }
+
+    func testOnlyTheTunableDialsAreOffered() async {
+        let model = await page([:])
+        XCTAssertEqual(model.dialIDs, ["discovery", "requirements", "planner_freedom", "plan_detail", "supervision", "consult_rights"])
+        XCTAssertEqual(Set(DialWords.all.keys), Set(model.dialIDs), "every dial offered has its words, and no other")
+        let review = await model.setDial("code_review", to: 1)
+        let testing = await model.setDial("test_level", to: 1)
+        XCTAssertFalse(review || testing)
+        XCTAssertTrue(rig.cloud.sent.isEmpty)
+    }
+
+    func testMovingADialSendsAllDialsWithTheQualityOnesAtTheStrictest() async throws {
+        let model = await page(["autonomy": 5])
+        let moved = await model.setDial("supervision", to: 5)
+        XCTAssertTrue(moved)
+        let sent = try XCTUnwrap(rig.cloud.sent.first)
+        var expected = WorkDials()
+        expected["supervision"] = 5
+        expected["code_review"] = 5
+        expected["test_level"] = 5
+        XCTAssertEqual(sent.action, .workAutonomy(level: 0, dials: expected), "level 0 keeps the commission's level")
+        XCTAssertEqual(model.dials["supervision"], 5)
+        XCTAssertTrue(model.dialsAreFineTuned)
+        let same = await model.setDial("supervision", to: 5)
+        XCTAssertFalse(same, "nothing changed, nothing sent")
+        XCTAssertEqual(rig.cloud.sent.count, 1)
+    }
+
+    func testADialIsShownAtOnceAndSnapsBackWhenTheCloudRefuses() async throws {
+        let model = await page([:])
+        await model.setDial("discovery", to: 4)
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.commandResult(rig.cloud.finish(try XCTUnwrap(model.lastCommand).id, .done)))
+        await eventually("taken") { model.lastCommand?.status == .done }
+        rig.cloud.holdSends()
+        let change = Task { await model.setDial("discovery", to: 1) }
+        await eventually("sent") { self.rig.cloud.sent.count == 2 }
+        XCTAssertEqual(model.dials["discovery"], 1, "shown while it is on its way")
+        rig.cloud.failNextSend(CloudError.noRepoAccess("needs push"))
+        rig.cloud.releaseSends()
+        let sent = await change.value
+        XCTAssertFalse(sent)
+        XCTAssertEqual(model.dials["discovery"], 4, "back to what the Mac last took")
+        XCTAssertNotNil(model.error)
+    }
+
+    func testADialTheMacTurnsDownSnapsBack() async throws {
+        let model = await page([:])
+        await model.setDial("requirements", to: 5)
+        let command = try XCTUnwrap(model.lastCommand)
+        let feed = try await unwrap(rig.openFeed())
+        feed.continuation.yield(.commandResult(rig.cloud.finish(command.id, .done)))
+        await eventually("taken") { model.lastCommand?.status == .done }
+        await model.setDial("requirements", to: 2)
+        let second = try XCTUnwrap(model.lastCommand)
+        XCTAssertEqual(model.dials["requirements"], 2)
+        feed.continuation.yield(.commandResult(rig.cloud.finish(second.id, .rejected, message: "closed")))
+        await eventually("turned down") { model.lastCommand?.status == .rejected }
+        XCTAssertEqual(model.dials["requirements"], 5, "the last value the Mac took")
+    }
+
+    func testResettingDialsGoesBackToThePresetLevel() async {
+        let model = await page(["autonomy": 7])
+        let nothing = await model.resetDials()
+        XCTAssertFalse(nothing, "nothing was fine-tuned")
+        await model.setDial("plan_detail", to: 2)
+        let reset = await model.resetDials()
+        XCTAssertTrue(reset)
+        XCTAssertEqual(rig.cloud.sent.last?.action, .workAutonomy(level: 7))
+        XCTAssertFalse(model.dialsAreFineTuned)
+        XCTAssertEqual(model.dials, WorkDials())
+    }
+
+    func testEngineersGetTheDialsAndDomainExpertsChooseBetweenPresetAndDials() async {
+        let engineer = await page([:])
+        let expert = await page([:], audience: .domainExpert)
+        XCTAssertEqual(engineer.involvementLayout, .dialsOnly)
+        XCTAssertEqual(expert.involvementLayout, .presetOrFineTune)
+    }
 }

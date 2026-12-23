@@ -14,6 +14,10 @@ struct CommissionView: View {
     @State private var mendNote = ""
     @State private var mendModel = ""
     @State private var bugText = ""
+    /// The piece being asked about skipping.
+    @State private var skipping: CloudPiece?
+    /// The agent being asked about restarting.
+    @State private var restarting: CloudRestart?
 
     init(model: CommissionModel) { _model = State(initialValue: model) }
 
@@ -52,6 +56,26 @@ struct CommissionView: View {
             Button("Mark ready") { Task { await model.markReady() } }
             Button("Not now", role: .cancel) {}
         }
+        .confirmationDialog(skipping.map { "Skip \u{201C}\($0.title)\u{201D}?" } ?? "", isPresented: Binding(
+            get: { skipping != nil }, set: { if !$0 { skipping = nil } }), titleVisibility: .visible) {
+            Button("Skip it", role: .destructive) {
+                if let piece = skipping { Task { await model.skip(piece) } }
+                skipping = nil
+            }
+            Button("Keep it", role: .cancel) { skipping = nil }
+        } message: {
+            Text(CommissionModel.skipWarning)
+        }
+        .confirmationDialog(restarting.map(model.restartQuestion) ?? "", isPresented: Binding(
+            get: { restarting != nil }, set: { if !$0 { restarting = nil } }), titleVisibility: .visible) {
+            Button(restarting.map(CommissionModel.restartTitle) ?? "Restart", role: .destructive) {
+                if let restart = restarting { Task { await model.restart(restart) } }
+                restarting = nil
+            }
+            Button("Not now", role: .cancel) { restarting = nil }
+        } message: {
+            Text(CommissionModel.restartWarning)
+        }
         .confirmationDialog("Merge the pull request?", isPresented: $confirmingMerge, titleVisibility: .visible) {
             Button("Merge") { Task { await model.mergePullRequest() } }
             Button("Not now", role: .cancel) {}
@@ -69,6 +93,7 @@ struct CommissionView: View {
                 budgetText = ""
                 changingBudget = true
             }
+            Button(CommissionModel.restartTitle(.manager), systemImage: "arrow.clockwise") { restarting = .manager }
             Button("Cancel", systemImage: "xmark.circle", role: .destructive) { confirmingCancel = true }
             Button("Close", systemImage: "archivebox") { Task { await model.close() } }
         } label: {
@@ -101,19 +126,10 @@ struct CommissionView: View {
         case .progress: progress(work)
         case .pieces:
             Section("Pieces") {
-                ForEach(work.pieces) { piece in
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack {
-                            Text(piece.title)
-                            Spacer()
-                            Text(piece.state.replacingOccurrences(of: "_", with: " ")).foregroundStyle(.secondary)
-                        }
-                        if let engineerLine = model.pieceModel(piece) {
-                            Text(engineerLine).font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }
-                }
+                ForEach(work.pieces) { piece in pieceRow(piece) }
             }
+            .disabled(model.acting)
+            .task { await model.loadOptions() }
         case .pullRequest: pullRequest(work)
         case .bugs: bugs(work)
         case .agents:
@@ -185,13 +201,7 @@ struct CommissionView: View {
     }
 
     private var involvement: some View {
-        Section("How involved do you want to be?") {
-            Stepper("Level \(model.involvement) of 9", value: Binding(get: { model.involvement },
-                                                                         set: { level in Task { await model.setInvolvement(level) } }),
-                    in: WorkPolicySet.minLevel...WorkPolicySet.maxLevel)
-                .disabled(model.acting)
-            Text(AutonomyExamples.summary(model.involvement)).font(.footnote).foregroundStyle(.secondary)
-        }
+        Section("How involved do you want to be?") { DialsView(model: model) }
     }
 }
 
@@ -327,6 +337,29 @@ private struct QuestionView: View {
     }
 }
 
+/// "Change builder": the Mac's models for a piece, then the effort that model takes.
+private struct PieceRouteMenu: View {
+    let model: CommissionModel
+    let piece: CloudPiece
+
+    var body: some View {
+        Menu("Change builder") {
+            ForEach(model.options.models) { choice in
+                let efforts = model.options.efforts(of: choice.id)
+                if efforts.isEmpty {
+                    Button(MachineOptionsModel.label(choice)) { Task { await model.route(piece, model: choice.id) } }
+                } else {
+                    Menu(MachineOptionsModel.label(choice)) {
+                        ForEach(efforts, id: \.self) { effort in
+                            Button(MachineOptionsModel.effortLabel(effort)) { Task { await model.route(piece, model: choice.id, effort: effort) } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Markdown as styled text, with its line breaks kept.
 enum PlainMarkdown {
     static func text(_ markdown: String) -> AttributedString {
@@ -358,6 +391,29 @@ extension CommissionView {
             if model.canMend { mend }
         }
         .disabled(model.acting)
+    }
+
+    private func pieceRow(_ piece: CloudPiece) -> some View {
+        let controls = model.controls(for: piece)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(piece.title)
+                Spacer()
+                Text(piece.state.replacingOccurrences(of: "_", with: " ")).foregroundStyle(.secondary)
+            }
+            if let engineerLine = model.pieceModel(piece) {
+                Text(engineerLine).font(.footnote).foregroundStyle(.secondary)
+            }
+            if controls.canReroute { PieceRouteMenu(model: model, piece: piece) }
+            HStack {
+                if controls.canRetry { Button("Try again") { Task { await model.retry(piece) } } }
+                if controls.canSkip { Button("Skip…") { skipping = piece } }
+                if controls.canRestartBuilder {
+                    Button(CommissionModel.restartTitle(.worker(piece: piece.id)) + "…") { restarting = .worker(piece: piece.id) }
+                }
+            }
+            .buttonStyle(.bordered).controlSize(.small)
+        }
     }
 
     private var mend: some View {
