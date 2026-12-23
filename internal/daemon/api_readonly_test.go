@@ -113,6 +113,11 @@ func wantReadonlySettings(t *testing.T, label, id, repo string) {
 	if len(toStrings(fs["allowWrite"])) == 0 {
 		t.Errorf("%s: allowWrite is empty", label)
 	}
+	net, _ := sb["network"].(map[string]any)
+	wantHosts := append([]string{"localhost", "127.0.0.1"}, config.DefaultReadonlyAllowedHosts()...)
+	if net == nil || net["allowLocalBinding"] != true || strings.Join(toStrings(net["allowedDomains"]), ",") != strings.Join(wantHosts, ",") {
+		t.Errorf("%s: network = %v", label, net)
+	}
 	perm := set["permissions"].(map[string]any)
 	if got := strings.Join(toStrings(perm["deny"]), ","); got != "Edit,Write,MultiEdit,NotebookEdit,AskUserQuestion" {
 		t.Errorf("%s: permissions.deny = %s", label, got)
@@ -388,6 +393,29 @@ func TestOnlyReviewersGetTheVerifyGuard(t *testing.T) {
 		raw, _ := json.Marshal(p.SettingsExtra)
 		if !strings.Contains(string(raw), "hook "+want+`"`) {
 			t.Errorf("role %q: want the %s hook, got %s", role, want, raw)
+		}
+	}
+}
+
+func TestReadonlyProfileCarriesTheSettings(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("GUILD_HOME", t.TempDir())
+	cfg := config.Default()
+	cfg.ReadonlyAllowCommands = []string{"make lint"}
+	cfg.ReadonlyAllowEnv = []string{"MY_VAR"}
+	cfg.ReadonlyAllowedHosts = []string{"registry.npmjs.org"}
+	for _, role := range []string{"", sessions.RoleReviewer} {
+		p := readonlyProfile(store.Session{Role: role}, cfg, "/opt/guild")
+		if p.Err != nil {
+			t.Fatalf("role %q: %v", role, p.Err)
+		}
+		env := strings.Join(p.Env, "|")
+		if !strings.Contains(env, hooks.GuardEnv+"=make lint") || !strings.Contains(env, hooks.GuardVarsEnv+"=MY_VAR") {
+			t.Errorf("role %q: env %q", role, env)
+		}
+		net := p.SettingsExtra["sandbox"].(map[string]any)["network"].(map[string]any)
+		if got := strings.Join(toStrings(net["allowedDomains"]), ","); got != "localhost,127.0.0.1,registry.npmjs.org" {
+			t.Errorf("role %q: allowedDomains %s", role, got)
 		}
 	}
 }
