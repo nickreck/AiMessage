@@ -278,12 +278,12 @@ A repo with no entry is its own category. A meeting uses its own `category`, els
 
 ## On your iPhone
 
-The iPhone app has Analytics too, with the Mac's tabs and periods: Overview, Delivery, Quality, Costs, Agents, Code, Memory, Questions and Explore, for a day, week, month, quarter or year, and earlier windows.
+The iPhone app has Analytics too, with the same nine tabs as the Mac, in the Mac's order: Overview, Delivery, Quality, Costs, Agents, Code, Memory, Questions and Explore. The period picker has Day, Week, Month, Quarter and Year (`AnalyticsPeriod` in `AgentKit/AnalyticsWindow.swift`).
 
-- **For one of your Macs.** Pick the Mac. Each tab asks that Mac live with an `analytics.report` command (Explore asks for its schema first, Questions asks for its question list). The answer comes back in your personal space, so only you can read it (see [Cloud sync](cloud-sync.md#the-personal-space)).
-- **Last figures.** The phone keeps the last answer for each question with the time it was fetched, and shows that age. When the Mac is offline, the phone shows those last figures with their age and says it is offline; a question with no answer yet shows nothing.
-- **Copy.** "Copy hours CSV" copies the Hours table as the Mac does, and Explore's "Copy CSV" copies its table.
-- **Not on the phone.** The Mac's other exports are not on the phone; open them on the Mac.
+- **For one of your Macs.** Pick the Mac. Each tab asks that Mac live with an `analytics.report` command. Explore first asks for its `schema`, and Questions asks for `questions`. The answer comes back in your personal space, so only you can read it (see [Cloud sync](cloud-sync.md#the-personal-space)). Source: `AnalyticsModel.swift`.
+- **Paging.** Beside the period picker are three controls: **Earlier** (back one window), **Later** (forward one window, disabled on the current window) and **Now** (back to the current window, shown only when you are looking at an earlier one). Source: `Views/AnalyticsView.swift`.
+- **Age and last figures.** Each tab says how old its figures are: "just now", or "3 min ago" style. When the Mac did not answer in time, the tab says "Your Mac didn't answer, so these are the last figures fetched, <age>." and shows the last figures the phone kept for each question. Source: `AnalyticsModel.swift`.
+- **Copy.** Overview has **Copy hours CSV** (it copies the hours table). Explore has **Copy CSV** (it copies the answer as CSV). After a tap, the button reads "Copied". Source: `Views/AnalyticsOverviewTab.swift`, `Views/AnalyticsExploreTab.swift`.
 
 ## Known gaps
 

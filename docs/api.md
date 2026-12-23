@@ -82,16 +82,16 @@ The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](clou
 
 | Action | Args | Target |
 | --- | --- | --- |
-| `session.ship` | the ship request's fields except `base` (commit message, title, body, switches) | the errand's Mac |
-| `session.ship_text` | `{}`; its reply is in the sender's personal space | the errand's Mac |
-| `session.merge`, `session.reopen` | `{}` | the errand's Mac |
-| `work.pr.ready`, `work.pr.merge`, `work.pr.merge_cancel`, `work.pr.retry` | `{}` | the commission's Mac |
-| `work.mend` | `{fix, note}` | the commission's Mac |
-| `mend.start` | `{pr, fix, note}`; no repo, the command's repo is used | a Mac chosen by the sender |
-| `bug.file` | `{description}`; no title | the commission's Mac |
-| `bug.start` | `{bug_id, as?}`; `as` is `errand` or `commission`, empty means triage's suggestion, else errand | the commission's Mac |
-| `bug.reopen`, `bug.deployed` | `{bug_id}` | the commission's Mac |
-| `analytics.report` | `{view, period, page?, explore?}`; views `overview`, `delivery`, `quality`, `business`, `explore`, `schema`, `questions`; `schema` and `questions` take no period or page; `explore` only for the `explore` view | one of the sender's own Macs |
+| `session.ship` | `commit` (bool), `message` (string, optional), `push` (bool), `open_pr` (bool), `title` (string, optional), `body` (string, optional), `draft` (bool, optional). At least one of `commit`, `push` or `open_pr` must be true (`wire.SessionShipArgs`) | the errand's Mac |
+| `session.ship_text` | no args (`{}`); its reply is in the sender's personal space | the errand's Mac |
+| `session.merge`, `session.reopen` | no args (`{}`) | the errand's Mac |
+| `work.pr.ready`, `work.pr.merge`, `work.pr.merge_cancel`, `work.pr.retry` | no args (`{}`) | the commission's Mac |
+| `work.mend` | `fix` (`both`, `ci` or `comments`; empty means `both`), `note` (string, optional) | the commission's Mac |
+| `mend.start` | `pr` (number above 0), `fix` (as `work.mend`), `note` (optional); no repo, the command's repo is used | a Mac chosen by the sender |
+| `bug.file` | `description` (string, at most 20000 characters; no title) | the commission's Mac |
+| `bug.start` | `bug_id` (string), `as` (optional: `errand` or `commission`; empty means triage's suggestion, else errand) | the commission's Mac |
+| `bug.reopen`, `bug.deployed` | `bug_id` (string) | the commission's Mac |
+| `analytics.report` | `view` (required), `period` (`day`, `week`, `month`, `quarter` or `year`; required except for `schema` and `questions`), `page` (optional, 0 or more; not for `schema` or `questions`), `explore` (only with view `explore`). Views: `overview`, `delivery`, `quality`, `business`, `explore`, `schema`, `questions` | one of the sender's own Macs |
 
 Bodies are snapshots. They never contain local absolute paths, secrets or Keychain values. Times are RFC 3339. Missing keys read as defaults, unknown keys are ignored, and a deleted record has a `null` body.
 

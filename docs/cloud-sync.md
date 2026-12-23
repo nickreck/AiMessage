@@ -19,11 +19,6 @@ Some answers are not shared with the repo. A command that asks for an answer (An
 - **Size and life.** A reply is at most 1 MiB. It is kept 7 days after its last write, and an account keeps at most 200 replies: a new one drops the oldest.
 - **Never in the repo.** Replies are not records, so they never appear in a repo's feed or its record list.
 
-### Who may send what
-
-Anyone with push access to the repo can send the phone's actions below. A machine action goes to one Mac, and the owning Mac carries it out.
-
-
 ## Setup
 
 1. Deploy the service once (see [Running the service on AWS](#running-the-service-on-aws)). The deploy's job summary shows its address, `https://<id>.cloudfront.net`, and says whether Guild already ships it.
@@ -76,7 +71,7 @@ Guild signs in through a GitHub OAuth app the project owner registered. It is al
 - **diffs and code.** An errand's changes stay on the Mac. A phone's Ship sheet asks the Mac to write the commit and pull request text, and never shows a diff.
 - **private sessions.** Mark a session private in Settings > Cloud sync and it is never uploaded;
 - global memory (only project memory syncs);
-- analytics, usage, terminals, shell history, bugs and meetings. The only exception is the few counts listed in [Usage statistics](#usage-statistics), which a signed-in Mac sends whether or not any project syncs;
+- analytics, usage, terminals, shell history and meetings. A phone's Analytics answer goes only to your personal space. The only exception is the few counts listed in [Usage statistics](#usage-statistics), which a signed-in Mac sends whether or not any project syncs;
 - secrets, Keychain values and tokens;
 - local file paths. The repo, worktree, Guild and home folders are replaced with placeholders, and paths inside tool summaries become file names.
 
@@ -100,12 +95,12 @@ When someone opens one of a synced project's commissions, errands or sessions, t
 The phone acts only by sending commands, and the Mac that owns the item carries each one out. Anyone with push access to the repo may send these, as with approve; there is no owner-only check.
 
 - Commissions: `work.pause`, `work.resume`, `work.cancel`, `work.close`, `work.cap` (the budget), and `work.autonomy` (how involved you want to be, level 1 to 9).
-- Commission pull requests: `work.pr.ready` (mark ready), `work.pr.merge`, `work.pr.merge_cancel`, `work.pr.retry` (try again), and `work.mend` (`{fix, note}`, a Mend run on the commission's pull request).
-- Bugs on a commission: `bug.file` (`{description}`; there is no title), `bug.start` (`{bug_id, as?}`: an empty `as` means triage's suggestion, else an errand; `as` may be `errand` or `commission`), `bug.reopen` and `bug.deployed` (both `{bug_id}`).
-- Errands: `chat.interrupt` (Stop), `session.close` (Close), `session.ship` (the commit message, the pull request's title and body, and the switches for commit, push, opening a pull request and draft), `session.ship_text` (Draft with AI; the reply is in your personal space), `session.merge` (merge the errand's pull request) and `session.reopen` (reopen a closed errand).
+- Commission pull requests: `work.pr.ready`, `work.pr.merge`, `work.pr.merge_cancel` and `work.pr.retry` take no args. `work.mend` takes `fix` (`both`, `ci` or `comments`; empty means `both`) and `note`, and starts a Mend run on the commission's pull request.
+- Bugs on a commission: `bug.file` takes `description` (at most 20000 characters; there is no title). `bug.start` takes `bug_id` and an optional `as`: `errand` or `commission`, and empty means triage's suggestion, else an errand. `bug.reopen` and `bug.deployed` take `bug_id`.
+- Errands: `chat.interrupt` (Stop) and `session.close` (Close) take their usual args. `session.ship` takes `commit`, `message`, `push`, `open_pr`, `title`, `body` and `draft` (see [the ship arguments](api.md#the-cloud-service-api)); at least one of `commit`, `push` or `open_pr` must be true. `session.ship_text` (Draft with AI; the reply is in your personal space), `session.merge` (merge the errand's pull request) and `session.reopen` (reopen a closed errand) take no args.
 - To-dos: `todo.create`, `todo.update` and `todo.run` (as an errand, or as a commission). Saving new notes on a to-do clears its stored prompt, so the next run uses the new notes. The title is kept.
-- Mend a PR from New: `mend.start` (`{pr, fix, note}`) names no repo: the command's repo is used.
-- Analytics: `analytics.report` (`{view, period, page, explore}`) asks one of your own Macs for one Analytics answer. Views are `overview`, `delivery`, `quality`, `business`, `explore`, `schema` and `questions`. Its reply is in your personal space and only you can read it. A Mac answers only the sender's own machines.
+- Mend a PR from New: `mend.start` takes `pr` (a number above 0), `fix` and `note`, and names no repo: the command's repo is used.
+- Analytics: `analytics.report` takes `view`, `period`, `page` and `explore` (see the table in [api.md](api.md#the-cloud-service-api)) and asks one of your own Macs for one Analytics answer. Views are `overview`, `delivery`, `quality`, `business`, `explore`, `schema` and `questions`. Its reply is in your personal space and only you can read it. A Mac answers only the sender's own machines.
 
 The phone reads a repo's open pull requests itself, from GitHub, for Mend a PR (see [The GitHub pull requests on the phone](#the-github-pull-requests-on-the-phone)).
 
