@@ -868,7 +868,7 @@ public struct CloudMemoryRules: Decodable, Equatable, Sendable {
 // MARK: Commands
 
 /// What a command asks the Mac that owns its target to do. The target is a record of the
-/// action's kind, or, for work.create, one of the person's own Macs.
+/// action's kind, or, for a machine action such as work.create, one of the person's own Macs.
 public enum CloudAction: Equatable, Sendable {
     /// Answers an open question: answers keyed by question, free text, or youDecide to leave it
     /// to the manager.
@@ -883,16 +883,18 @@ public enum CloudAction: Equatable, Sendable {
     case chatPermission(id: String, allow: Bool)
     /// Changes the fields it sets.
     case todoUpdate(title: String? = nil, done: Bool? = nil, notes: String? = nil)
-    /// Starts a commission or an errand on the target Mac.
-    case workCreate(kind: CloudWorkKind, objective: String, title: String = "")
+    /// Starts a commission or an errand on the target Mac. Options are the errand's choices and are refused on a
+    /// commission.
+    case workCreate(kind: CloudWorkKind, objective: String, title: String = "", options: CloudErrandOptions = .init())
     case workPause
     case workResume
     case workCancel
     case workClose
     /// Sets the work item's budget, in US dollars above 0.
     case workCap(usd: Double)
-    /// Resets the work item's involvement to a preset level, 1 to 9.
-    case workAutonomy(level: Int)
+    /// Resets the work item's involvement to a preset level, 1 to 9, or with dials fine-tunes it; level 0 with dials
+    /// keeps the work item's level.
+    case workAutonomy(level: Int, dials: WorkDials? = nil)
     /// Stops the session's turn.
     case chatInterrupt
     case sessionClose
@@ -919,10 +921,11 @@ public enum CloudAction: Equatable, Sendable {
     case workPRMergeCancel
     /// Tries the pull request's failed step again.
     case workPRRetry
-    /// Starts a Mend run on the work item's pull request.
-    case workMend(fix: MendFix = .both, note: String = "")
-    /// Starts a Mend run on pull request pr of the command's repo, on the target Mac.
-    case mendStart(pr: Int, fix: MendFix = .both, note: String = "")
+    /// Starts a Mend run on the work item's pull request; an empty model takes the Mac's default.
+    case workMend(fix: MendFix = .both, note: String = "", model: String = "")
+    /// Starts a Mend run on pull request pr of the command's repo, on the target Mac; an empty model takes the Mac's
+    /// default.
+    case mendStart(pr: Int, fix: MendFix = .both, note: String = "", model: String = "")
     /// Reports a bug against the work item in the owner's words; the Mac titles it.
     case bugFile(description: String)
     /// Starts fixing one of the work item's bugs; nil takes triage's suggestion, else an errand.
@@ -931,6 +934,22 @@ public enum CloudAction: Equatable, Sendable {
     case bugReopen(bugID: String)
     /// Marks a bug's fix as deployed.
     case bugDeployed(bugID: String)
+    /// Starts the same errand twice on the target Mac, once with Claude and once with Grok, each in chat on its own
+    /// branch from branch (empty for the Mac's default). The command's comparedSessions names the two errands.
+    case workCompare(objective: String, title: String = "", branch: String = "")
+    /// Moves a piece of the work item to another model, and another effort unless effort is empty.
+    case workPieceRoute(piece: String, model: String, effort: String = "")
+    /// Builds a failed or blocked piece again.
+    case workPieceRetry(piece: String)
+    /// Skips a piece; only the commission's owner may.
+    case workPieceSkip(piece: String)
+    /// Restarts the work item's master, or a builder: the one of piece, or the worker of a work item without pieces.
+    case workRestart(role: CloudRestartRole, piece: String = "")
+    /// Forgets a finished session, which leaves History on every device.
+    case sessionForget
+    /// Asks the target Mac for the choices of its new-errand form, and the local branches of repo when one is given;
+    /// they come back as a reply that CloudMachineOptions reads.
+    case machineOptions(repo: CloudRepo? = nil)
 
     /// The action's name on the wire.
     public var name: String {
@@ -968,6 +987,13 @@ public enum CloudAction: Equatable, Sendable {
         case .bugStart: return "bug.start"
         case .bugReopen: return "bug.reopen"
         case .bugDeployed: return "bug.deployed"
+        case .workCompare: return "work.compare"
+        case .workPieceRoute: return "work.piece.route"
+        case .workPieceRetry: return "work.piece.retry"
+        case .workPieceSkip: return "work.piece.skip"
+        case .workRestart: return "work.restart"
+        case .sessionForget: return "session.forget"
+        case .machineOptions: return "machine.options"
         }
     }
 
@@ -976,11 +1002,11 @@ public enum CloudAction: Equatable, Sendable {
         switch self {
         case .workAnswer, .workApprove, .workReject, .workMessage, .workPause, .workResume, .workCancel, .workClose, .workCap,
              .workAutonomy, .workPRReady, .workPRMerge, .workPRMergeCancel, .workPRRetry, .workMend, .bugFile, .bugStart,
-             .bugReopen, .bugDeployed: return CloudKind.work
+             .bugReopen, .bugDeployed, .workPieceRoute, .workPieceRetry, .workPieceSkip, .workRestart: return CloudKind.work
         case .chatSend, .chatPermission, .chatInterrupt, .sessionClose, .sessionShip, .sessionShipText, .sessionMerge,
-             .sessionReopen: return CloudKind.session
+             .sessionReopen, .sessionForget: return CloudKind.session
         case .todoUpdate, .todoRun: return CloudKind.todo
-        case .workCreate, .todoCreate, .analyticsReport, .mendStart: return CloudKind.machine
+        case .workCreate, .todoCreate, .analyticsReport, .mendStart, .workCompare, .machineOptions: return CloudKind.machine
         }
     }
 
@@ -1001,15 +1027,16 @@ public enum CloudAction: Equatable, Sendable {
             return try encoder.encode(PermissionArgs(id: id, allow: allow))
         case let .todoUpdate(title, done, notes):
             return try encoder.encode(TodoArgs(title: title, done: done, notes: notes))
-        case let .workCreate(kind, objective, title):
-            return try encoder.encode(CreateArgs(kind: kind, objective: objective, title: title.isEmpty ? nil : title))
+        case let .workCreate(kind, objective, title, options):
+            return try encoder.encode(CreateArgs(kind: kind, objective: objective, title: title.isEmpty ? nil : title, options: options))
         case .workPause, .workResume, .workCancel, .workClose, .chatInterrupt, .sessionClose, .sessionShipText, .sessionMerge,
-             .sessionReopen, .workPRReady, .workPRMerge, .workPRMergeCancel, .workPRRetry:
+             .sessionReopen, .workPRReady, .workPRMerge, .workPRMergeCancel, .workPRRetry, .sessionForget:
             return try encoder.encode([String: String]())
         case let .workCap(usd):
             return try encoder.encode(CapArgs(usd: usd))
-        case let .workAutonomy(level):
-            return try encoder.encode(AutonomyArgs(level: level))
+        case let .workAutonomy(level, dials):
+            let values = dials.map { d in Dictionary(uniqueKeysWithValues: WorkDials.ids.map { ($0, d[$0]) }) }
+            return try encoder.encode(AutonomyArgs(level: level, dials: values))
         case let .todoCreate(title, notes):
             return try encoder.encode(TodoCreateArgs(title: title, notes: notes.isEmpty ? nil : notes))
         case let .todoRun(kind):
@@ -1018,16 +1045,27 @@ public enum CloudAction: Equatable, Sendable {
             return try encoder.encode(AnalyticsArgs(view: view, period: period, page: page != 0 ? page : nil, explore: explore))
         case let .sessionShip(ship):
             return try encoder.encode(ship)
-        case let .workMend(fix, note):
-            return try encoder.encode(MendArgs(fix: fix, note: note.isEmpty ? nil : note))
-        case let .mendStart(pr, fix, note):
-            return try encoder.encode(MendStartArgs(pr: pr, fix: fix, note: note.isEmpty ? nil : note))
+        case let .workMend(fix, note, model):
+            return try encoder.encode(MendArgs(fix: fix, note: note.isEmpty ? nil : note, model: model.isEmpty ? nil : model))
+        case let .mendStart(pr, fix, note, model):
+            return try encoder.encode(MendStartArgs(pr: pr, fix: fix, note: note.isEmpty ? nil : note, model: model.isEmpty ? nil : model))
         case let .bugFile(description):
             return try encoder.encode(BugFileArgs(description: description))
         case let .bugStart(bugID, kind):
             return try encoder.encode(BugStartArgs(bugID: bugID, as: kind))
         case let .bugReopen(bugID), let .bugDeployed(bugID):
             return try encoder.encode(BugArgs(bugID: bugID))
+        case let .workCompare(objective, title, branch):
+            return try encoder.encode(CompareArgs(objective: objective, title: title.isEmpty ? nil : title,
+                                                  branch: branch.isEmpty ? nil : branch))
+        case let .workPieceRoute(piece, model, effort):
+            return try encoder.encode(PieceRouteArgs(piece: piece, model: model, effort: effort.isEmpty ? nil : effort))
+        case let .workPieceRetry(piece), let .workPieceSkip(piece):
+            return try encoder.encode(PieceArgs(piece: piece))
+        case let .workRestart(role, piece):
+            return try encoder.encode(RestartArgs(role: role, piece: piece.isEmpty ? nil : piece))
+        case let .machineOptions(repo):
+            return try encoder.encode(MachineOptionsArgs(repo: repo))
         }
     }
 
@@ -1054,13 +1092,15 @@ public enum CloudAction: Equatable, Sendable {
             self = .todoUpdate(title: a.title, done: a.done, notes: a.notes)
         case "work.create":
             let a = try CreateArgs(from: decoder)
-            self = .workCreate(kind: a.kind, objective: a.objective, title: a.title ?? "")
+            self = .workCreate(kind: a.kind, objective: a.objective, title: a.title ?? "", options: a.options)
         case "work.pause": self = .workPause
         case "work.resume": self = .workResume
         case "work.cancel": self = .workCancel
         case "work.close": self = .workClose
         case "work.cap": self = .workCap(usd: try CapArgs(from: decoder).usd)
-        case "work.autonomy": self = .workAutonomy(level: try AutonomyArgs(from: decoder).level)
+        case "work.autonomy":
+            let a = try AutonomyArgs(from: decoder)
+            self = .workAutonomy(level: a.level, dials: a.dials.map { WorkDials(values: $0) })
         case "chat.interrupt": self = .chatInterrupt
         case "session.close": self = .sessionClose
         case "todo.create":
@@ -1080,16 +1120,29 @@ public enum CloudAction: Equatable, Sendable {
         case "work.pr.retry": self = .workPRRetry
         case "work.mend":
             let a = try MendArgs(from: decoder)
-            self = .workMend(fix: a.fix ?? .both, note: a.note ?? "")
+            self = .workMend(fix: a.fix ?? .both, note: a.note ?? "", model: a.model ?? "")
         case "mend.start":
             let a = try MendStartArgs(from: decoder)
-            self = .mendStart(pr: a.pr, fix: a.fix ?? .both, note: a.note ?? "")
+            self = .mendStart(pr: a.pr, fix: a.fix ?? .both, note: a.note ?? "", model: a.model ?? "")
         case "bug.file": self = .bugFile(description: try BugFileArgs(from: decoder).description)
         case "bug.start":
             let a = try BugStartArgs(from: decoder)
             self = .bugStart(bugID: a.bugID, as: a.as)
         case "bug.reopen": self = .bugReopen(bugID: try BugArgs(from: decoder).bugID)
         case "bug.deployed": self = .bugDeployed(bugID: try BugArgs(from: decoder).bugID)
+        case "work.compare":
+            let a = try CompareArgs(from: decoder)
+            self = .workCompare(objective: a.objective, title: a.title ?? "", branch: a.branch ?? "")
+        case "work.piece.route":
+            let a = try PieceRouteArgs(from: decoder)
+            self = .workPieceRoute(piece: a.piece, model: a.model, effort: a.effort ?? "")
+        case "work.piece.retry": self = .workPieceRetry(piece: try PieceArgs(from: decoder).piece)
+        case "work.piece.skip": self = .workPieceSkip(piece: try PieceArgs(from: decoder).piece)
+        case "work.restart":
+            let a = try RestartArgs(from: decoder)
+            self = .workRestart(role: a.role, piece: a.piece ?? "")
+        case "session.forget": self = .sessionForget
+        case "machine.options": self = .machineOptions(repo: try MachineOptionsArgs(from: decoder).repo)
         default:
             return nil
         }
@@ -1121,15 +1174,7 @@ public enum CloudAction: Equatable, Sendable {
         var notes: String?
     }
 
-    private struct CreateArgs: Codable {
-        var kind: CloudWorkKind
-        var objective: String
-        var title: String?
-    }
-
     private struct CapArgs: Codable { var usd: Double }
-
-    private struct AutonomyArgs: Codable { var level: Int }
 
     private struct TodoCreateArgs: Codable {
         var title: String
@@ -1138,7 +1183,84 @@ public enum CloudAction: Equatable, Sendable {
 
     private struct TodoRunArgs: Codable { var `as`: CloudWorkKind }
 
-    // The M2 shapes list their keys, so ContractDriftTests holds them to the Go structs.
+    // The M2 and M3 shapes list their keys, so ContractDriftTests holds them to the Go structs.
+    struct CreateArgs: Codable {
+        var kind: CloudWorkKind
+        var objective: String
+        var title: String?
+        var options: CloudErrandOptions
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case kind, objective, title }
+
+        init(kind: CloudWorkKind, objective: String, title: String?, options: CloudErrandOptions) {
+            self.kind = kind
+            self.objective = objective
+            self.title = title
+            self.options = options
+        }
+
+        /// The options sit beside kind, objective and title, as Go embeds ErrandOptions.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try c.decode(CloudWorkKind.self, forKey: .kind)
+            objective = try c.decode(String.self, forKey: .objective)
+            title = try c.decodeIfPresent(String.self, forKey: .title)
+            options = try CloudErrandOptions(from: decoder)
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(kind, forKey: .kind)
+            try c.encode(objective, forKey: .objective)
+            try c.encodeIfPresent(title, forKey: .title)
+            try options.encode(to: encoder)
+        }
+    }
+
+    /// Dials carries all eight, as the Mac's own editor sends them; the Mac keeps code review and test level at the
+    /// strictest.
+    struct AutonomyArgs: Codable {
+        var level: Int
+        var dials: [String: Int]?
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case level, dials }
+    }
+
+    struct CompareArgs: Codable {
+        var objective: String
+        var title: String?
+        var branch: String?
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case objective, title, branch }
+    }
+
+    struct PieceArgs: Codable {
+        var piece: String
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case piece }
+    }
+
+    struct PieceRouteArgs: Codable {
+        var piece: String
+        var model: String
+        var effort: String?
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case piece, model, effort }
+    }
+
+    struct RestartArgs: Codable {
+        var role: CloudRestartRole
+        var piece: String?
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case role, piece }
+    }
+
+    struct MachineOptionsArgs: Codable {
+        var repo: CloudRepo?
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case repo }
+    }
+
     struct AnalyticsArgs: Codable {
         var view: CloudAnalyticsView
         var period: AnalyticsPeriod?
@@ -1151,16 +1273,18 @@ public enum CloudAction: Equatable, Sendable {
     struct MendArgs: Codable {
         var fix: MendFix?
         var note: String?
+        var model: String?
 
-        enum CodingKeys: String, CodingKey, CaseIterable { case fix, note }
+        enum CodingKeys: String, CodingKey, CaseIterable { case fix, note, model }
     }
 
     struct MendStartArgs: Codable {
         var pr: Int
         var fix: MendFix?
         var note: String?
+        var model: String?
 
-        enum CodingKeys: String, CodingKey, CaseIterable { case pr, fix, note }
+        enum CodingKeys: String, CodingKey, CaseIterable { case pr, fix, note, model }
     }
 
     struct BugFileArgs: Codable {
@@ -1305,6 +1429,80 @@ public enum CloudWorkKind: String, Codable, Sendable {
     case commission, errand
 }
 
+/// The tool an errand runs; auto lets the Mac choose.
+public enum CloudTool: String, Codable, CaseIterable, Sendable {
+    case claude, grok, auto
+}
+
+/// How an errand runs: in chat, which the phone can follow, or in the agent's own terminal on the Mac, of which the phone
+/// shows the status only.
+public enum CloudErrandMode: String, Codable, CaseIterable, Sendable {
+    case chat, terminal
+}
+
+/// The choices of the Mac's new-errand wizard that a work.create of an errand carries. Each one left empty (nil, "" or
+/// false) takes the Mac's default.
+public struct CloudErrandOptions: Codable, Equatable, Sendable {
+    public var tool: CloudTool?
+    public var model: String
+    public var effort: String
+    /// The branch to work on, or with newBranch the name of a new one.
+    public var branch: String
+    /// Makes branch a new branch, so it needs one.
+    public var newBranch: Bool
+    public var mode: CloudErrandMode?
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case tool, model, effort, branch, mode
+        case newBranch = "new_branch"
+    }
+
+    public init(tool: CloudTool? = nil, model: String = "", effort: String = "", branch: String = "", newBranch: Bool = false,
+                mode: CloudErrandMode? = nil) {
+        self.tool = tool
+        self.model = model
+        self.effort = effort
+        self.branch = branch
+        self.newBranch = newBranch
+        self.mode = mode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tool = try c.decodeIfPresent(CloudTool.self, forKey: .tool)
+        model = try c.lenient(.model, "")
+        effort = try c.lenient(.effort, "")
+        branch = try c.lenient(.branch, "")
+        newBranch = try c.lenient(.newBranch, false)
+        mode = try c.decodeIfPresent(CloudErrandMode.self, forKey: .mode)
+    }
+
+    /// Only the options set, as Go's omitempty leaves the others out.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(tool, forKey: .tool)
+        try c.encodeUnlessEmpty(model, forKey: .model)
+        try c.encodeUnlessEmpty(effort, forKey: .effort)
+        try c.encodeUnlessEmpty(branch, forKey: .branch)
+        if newBranch { try c.encode(newBranch, forKey: .newBranch) }
+        try c.encodeIfPresent(mode, forKey: .mode)
+    }
+}
+
+/// Who a work.restart restarts: the master (the work item's manager) or a builder (its worker).
+public enum CloudRestartRole: String, Codable, CaseIterable, Sendable {
+    case manager, worker
+}
+
+extension WorkDials {
+    /// The dials the owner can fine-tune, in display order: every dial but code review and test level, which the Mac keeps
+    /// at the strictest. A phone's editor offers these, as the Mac's offers those GET /v1/work/policy describes.
+    public static let tunableIDs = ids.filter { !qualityIDs.contains($0) }
+
+    /// The dials always at the strictest.
+    static let qualityIDs: Set<String> = ["code_review", "test_level"]
+}
+
 /// Where a command stands. It is pending until the Mac that owns its target answers.
 public enum CloudCommandStatus: String, Decodable, Sendable {
     case pending, done
@@ -1328,7 +1526,7 @@ public struct CloudCommand: Decodable, Equatable, Sendable, Identifiable {
     public let status: CloudCommandStatus
     /// The owning Mac's answer, such as why it was rejected.
     public let message: String
-    /// The work item a work.create made.
+    /// The work item a work.create made, or the errands a work.compare started (see comparedSessions).
     public let workID: String
     public let createdAt: Date?
     public let updatedAt: Date?
@@ -1358,11 +1556,14 @@ public struct CloudCommand: Decodable, Equatable, Sendable, Identifiable {
 }
 
 /// GET /v1/me/records/reply/{command id}: a Mac's answer to a command that asks for one (analytics.report,
-/// session.ship_text). It belongs to whoever sent the command, and the cloud keeps it 7 days after its last write.
+/// session.ship_text, machine.options). It belongs to whoever sent the command, and the cloud keeps it 7 days after its
+/// last write.
 public struct CloudReply: Decodable, Equatable, Sendable {
     public enum Kind: String, Decodable, CaseIterable, Sendable {
         case analytics = "analytics.report"
         case shipText = "ship.text"
+        /// The answer to a machine.options, which CloudMachineOptions reads.
+        case machineOptions = "machine.options"
     }
 
     public enum Status: String, Decodable, CaseIterable, Sendable { case ok, error }
@@ -1394,6 +1595,88 @@ public struct CloudReply: Decodable, Equatable, Sendable {
         body = try c.lenient(.body, .null)
         machineID = try c.lenient(.machineID, "")
         updatedAt = try c.time(.updatedAt)
+    }
+}
+
+/// The choices of a Mac's new-errand form, as the reply to a machine.options carries them.
+public struct CloudMachineOptions: Decodable, Equatable, Sendable {
+    /// The tools of the Mac's models, in the order of models.
+    public let tools: [String]
+    /// Every model of every tool installed on the Mac.
+    public let models: [CloudModel]
+    /// The efforts each of tools accepts.
+    public let efforts: [String: [String]]
+    /// The branches of the repo the command named; empty when it named none.
+    public let branches: [String]
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case tools, models, efforts, branches }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tools = try c.lenient(.tools, [])
+        models = try c.lenient(.models, [])
+        efforts = try c.lenient(.efforts, [:])
+        branches = try c.lenient(.branches, [])
+    }
+
+    /// The options an ok machine.options reply carries; nil for an error reply or a reply of another kind. A body that
+    /// does not fit throws.
+    public init?(_ reply: CloudReply) throws {
+        guard reply.kind == .machineOptions, reply.status == .ok else { return nil }
+        self = try JSONDecoder().decode(Self.self, from: JSONEncoder().encode(reply.body))
+    }
+}
+
+/// A model a Mac can run, as its GET /v1/models lists it.
+public struct CloudModel: Decodable, Equatable, Sendable, Identifiable {
+    /// What a command names the model by.
+    public let id: String
+    public let name: String
+    public let tool: String
+    /// It is its tool's default.
+    public let isDefault: Bool
+    /// The CLI that lists a Grok model ("grok" or "cursor-agent"); empty for the other tools.
+    public let source: String
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case id, name, tool, source
+        case isDefault = "default"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.lenient(.name, "")
+        tool = try c.lenient(.tool, "")
+        isDefault = try c.lenient(.isDefault, false)
+        source = try c.lenient(.source, "")
+    }
+}
+
+/// The errands a work.compare started, as its result names them.
+public struct CloudComparedSessions: Equatable, Sendable {
+    /// The Claude errand's session id.
+    public let claude: String
+    /// The Grok errand's session id; nil when Grok could not start.
+    public let grok: String?
+
+    /// What joins the two ids in the command's work_id, Claude's first.
+    static let separator: Character = ","
+
+    /// The sessions a work_id of "<claude id>,<grok id>" or "<claude id>" names; nil for an empty one.
+    init?(workID: String) {
+        let ids = workID.split(separator: Self.separator, maxSplits: 1).map(String.init)
+        guard let claude = ids.first else { return nil }
+        self.claude = claude
+        grok = ids.count > 1 ? ids[1] : nil
+    }
+}
+
+extension CloudCommand {
+    /// The errands a work.compare started; nil for any other command and before the Mac names them.
+    public var comparedSessions: CloudComparedSessions? {
+        guard case .workCompare = request else { return nil }
+        return CloudComparedSessions(workID: workID)
     }
 }
 

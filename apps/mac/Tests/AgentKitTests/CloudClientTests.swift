@@ -275,6 +275,7 @@ final class CloudClientTests: XCTestCase {
             (409, #"{"error":"bound to another account","code":"machine"}"#, .machineRefused("bound to another account")),
             (503, #"{"error":"cannot reach GitHub","code":"github_unreachable"}"#, .githubUnreachable),
             (409, #"{"error":"mac-2 owns it","code":"not_owner"}"#, .notOwner("mac-2 owns it")),
+            (403, #"{"error":"only octo may skip a piece","code":"owner_only"}"#, .ownerOnly("only octo may skip a piece")),
             (409, #"{"error":"already answered","code":"answered"}"#, .alreadyAnswered("already answered")),
             (404, #"{"error":"no such record","code":"not_found"}"#, .notFound("no such record")),
             (429, #"{"error":"ana already has 8 phones","code":"too_many_devices"}"#, .tooManyDevices("ana already has 8 phones")),
@@ -294,11 +295,12 @@ final class CloudClientTests: XCTestCase {
     }
 
     func testEveryErrorHasAPlainMessage() {
-        let all: [CloudError] = [.signInAgain, .noRepoAccess(""), .machineRefused(""), .githubUnreachable, .notOwner(""),
+        let all: [CloudError] = [.signInAgain, .noRepoAccess(""), .machineRefused(""), .githubUnreachable, .ownerOnly(""), .notOwner(""),
                                  .alreadyAnswered(""), .notFound(""), .tooManyDevices(""), .refused(status: 500, code: "", message: ""),
                                  .unreachable("offline"), .badAnswer("x")]
         XCTAssertEqual(Set(all.map(\.localizedDescription)).count, all.count)
         XCTAssertEqual(CloudError.signInAgain.localizedDescription, "Sign in with GitHub again.")
+        XCTAssertEqual(CloudError.ownerOnly("only octo may").localizedDescription, "Only the commission's owner can skip a piece.")
     }
 
     func testOnlyNetworkAndServerTroubleIsRetryable() {
@@ -306,7 +308,7 @@ final class CloudClientTests: XCTestCase {
         XCTAssertTrue(CloudError.unreachable("x").isRetryable)
         XCTAssertTrue(CloudError.refused(status: 502, code: "", message: "").isRetryable)
         XCTAssertTrue(CloudError.refused(status: 429, code: "", message: "").isRetryable)
-        for error in [CloudError.signInAgain, .noRepoAccess(""), .machineRefused(""), .notOwner(""), .notFound(""), .tooManyDevices(""),
+        for error in [CloudError.signInAgain, .noRepoAccess(""), .machineRefused(""), .ownerOnly(""), .notOwner(""), .notFound(""), .tooManyDevices(""),
                       .refused(status: 400, code: "bad_request", message: ""), .badAnswer("")] {
             XCTAssertFalse(error.isRetryable, "\(error)")
         }

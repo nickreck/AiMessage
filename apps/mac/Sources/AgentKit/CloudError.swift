@@ -12,6 +12,8 @@ public enum CloudError: Error, Equatable, LocalizedError {
     case machineRefused(String)
     /// 503 code github_unreachable: the cloud could not ask GitHub who is calling.
     case githubUnreachable
+    /// 403 code owner_only: only the account that owns the commission may do this, as only its owner may skip a piece.
+    case ownerOnly(String)
     /// 409 code not_owner: another Mac owns the record.
     case notOwner(String)
     /// 409 code answered: the command already has its result.
@@ -34,6 +36,7 @@ public enum CloudError: Error, Equatable, LocalizedError {
         case .noRepoAccess: return "Your GitHub account can't do this in that repo."
         case .machineRefused(let message): return message.isEmpty ? "That Mac can't take this." : message
         case .githubUnreachable: return "Guild cloud can't reach GitHub right now."
+        case .ownerOnly: return "Only the commission's owner can skip a piece."
         case .notOwner: return "Another Mac runs this item."
         case .alreadyAnswered: return "This was already answered."
         case .notFound: return "It's no longer there."
@@ -62,6 +65,7 @@ public enum CloudError: Error, Equatable, LocalizedError {
         case (403, "repo"): return .noRepoAccess(message)
         case (403, "machine"), (409, "machine"): return .machineRefused(message)
         case (503, "github_unreachable"): return .githubUnreachable
+        case (403, "owner_only"): return .ownerOnly(message)
         case (409, "not_owner"): return .notOwner(message)
         case (409, "answered"): return .alreadyAnswered(message)
         case (404, _): return .notFound(message)
