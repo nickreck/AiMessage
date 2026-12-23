@@ -108,7 +108,7 @@ type Row struct {
 
 // Manager runs sessions for one daemon.
 type Manager struct {
-	store   *store.Store
+	store   store.API
 	bus     *events.Bus
 	exe     string
 	mu      sync.Mutex
@@ -242,7 +242,7 @@ type term struct {
 }
 
 // New builds a manager. exe is the guild binary agents should call back.
-func New(st *store.Store, bus *events.Bus, exe string) *Manager {
+func New(st store.API, bus *events.Bus, exe string) *Manager {
 	if exe == "" {
 		exe, _ = os.Executable()
 	}
@@ -1408,7 +1408,7 @@ func (m *Manager) Restore() error {
 	return nil
 }
 
-func configOrEmpty(st *store.Store) config.Config {
+func configOrEmpty(st store.API) config.Config {
 	cfg, err := st.LoadConfig()
 	if err != nil {
 		return config.Default()

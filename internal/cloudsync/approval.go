@@ -14,7 +14,7 @@ var ErrNotShared = errors.New("no synced repo shares a rubric or skill that need
 
 // SharedItems lists the items of every synced repo's shared settings, with what this Mac makes of
 // each (SharedFor). With secrets set, each skill's secret references are looked up too.
-func SharedItems(st *store.Store, cfg config.Config, secrets *skills.Resolver) ([]SharedItem, error) {
+func SharedItems(st store.API, cfg config.Config, secrets *skills.Resolver) ([]SharedItem, error) {
 	out := []SharedItem{}
 	for _, r := range cfg.Repos {
 		sh, err := SharedFor(st, cfg, r.Name, secrets)
@@ -30,7 +30,7 @@ func SharedItems(st *store.Store, cfg config.Config, secrets *skills.Resolver) (
 // withdraws the approval. Only content a synced repo shares now, and that needs approval, can be
 // approved; it stays approved, for any repo that shares it, until it is withdrawn. Content that
 // changes has another sha256 and needs approving again.
-func Approve(st *store.Store, cfg config.Config, sha256 string, approve bool, now time.Time) error {
+func Approve(st store.API, cfg config.Config, sha256 string, approve bool, now time.Time) error {
 	if !approve {
 		return st.RevokeCloudApproval(sha256)
 	}

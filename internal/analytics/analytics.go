@@ -289,7 +289,7 @@ func window(period string, page int, now time.Time) (from, to time.Time, ok bool
 
 // Build assembles a report with history included. repo filters activity and
 // meetings when set.
-func Build(st *store.Store, cfg config.Config, from, to time.Time, repo string, prices usage.Table) (Report, error) {
+func Build(st store.API, cfg config.Config, from, to time.Time, repo string, prices usage.Table) (Report, error) {
 	return BuildOpts(st, cfg, from, to, prices, Options{Repo: repo})
 }
 
@@ -312,7 +312,7 @@ func (m minute) wall() int { return max(m.typed, m.viewed, m.agent) }
 // minutes merges the live log with history. A minute the live log saw in a
 // repo is never replaced by history, and a commit is dropped when an agent was
 // working in the repo around it, since the agent made it.
-func minutes(st *store.Store, from, to time.Time, noHistory bool) ([]minute, error) {
+func minutes(st store.API, from, to time.Time, noHistory bool) ([]minute, error) {
 	acts, err := st.ListActivity(from, to)
 	if err != nil {
 		return nil, err
@@ -403,7 +403,7 @@ func near(sorted []int64, v, radius int64) bool {
 }
 
 // BuildOpts assembles a report.
-func BuildOpts(st *store.Store, cfg config.Config, from, to time.Time, prices usage.Table, opt Options) (Report, error) {
+func BuildOpts(st store.API, cfg config.Config, from, to time.Time, prices usage.Table, opt Options) (Report, error) {
 	repo := opt.Repo
 	rows, err := minutes(st, from, to, opt.NoHistory)
 	if err != nil {

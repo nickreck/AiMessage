@@ -28,7 +28,7 @@ func readonlyProfile(sess store.Session, cfg config.Config, exe string) agents.P
 }
 
 // configOf is the stored settings, or the defaults when they cannot be read.
-func configOf(st *store.Store) config.Config {
+func configOf(st store.API) config.Config {
 	cfg, err := st.LoadConfig()
 	if err != nil {
 		return config.Default()

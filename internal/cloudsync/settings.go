@@ -80,7 +80,7 @@ func rubricKind(k rubrics.Kind) string {
 
 // mirroredSettings is the repo's shared settings as the mirror holds them, and who wrote them
 // last; an empty body when there are none.
-func mirroredSettings(st *store.Store, slug string) (SettingsBody, store.CloudRecord, error) {
+func mirroredSettings(st store.API, slug string) (SettingsBody, store.CloudRecord, error) {
 	var body SettingsBody
 	rec, ok, err := st.GetCloudRecord(slug, wire.KindRepoSettings, SettingsID)
 	if err != nil || !ok || rec.Deleted {

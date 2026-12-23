@@ -625,7 +625,7 @@ func TestEndingAndReopeningAnUnlinkedBug(t *testing.T) {
 		t.Fatalf("a bug of nothing wrote a commission's ledger: %+v", es)
 	}
 	var stray int
-	if err := h.srv.store.DB.QueryRow(`SELECT COUNT(*) FROM work_entries WHERE work_id = ''`).Scan(&stray); err != nil || stray != 0 {
+	if err := h.srv.store.(*store.Store).DB.QueryRow(`SELECT COUNT(*) FROM work_entries WHERE work_id = ''`).Scan(&stray); err != nil || stray != 0 {
 		t.Fatalf("%d ledger entries of no commission (%v)", stray, err)
 	}
 }

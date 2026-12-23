@@ -39,7 +39,7 @@ import (
 
 // Server is one running daemon.
 type Server struct {
-	store *store.Store
+	store store.API
 	bus   *events.Bus
 	sess  *sessions.Manager
 	mem   *memory.Service
@@ -212,7 +212,7 @@ var wireExe = memory.StableExe
 // upgrade). It runs on every daemon start, which the app and every command
 // trigger, so a fresh install needs no separate setup for memory to work.
 // It does nothing when memory is turned off.
-func ensureMemoryWired(st *store.Store, exe string) {
+func ensureMemoryWired(st store.API, exe string) {
 	cfg, err := st.LoadConfig()
 	if err != nil || !cfg.MemoryEnabled || exe == "" || memory.IsPreview(exe) || memory.Wired(exe) {
 		return

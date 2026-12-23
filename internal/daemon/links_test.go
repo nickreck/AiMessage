@@ -55,7 +55,7 @@ func (h *linkHarness) link(from, to, kind string) LinkView {
 // older makes a link d older, so that order by creation time never depends on the clock's tick.
 func (h *linkHarness) older(linkID string, d time.Duration) {
 	h.t.Helper()
-	if _, err := h.srv.store.DB.Exec(`UPDATE item_links SET created_at = created_at - ? WHERE id = ?`, d.Milliseconds(), linkID); err != nil {
+	if _, err := h.srv.store.(*store.Store).DB.Exec(`UPDATE item_links SET created_at = created_at - ? WHERE id = ?`, d.Milliseconds(), linkID); err != nil {
 		h.t.Fatal(err)
 	}
 }
@@ -212,7 +212,7 @@ func TestLinkGraph(t *testing.T) {
 	h.link("e-p", "e-q", store.LinkRelatedTo) // both ends in another project
 	h.errandIn("e-r", "Elsewhere 3", "other", other)
 	h.link("e-p", "e-r", store.LinkRelatedTo)
-	if _, err := h.srv.store.DB.Exec(`DELETE FROM sessions WHERE id = ?`, "e-r"); err != nil {
+	if _, err := h.srv.store.(*store.Store).DB.Exec(`DELETE FROM sessions WHERE id = ?`, "e-r"); err != nil {
 		t.Fatal(err) // a link of another project whose end is gone must not break this project's map
 	}
 
@@ -242,7 +242,7 @@ func TestLinkWhoseErrandWasDeletedIsLeftOut(t *testing.T) {
 	a, b, c := h.commission("w-a", "Search"), h.errand("e-b", "Gone soon"), h.commission("w-c", "Export")
 	h.link(a, b, store.LinkRelatedTo)
 	h.link(a, c, store.LinkRelatedTo)
-	if _, err := h.srv.store.DB.Exec(`DELETE FROM sessions WHERE id = ?`, b); err != nil {
+	if _, err := h.srv.store.(*store.Store).DB.Exec(`DELETE FROM sessions WHERE id = ?`, b); err != nil {
 		t.Fatal(err)
 	}
 	if got := h.linksOf(a); len(got) != 1 || got[0].To.ID != c {
