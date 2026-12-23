@@ -4,6 +4,8 @@ Guild is a guild of AI craftsmen, and it is built the same way it works: plan be
 
 The app, the code, the command (`guild`) and the data folder (`~/.guild`) all use the name Guild.
 
+To report a security problem, don't open an issue: follow [SECURITY.md](SECURITY.md).
+
 ## Pick something to work on
 
 1. Open the [issues](https://github.com/nickreck/Guild/issues) and look for one that is small and clear. Docs fixes, error messages and tests are good first pieces.
