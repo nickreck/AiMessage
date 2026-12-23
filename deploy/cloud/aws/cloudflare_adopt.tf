@@ -3,6 +3,8 @@
 # and creates the other. Each import is guarded by its own lookup. Delete this file once that apply
 # has run. Every filter is known at plan time, so it also plans on a new setup, where it finds
 # nothing and imports nothing. A record already in state at the same id is a no-op.
+# If the plan fails because two records import to cloudflare_dns_record.domain_validation (a stale
+# validation CNAME left from an earlier certificate), delete the stale CNAME in Cloudflare and re-run.
 data "cloudflare_dns_records" "domain" {
   count = var.domain == "" ? 0 : 1
 

@@ -1445,7 +1445,7 @@ func runStubbed(t *testing.T, script string, env []string, args ...string) (out 
 		}
 	}
 	cmd := exec.Command("bash", append([]string{script}, args...)...)
-	cmd.Env = append([]string{"PATH=" + bin + ":" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "AWS_REGION=us-east-2", "STUB_LOG=" + log}, env...)
+	cmd.Env = append([]string{"PATH=" + bin + ":" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "TMPDIR=" + t.TempDir(), "AWS_REGION=us-east-2", "STUB_LOG=" + log}, env...)
 	b, err := cmd.CombinedOutput()
 	if err != nil {
 		if _, ok := err.(*exec.ExitError); !ok {
