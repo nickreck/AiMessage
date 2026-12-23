@@ -272,7 +272,8 @@ public struct CloudWork: Decodable, Equatable, Sendable {
     public let agents: [CloudAgent]
     /// The bugs found in it, newest first, at most 50.
     public let bugs: [CloudBug]
-    /// The eight dials it runs on, as the Mac's commission page reads them; nil from a Mac too old to say.
+    /// The eight dials it runs on, as the Mac's commission page reads them; nil from a Mac too old to say, or unless all
+    /// eight are sent.
     public let dials: WorkDials?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
