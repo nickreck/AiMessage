@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // pushEvent is one thing a record change tells people. Its words are the Mac's notification

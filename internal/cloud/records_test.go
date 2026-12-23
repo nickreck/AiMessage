@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 func TestPutRecord(t *testing.T) {

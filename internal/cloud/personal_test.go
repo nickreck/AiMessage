@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 func replyPath(cid string) string { return "/v1/me/records/reply/" + cid }

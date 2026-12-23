@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/ghauth"
+	"github.com/nickreck/guild/cloudapi/wire"
 	"github.com/nickreck/guild/internal/cloud/admin"
-	"github.com/nickreck/guild/internal/cloud/ghauth"
-	"github.com/nickreck/guild/internal/cloud/wire"
 )
 
 func (s *Server) adminSummary(w http.ResponseWriter, r *http.Request) error {

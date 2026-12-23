@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/cloudtest"
-	"github.com/nickreck/guild/internal/cloud/ghauth"
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/cloudtest"
+	"github.com/nickreck/guild/cloudapi/ghauth"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 func TestHealthzNeedsNoSignIn(t *testing.T) {

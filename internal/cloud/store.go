@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 	"github.com/nickreck/guild/internal/id"
 	_ "modernc.org/sqlite"
 )

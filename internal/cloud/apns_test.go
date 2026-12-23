@@ -23,8 +23,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/cloudtest"
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/cloudtest"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // p8 is a freshly made P-256 key as Apple's .p8 file holds it.

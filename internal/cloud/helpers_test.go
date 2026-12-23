@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/cloudtest"
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/cloudtest"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // The accounts every test has. Alice and Bob may write acme/app, Carol only read it, and Dave

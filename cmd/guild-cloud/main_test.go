@@ -22,9 +22,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/cloudtest"
+	"github.com/nickreck/guild/cloudapi/ghauth"
 	"github.com/nickreck/guild/internal/cloud"
-	"github.com/nickreck/guild/internal/cloud/cloudtest"
-	"github.com/nickreck/guild/internal/config"
 )
 
 func TestHelpPrintsTheFlags(t *testing.T) {
@@ -33,7 +33,7 @@ func TestHelpPrintsTheFlags(t *testing.T) {
 		t.Fatalf("--help exited %d", code)
 	}
 	for _, want := range []string{"-addr", `":8080"`, "-db", githubAPIEnv, githubURLEnv,
-		"-admin-repo owner/repo", cloud.DefaultAdminRepo, "-github-client-id", config.DefaultCloudGitHubClientID,
+		"-admin-repo owner/repo", cloud.DefaultAdminRepo, "-github-client-id", ghauth.GuildClientID,
 		apnsKeyEnv, apnsKeyFileEnv, apnsKeyIDEnv, apnsTeamIDEnv, apnsTopicEnv} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("help has no %q:\n%s", want, out.String())

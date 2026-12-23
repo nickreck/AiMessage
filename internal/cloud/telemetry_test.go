@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // report is a good usage report from machineID.

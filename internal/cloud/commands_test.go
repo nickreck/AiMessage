@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // commandEnv has Alice's machine m1 owning work w1, session s1 and todo t1, and Bob's machine m2

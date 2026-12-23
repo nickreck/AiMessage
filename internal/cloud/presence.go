@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // PresenceTTL is how long a machine's presence lasts after its last PUT. Machines repeat it

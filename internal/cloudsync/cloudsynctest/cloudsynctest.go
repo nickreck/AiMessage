@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/cloudtest"
+	"github.com/nickreck/guild/cloudapi/wire"
 	"github.com/nickreck/guild/internal/cloud"
-	"github.com/nickreck/guild/internal/cloud/cloudtest"
-	"github.com/nickreck/guild/internal/cloud/wire"
 )
 
 // ClientID is the client id the fake OAuth expects.

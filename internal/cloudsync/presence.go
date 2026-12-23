@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // presenceRepeat is how often an unchanged presence that is not empty is told again, well inside

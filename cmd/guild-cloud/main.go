@@ -17,9 +17,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/ghauth"
+	"github.com/nickreck/guild/cloudapi/wire"
 	"github.com/nickreck/guild/internal/cloud"
-	"github.com/nickreck/guild/internal/cloud/wire"
-	"github.com/nickreck/guild/internal/config"
 )
 
 // githubAPIEnv overrides the GitHub REST API the service checks tokens with.
@@ -55,7 +55,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	addr := fs.String("addr", ":8080", "address to listen on")
 	db := fs.String("db", "guild-cloud.db", "path of the SQLite database, created when missing")
-	clientID := fs.String("github-client-id", config.DefaultCloudGitHubClientID,
+	clientID := fs.String("github-client-id", ghauth.GuildClientID,
 		"client id of the GitHub OAuth app the admin dashboard signs in with")
 	adminRepo := cloud.DefaultAdminRepo
 	fs.Func("admin-repo", "GitHub repo `owner/repo` whose admins may read the usage statistics (default "+

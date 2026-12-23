@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // apnsTokenLife is how long one provider token is used. Apple refuses a token older than an

@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/ghauth"
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/ghauth"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // LiveWindow is how recently a machine must have reported to count as live.

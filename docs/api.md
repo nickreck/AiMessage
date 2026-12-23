@@ -44,7 +44,7 @@ Two related routes:
 
 ## The cloud service API
 
-The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](cloud-sync.md#running-the-service-on-aws)) is a separate HTTP API that the Mac and iPhone call. Its wire types live in `internal/cloud/wire`.
+The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](cloud-sync.md#running-the-service-on-aws)) is a separate HTTP API that the Mac and iPhone call. Its wire types live in `cloudapi/wire`.
 
 - Routes are under `/v1`, plus an unauthenticated `GET /healthz` that answers `ok` and the admin dashboard's routes under `/admin`.
 - `GET /admin` (with `/admin/app.js`, `/admin/app.css` and `/admin/htmx.min.js`, the vendored htmx 2.0.11) serves the admin dashboard page, which needs no sign-in to load; see [The admin dashboard](cloud-sync.md#the-admin-dashboard). The page's htmx calls three more routes that answer HTML, listed below; each needs the `HX-Request: true` header htmx sends, else `400` with code `bad_request`.

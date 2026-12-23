@@ -14,6 +14,11 @@ import (
 	"time"
 )
 
+// GuildClientID is the client id of Guild's GitHub OAuth app. It is public: the device flow
+// needs no client secret. It asks for no scopes, so only public repos can sync. It is not the release
+// automation app of the workflows.
+const GuildClientID = "Ov23liOfjQH7D9QrL8J9"
+
 // API is the GitHub REST API the checker asks by default.
 const API = "https://api.github.com"
 

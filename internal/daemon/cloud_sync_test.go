@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/wire"
 	"github.com/nickreck/guild/internal/chat"
-	"github.com/nickreck/guild/internal/cloud/wire"
 	"github.com/nickreck/guild/internal/cloudsync"
 	"github.com/nickreck/guild/internal/github"
 	"github.com/nickreck/guild/internal/paths"
