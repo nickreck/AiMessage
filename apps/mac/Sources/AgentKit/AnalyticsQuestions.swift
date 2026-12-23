@@ -97,10 +97,10 @@ public struct ExploreAnswer {
             by.map { $0 == "role" ? WorkRole.analyticsLabel(g.obj("keys").str($0)) : g.obj("keys").str($0) }
                 + keys.map { AnalyticsFormat.measure(unit($0), value(g, $0)) }
         }
-        let total = !by.isEmpty && !rows.isEmpty
+        let totalRow = !by.isEmpty && !rows.isEmpty
             ? ["Total"] + Array(repeating: "", count: max(0, by.count - 1)) + keys.map { AnalyticsFormat.measure(unit($0), total($0)) }
             : nil
-        return ExploreTable(headers: headers, rows: rows, total: total)
+        return ExploreTable(headers: headers, rows: rows, total: totalRow)
     }
 
     /// The points of one measure with the order and names a chart draws them in.
