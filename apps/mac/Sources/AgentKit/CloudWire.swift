@@ -900,7 +900,9 @@ public enum CloudAction: Equatable, Sendable {
     case sessionReopen
     /// Marks the work item's draft pull request ready for review.
     case workPRReady
+    /// Merges the work item's pull request once its checks pass.
     case workPRMerge
+    /// Stops a merge that is waiting for the checks.
     case workPRMergeCancel
     /// Tries the pull request's failed step again.
     case workPRRetry
@@ -912,7 +914,9 @@ public enum CloudAction: Equatable, Sendable {
     case bugFile(description: String)
     /// Starts fixing one of the work item's bugs; nil takes triage's suggestion, else an errand.
     case bugStart(bugID: String, as: CloudWorkKind? = nil)
+    /// Opens a fixed or set-aside bug again.
     case bugReopen(bugID: String)
+    /// Marks a bug's fix as deployed.
     case bugDeployed(bugID: String)
 
     /// The action's name on the wire.
@@ -998,7 +1002,7 @@ public enum CloudAction: Equatable, Sendable {
         case let .todoRun(kind):
             return try encoder.encode(TodoRunArgs(as: kind))
         case let .analyticsReport(view, period, page, explore):
-            return try encoder.encode(AnalyticsArgs(view: view, period: period, page: page > 0 ? page : nil, explore: explore))
+            return try encoder.encode(AnalyticsArgs(view: view, period: period, page: page != 0 ? page : nil, explore: explore))
         case let .sessionShip(ship):
             return try encoder.encode(ship)
         case let .workMend(fix, note):
@@ -1008,9 +1012,9 @@ public enum CloudAction: Equatable, Sendable {
         case let .bugFile(description):
             return try encoder.encode(BugFileArgs(description: description))
         case let .bugStart(bugID, kind):
-            return try encoder.encode(BugStartArgs(bug_id: bugID, as: kind))
+            return try encoder.encode(BugStartArgs(bugID: bugID, as: kind))
         case let .bugReopen(bugID), let .bugDeployed(bugID):
-            return try encoder.encode(BugArgs(bug_id: bugID))
+            return try encoder.encode(BugArgs(bugID: bugID))
         }
     }
 
@@ -1070,9 +1074,9 @@ public enum CloudAction: Equatable, Sendable {
         case "bug.file": self = .bugFile(description: try BugFileArgs(from: decoder).description)
         case "bug.start":
             let a = try BugStartArgs(from: decoder)
-            self = .bugStart(bugID: a.bug_id, as: a.as)
-        case "bug.reopen": self = .bugReopen(bugID: try BugArgs(from: decoder).bug_id)
-        case "bug.deployed": self = .bugDeployed(bugID: try BugArgs(from: decoder).bug_id)
+            self = .bugStart(bugID: a.bugID, as: a.as)
+        case "bug.reopen": self = .bugReopen(bugID: try BugArgs(from: decoder).bugID)
+        case "bug.deployed": self = .bugDeployed(bugID: try BugArgs(from: decoder).bugID)
         default:
             return nil
         }
@@ -1121,31 +1125,51 @@ public enum CloudAction: Equatable, Sendable {
 
     private struct TodoRunArgs: Codable { var `as`: CloudWorkKind }
 
-    private struct AnalyticsArgs: Codable {
+    // The M2 shapes list their keys, so ContractDriftTests holds them to the Go structs.
+    struct AnalyticsArgs: Codable {
         var view: CloudAnalyticsView
         var period: AnalyticsPeriod?
         var page: Int?
         var explore: ExploreQuery?
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case view, period, page, explore }
     }
 
-    private struct MendArgs: Codable {
+    struct MendArgs: Codable {
         var fix: MendFix?
         var note: String?
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case fix, note }
     }
 
-    private struct MendStartArgs: Codable {
+    struct MendStartArgs: Codable {
         var pr: Int
         var fix: MendFix?
         var note: String?
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case pr, fix, note }
     }
 
-    private struct BugFileArgs: Codable { var description: String }
+    struct BugFileArgs: Codable {
+        var description: String
 
-    private struct BugArgs: Codable { var bug_id: String }
+        enum CodingKeys: String, CodingKey, CaseIterable { case description }
+    }
 
-    private struct BugStartArgs: Codable {
-        var bug_id: String
+    struct BugArgs: Codable {
+        var bugID: String
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case bugID = "bug_id" }
+    }
+
+    struct BugStartArgs: Codable {
+        var bugID: String
         var `as`: CloudWorkKind?
+
+        enum CodingKeys: String, CodingKey, CaseIterable {
+            case `as`
+            case bugID = "bug_id"
+        }
     }
 }
 

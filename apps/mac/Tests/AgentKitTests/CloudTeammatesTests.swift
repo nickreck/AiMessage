@@ -59,6 +59,16 @@ final class CloudTeammatesTests: XCTestCase {
         XCTAssertNotEqual(CloudAction.analyticsReport(view: .overview, period: .week).answerKey,
                           CloudAction.analyticsReport(view: .overview, period: .week, page: 1).answerKey,
                           "another page is another question")
+        let byRepo = ExploreQuery(by: ["repo"], wheres: [.init(dim: "model", values: ["opus"])])
+        let notOpus = ExploreQuery(by: ["repo"], wheres: [.init(dim: "model", values: ["opus"], not: true)])
+        let joined = ExploreQuery(by: ["repo model"])
+        let split = ExploreQuery(by: ["repo", "model"])
+        let keys = [byRepo, notOpus, joined, split, ExploreQuery(), ExploreQuery(dataset: "")].map {
+            CloudAction.analyticsReport(view: .explore, period: .week, explore: $0).answerKey
+        } + [CloudAction.analyticsReport(view: .explore, period: .week).answerKey]
+        XCTAssertEqual(Set(keys).count, keys.count, "every Explore question is its own")
+        XCTAssertEqual(CloudAction.analyticsReport(view: .explore, period: .week, explore: split).answerKey,
+                       CloudAction.analyticsReport(view: .explore, period: .week, explore: ExploreQuery(by: ["repo", "model"])).answerKey)
         XCTAssertEqual(CloudAction.workPRMerge.answerKey, "work.pr.merge")
         XCTAssertEqual(CloudAction.sessionShip(CloudShip(commit: true, push: true, openPR: false)).answerKey,
                        CloudAction.sessionShip(CloudShip(commit: false, push: false, openPR: true)).answerKey, "one ship at a time")

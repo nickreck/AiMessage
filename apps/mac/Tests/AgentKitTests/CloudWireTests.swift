@@ -541,6 +541,11 @@ final class CloudWireTests: XCTestCase {
                        .sessionShip(CloudShip(commit: false, push: false, openPR: true)))
     }
 
+    func testANegativePageIsSentSoTheServiceRefusesIt() throws {
+        let args = try CloudAction.analyticsReport(view: .overview, period: .month, page: -1).encodedArgs()
+        XCTAssertEqual(String(decoding: args, as: UTF8.self), #"{"page":-1,"period":"month","view":"overview"}"#)
+    }
+
     func testArgsOutsideTheServicesListsAreRefused() {
         let bad: [(String, String, String)] = [
             ("analytics.report", "machine", #"{"view":"weekly","period":"week"}"#),

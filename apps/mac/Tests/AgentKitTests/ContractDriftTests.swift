@@ -210,6 +210,16 @@ final class ContractDriftTests: XCTestCase {
         ("internal/cloud/wire/kinds.go", "SessionShipArgs", keys(CloudShip.CodingKeys.self)),
         ("internal/cloud/wire/kinds.go", "ExploreArgs", keys(ExploreQuery.CodingKeys.self)),
         ("internal/cloud/wire/kinds.go", "ExploreClause", keys(ExploreQuery.Clause.CodingKeys.self)),
+        ("internal/cloud/wire/kinds.go", "AnalyticsReportArgs", keys(CloudAction.AnalyticsArgs.CodingKeys.self)),
+        ("internal/cloud/wire/kinds.go", "WorkMendArgs", keys(CloudAction.MendArgs.CodingKeys.self)),
+        // A Mend of any pull request is a work item's Mend with the pull request's number.
+        ("internal/cloud/wire/kinds.go", "MendStartArgs",
+         keys(CloudAction.MendStartArgs.CodingKeys.self).filter { !keys(CloudAction.MendArgs.CodingKeys.self).contains($0) }),
+        ("internal/cloud/wire/kinds.go", "BugFileArgs", keys(CloudAction.BugFileArgs.CodingKeys.self)),
+        ("internal/cloud/wire/kinds.go", "BugArgs", keys(CloudAction.BugArgs.CodingKeys.self)),
+        // Starting a bug's fix names the bug as every bug action does, and how to fix it.
+        ("internal/cloud/wire/kinds.go", "BugStartArgs",
+         keys(CloudAction.BugStartArgs.CodingKeys.self).filter { !keys(CloudAction.BugArgs.CodingKeys.self).contains($0) }),
     ]
 
     private static let storedReplyKeys = ["machine_id", "updated_at"]

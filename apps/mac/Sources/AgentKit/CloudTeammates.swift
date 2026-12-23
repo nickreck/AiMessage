@@ -272,12 +272,22 @@ extension CloudAction {
         case let .bugFile(description): return "bug.file:" + description
         case let .bugStart(id, _), let .bugReopen(id), let .bugDeployed(id): return name + ":" + id
         case let .mendStart(pr, _, _): return "mend.start:\(pr)"
-        case .analyticsReport: return name + ":" + String(decoding: (try? encodedArgs()) ?? Data(), as: UTF8.self)
+        case let .analyticsReport(view, period, page, explore):
+            return [name, view.rawValue, period?.rawValue ?? "", String(page), explore?.answerKey ?? ""].joined(separator: ":")
         case .workPause, .workResume, .workCancel, .workClose, .workCap, .workAutonomy, .chatInterrupt, .sessionClose, .todoRun,
              .sessionShip, .sessionShipText, .sessionMerge, .sessionReopen, .workPRReady, .workPRMerge, .workPRMergeCancel,
              .workPRRetry, .workMend:
             return name
         }
+    }
+}
+
+private extension ExploreQuery {
+    /// The question in one line, every word quoted, so two different questions never read the same.
+    var answerKey: String {
+        let clauses = wheres.map { $0.dim.debugDescription + ($0.not ? "!=" : "=") + $0.values.debugDescription }
+        return [dataset.debugDescription, by.debugDescription, measures.debugDescription, clauses.debugDescription,
+                sort.debugDescription, String(limit), facets.debugDescription].joined(separator: " ")
     }
 }
 
