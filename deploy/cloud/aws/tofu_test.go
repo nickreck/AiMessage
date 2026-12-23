@@ -1314,6 +1314,9 @@ func TestDeployScriptFindsTheShippedAddress(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^const DefaultCloudURL = "[^"]*"$`).MatchString(config) {
 		t.Error("DefaultCloudURL is not declared as `const DefaultCloudURL = \"...\"` on one line, which deploy.sh reads")
 	}
+	if !strings.Contains(script, "CloudDefaults.address") {
+		t.Error("deploy.sh does not tell the owner to set AgentKit's CloudDefaults.address too")
+	}
 	if !strings.Contains(script, "GuildCloudURL") {
 		t.Error("deploy.sh does not tell the owner to set the iPhone app's address too")
 	}
