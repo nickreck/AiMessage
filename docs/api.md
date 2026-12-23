@@ -44,7 +44,7 @@ Two related routes:
 
 ## The cloud service API
 
-The cloud service (deployed as described in [Cloud sync](cloud-sync.md#running-the-service-on-aws)) is a separate HTTP API that the Mac and iPhone call.
+The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](cloud-sync.md#running-the-service-on-aws)) is a separate HTTP API that the Mac and iPhone call. Its wire types live in `internal/cloud/wire`.
 
 - Routes are under `/v1`, plus an unauthenticated `GET /healthz` that answers `ok`.
 - `GET /admin` (with `/admin/app.js` and `/admin/app.css`) serves the admin dashboard page, which needs no sign-in to load; see [The admin dashboard](cloud-sync.md#the-admin-dashboard).
@@ -59,7 +59,7 @@ The cloud service (deployed as described in [Cloud sync](cloud-sync.md#running-t
 | `GET /v1/repos/{o}/{r}/records?after=&limit=` | Page through the records, in order |
 | `GET /v1/repos/{o}/{r}/feed` | Server-sent events with `Last-Event-ID`: `record`, `command` and `command_result`, and `presence` (who is looking at what, sent first and whenever it changes, never replayed), with a ping every 15 seconds |
 | `PUT /v1/repos/{o}/{r}/presence` | Say which of the repo's work items and sessions this machine or phone shows (at most 16, each with `active`); an empty list means none. The body's `device` is `mac` (the default) or `phone`. A phone needs no machine of its own to report. Read access is enough. Answers the repo's presence. It is kept in memory and expires 45 seconds after the last PUT. A ninth live phone for one login in one repo gets `429` with code `too_many_devices` and changes nothing |
-| `PUT /v1/repos/{o}/{r}/push/{device}` | Register a phone for push notifications: a body with `device_id`, the APNs `token` as hex, `environment` (`sandbox` or `production`), and `teammates`: true when this phone is also told about teammates' items, false by default. The phone sends `teammates` on every registration, following its "Notify me about teammates' work" setting. Read access is enough. Answers `204`. A registration lasts 30 days after its last PUT. A token belongs to one phone and one account, so registering it moves it. A ninth phone for one account in one repo gets `429` with `too_many_devices`. A bad token, device or environment is `400` |
+| `PUT /v1/repos/{o}/{r}/push/{device}` | Register a phone for push notifications: a body of `wire.PushDevice` (`device_id`, the APNs `token` as hex, `environment` `sandbox` or `production`, and `teammates`: true when this phone is also told about teammates' items, false by default). The phone sends `teammates` on every registration, following its "Notify me about teammates' work" setting. Read access is enough. Answers `204`. A registration lasts 30 days after its last PUT. A token belongs to one phone and one account, so registering it moves it. A ninth phone for one account in one repo gets `429` with `too_many_devices`. A bad token, device or environment is `400` |
 | `DELETE /v1/repos/{o}/{r}/push/{device}` | Forget a phone's registration in the repo (signing out). Read access is enough. Answers `204` |
 | `POST /v1/repos/{o}/{r}/commands` | Send a command to the owning machine |
 | `POST /v1/repos/{o}/{r}/commands/{cid}/result` | The owning machine reports a command's result |
