@@ -13,7 +13,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // The messages a sign-in that cannot go on ends with.

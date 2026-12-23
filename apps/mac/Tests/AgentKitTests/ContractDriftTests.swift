@@ -198,40 +198,40 @@ final class ContractDriftTests: XCTestCase {
         ("internal/cloudsync/bodies.go", "SessionBody", keys(CloudSession.CodingKeys.self)),
         ("internal/cloudsync/bodies.go", "PermissionBody", keys(CloudPermission.CodingKeys.self)),
         ("internal/cloudsync/bodies.go", "TodoBody", keys(CloudTodo.CodingKeys.self)),
-        ("internal/cloud/wire/wire.go", "Presence", keys(CloudPresenceAnswer.CodingKeys.self)),
+        ("cloudapi/wire/wire.go", "Presence", keys(CloudPresenceAnswer.CodingKeys.self)),
         // The daemon's viewers (GET /v1/cloud/presence) add the repo, which the cloud's leave to the call.
-        ("internal/cloud/wire/wire.go", "Viewer", keys(CloudViewer.CodingKeys.self).filter { $0 != "repo" }),
-        ("internal/cloud/wire/wire.go", "PresencePut", keys(PresencePut.CodingKeys.self)),
-        ("internal/cloud/wire/wire.go", "PresenceItem", keys(CloudPresenceItem.CodingKeys.self)),
-        ("internal/cloud/wire/wire.go", "PushDevice", keys(CloudPushDevice.CodingKeys.self)),
+        ("cloudapi/wire/wire.go", "Viewer", keys(CloudViewer.CodingKeys.self).filter { $0 != "repo" }),
+        ("cloudapi/wire/wire.go", "PresencePut", keys(PresencePut.CodingKeys.self)),
+        ("cloudapi/wire/wire.go", "PresenceItem", keys(CloudPresenceItem.CodingKeys.self)),
+        ("cloudapi/wire/wire.go", "PushDevice", keys(CloudPushDevice.CodingKeys.self)),
         // A stored reply is the Mac's reply with who wrote it and when.
-        ("internal/cloud/wire/wire.go", "Reply", keys(CloudReply.CodingKeys.self).filter { !storedReplyKeys.contains($0) }),
-        ("internal/cloud/wire/wire.go", "StoredReply", storedReplyKeys),
-        ("internal/cloud/wire/kinds.go", "SessionShipArgs", keys(CloudShip.CodingKeys.self)),
-        ("internal/cloud/wire/kinds.go", "ExploreArgs", keys(ExploreQuery.CodingKeys.self)),
-        ("internal/cloud/wire/kinds.go", "ExploreClause", keys(ExploreQuery.Clause.CodingKeys.self)),
-        ("internal/cloud/wire/kinds.go", "AnalyticsReportArgs", keys(CloudAction.AnalyticsArgs.CodingKeys.self)),
-        ("internal/cloud/wire/kinds.go", "WorkMendArgs", keys(CloudAction.MendArgs.CodingKeys.self)),
+        ("cloudapi/wire/wire.go", "Reply", keys(CloudReply.CodingKeys.self).filter { !storedReplyKeys.contains($0) }),
+        ("cloudapi/wire/wire.go", "StoredReply", storedReplyKeys),
+        ("cloudapi/wire/kinds.go", "SessionShipArgs", keys(CloudShip.CodingKeys.self)),
+        ("cloudapi/wire/kinds.go", "ExploreArgs", keys(ExploreQuery.CodingKeys.self)),
+        ("cloudapi/wire/kinds.go", "ExploreClause", keys(ExploreQuery.Clause.CodingKeys.self)),
+        ("cloudapi/wire/kinds.go", "AnalyticsReportArgs", keys(CloudAction.AnalyticsArgs.CodingKeys.self)),
+        ("cloudapi/wire/kinds.go", "WorkMendArgs", keys(CloudAction.MendArgs.CodingKeys.self)),
         // A Mend of any pull request is a work item's Mend with the pull request's number.
-        ("internal/cloud/wire/kinds.go", "MendStartArgs",
+        ("cloudapi/wire/kinds.go", "MendStartArgs",
          keys(CloudAction.MendStartArgs.CodingKeys.self).filter { !keys(CloudAction.MendArgs.CodingKeys.self).contains($0) }),
-        ("internal/cloud/wire/kinds.go", "BugFileArgs", keys(CloudAction.BugFileArgs.CodingKeys.self)),
-        ("internal/cloud/wire/kinds.go", "BugArgs", keys(CloudAction.BugArgs.CodingKeys.self)),
+        ("cloudapi/wire/kinds.go", "BugFileArgs", keys(CloudAction.BugFileArgs.CodingKeys.self)),
+        ("cloudapi/wire/kinds.go", "BugArgs", keys(CloudAction.BugArgs.CodingKeys.self)),
         // Starting a bug's fix names the bug as every bug action does, and how to fix it.
-        ("internal/cloud/wire/kinds.go", "BugStartArgs",
+        ("cloudapi/wire/kinds.go", "BugStartArgs",
          keys(CloudAction.BugStartArgs.CodingKeys.self).filter { !keys(CloudAction.BugArgs.CodingKeys.self).contains($0) }),
         // A work.create's errand options sit beside its kind, objective and title, as Go embeds ErrandOptions.
-        ("internal/cloud/wire/kinds.go", "WorkCreateArgs", keys(CloudAction.CreateArgs.CodingKeys.self)),
-        ("internal/cloud/wire/kinds.go", "ErrandOptions", keys(CloudErrandOptions.CodingKeys.self)),
-        ("internal/cloud/wire/kinds.go", "WorkCompareArgs", keys(CloudAction.CompareArgs.CodingKeys.self)),
-        ("internal/cloud/wire/kinds.go", "PieceArgs", keys(CloudAction.PieceArgs.CodingKeys.self)),
+        ("cloudapi/wire/kinds.go", "WorkCreateArgs", keys(CloudAction.CreateArgs.CodingKeys.self)),
+        ("cloudapi/wire/kinds.go", "ErrandOptions", keys(CloudErrandOptions.CodingKeys.self)),
+        ("cloudapi/wire/kinds.go", "WorkCompareArgs", keys(CloudAction.CompareArgs.CodingKeys.self)),
+        ("cloudapi/wire/kinds.go", "PieceArgs", keys(CloudAction.PieceArgs.CodingKeys.self)),
         // Routing a piece names the piece as every piece action does, and the model to move it to.
-        ("internal/cloud/wire/kinds.go", "WorkPieceRouteArgs",
+        ("cloudapi/wire/kinds.go", "WorkPieceRouteArgs",
          keys(CloudAction.PieceRouteArgs.CodingKeys.self).filter { !keys(CloudAction.PieceArgs.CodingKeys.self).contains($0) }),
-        ("internal/cloud/wire/kinds.go", "WorkRestartArgs", keys(CloudAction.RestartArgs.CodingKeys.self)),
-        ("internal/cloud/wire/kinds.go", "WorkAutonomyArgs", keys(CloudAction.AutonomyArgs.CodingKeys.self)),
-        ("internal/cloud/wire/kinds.go", "Dials", WorkDials.ids),
-        ("internal/cloud/wire/kinds.go", "MachineOptionsArgs", keys(CloudAction.MachineOptionsArgs.CodingKeys.self)),
+        ("cloudapi/wire/kinds.go", "WorkRestartArgs", keys(CloudAction.RestartArgs.CodingKeys.self)),
+        ("cloudapi/wire/kinds.go", "WorkAutonomyArgs", keys(CloudAction.AutonomyArgs.CodingKeys.self)),
+        ("cloudapi/wire/kinds.go", "Dials", WorkDials.ids),
+        ("cloudapi/wire/kinds.go", "MachineOptionsArgs", keys(CloudAction.MachineOptionsArgs.CodingKeys.self)),
         ("internal/daemon/cloud.go", "CloudMachineOptions", keys(CloudMachineOptions.CodingKeys.self)),
         ("internal/agents/agents.go", "Model", keys(CloudModel.CodingKeys.self)),
     ]
@@ -289,9 +289,9 @@ final class ContractDriftTests: XCTestCase {
         }
     }
 
-    /// Every action of internal/cloud/wire/kinds.go is a CloudAction with the same name and target kind, and no other.
+    /// Every action of cloudapi/wire/kinds.go is a CloudAction with the same name and target kind, and no other.
     func testEveryCloudActionIsTheServicesWithItsTargetKind() throws {
-        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("internal/cloud/wire/kinds.go"), encoding: .utf8)
+        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("cloudapi/wire/kinds.go"), encoding: .utf8)
         func pairs(_ pattern: String) throws -> [String: String] {
             let regex = try NSRegularExpression(pattern: pattern)
             return Dictionary(regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map {
@@ -312,8 +312,8 @@ final class ContractDriftTests: XCTestCase {
     /// The values the apps send or read for the service's closed lists (views, periods, Mend focuses, reply kinds and
     /// states) are the service's, and no others.
     func testTheCloudsClosedListsAreTheApps() throws {
-        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("internal/cloud/wire/kinds.go"), encoding: .utf8)
-            + String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("internal/cloud/wire/wire.go"), encoding: .utf8)
+        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("cloudapi/wire/kinds.go"), encoding: .utf8)
+            + String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("cloudapi/wire/wire.go"), encoding: .utf8)
         func values(_ prefix: String) throws -> Set<String> {
             let regex = try NSRegularExpression(pattern: #"\b"# + prefix + #"\w+\s*=\s*"([^"]+)""#)
             return Set(regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { String(text[Range($0.range(at: 1), in: text)!]) })
@@ -344,9 +344,9 @@ final class ContractDriftTests: XCTestCase {
         "internal": (500, .refused(status: 500, code: "internal", message: "m")),
     ]
 
-    /// Every error code of internal/cloud/wire/wire.go is in the table above, and the apps make of it the error it names.
+    /// Every error code of cloudapi/wire/wire.go is in the table above, and the apps make of it the error it names.
     func testEveryCloudErrorCodeIsTheApps() throws {
-        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("internal/cloud/wire/wire.go"), encoding: .utf8)
+        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("cloudapi/wire/wire.go"), encoding: .utf8)
         let regex = try NSRegularExpression(pattern: #"\bCode\w+\s*=\s*"([^"]+)""#)
         let codes = Set(regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { String(text[Range($0.range(at: 1), in: text)!]) })
         XCTAssertEqual(codes, Set(Self.cloudErrorCodes.keys))
@@ -358,7 +358,7 @@ final class ContractDriftTests: XCTestCase {
     /// CloudError.ownerOnly says only the owner can skip a piece, so skipping must be the one action the service keeps to
     /// the owner.
     func testOnlySkippingAPieceIsTheOwners() throws {
-        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("internal/cloud/wire/kinds.go"), encoding: .utf8)
+        let text = try String(contentsOf: DaemonFixture.repoRoot().appendingPathComponent("cloudapi/wire/kinds.go"), encoding: .utf8)
         let line = try XCTUnwrap(text.split(separator: "\n").first { $0.hasPrefix("var ownerOnlyActions = ") }, "ownerOnlyActions moved")
         XCTAssertEqual(line, "var ownerOnlyActions = map[string]bool{ActionWorkPieceSkip: true}")
     }

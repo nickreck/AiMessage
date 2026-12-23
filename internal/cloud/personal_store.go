@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // personalRecord is a record of one account's personal space: never part of a repo, read only by

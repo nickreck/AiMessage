@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/wire"
 	"github.com/nickreck/guild/internal/chat"
-	"github.com/nickreck/guild/internal/cloud/wire"
 )
 
 // The chat body's JSON keys are the plan's contract with the Mac and iOS apps.

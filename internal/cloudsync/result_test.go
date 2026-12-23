@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 func TestResultOfRunKeepsWhatItStarted(t *testing.T) {

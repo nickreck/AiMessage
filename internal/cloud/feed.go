@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // hub wakes the feeds of a repo when its records or commands change. A wake carries nothing:

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/cloudtest"
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/cloudtest"
+	"github.com/nickreck/guild/cloudapi/wire"
 	"github.com/nickreck/guild/internal/cloudsync/cloudsynctest"
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/events"

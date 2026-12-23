@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // replyOf reads the reply to the command as token's account sees it, and the status of the read.

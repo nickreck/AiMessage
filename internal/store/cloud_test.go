@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 func cloudRec(repo, kind, id string, seq int64, body string) CloudRecord {

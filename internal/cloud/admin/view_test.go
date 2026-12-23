@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 const hostile = `<script>alert(1)</script>"`

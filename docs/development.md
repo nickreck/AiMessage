@@ -17,6 +17,7 @@
 | `internal/work`, `internal/factory`, `internal/rubrics`, `internal/skills` | Structured work (commissions): ledger, plan graph, routing, rubrics, skill library |
 | `internal/analytics`, `internal/usage` | Reports and history import; spend and budgets |
 | `internal/ship`, `internal/github`, `internal/gitx`, `internal/issues` | Git, `gh`, pull requests, issue reports |
+| `cloudapi/wire`, `cloudapi/ghauth`, `cloudapi/cloudtest` | The public contract the cloud service builds on: its JSON wire types, the GitHub sign-in and access checks, and the fakes its tests and the client's tests share. Public so a service outside this repo can import them |
 | `internal/ipc`, `internal/frames`, `internal/client`, `internal/events` | Socket, attach frames, daemon client, event bus |
 | `apps/mac` | SwiftUI app: `Guild` (UI) and `AgentKit` (client, JSON, logic), with tests |
 | `api/openapi.json` | Checked-in API contract |

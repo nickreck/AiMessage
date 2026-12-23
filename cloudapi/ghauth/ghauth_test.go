@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/cloudtest"
+	"github.com/nickreck/guild/cloudapi/cloudtest"
 )
 
 func newTestChecker(api string) (*Checker, *cloudtest.Clock) {

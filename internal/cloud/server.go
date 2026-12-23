@@ -20,9 +20,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/ghauth"
+	"github.com/nickreck/guild/cloudapi/wire"
 	"github.com/nickreck/guild/internal/cloud/admin"
-	"github.com/nickreck/guild/internal/cloud/ghauth"
-	"github.com/nickreck/guild/internal/cloud/wire"
 )
 
 // DefaultAdminRepo is the GitHub repo whose admins may read the usage statistics.

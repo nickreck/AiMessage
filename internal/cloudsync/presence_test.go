@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // presencePuts records the presence PUTs an agent sends, on their way to the cloud.

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // Notification is one push notification to one phone. Title is the item's title and Body plain

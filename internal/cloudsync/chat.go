@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/wire"
 	"github.com/nickreck/guild/internal/chat"
-	"github.com/nickreck/guild/internal/cloud/wire"
 )
 
 // ChatBody is the body of a chat record: one message of a session's thread, its record id

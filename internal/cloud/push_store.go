@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 var errTooManyDevices = errors.New("too many devices")
