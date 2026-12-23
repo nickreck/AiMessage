@@ -549,7 +549,7 @@ func deliveryWindow(facts []*reqFact, from, to, now time.Time) deliveryWin {
 }
 
 // Delivery builds the project manager's report for a period at now.
-func Delivery(st *store.Store, cfg config.Config, period string, page int, now time.Time) (DeliveryReport, error) {
+func Delivery(st store.API, cfg config.Config, period string, page int, now time.Time) (DeliveryReport, error) {
 	from, to, err := BusinessRange(period, page, now)
 	if err != nil {
 		return DeliveryReport{}, err

@@ -112,7 +112,7 @@ func conflict(format string, a ...any) error {
 // actions do. Every change to one work item runs under that item's lock, so concurrent tool calls,
 // answers and the orchestrator never interleave halfway.
 type Service struct {
-	Store *store.Store
+	Store store.API
 	// Changed is called after every change to a work item (the daemon publishes a bus event).
 	Changed func(workID string)
 	// OwnerNeeded is called when a new item needs the owner (a question or an approval request).

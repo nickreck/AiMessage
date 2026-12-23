@@ -72,7 +72,7 @@ type Agents interface {
 
 // Options configures an Orchestrator.
 type Options struct {
-	Store   *store.Store
+	Store   store.API
 	Service *Service
 	Agents  Agents
 	// Tick drives the periodic reconcile, the correctness path; the daemon feeds it every 5 seconds.

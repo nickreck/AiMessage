@@ -388,7 +388,7 @@ func derive(dataset string, m map[string]float64) {
 }
 
 // Explore answers a query.
-func Explore(st *store.Store, cfg config.Config, prices usage.Table, q Query) (Result, error) {
+func Explore(st store.API, cfg config.Config, prices usage.Table, q Query) (Result, error) {
 	var ds Dataset
 	found := false
 	for _, d := range DatasetSchema().Datasets {

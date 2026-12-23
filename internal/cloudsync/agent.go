@@ -78,7 +78,7 @@ func Reject(err error) error { return rejection{err} }
 
 // Options configures an Agent.
 type Options struct {
-	Store  *store.Store
+	Store  store.API
 	Bus    *events.Bus
 	Tokens TokenStore
 	Local  Local

@@ -33,7 +33,7 @@ type Options struct {
 }
 
 // Run asks which agents to enable, offers login, and wires memory hooks.
-func Run(st *store.Store, opt Options) error {
+func Run(st store.API, opt Options) error {
 	if opt.In == nil {
 		opt.In = os.Stdin
 	}

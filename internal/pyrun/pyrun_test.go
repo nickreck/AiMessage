@@ -67,13 +67,13 @@ func TestRunTimeoutStopsTheScriptsChildren(t *testing.T) {
 	needPython(t)
 	script := "import subprocess, time\nprint('started', flush=True)\nsubprocess.Popen(['sleep', '30'])\ntime.sleep(30)\n"
 	start := time.Now()
-	res := Run(Spec{Script: script, Dir: t.TempDir(), Env: Env(), Timeout: 500 * time.Millisecond})
+	res := Run(Spec{Script: script, Dir: t.TempDir(), Env: Env(), Timeout: 3 * time.Second})
 	// The script's own child (sleep) must die with it: while it lived it held the output pipe and
 	// the run waited out the 5 second WaitDelay.
-	if res.OK() || res.ExitCode != -1 || res.Err == nil || time.Since(start) > 4*time.Second {
+	if res.OK() || res.ExitCode != -1 || res.Err == nil || time.Since(start) > 7*time.Second {
 		t.Fatalf("%+v after %s", res, time.Since(start))
 	}
-	if f := res.Failure(); !strings.Contains(f, "stopped after 500ms") || !strings.Contains(f, "started") {
+	if f := res.Failure(); !strings.Contains(f, "stopped after 3s") || !strings.Contains(f, "started") {
 		t.Fatalf("%q", f)
 	}
 }

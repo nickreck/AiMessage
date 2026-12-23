@@ -8,7 +8,7 @@ import (
 )
 
 // jobStepRows is one row per job event inside the window (the Job steps dataset).
-func jobStepRows(st *store.Store, prices usage.Table, q Query) ([]frow, []string, error) {
+func jobStepRows(st store.API, prices usage.Table, q Query) ([]frow, []string, error) {
 	raw, titles, err := rawJobEvents(st, prices, "", q.From, false)
 	if err != nil {
 		return nil, nil, err

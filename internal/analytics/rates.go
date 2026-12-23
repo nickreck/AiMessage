@@ -135,7 +135,7 @@ type pricer struct {
 	missing map[string]bool
 }
 
-func newPricer(st *store.Store, table usage.Table) *pricer {
+func newPricer(st store.API, table usage.Table) *pricer {
 	snaps, _ := st.ListCostSnapshots()
 	return &pricer{cat: pricing.MustDefault(), table: table, learned: LearnRates(snaps), used: map[string]string{}, missing: map[string]bool{}}
 }
