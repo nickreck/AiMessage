@@ -1,3 +1,5 @@
+//go:build integration
+
 package daemon
 
 import (
@@ -257,7 +259,7 @@ func TestCloudTodoRunAsACommissionWhoseLinkFails(t *testing.T) {
 	if err := w.srv.store.SaveTodo(store.Todo{ID: "t1", Repo: w.repo, Title: "Speed up search"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.srv.store.DB.Exec(`CREATE TRIGGER refuse_link BEFORE UPDATE OF work_id ON todos BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+	if _, err := w.srv.store.(*store.Store).DB.Exec(`CREATE TRIGGER refuse_link BEFORE UPDATE OF work_id ON todos BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
 		t.Fatal(err)
 	}
 	made, err := cloudRun(w.harness, w.repo, wire.KindTodo, "t1", wire.ActionTodoRun, `{"as":"commission"}`)
