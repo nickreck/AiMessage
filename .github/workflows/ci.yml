@@ -100,13 +100,23 @@ jobs:
         run: go vet ./...
       - name: Build without cgo
         run: CGO_ENABLED=0 go build ./...
-      # The app only ships on macOS, so make sure the darwin build still compiles.
+      - name: Go tests
+        run: go test ./...
+
+  # The app only ships on macOS, so make sure the darwin build still compiles. A separate job so it
+  # runs beside the tests instead of before them.
+  build-darwin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
       - name: Vet and build for macOS
         run: |
           GOOS=darwin GOARCH=arm64 go vet ./...
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./...
-      - name: Go tests
-        run: go test ./...
 
   # The only part of the checks that needs macOS (AppKit/SwiftUI). Runs in
   # parallel with `test` and `bundle`.

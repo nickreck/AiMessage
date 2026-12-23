@@ -217,3 +217,38 @@ func TestRemoteDevicesTableDropped(t *testing.T) {
 		t.Fatal("a fresh database has remote_devices")
 	}
 }
+
+// A fresh database ends at the last version, and a migration that fails leaves the database as it
+// was (nothing recorded, no table from an earlier pending migration) because they run in one
+// transaction. migrations is package state, so the test restores it.
+func TestMigrationsRunInOneTransaction(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "w.db")
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v int
+	if err := st.DB.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&v); err != nil || v != len(migrations) {
+		t.Fatalf("version = %d (%v), want %d", v, err, len(migrations))
+	}
+	_ = st.Close()
+
+	orig := migrations
+	t.Cleanup(func() { migrations = orig })
+	migrations = append(append([]string{}, orig...),
+		`CREATE TABLE half_done (id INTEGER)`, `THIS IS NOT SQL`)
+	if st, err = Open(path); err == nil {
+		_ = st.Close()
+		t.Fatal("Open accepted a broken migration")
+	}
+	migrations = orig
+	st, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var n int
+	if err := st.DB.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name = 'half_done'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("half_done exists after a failed migration: n=%d err=%v", n, err)
+	}
+}
