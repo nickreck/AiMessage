@@ -44,7 +44,7 @@ struct CompareView: View {
                 } header: {
                     Text("What should they work on?")
                 } footer: {
-                    Text("Both agents get the same prompt. Each agent uses its default model, and both run in the background so you can follow them here.")
+                    Text("Both agents get the same prompt, and both run in the background so you can follow them here.")
                 }
                 Section("What should the pair be called?") {
                     TextField("Optional", text: $model.name)

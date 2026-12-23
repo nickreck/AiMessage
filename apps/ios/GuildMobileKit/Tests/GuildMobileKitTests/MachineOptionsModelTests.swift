@@ -34,6 +34,16 @@ final class MachineOptionsModelTests: XCTestCase {
         XCTAssertEqual(model.efforts(of: "unknown"), [])
     }
 
+    func testModelsAndEffortsAreListedPerTool() async {
+        rig.cloud.answerOptions()
+        await model.load(mac: mac("m1"), repo: Samples.shop)
+        XCTAssertEqual(model.models(of: .claude).map(\.id), ["opus", "sonnet"])
+        XCTAssertEqual(model.models(of: .grok).map(\.id), ["grok-4"])
+        XCTAssertEqual(model.models(of: .auto), [])
+        XCTAssertEqual(model.efforts(for: .grok), ["low", "high"])
+        XCTAssertEqual(model.efforts(for: .auto), [])
+    }
+
     func testAnAnswerIsKeptPerMacAndRepo() async {
         rig.cloud.answerOptions()
         await model.load(mac: mac("m1"), repo: Samples.shop)

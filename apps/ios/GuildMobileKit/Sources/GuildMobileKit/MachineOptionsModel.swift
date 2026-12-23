@@ -115,6 +115,12 @@ public final class MachineOptionsModel {
     /// The model with this id; nil for "" (the Mac's default) or one the Mac does not list.
     public func model(_ id: String) -> CloudModel? { models.first { $0.id == id } }
 
+    /// The Mac's models of one tool, in the Mac's order.
+    public func models(of tool: CloudTool) -> [CloudModel] { models.filter { $0.tool == tool.rawValue } }
+
+    /// The efforts a tool accepts, in the Mac's order.
+    public func efforts(for tool: CloudTool) -> [String] { options?.efforts[tool.rawValue] ?? [] }
+
     /// The efforts the model's tool accepts, in the Mac's order; none for the Mac's default model.
     public func efforts(of modelID: String) -> [String] {
         model(modelID).flatMap { options?.efforts[$0.tool] } ?? []
