@@ -378,12 +378,12 @@ public enum TodoStyle {
     }
 
     /// The slots of a row that hold a button. A row always reserves every `RowButton`, so the filled ones never move.
-    public static func filledSlots(done: Bool, workID: String, linkedTaskOpen: Bool, canCreateIssue: Bool) -> Set<RowButton> {
+    public static func filledSlots(done: Bool, workID: String, linkedTaskOpen: Bool, repo: String, issueNumber: Int64) -> Set<RowButton> {
         let offered = actions(done: done, workID: workID, linkedTaskOpen: linkedTaskOpen)
         var out: Set<RowButton> = [.edit, .delete]
         if offered.contains(.runAsTask) { out.insert(.run) }
         if offered.contains(.planAsJob) { out.insert(.plan) }
-        if canCreateIssue { out.insert(.createIssue) }
+        if canCreateIssue(done: done, repo: repo, issueNumber: issueNumber) { out.insert(.createIssue) }
         return out
     }
 

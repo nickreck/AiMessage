@@ -64,8 +64,8 @@ struct PickList<ID: Hashable, Row: View, Header: View>: View {
                 LazyVStack(spacing: AppSpacing.hairline) {
                     if shown.isEmpty { Text("No results").foregroundStyle(.secondary).padding(AppSpacing.xxl).frame(maxWidth: .infinity) }
                     ForEach(shown, id: \.self) { id in
-                        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                            header(id).padding(.horizontal, AppSpacing.lg)
+                        VStack(alignment: .leading, spacing: 0) {
+                            header(id)
                             row(id)
                                 .padding(.horizontal, AppSpacing.lg).padding(.vertical, AppSpacing.sm)
                                 .frame(maxWidth: .infinity, alignment: .leading)

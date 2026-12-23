@@ -230,16 +230,18 @@ struct TodoSheet: View {
         return ([t.str("title"), t.str("repo")] + t.strings("tags")).joined(separator: " ")
     }
 
-    private func canRun(_ t: JSON) -> Bool {
+    private func linkedTaskOpen(_ t: JSON) -> Bool {
         let link = t.obj("link")
-        return !starting.contains(t.todoID) && TodoStyle.canRun(done: t.bool("done"), linkedTaskOpen: !link.isEmpty && model.session(link.str("session_id")) != nil)
+        return !link.isEmpty && model.session(link.str("session_id")) != nil
+    }
+
+    private func canRun(_ t: JSON) -> Bool {
+        !starting.contains(t.todoID) && TodoStyle.canRun(done: t.bool("done"), linkedTaskOpen: linkedTaskOpen(t))
     }
 
     /// Run as task and Plan as job, each while it applies.
     private func actions(_ t: JSON) -> [TodoStyle.Action] {
-        let link = t.obj("link")
-        return TodoStyle.actions(done: t.bool("done"), workID: t.str("work_id"),
-                                 linkedTaskOpen: !link.isEmpty && model.session(link.str("session_id")) != nil)
+        TodoStyle.actions(done: t.bool("done"), workID: t.str("work_id"), linkedTaskOpen: linkedTaskOpen(t))
     }
 
     /// Run as task sends the to-do to a background agent and the list stays open; Plan as job opens the new job wizard.
@@ -407,6 +409,7 @@ struct TodoSheet: View {
             }
             .padding(.bottom, AppSpacing.hairline)
         }
+        .padding(.horizontal, AppSpacing.lg).padding(.bottom, AppSpacing.sm)
     }
 
     private func row(_ t: JSON) -> some View {
@@ -414,8 +417,8 @@ struct TodoSheet: View {
         let link = t.obj("link")
         let workLink = t.obj("work_link")
         let pri = Int(t.int("priority") ?? 0)
-        let filled = TodoStyle.filledSlots(done: done, workID: t.str("work_id"), linkedTaskOpen: !link.isEmpty && model.session(link.str("session_id")) != nil,
-                                           canCreateIssue: canCreateIssue(t))
+        let filled = TodoStyle.filledSlots(done: done, workID: t.str("work_id"), linkedTaskOpen: linkedTaskOpen(t),
+                                           repo: t.str("repo"), issueNumber: t.int("issue_number") ?? 0)
         return HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
             Button { Task { await change(t, ["done": !done]) } } label: {
                 Image(systemName: done ? "checkmark.circle.fill" : "circle")

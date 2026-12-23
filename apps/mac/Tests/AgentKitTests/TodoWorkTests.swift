@@ -107,8 +107,8 @@ final class TodoCreateIssueTests: XCTestCase {
 }
 
 final class TodoRowSlotTests: XCTestCase {
-    private func slots(done: Bool = false, workID: String = "", linkedTaskOpen: Bool = false, canCreateIssue: Bool = true) -> Set<TodoStyle.RowButton> {
-        TodoStyle.filledSlots(done: done, workID: workID, linkedTaskOpen: linkedTaskOpen, canCreateIssue: canCreateIssue)
+    private func slots(done: Bool = false, workID: String = "", linkedTaskOpen: Bool = false, repo: String = "guild", issueNumber: Int64 = 0) -> Set<TodoStyle.RowButton> {
+        TodoStyle.filledSlots(done: done, workID: workID, linkedTaskOpen: linkedTaskOpen, repo: repo, issueNumber: issueNumber)
     }
 
     func testSlotOrderIsFixed() {
@@ -128,19 +128,23 @@ final class TodoRowSlotTests: XCTestCase {
     }
 
     func testIssueOrNoRepoEmptiesCreateIssueOnly() {
-        XCTAssertEqual(slots(canCreateIssue: false), [.run, .plan, .edit, .delete])
+        XCTAssertEqual(slots(issueNumber: 7), [.run, .plan, .edit, .delete])
+    }
+
+    func testNoRepoEmptiesCreateIssue() {
+        XCTAssertEqual(slots(repo: ""), [.run, .plan, .edit, .delete])
+    }
+
+    func testDoneToDoWithRepoAndNoIssueHasNoIssueSlot() {
+        XCTAssertEqual(slots(done: true, repo: "guild", issueNumber: 0), [.edit, .delete])
+    }
+
+    func testDoneToDoWithWorkAndOpenErrandKeepsOnlyEditAndDelete() {
+        XCTAssertEqual(slots(done: true, workID: "w1", linkedTaskOpen: true), [.edit, .delete])
     }
 
     func testDoneToDoKeepsOnlyEditAndDelete() {
-        XCTAssertEqual(slots(done: true, canCreateIssue: false), [.edit, .delete])
-    }
-
-    func testEveryRowReservesAllSlotsWhateverIsFilled() {
-        let rows = [slots(), slots(linkedTaskOpen: true), slots(workID: "w1"), slots(canCreateIssue: false), slots(done: true, canCreateIssue: false)]
-        for filled in rows {
-            XCTAssertEqual(TodoStyle.RowButton.allCases.count, 5)
-            XCTAssertTrue(filled.isSubset(of: Set(TodoStyle.RowButton.allCases)))
-            XCTAssertTrue(filled.isSuperset(of: [.edit, .delete]))
-        }
+        XCTAssertEqual(slots(done: true), [.edit, .delete])
     }
 }
+
