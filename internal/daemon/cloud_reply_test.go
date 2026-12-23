@@ -217,6 +217,14 @@ func TestCloudMachineOptionsReply(t *testing.T) {
 	if !slices.Contains(got.Branches, "main") || !slices.Contains(got.Branches, "feature") {
 		t.Errorf("the branches %v", got.Branches)
 	}
+	policy, err := json.Marshal(got.Policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if route := routeAnswer(t, h, http.MethodGet, "/v1/work/policy"); !sameAnswer(t, policy, route) || len(got.Policy.Presets) == 0 ||
+		len(got.Policy.Dials) == 0 {
+		t.Errorf("the options' policy %s, GET /v1/work/policy %s", policy, route)
+	}
 
 	raw, err = cloudReply(h, wire.KindMachine, "this-mac", wire.ActionMachineOptions, `{}`)
 	if got := machineOptionsOf(t, raw); err != nil || got.Branches != nil || len(got.Models) != len(models.Models) {
