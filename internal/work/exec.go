@@ -520,6 +520,14 @@ func (o *Orchestrator) sweepSessions(w store.Work, gx *ExecGraph, st *runState) 
 	}
 	// A piece's reviewer goes when the piece is done with: merged, skipped or failed.
 	revs, _ := o.o.Store.ReviewSessionMap(w.ID)
+	// A whole-change reviewer the work item let go (a plan that adds pieces, a tweak round) goes too.
+	if cur, err := o.o.Store.GetWork(w.ID); err == nil {
+		for _, sid := range revs[""] {
+			if sid != cur.IntegrationReviewer && !st.swept[sid] {
+				o.closeBuilder(w, sid, false, st)
+			}
+		}
+	}
 	for _, row := range gx.Rows {
 		if row.Status != store.PieceStatusMerged && row.Status != store.PieceStatusSkipped && row.Status != store.PieceStatusFailed {
 			continue
