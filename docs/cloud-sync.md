@@ -105,7 +105,7 @@ A phone's registration lasts 30 days after it last opened the app: the app regis
 
 1. Create an APNs key for the bundle id `dev.guild.mobile` in the Apple developer account. Keep its `.p8` file.
 2. Set three GitHub repo secrets: `GUILD_CLOUD_APNS_KEY` (the `.p8` file's contents), `GUILD_CLOUD_APNS_KEY_ID` (the key id) and `GUILD_CLOUD_APNS_TEAM_ID` (the team id).
-3. Make sure the deploy identity has `ssm:PutParameter` and `ssm:DeleteParameters` on `/guild-cloud/apns/*`. The deploy needs both once the secrets are set.
+3. Make sure the deploy identity has `ssm:PutParameter` on `/guild-cloud/apns/*`; the deploy needs it once the secrets are set. Also grant `ssm:DeleteParameters` on the same path: the deploy uses it only to clear a parameter whose secret was removed. If it is denied, the deploy warns and leaves the parameter in place.
 4. Redeploy (run the cloud deploy workflow, or merge a change to the service). The deploy stores the three values as SecureStrings under `/guild-cloud/apns/`. The host writes the key to `/etc/guild-cloud/apns.p8` (mode 600, owned by the service user) and the ids to its environment file.
 
 With no secrets set, push is off, and the deploy makes no AWS calls for push. The service then sends nothing, and everything else works.
