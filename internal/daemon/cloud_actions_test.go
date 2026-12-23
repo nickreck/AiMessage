@@ -728,6 +728,56 @@ func TestCloudCompareStartsClaudeAndGrokInChat(t *testing.T) {
 	}
 }
 
+// work.compare gives each side the model and effort chosen for its tool.
+func TestCloudCompareGivesEachToolItsModelAndEffort(t *testing.T) {
+	h := compareHarness(t)
+	made, err := cloudRun(h, "proj", wire.KindMachine, "this-mac", wire.ActionWorkCompare,
+		`{"objective":"Fix the totals","claude_model":"opus","claude_effort":"high","grok_model":"grok-4","grok_effort":"low"}`)
+	if err != nil {
+		t.Fatalf("work.compare: %v", err)
+	}
+	got := compareSessions(t, h, made)
+	if len(got) != 2 || got[0].Model != "opus" || got[0].Effort != "high" || got[1].Model != "grok-4" || got[1].Effort != "low" {
+		t.Errorf("the sides: %+v", got)
+	}
+}
+
+// work.compare with no choices starts both sides on their tool's default, as it always did.
+func TestCloudCompareWithNoChoicesKeepsTheDefaults(t *testing.T) {
+	h := compareHarness(t)
+	made, err := cloudRun(h, "proj", wire.KindMachine, "this-mac", wire.ActionWorkCompare, `{"objective":"Fix the totals"}`)
+	if err != nil {
+		t.Fatalf("work.compare: %v", err)
+	}
+	plain := h.create(sessions.CreateRequest{Repo: "proj", Tool: "claude", Name: "plain", Prompt: "x", Mode: sessions.ModeChat})
+	baseline, err := h.srv.store.GetSession(plain.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := compareSessions(t, h, made)
+	if len(got) != 2 || got[0].Model != baseline.Model || got[0].Effort != "" || got[1].Model != "" || got[1].Effort != "" {
+		t.Errorf("the sides %+v are not on the defaults (claude's is %q)", got, baseline.Model)
+	}
+}
+
+// A model of the other tool fails the command before anything starts.
+func TestCloudCompareRefusesAModelOfTheOtherTool(t *testing.T) {
+	for _, c := range []struct{ args, want string }{
+		{`{"objective":"x","claude_model":"grok-4"}`, "That isn't a Claude model."},
+		{`{"objective":"x","grok_model":"opus"}`, "That isn't a Grok model."},
+	} {
+		h := compareHarness(t)
+		made, err := cloudRun(h, "proj", wire.KindMachine, "this-mac", wire.ActionWorkCompare, c.args)
+		if err == nil || err.Error() != c.want || made != "" {
+			t.Errorf("%s: %q %v", c.args, made, err)
+		}
+		open, lerr := h.srv.store.ListSessions(false)
+		if lerr != nil || len(open) != 0 {
+			t.Errorf("%s: sessions started: %+v %v", c.args, open, lerr)
+		}
+	}
+}
+
 // removeAgent takes the fake tool away, so a session of it cannot start.
 func removeAgent(t *testing.T, h *harness, tool string) {
 	t.Helper()
