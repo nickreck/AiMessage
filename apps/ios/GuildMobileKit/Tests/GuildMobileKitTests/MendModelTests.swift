@@ -153,4 +153,42 @@ final class MendModelTests: XCTestCase {
         XCTAssertEqual(model.loadError, CloudError.signInAgain.errorDescription)
         XCTAssertTrue(rig.pulls.asks.isEmpty, "GitHub is never asked without a token")
     }
+
+    private func mender() -> MendModel {
+        MendModel(home: home, pulls: rig.pulls, options: MachineOptionsModel(home: home, wait: { _ in }, pollLimit: 2))
+    }
+
+    func testTheModelOfTheMacIsSentWithTheMend() async throws {
+        rig.cloud.answerOptions()
+        let model = mender()
+        await model.load()
+        await model.loadOptions()
+        XCTAssertEqual(model.options.models.map(\.id), ["opus", "sonnet", "grok-4"])
+        model.pick(footer)
+        model.model = "sonnet"
+        _ = try await unwrap(model.start())
+        let mend = rig.cloud.sent.first { $0.action.name == "mend.start" }
+        XCTAssertEqual(mend?.action, .mendStart(pr: 12, fix: model.fix, note: "", model: "sonnet"))
+    }
+
+    func testWithoutAModelTheMacsDefaultIsAsked() async throws {
+        let model = mender()
+        await model.load()
+        await model.loadOptions()
+        XCTAssertEqual(model.options.state, .failed("Studio didn't answer."))
+        model.pick(footer)
+        _ = try await unwrap(model.start())
+        XCTAssertEqual(rig.cloud.sent.last?.action, .mendStart(pr: 12, fix: model.fix, note: "", model: ""))
+    }
+
+    func testAModelTheOtherMacDoesNotListIsDropped() async {
+        rig.cloud.answerOptions()
+        let model = mender()
+        await model.loadOptions()
+        model.model = "opus"
+        rig.cloud.answerOptions(models: [["id": "sonnet", "name": "Sonnet", "tool": "claude"]])
+        model.choice.machineID = "m2"
+        await model.loadOptions()
+        XCTAssertEqual(model.model, "")
+    }
 }

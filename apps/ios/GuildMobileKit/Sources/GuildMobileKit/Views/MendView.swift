@@ -31,6 +31,7 @@ struct MendView: View {
                         Picker("Fix", selection: $model.fix) {
                             ForEach(MendFix.allCases) { Text($0.label).tag($0) }
                         }
+                        ModelPicker(options: model.options, selection: $model.model)
                         TextField("Anything it should know", text: $model.note, axis: .vertical).lineLimit(1...4)
                     }
                 }
@@ -41,6 +42,7 @@ struct MendView: View {
             .navigationTitle("Mend a PR")
             .navigationBarTitleDisplayMode(.inline)
             .task(id: model.choice.repo) { await model.load() }
+            .task(id: MacAsk(machineID: model.choice.machineID, repo: model.choice.repo)) { await model.loadOptions() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

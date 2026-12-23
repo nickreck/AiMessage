@@ -17,6 +17,7 @@ struct HomeView: View {
     @State private var path: [Destination] = []
     @State private var creating: NewRequestSheet?
     @State private var mending = false
+    @State private var comparing = false
     @State private var tool: ToolPage?
 
     var body: some View {
@@ -93,6 +94,7 @@ struct HomeView: View {
                     Menu("New", systemImage: "plus") {
                         Button("New commission", systemImage: "list.bullet.rectangle") { creating = NewRequestSheet(kind: .commission) }
                         Button("Quick errand", systemImage: "bolt") { creating = NewRequestSheet(kind: .errand) }
+                        Button("Compare Claude and Grok", systemImage: "square.split.2x1") { comparing = true }
                         Button("Mend a PR", systemImage: "bandage") { mending = true }
                     }
                     .disabled(home.machines.isEmpty)
@@ -111,6 +113,12 @@ struct HomeView: View {
             }
             .sheet(isPresented: $mending) {
                 MendView(home: home, pulls: app.pulls, audience: app.settings.audience) { mending = false }
+            }
+            .sheet(isPresented: $comparing) {
+                CompareView(home: home) { destination in
+                    comparing = false
+                    if let destination { path = [destination] }
+                }
             }
             .sheet(item: $tool, content: toolPage)
             .task { await home.reload() }

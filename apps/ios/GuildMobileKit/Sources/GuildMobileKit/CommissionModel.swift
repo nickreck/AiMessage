@@ -87,6 +87,10 @@ public final class CommissionModel {
 
     private static let activityPage = 40
 
+    /// The Mac's own choices, for the model that mends; asked of the Mac that runs this commission, when it is one of
+    /// the person's own.
+    public let options: MachineOptionsModel
+
     @ObservationIgnored private let home: HomeModel
 
     public init(repo: CloudRepo, id: String, home: HomeModel, audience: UserAudience = .engineer) {
@@ -94,6 +98,14 @@ public final class CommissionModel {
         self.id = id
         self.home = home
         self.audience = audience
+        options = MachineOptionsModel(home: home)
+    }
+
+    /// Asks the Mac that runs this commission for its models; with none to ask, or none that answers, the Mac's default
+    /// model is the only choice.
+    public func loadOptions() async {
+        let mac = item.flatMap { item in home.machines.first { $0.machineID == item.record.machineID } }
+        await options.load(mac: mac, repo: repo)
     }
 
     public var item: RepoMirror.Item<CloudWork>? { home.mirrors[repo]?.work(id) }
@@ -420,10 +432,12 @@ public final class CommissionModel {
     @discardableResult
     public func retryPullRequest() async -> Bool { await controlling(.workPRRetry, "Open the pull request of \(name) again") }
 
-    /// Asks the Mac to fix what the pull request fails on, or what reviewers said.
+    /// Asks the Mac to fix what the pull request fails on, or what reviewers said, with model; empty takes the Mac's
+    /// default.
     @discardableResult
-    public func mend(fix: MendFix, note: String) async -> Bool {
-        await controlling(.workMend(fix: fix, note: note.trimmingCharacters(in: .whitespacesAndNewlines)), "Mend the pull request of \(name)")
+    public func mend(fix: MendFix, note: String, model: String = "") async -> Bool {
+        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return await controlling(.workMend(fix: fix, note: note, model: model), "Mend the pull request of \(name)")
     }
 
     /// Reports a bug in the person's words; the Mac names and rates it.
