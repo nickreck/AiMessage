@@ -247,6 +247,13 @@ type BugArgs struct {
 	BugID string `json:"bug_id"`
 }
 
+// BugStartArgs starts the fix of one of the work item's bugs as an errand or a commission. An
+// empty As takes triage's suggestion, else an errand.
+type BugStartArgs struct {
+	BugArgs
+	As string `json:"as,omitempty"`
+}
+
 // actionSpec is the target kind of an action and the check of its arguments.
 type actionSpec struct {
 	kind  string
@@ -342,7 +349,12 @@ var actions = map[string]actionSpec{
 		}
 		return requireText("description", a.Description)
 	})},
-	ActionBugStart:    {KindWork, argsCheck(checkBug)},
+	ActionBugStart: {KindWork, argsCheck(func(a BugStartArgs) error {
+		if a.As != "" && a.As != "errand" && a.As != "commission" {
+			return fmt.Errorf("as must be errand or commission, not %q", a.As)
+		}
+		return checkBug(a.BugArgs)
+	})},
 	ActionBugReopen:   {KindWork, argsCheck(checkBug)},
 	ActionBugDeployed: {KindWork, argsCheck(checkBug)},
 }
