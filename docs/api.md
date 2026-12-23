@@ -22,6 +22,7 @@ Off until `cloud_url` is set (see [Cloud sync](cloud-sync.md)). These routes are
 | Route | What it does |
 | --- | --- |
 | `GET /v1/cloud` | Status: `cloud_url`, whether this Mac is signed in and as whom, its machine id and name, a sign-in in progress, and each repo with whether it can sync and whether sync is on. Reads nothing remote |
+| `GET /v1/cloud/telemetry` | The [usage report](cloud-sync.md#usage-statistics) as this Mac would send it now, made even when signed out, so you can read exactly what is sent: `report` (the fields of `PUT /v1/telemetry`), `signed_in` (it is sent every 5 minutes only while signed in) and `last_sent_at` (when the cloud last took it since the daemon started; absent before). Reads nothing remote |
 | `POST /v1/cloud/signin` | Start GitHub's device flow: enter `user_code` at `verification_uri`, then poll. 409 without a `cloud_url`; 502 when GitHub cannot be reached |
 | `POST /v1/cloud/signin/poll` | Ask once whether the code was entered. `status` is `pending`, `signed_in`, `expired` or `denied`. 409 when no sign-in is in progress |
 | `POST /v1/cloud/signout` | Remove the tokens from the Keychain, close the feeds and forget the mirror. Returns the status |

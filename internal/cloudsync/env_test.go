@@ -20,6 +20,8 @@ import (
 const (
 	appSlug  = "acme/app"
 	siteSlug = "acme/site"
+	// testOSVersion is the macOS version every test Mac reports; no test runs sw_vers.
+	testOSVersion = "15.2"
 )
 
 // fakeLocal is the daemon side of an agent: snapshots set by the test, and commands recorded and
@@ -30,6 +32,7 @@ type fakeLocal struct {
 	runs   []wire.Command
 	result func(wire.Command) (string, error)
 	shown  map[string][]wire.PresenceItem // slug → what is on screen
+	counts UsageCounts
 }
 
 func (f *fakeLocal) Snapshots(r Repo) ([]Snapshot, error) {
@@ -53,6 +56,12 @@ func (f *fakeLocal) Presence(r Repo) []wire.PresenceItem {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]wire.PresenceItem(nil), f.shown[r.Slug]...)
+}
+
+func (f *fakeLocal) UsageCounts(time.Time) (UsageCounts, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.counts, nil
 }
 
 // show sets what is on screen of the repo.
@@ -141,7 +150,8 @@ func (w *world) newMac(login string) *mac {
 	m.Agent = New(Options{Store: st, Bus: m.bus, Tokens: m.tokens, Local: m.local, GitHubURL: w.oauth.URL, MachineName: login + "-mac",
 		GuildHome: filepath.Join(t.TempDir(), ".guild"), Home: t.TempDir(),
 		Now:            func() time.Time { return time.Now().Add(time.Duration(m.clock.Load())) },
-		ReconcileEvery: 100 * time.Millisecond, RetryEvery: 20 * time.Millisecond, FeedIdle: 5 * time.Second})
+		ReconcileEvery: 100 * time.Millisecond, RetryEvery: 20 * time.Millisecond, FeedIdle: 5 * time.Second,
+		OSVersion: func() string { return testOSVersion }})
 	t.Cleanup(func() {
 		m.Stop()
 		_ = st.Close()

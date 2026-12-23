@@ -15,6 +15,7 @@ import (
 	"github.com/nickreck/guild/internal/cloudsync"
 	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 // cloudLocal is the daemon as the cloud sync agent sees it: the records of a synced repo and the
@@ -83,6 +84,38 @@ func (l cloudLocal) Snapshots(r cloudsync.Repo) ([]cloudsync.Snapshot, error) {
 // syncsSession reports whether the session is one of the repo's that sync: a private one never is.
 func syncsSession(r cloudsync.Repo, sess store.Session) bool {
 	return sess.Repo == r.Name && !sess.Private
+}
+
+// UsageCounts counts the open commissions and sessions, and the month's estimated spend as the
+// budget bar sums it, in all and per agent tool, for the usage report.
+func (l cloudLocal) UsageCounts(now time.Time) (cloudsync.UsageCounts, error) {
+	st := l.s.store
+	cfg, err := st.LoadConfig()
+	if err != nil {
+		return cloudsync.UsageCounts{}, fmt.Errorf("loading the settings: %w", err)
+	}
+	work, err := st.ListWork(false)
+	if err != nil {
+		return cloudsync.UsageCounts{}, fmt.Errorf("listing the open commissions: %w", err)
+	}
+	open, err := st.ListSessions(false)
+	if err != nil {
+		return cloudsync.UsageCounts{}, fmt.Errorf("listing the open sessions: %w", err)
+	}
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	events, err := st.ListUsage("", monthStart)
+	if err != nil {
+		return cloudsync.UsageCounts{}, fmt.Errorf("listing the month's usage: %w", err)
+	}
+	month := usage.Summarize(events, cfg, now)
+	counts := cloudsync.UsageCounts{OpenCommissions: len(work), OpenSessions: len(open),
+		CostMicros: deref(month.Total.SpendMicros), CostByTool: map[string]int64{}}
+	for _, tm := range month.Tools {
+		if tm.SpendMicros != nil {
+			counts.CostByTool[tm.Tool] = *tm.SpendMicros
+		}
+	}
+	return counts, nil
 }
 
 // Run carries out a command through the daemon's own route for it, so a teammate's answer, approval
@@ -266,6 +299,19 @@ func (s *Server) cloudStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) cloudTelemetry(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.cloudAgent(w)
+	if !ok {
+		return
+	}
+	p, err := a.Telemetry()
+	if err != nil {
+		cloudErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
 }
 
 func (s *Server) cloudSignIn(w http.ResponseWriter, r *http.Request) {
