@@ -4,6 +4,8 @@ Guild is a guild of AI craftsmen, and it is built the same way it works: plan be
 
 The app, the code, the command (`guild`) and the data folder (`~/.guild`) all use the name Guild.
 
+To report a security problem, don't open an issue: follow [SECURITY.md](SECURITY.md).
+
 ## Pick something to work on
 
 1. Open the [issues](https://github.com/nickreck/Guild/issues) and look for one that is small and clear. Docs fixes, error messages and tests are good first pieces.
@@ -22,7 +24,7 @@ go test ./internal/analytics/   # the packages you changed
 gofmt -l .                      # must print nothing
 ```
 
-Run `go test` on the packages you changed. CI runs `go test ./...`. Don't run the full `-race` suite as a routine check, because it takes a long time. Use `-race -shuffle=on` on one package when you are chasing a flaky or concurrency bug.
+Run `go test` on the packages you changed. Unit tests use a mock of the store (`internal/store/storetest`) and never open a database; the tests that need a real SQLite database are in files tagged `//go:build integration`, so run `go test -tags integration ./internal/daemon/` (for example) when you change code they cover. After changing the store's methods, run `go generate ./internal/store` to refresh the interface and the mock. CI runs `go test ./...` and `go test -tags integration` in separate jobs. Don't run the full `-race` suite as a routine check, because it takes a long time. Use `-race -shuffle=on` on one package when you are chasing a flaky or concurrency bug.
 
 Mac app (needs a full Xcode):
 

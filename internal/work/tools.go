@@ -99,6 +99,15 @@ func ManagerToolsWith(r factory.Rubrics, skills []SkillInfo) []ToolSpec {
 			}, "questions", "context"),
 		},
 		{
+			Name:        "request_errand",
+			Description: "Ask the owner to start an errand: one agent, working at once on its own, for side work that is not part of this plan (an unrelated bug you found, a cleanup, a question to look into). Nothing starts until the owner approves; this returns at once and their decision arrives later as a message. Never use it for this plan's own pieces.",
+			InputSchema: object(props{
+				"prompt": tStr("What the errand's agent is asked to do, with the context it needs: it has not seen this commission."),
+				"reason": tStr("Why it is worth doing now and why it is not a piece of this plan, in plain words for the owner."),
+				"title":  tStr("A short name for the errand."),
+			}, "prompt", "reason"),
+		},
+		{
 			Name:        "reply_owner",
 			Description: "Answer a message the owner sent you in the chat, like a chat message: short and plain. It reaches only the owner. It changes nothing else: a change to what is being built still goes through update_plan, a decision through post_checkpoint and a question for the owner through ask_owner.",
 			InputSchema: object(props{

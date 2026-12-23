@@ -285,6 +285,12 @@ public struct WorkEntry: Identifiable, @unchecked Sendable {
     public var isBudgetRequest: Bool { kind == "approval_request" && approvalKind == "budget" }
     /// A budget approval raised by the cost cap (100% of the cap): approving may raise the cap.
     public var isCostCapRequest: Bool { isBudgetRequest && data.bool("cost_cap") }
+    /// The master asks to start an errand for side work: one agent, working at once, once you approve.
+    public var isErrandRequest: Bool { kind == "approval_request" && approvalKind == "errand" }
+    /// The errand's short name, what it is asked to do and why the master wants it (`data.title`, `prompt`, `reason`).
+    public var errandTitle: String { data.str("title") }
+    public var errandPrompt: String { data.str("prompt") }
+    public var errandReason: String { data.str("reason") }
     /// The 80% warning of the cost cap.
     public var isCostCapWarning: Bool { kind == "checkpoint" && data.str("checkpoint_kind") == "cost_cap" }
     /// The loop guard's question: Continue, Redirect or Cancel the work.
@@ -507,6 +513,7 @@ public enum WorkNeeds {
     public static func notification(entry: WorkEntry) -> String {
         if entry.isCompletion { return "Delivered" }
         if entry.isBudgetRequest { return "Needs your approval to continue" }
+        if entry.isErrandRequest { return "The master wants to start an errand" }
         if entry.kind == "approval_request" && entry.approvalKind == "plan_revision" { return "Plan change needs your approval" }
         if entry.isCostCapWarning { return "Close to your budget" }
         return notification(entryKind: entry.kind)
@@ -880,8 +887,15 @@ public enum WorkFeedView {
                 let detail = [e.budgetWarning, WorkSupervision.capText(e) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
                 return Row(symbol: "dollarsign.circle", headline: e.isCostCapRequest ? "The cost cap was reached" : "Asked you to approve starting the builder", detail: detail)
             }
+            if e.isErrandRequest {
+                return Row(symbol: "figure.walk", headline: "Asked to start an errand: " + e.errandTitle, detail: e.errandReason)
+            }
             let what = e.approvalKind == "plan_revision" ? "a plan revision" : "the plan"
             return Row(symbol: "hand.raised", headline: "Asked you to approve \(what) (v\(e.version))", detail: "")
+        case "approval" where d.str("kind") == "errand":
+            return d.bool("approved")
+                ? Row(symbol: "figure.walk", headline: "You approved the errand", detail: e.body)
+                : Row(symbol: "xmark.seal", headline: "You declined the errand", detail: d.str("reason"))
         case "approval":
             let v = e.version
             if d.bool("approved") {

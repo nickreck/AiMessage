@@ -36,7 +36,7 @@ var gitDims = dims(Dim{"repo", "Repo", false}, Dim{"kind", "Kind of event", fals
 // can be grouped by repo and day together. Commits and pull requests are the
 // ones recorded against guild sessions; issues are the ones synced into
 // to-dos (an issue counts as opened when it first synced).
-func gitRows(st *store.Store, q Query) ([]frow, []string, error) {
+func gitRows(st store.API, q Query) ([]frow, []string, error) {
 	x, err := newSessionIndex(st)
 	if err != nil {
 		return nil, nil, err

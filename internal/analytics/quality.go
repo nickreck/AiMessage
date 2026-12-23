@@ -219,7 +219,7 @@ type MendStat struct {
 }
 
 // Quality builds the quality report for a period at now (the windows of the business report).
-func Quality(st *store.Store, cfg config.Config, period string, page int, now time.Time) (QualityReport, error) {
+func Quality(st store.API, cfg config.Config, period string, page int, now time.Time) (QualityReport, error) {
 	from, to, err := BusinessRange(period, page, now)
 	if err != nil {
 		return QualityReport{}, err

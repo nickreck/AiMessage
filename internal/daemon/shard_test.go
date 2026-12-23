@@ -17,13 +17,14 @@ import (
 // `go test`, the test binary lists its tests, starts itself once per shard with a share of them and
 // prints the shards' output one after the other; a shard is told apart by GUILD_TEST_SHARD.
 //
-// GUILD_TEST_SHARDS sets the number of shards (default: the CPU count, at most 4); 1 turns this
+// GUILD_TEST_SHARDS sets the number of shards (default: twice the CPU count, at most 8; the tests wait on disk
+// and child processes more than they compute); 1 turns this
 // off. A run that asks for particular tests, a listing, a benchmark or a profile is not split.
 
 const (
 	shardEnv      = "GUILD_TEST_SHARD"  // set in a shard process: its index, or "list"
 	shardCountEnv = "GUILD_TEST_SHARDS" // the number of shards the owner wants
-	maxShards     = 4
+	maxShards     = 8
 )
 
 // shardCount is how many processes to use, given the CPUs and the owner's setting.
@@ -33,7 +34,7 @@ func shardCount(setting string, cpus int) int {
 			return n
 		}
 	}
-	return max(1, min(maxShards, cpus))
+	return max(1, min(maxShards, 2*cpus))
 }
 
 // shardable reports whether a run with these test-binary flags may be split. A flag that selects
@@ -147,7 +148,7 @@ func TestShardCount(t *testing.T) {
 		cpus    int
 		want    int
 	}{
-		{"", 1, 1}, {"", 2, 2}, {"", 4, 4}, {"", 16, maxShards},
+		{"", 1, 2}, {"", 2, 4}, {"", 4, 8}, {"", 16, maxShards},
 		{"1", 16, 1}, {"6", 2, 6}, {"0", 8, maxShards}, {"x", 8, maxShards}, {"-3", 8, maxShards},
 	} {
 		if got := shardCount(tc.setting, tc.cpus); got != tc.want {

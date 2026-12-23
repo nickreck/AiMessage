@@ -134,6 +134,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           go test ./...
+          go test -tags integration ./...
           swift test --package-path apps/mac
 
       - name: Inspect release state

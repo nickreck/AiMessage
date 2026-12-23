@@ -38,7 +38,7 @@ var requestMeasures = []Measure{
 
 // requestRows is one row per request in the window, with its numbers inside the window, so the
 // groups add up to the business report's headline.
-func requestRows(st *store.Store, cfg config.Config, q Query) ([]frow, []string, error) {
+func requestRows(st store.API, cfg config.Config, q Query) ([]frow, []string, error) {
 	facts, err := loadFacts(st, cfg, time.Now())
 	if err != nil {
 		return nil, nil, err
