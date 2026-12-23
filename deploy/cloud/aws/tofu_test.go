@@ -1433,13 +1433,19 @@ func TestDeployDomainSummary(t *testing.T) {
 }
 
 // runStubbed runs script with args and env, with aws and tofu replaced by stubs that log their
-// calls and fail. It returns the output, whether the script failed, and the stubs' calls.
+// calls (aws also the zone id tofu would get, once it is exported) and fail. curl is a stub too, so nothing reaches the
+// network: it logs its arguments and what it reads, then prints CURL_ANSWER, failing without one.
+// It returns the output, whether the script failed, and the aws and tofu calls.
 func runStubbed(t *testing.T, script string, env []string, args ...string) (out string, failed bool, calls string) {
 	t.Helper()
 	bin := t.TempDir()
 	log := filepath.Join(t.TempDir(), "calls")
-	for _, name := range []string{"aws", "tofu"} {
-		stub := "#!/bin/sh\necho \"" + name + " $*\" >>\"$STUB_LOG\"\nexit 1\n"
+	stubs := map[string]string{
+		"aws":  "#!/bin/sh\necho \"aws $* zone=$TF_VAR_cloudflare_zone_id\" >>\"$STUB_LOG\"\nexit 1\n",
+		"tofu": "#!/bin/sh\necho \"tofu $*\" >>\"$STUB_LOG\"\nexit 1\n",
+		"curl": "#!/bin/sh\n{ echo \"curl $*\"; cat; } >>\"${CURL_LOG:-/dev/null}\"\n[ -n \"$CURL_ANSWER\" ] || exit 22\necho \"$CURL_ANSWER\"\n",
+	}
+	for name, stub := range stubs {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte(stub), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -1459,6 +1465,8 @@ func runStubbed(t *testing.T, script string, env []string, args ...string) (out 
 	return string(b), !cmd.ProcessState.Success(), string(logged)
 }
 
+const testZoneID = "0123456789abcdef0123456789abcdef"
+
 // tokenCases are the Cloudflare settings the scripts check before they touch AWS: only a domain
 // without a token stops them.
 var tokenCases = []struct {
@@ -1467,7 +1475,7 @@ var tokenCases = []struct {
 	stopped bool
 }{
 	{"domain without token", []string{"GUILD_CLOUD_DOMAIN=api.example.test"}, true},
-	{"domain with token", []string{"GUILD_CLOUD_DOMAIN=api.example.test", "CLOUDFLARE_API_TOKEN=not-a-real-token"}, false},
+	{"domain with token", []string{"GUILD_CLOUD_DOMAIN=api.example.test", "CLOUDFLARE_API_TOKEN=not-a-real-token", "GUILD_CLOUD_CLOUDFLARE_ZONE_ID=" + testZoneID}, false},
 	{"no domain, no token", nil, false},
 }
 
@@ -1517,6 +1525,149 @@ func TestPlanNeedsCloudflareTokenWithDomain(t *testing.T) {
 			}
 			if touched := calls != ""; touched == tc.stopped {
 				t.Errorf("calls to aws or tofu = %q; want them only when the check passes", calls)
+			}
+		})
+	}
+}
+
+// zoneAnswer is what Cloudflare's zone list answers for a name with one zone.
+const zoneAnswer = `{"success":true,"result":[{"id":"` + testZoneID + `","name":"example.test"}]}`
+
+// TestCloudflareZoneLookup checks that cloudflare-zone.sh finds the zone of a domain by asking for
+// it and then its parent names, sends the token only on curl's standard input, and fails plainly
+// when no zone is found or Cloudflare refuses.
+func TestCloudflareZoneLookup(t *testing.T) {
+	const token = "not-a-real-token"
+	// lookup runs cloudflare-zone.sh with a curl stub that answers zoneAnswer only for the name zone.
+	lookup := func(t *testing.T, domain, zone string, refuse bool) (out string, failed bool, calls string) {
+		t.Helper()
+		bin := t.TempDir()
+		log := filepath.Join(t.TempDir(), "curl")
+		stub := "#!/bin/sh\n{ echo \"curl $*\"; cat; } >>\"$CURL_LOG\"\n" +
+			"[ -z \"$REFUSE\" ] || exit 22\n" +
+			"case \"$*\" in *\"zones?name=$ZONE&\"*) echo '" + zoneAnswer + "' ;; *) echo '{\"success\":true,\"result\":[]}' ;; esac\n"
+		if err := os.WriteFile(filepath.Join(bin, "curl"), []byte(stub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		refuseEnv := ""
+		if refuse {
+			refuseEnv = "1"
+		}
+		cmd := exec.Command("bash", "./cloudflare-zone.sh", domain)
+		cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "CURL_LOG=" + log,
+			"CLOUDFLARE_API_TOKEN=" + token, "ZONE=" + zone, "REFUSE=" + refuseEnv}
+		b, err := cmd.CombinedOutput()
+		if _, ok := err.(*exec.ExitError); err != nil && !ok {
+			t.Fatal(err)
+		}
+		logged, err := os.ReadFile(log)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return string(b), !cmd.ProcessState.Success(), string(logged)
+	}
+
+	t.Run("subdomain", func(t *testing.T) {
+		out, failed, calls := lookup(t, "api.example.test", "example.test", false)
+		if failed || strings.TrimSpace(out) != testZoneID {
+			t.Fatalf("lookup = %q (failed %v), want %s", out, failed, testZoneID)
+		}
+		for _, want := range []string{"zones?name=api.example.test&", "zones?name=example.test&", "Authorization: Bearer " + token} {
+			if !strings.Contains(calls, want) {
+				t.Errorf("curl calls lack %q:\n%s", want, calls)
+			}
+		}
+		for _, line := range strings.Split(calls, "\n") {
+			if strings.HasPrefix(line, "curl ") && strings.Contains(line, token) {
+				t.Errorf("the token is on curl's command line: %s", line)
+			}
+		}
+	})
+	t.Run("apex", func(t *testing.T) {
+		out, failed, calls := lookup(t, "example.test", "example.test", false)
+		if failed || strings.TrimSpace(out) != testZoneID {
+			t.Fatalf("lookup = %q (failed %v), want %s", out, failed, testZoneID)
+		}
+		if n := strings.Count(calls, "curl "); n != 1 {
+			t.Errorf("curl was called %d times, want once:\n%s", n, calls)
+		}
+	})
+	t.Run("no zone", func(t *testing.T) {
+		out, failed, _ := lookup(t, "api.example.test", "other.test", false)
+		if !failed || !strings.Contains(out, "GUILD_CLOUD_CLOUDFLARE_ZONE_ID") || strings.Contains(out, testZoneID) {
+			t.Errorf("lookup without a zone = %q (failed %v), want a failure naming the variable", out, failed)
+		}
+	})
+	t.Run("refused", func(t *testing.T) {
+		out, failed, calls := lookup(t, "api.example.test", "example.test", true)
+		if !failed || !strings.Contains(out, "CLOUDFLARE_API_TOKEN") {
+			t.Errorf("refused lookup = %q (failed %v), want a failure naming the token", out, failed)
+		}
+		if n := strings.Count(calls, "curl "); n != 1 {
+			t.Errorf("curl was called %d times after a refusal, want once:\n%s", n, calls)
+		}
+	})
+}
+
+// zoneCases are a domain and token without GUILD_CLOUD_CLOUDFLARE_ZONE_ID: the scripts look the
+// zone up and give it to tofu, or stop before AWS when Cloudflare has none.
+var zoneCases = []struct {
+	name   string
+	answer string
+	found  bool
+}{
+	{"zone found", zoneAnswer, true},
+	{"zone not found", `{"success":true,"result":[]}`, false},
+}
+
+func TestDeployFindsCloudflareZoneWithoutVariable(t *testing.T) {
+	binary := filepath.Join(t.TempDir(), "guild-cloud")
+	if err := os.WriteFile(binary, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range zoneCases {
+		t.Run(tc.name, func(t *testing.T) {
+			env := []string{"GUILD_CLOUD_ALERT_EMAIL=owner@example.test", "GUILD_CLOUD_DOMAIN=api.example.test",
+				"CLOUDFLARE_API_TOKEN=not-a-real-token", "CURL_ANSWER=" + tc.answer}
+			out, failed, calls := runStubbed(t, "./deploy.sh", env, strings.Repeat("a1", 20), binary)
+			if !failed {
+				t.Fatalf("deploy.sh succeeded against failing aws and tofu stubs:\n%s", out)
+			}
+			if tc.found {
+				// tofu-init.sh fails against the aws stub before tofu runs, so the output says
+				// which zone the apply gets.
+				if !strings.Contains(out, "Found the Cloudflare zone of api.example.test: "+testZoneID+".") || calls == "" {
+					t.Errorf("deploy.sh did not find the zone and go on; calls %q, output:\n%s", calls, out)
+				}
+				return
+			}
+			if calls != "" || !strings.Contains(out, "::error::Could not find the Cloudflare zone of api.example.test") {
+				t.Errorf("deploy.sh without a zone: calls %q, output:\n%s\nwant it to stop before aws and tofu", calls, out)
+			}
+		})
+	}
+}
+
+func TestPlanFindsCloudflareZoneWithoutVariable(t *testing.T) {
+	for _, tc := range zoneCases {
+		t.Run(tc.name, func(t *testing.T) {
+			planOut := t.TempDir()
+			env := []string{"GUILD_CLOUD_ALERT_EMAIL=owner@example.test", "PLAN_OUT=" + planOut, "GUILD_CLOUD_DOMAIN=api.example.test",
+				"CLOUDFLARE_API_TOKEN=not-a-real-token", "CURL_ANSWER=" + tc.answer}
+			out, failed, calls := runStubbed(t, "./plan.sh", env, strings.Repeat("a1", 20), "https://example.test/run")
+			if !failed {
+				t.Fatalf("plan.sh succeeded against failing aws and tofu stubs:\n%s", out)
+			}
+			comment := string(readFile(t, filepath.Join(planOut, "plan-comment.md")))
+			if tc.found {
+				// tofu-init.sh fails against the aws stub, before tofu plan.
+				if strings.Contains(comment, "zone of the domain was not found") || !strings.Contains(calls, "zone="+testZoneID) {
+					t.Errorf("plan.sh stopped at the zone lookup; calls %q, comment:\n%s", calls, comment)
+				}
+				return
+			}
+			if calls != "" || !strings.Contains(comment, "**The plan could not run.** The Cloudflare zone of the domain was not found.") {
+				t.Errorf("plan.sh without a zone: calls %q, comment:\n%s", calls, comment)
 			}
 		})
 	}

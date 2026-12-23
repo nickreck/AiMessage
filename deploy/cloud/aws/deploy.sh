@@ -10,8 +10,9 @@
 # never part of the repository. GUILD_CLOUD_APNS_KEY, GUILD_CLOUD_APNS_KEY_ID and GUILD_CLOUD_APNS_TEAM_ID, repository secrets,
 # turn push notifications on; push-keys.sh carries them to the host. GUILD_CLOUD_DOMAIN, an optional
 # repository variable, is a host name such as api.example.com to serve the service at. With it, the
-# variable GUILD_CLOUD_CLOUDFLARE_ZONE_ID and the secret CLOUDFLARE_API_TOKEN are required: the
-# apply keeps the domain's records in Cloudflare and waits for ACM to issue its certificate.
+# secret CLOUDFLARE_API_TOKEN is required: the apply keeps the domain's records in Cloudflare and
+# waits for ACM to issue its certificate. The optional variable GUILD_CLOUD_CLOUDFLARE_ZONE_ID names
+# the domain's zone; when it is empty, cloudflare-zone.sh looks the zone up with the token.
 set -euo pipefail
 
 fail() {
@@ -66,6 +67,11 @@ email=${GUILD_CLOUD_ALERT_EMAIL:-}
 if [ -n "${GUILD_CLOUD_DOMAIN:-}" ] && [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
 	fail "Set the repository secret CLOUDFLARE_API_TOKEN: OpenTofu needs it to keep the records of GUILD_CLOUD_DOMAIN in Cloudflare."
 fi
+zone_id=${GUILD_CLOUD_CLOUDFLARE_ZONE_ID:-}
+if [ -n "${GUILD_CLOUD_DOMAIN:-}" ] && [ -z "$zone_id" ]; then
+	zone_id=$("$here/cloudflare-zone.sh" "$GUILD_CLOUD_DOMAIN") || fail "Could not find the Cloudflare zone of $GUILD_CLOUD_DOMAIN (see above)."
+	echo "Found the Cloudflare zone of $GUILD_CLOUD_DOMAIN: $zone_id."
+fi
 
 # The state lives in a private S3 bucket that tofu-init.sh creates on the first deploy.
 "$here/tofu-init.sh" create
@@ -75,7 +81,7 @@ output() { tofu_here output -raw "$1"; }
 export TF_VAR_alert_email="$email"
 export TF_VAR_region="$region"
 export TF_VAR_domain="${GUILD_CLOUD_DOMAIN:-}"
-export TF_VAR_cloudflare_zone_id="${GUILD_CLOUD_CLOUDFLARE_ZONE_ID:-}"
+export TF_VAR_cloudflare_zone_id="$zone_id"
 echo "Applying the OpenTofu configuration in $region."
 tofu_here apply -input=false -auto-approve
 "$here/push-keys.sh" store

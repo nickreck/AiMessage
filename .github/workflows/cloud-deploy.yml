@@ -11,8 +11,9 @@
 # contents), GUILD_CLOUD_APNS_KEY_ID and GUILD_CLOUD_APNS_TEAM_ID turn push notifications on; only
 # the deploy jobs get them, and without them push is off. The optional variable GUILD_CLOUD_DOMAIN
 # (a host name such as api.example.com) puts the service at that name as well as CloudFront's. With
-# it, the variable GUILD_CLOUD_CLOUDFLARE_ZONE_ID (the domain's Cloudflare zone) and the secret
-# CLOUDFLARE_API_TOKEN (DNS edit on that zone) are required: OpenTofu keeps the domain's records there.
+# it, the secret CLOUDFLARE_API_TOKEN (DNS edit on the domain's zone) is required: OpenTofu keeps the
+# domain's records there. The optional variable GUILD_CLOUD_CLOUDFLARE_ZONE_ID names that zone; when
+# it is empty, the deploy and the plan look the zone up with the token.
 name: Cloud deploy
 
 on:

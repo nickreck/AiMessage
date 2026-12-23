@@ -29,7 +29,7 @@ variable "domain" {
 variable "cloudflare_zone_id" {
   type        = string
   default     = ""
-  description = "The Cloudflare zone that holds var.domain, where OpenTofu keeps its records. Not secret. The deploy workflow fills it from the GUILD_CLOUD_CLOUDFLARE_ZONE_ID repository variable."
+  description = "The Cloudflare zone that holds var.domain, where OpenTofu keeps its records. Not secret. The deploy workflow fills it from the GUILD_CLOUD_CLOUDFLARE_ZONE_ID repository variable, or looks it up from var.domain with the Cloudflare token when that variable is empty."
 
   validation {
     condition     = can(regex("^([0-9a-f]{32})?$", var.cloudflare_zone_id))
