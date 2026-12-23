@@ -39,6 +39,8 @@ struct CompareView: View {
                 } header: {
                     Text("Which branch should they start from?")
                 }
+                modelSections(tool: .claude, title: "Which Claude model?", choice: $model.claude)
+                modelSections(tool: .grok, title: "Grok", choice: $model.grok)
                 Section {
                     TextField("Describe it in your own words", text: $model.text, axis: .vertical).lineLimit(3...10)
                 } header: {
@@ -66,6 +68,32 @@ struct CompareView: View {
                             .disabled(!model.canStart)
                     }
                 }
+            }
+        }
+    }
+
+    /// The questions for one tool: its model, then its effort once a model is chosen.
+    @ViewBuilder
+    private func modelSections(tool: CloudTool, title: String, choice: Binding<CloudModelChoice>) -> some View {
+        Section {
+            Picker(title, selection: Binding(get: { choice.wrappedValue.model }, set: { model.pick(model: $0, of: tool) })) {
+                Text("The Mac's default").tag("")
+                ForEach(model.options.models(of: tool), id: \.id) { Text($0.name.isEmpty ? $0.id : $0.name).tag($0.id) }
+            }
+        } header: {
+            Text(title)
+        }
+        let efforts = model.options.efforts(for: tool)
+        if let chosen = model.options.model(choice.wrappedValue.model), !efforts.isEmpty {
+            Section {
+                Picker("Effort", selection: choice.effort) {
+                    Text("Default").tag("")
+                    ForEach(efforts, id: \.self) { Text(MachineOptionsModel.effortLabel($0)).tag($0) }
+                }
+            } header: {
+                Text("\(chosen.name.isEmpty ? chosen.id : chosen.name): how much effort?")
+            } footer: {
+                Text("More effort means more thinking: better on hard work, slower, and it costs more.")
             }
         }
     }

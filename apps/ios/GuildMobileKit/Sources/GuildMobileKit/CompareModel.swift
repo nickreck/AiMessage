@@ -4,13 +4,13 @@ import Observation
 
 /// Compare Claude and Grok, as the Mac's: one prompt given to both agents, each on its own branch, in a repo, started
 /// on one of the person's own Macs that syncs it. The phone starts both in chat, which it can follow, and each agent
-/// uses its default model.
+/// uses the model and effort chosen for it, or its default.
 @MainActor
 @Observable
 public final class CompareModel {
     /// The repo and the Mac that runs both.
     public let choice: MacChoice
-    /// The Mac's own choices; here only the branches are used.
+    /// The Mac's own choices: its branches and the models and efforts of each tool.
     public let options: MachineOptionsModel
     /// What both agents work on.
     public var text = ""
@@ -18,6 +18,10 @@ public final class CompareModel {
     public var branch = ""
     /// What to call the pair; empty lets the Mac name it from the prompt.
     public var name = ""
+    /// The Claude model and effort; empty is the Mac's default.
+    public var claude = CloudModelChoice()
+    /// The Grok model and effort; empty is the Mac's default.
+    public var grok = CloudModelChoice()
     /// Whether the compare is being sent.
     public private(set) var busy = false
     /// Why the compare was not started, or what the Mac said when it failed.
@@ -41,10 +45,26 @@ public final class CompareModel {
         self.options = options ?? MachineOptionsModel(home: home)
     }
 
-    /// Asks the chosen Mac for the repo's branches.
+    /// Asks the chosen Mac for its choices, and drops the branch and models it doesn't list.
     public func loadOptions() async {
         await options.load(mac: choice.machine, repo: choice.repo)
         if !options.branches.contains(branch) { branch = "" }
+        claude = kept(claude, of: .claude)
+        grok = kept(grok, of: .grok)
+    }
+
+    /// Picks a model for a tool; its effort goes back to the default, as the Mac's wizard does.
+    public func pick(model: String, of tool: CloudTool) {
+        let choice = CloudModelChoice(model: model)
+        if tool == .claude { claude = choice } else { grok = choice }
+    }
+
+    /// The choice as it stands once the Mac's lists are known: a model or effort the Mac doesn't list is dropped.
+    private func kept(_ choice: CloudModelChoice, of tool: CloudTool) -> CloudModelChoice {
+        let listed = options.models(of: tool).contains { $0.id == choice.model }
+        let model = listed ? choice.model : ""
+        let effort = options.efforts(for: tool).contains(choice.effort) ? choice.effort : ""
+        return CloudModelChoice(model: model, effort: model.isEmpty ? "" : effort)
     }
 
     private var trimmedText: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -60,7 +80,7 @@ public final class CompareModel {
         busy = true
         defer { busy = false }
         let action = CloudAction.workCompare(objective: trimmedText, title: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                                             branch: branch)
+                                             branch: branch, claude: claude, grok: grok)
         do {
             let sent = try await home.send(action, to: mac.machineID, in: repo,
                                            about: "Compare Claude and Grok on \(mac.name.isEmpty ? "your Mac" : mac.name)")
@@ -72,19 +92,13 @@ public final class CompareModel {
             }
             text = ""
             name = ""
-            return Self.claudeErrand(workID: result.workID, in: repo)
+            return CloudComparedSessions(workID: result.workID).map { .errand(repo: repo, id: $0.claude) }
         } catch is CancellationError {
             return nil
         } catch {
             self.error = CloudLink.text(error)
             return nil
         }
-    }
-
-    /// The Claude errand a work.compare's work_id of "<claude id>,<grok id>" or "<claude id>" names. It mirrors AgentKit's
-    /// CloudComparedSessions, and is replaced by it once its init is public.
-    static func claudeErrand(workID: String, in repo: CloudRepo) -> Destination? {
-        workID.split(separator: ",").first.map { .errand(repo: repo, id: String($0)) }
     }
 
     /// Looks at the command until the Mac ends it; nil when it has not by the last look.
