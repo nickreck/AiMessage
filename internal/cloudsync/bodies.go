@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/store"
@@ -58,10 +59,12 @@ type WorkBody struct {
 	FinalReport *ReportBody `json:"final_report"`
 	// Agents are the commission's sessions, open or closed, at most MaxListed.
 	Agents []AgentBody `json:"agents"`
+	// Bugs are the bugs found in the commission, newest first, at most MaxListed.
+	Bugs []BugBody `json:"bugs"`
 }
 
-// MaxListed is how many pieces, overlaps, consults and agents a work body lists at most, so a
-// long-running commission stays well under the cloud's 1 MiB.
+// MaxListed is how many pieces, overlaps, consults, agents and bugs a work body lists at most, so
+// a long-running commission stays well under the cloud's 1 MiB.
 const MaxListed = 50
 
 // PieceBody is one piece of a commission's plan. State is the piece's status (planned, building,
@@ -110,6 +113,22 @@ type BudgetBody struct {
 	Version int     `json:"version"`
 	Kind    string  `json:"kind"`
 	CapUSD  float64 `json:"cap_usd"`
+}
+
+// BugBody is a bug found in a commission. State is its status (open, fixing, awaiting_deploy,
+// fixed, wont_fix or duplicate); Severity (low to critical) and Impact, who it hits (one, some or
+// everyone), are empty until triage or the owner sets them. FixKindSuggested is triage's way to fix
+// it (errand or commission), empty for none. DeployedAt is when its fix deployed, nil until then.
+type BugBody struct {
+	ID               string     `json:"id"`
+	Title            string     `json:"title"`
+	Description      string     `json:"description"`
+	State            string     `json:"state"`
+	Severity         string     `json:"severity"`
+	Impact           string     `json:"impact"`
+	FixKindSuggested string     `json:"fix_kind_suggested"`
+	CreatedAt        time.Time  `json:"created_at"`
+	DeployedAt       *time.Time `json:"deployed_at"`
 }
 
 // ReportBody is the master's closing report of a delivered commission.
@@ -264,12 +283,14 @@ type TodoBody struct {
 const RecentEntries = 50
 
 // How the texts of a work body are cut, so a long ledger stays well under the cloud's 1 MiB. A
-// name (a piece's title, an agent's, a file) reads as one short line.
+// name (a piece's title, an agent's, a file) reads as one short line. A bug's description is cut
+// shorter than an entry: a commission lists up to MaxListed of them.
 var (
-	entryCut    = cut{n: 4000}
-	planCut     = cut{n: 200_000}
-	questionCut = cut{n: 1000}
-	nameCut     = cut{n: maxChatSummary, line: true}
+	entryCut    = cut{bytes: 4000}
+	bugCut      = cut{bytes: 1000}
+	planCut     = cut{bytes: 200_000}
+	questionCut = cut{bytes: 1000}
+	nameCut     = cut{bytes: maxChatSummary, line: true}
 )
 
 // WorkWith is what a work body is made of: the item, its newest plan (nil before the first), its
@@ -299,6 +320,8 @@ type WorkWith struct {
 	Health   work.Health
 	// Report is the master's closing report, empty before it completes the work.
 	Report string
+	// Bugs are the bugs found in the commission, newest first.
+	Bugs []store.Bug
 }
 
 // NewWorkBody makes the body of a commission in the repo slug. The plan and each entry are kept
@@ -309,7 +332,7 @@ func NewWorkBody(slug string, in WorkWith) WorkBody {
 		Status: workStatus(w), SpendUSD: in.SpendUSD, Autonomy: w.Autonomy, Questions: []QuestionBody{}, Entries: []EntryBody{},
 		UpdatedAt: w.UpdatedAt, Paused: w.Paused, PiecesDone: in.PiecesDone, PiecesTotal: in.PiecesTotal, CapUSD: in.CapUSD,
 		PullRequest: pullRequestOf(in.Deliverables, in.CI), Health: in.Health, Pieces: []PieceBody{}, Overlaps: []OverlapBody{},
-		Consults: []ConsultBody{}, Agents: []AgentBody{}}
+		Consults: []ConsultBody{}, Agents: []AgentBody{}, Bugs: []BugBody{}}
 	if in.Plan != nil {
 		b.Plan = &PlanBody{Version: in.Plan.Version, Body: in.Plan.Body}
 	}
@@ -336,6 +359,10 @@ func NewWorkBody(slug string, in WorkWith) WorkBody {
 	}
 	for _, s := range firstListed(in.Sessions) {
 		b.Agents = append(b.Agents, AgentBody{SessionID: s.ID, Role: s.Role, Name: s.Name, Model: s.Model})
+	}
+	for _, bug := range firstListed(in.Bugs) {
+		b.Bugs = append(b.Bugs, BugBody{ID: bug.ID, Title: bug.Title, Description: bug.Description, State: bug.Status,
+			Severity: bug.Severity, Impact: bug.Impact, FixKindSuggested: bug.TriageKind, CreatedAt: bug.CreatedAt, DeployedAt: bug.DeployedAt})
 	}
 	if strings.TrimSpace(in.Report) != "" {
 		b.FinalReport = &ReportBody{Title: w.Title, Body: in.Report}
@@ -413,6 +440,10 @@ func (b WorkBody) cleanedThenCut(s scrubber) any {
 	b.Agents = cutEach(b.Agents, func(a AgentBody) AgentBody {
 		a.Name, a.Model = s.cleanThenCut(a.Name, nameCut), s.cleanThenCut(a.Model, nameCut)
 		return a
+	})
+	b.Bugs = cutEach(b.Bugs, func(bug BugBody) BugBody {
+		bug.Title, bug.Description = s.cleanThenCut(bug.Title, nameCut), s.cleanThenCut(bug.Description, bugCut)
+		return bug
 	})
 	if b.FinalReport != nil {
 		b.FinalReport = &ReportBody{Title: s.cleanThenCut(b.FinalReport.Title, nameCut), Body: s.cleanThenCut(b.FinalReport.Body, entryCut)}
@@ -530,10 +561,13 @@ func NewTodoBody(t store.Todo) TodoBody {
 		IssueURL: t.IssueURL, UpdatedAt: updated}
 }
 
-// truncate cuts s to at most n runes, marking the cut.
+// truncate cuts s to at most n bytes, on a rune boundary, marking the cut.
 func truncate(s string, n int) string {
-	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "…"
+	if len(s) <= n {
+		return s
 	}
-	return s
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "…"
 }

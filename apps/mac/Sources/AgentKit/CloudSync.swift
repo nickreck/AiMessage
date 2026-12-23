@@ -366,6 +366,10 @@ public final class CloudSyncModel: ObservableObject {
 
     private let daemon: DaemonTransport
     private let wait: @Sendable (Duration) async throws -> Void
+    /// Whether a sign-in is being polled: one poll at a time, whoever asks (a button press, a view coming back, two views).
+    private var polling = false
+    /// The resumeSignIn calls waiting for the poll in progress to end.
+    private var pollEnded: [CheckedContinuation<Void, Never>] = []
 
     /// Takes the daemon and the wait between sign-in polls (tests pass one that returns at once).
     public init(daemon: DaemonTransport, wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
@@ -390,15 +394,36 @@ public final class CloudSyncModel: ObservableObject {
         }
     }
 
-    /// Starts GitHub's device flow, shows the code, and polls until the code is entered, turned down or expires.
+    /// Starts GitHub's device flow, shows the code, and polls until the code is entered, turned down or expires. Does
+    /// nothing while a sign-in is being polled.
     public func startSignIn() async {
+        guard !polling else { return }
         let started = await run { self.signIn = try await self.decode(CloudSignIn.self, self.daemon.post(CloudSyncPaths.signIn, nil)) }
         if started { await pollSignIn() }
     }
 
-    /// Polls the sign-in in progress, no faster than GitHub asks, until it ends or the task is cancelled.
+    /// Polls the sign-in in progress if a code is pending, the way pollSignIn does. While another call polls it, this
+    /// waits for that one to stop and then takes over if the code is still pending, so a view that appears before the
+    /// one it replaces has gone (and cancelled its poll) keeps the sign-in going.
+    public func resumeSignIn() async {
+        while polling {
+            await withCheckedContinuation { pollEnded.append($0) }
+            if Task.isCancelled { return }
+        }
+        await pollSignIn()
+    }
+
+    /// Polls the sign-in in progress, no faster than GitHub asks, until it ends or the task is cancelled. Does nothing
+    /// while another call polls it.
     public func pollSignIn() async {
-        guard var interval = signIn?.interval else { return }
+        guard var interval = signIn?.interval, !polling else { return }
+        polling = true
+        defer {
+            polling = false
+            let waiting = pollEnded
+            pollEnded = []
+            waiting.forEach { $0.resume() }
+        }
         while signIn != nil {
             do { try await wait(.seconds(max(interval, 1))) } catch { return }
             let poll: CloudSignInPoll

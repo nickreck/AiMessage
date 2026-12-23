@@ -146,6 +146,9 @@ func (o *Orchestrator) reconcileGraph(w store.Work, st *runState) bool {
 	}
 	_, _ = svc.PromoteReady(w.ID)
 	gx = reload()
+	if o.runSessionActions(w, gx, st) {
+		gx = reload()
+	}
 	kick := st.kickWrk
 	for _, row := range gx.Rows {
 		if row.Status == store.PieceStatusBuilding || row.Status == store.PieceStatusReviewing || row.Status == store.PieceStatusVerifying {
@@ -379,7 +382,7 @@ func (o *Orchestrator) startBuilder(w store.Work, gx *ExecGraph, row store.WorkP
 		spec.Branch = row.Branch
 		reason := "The previous builder of this piece was replaced by a stronger one."
 		if row.Escalations == 0 {
-			reason = "The owner asked for this piece to be run again."
+			reason = "This piece is being run again with a new builder (the owner or the planner asked for it)."
 		}
 		spec.Kickoff = BuilderBootstrapPrompt(w, plan, bp, o.o.Agents.BranchSummary(w, row.Branch), o.o.Service.PieceNotes(w.ID, row.ID), reason)
 	} else {
@@ -517,6 +520,14 @@ func (o *Orchestrator) sweepSessions(w store.Work, gx *ExecGraph, st *runState) 
 	}
 	// A piece's reviewer goes when the piece is done with: merged, skipped or failed.
 	revs, _ := o.o.Store.ReviewSessionMap(w.ID)
+	// A whole-change reviewer the work item let go (a plan that adds pieces, a tweak round) goes too.
+	if cur, err := o.o.Store.GetWork(w.ID); err == nil {
+		for _, sid := range revs[""] {
+			if sid != cur.IntegrationReviewer && !st.swept[sid] {
+				o.closeBuilder(w, sid, false, st)
+			}
+		}
+	}
 	for _, row := range gx.Rows {
 		if row.Status != store.PieceStatusMerged && row.Status != store.PieceStatusSkipped && row.Status != store.PieceStatusFailed {
 			continue

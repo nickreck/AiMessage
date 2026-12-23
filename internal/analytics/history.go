@@ -56,7 +56,7 @@ var importMu sync.Mutex
 // idempotent and incremental: a file is only read from where the last run
 // stopped, and a minute stored twice is not counted twice. Only the time,
 // folder, branch and session of each line are read, never what it says.
-func ImportHistory(st *store.Store, cfg config.Config, opt ImportOptions) (ImportResult, error) {
+func ImportHistory(st store.API, cfg config.Config, opt ImportOptions) (ImportResult, error) {
 	importMu.Lock()
 	defer importMu.Unlock()
 	var res ImportResult
@@ -109,7 +109,7 @@ func ImportHistory(st *store.Store, cfg config.Config, opt ImportOptions) (Impor
 }
 
 type importer struct {
-	st    *store.Store
+	st    store.API
 	repos *repoIndex
 	sig   string
 	res   *ImportResult

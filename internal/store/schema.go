@@ -550,4 +550,7 @@ var migrations = []string{
 	// The program running a grok session: '' for Grok Build, 'cursor-agent' for the fallback used
 	// while Grok Build refuses the account.
 	`ALTER TABLE sessions ADD COLUMN agent_cli TEXT NOT NULL DEFAULT ''`,
+	// A work item's sessions, open first and newest first (SessionsOfWork), read for every synced
+	// commission on each cloud sync pass.
+	`CREATE INDEX IF NOT EXISTS sessions_work_id ON sessions(work_id, closed, started_at DESC)`,
 }

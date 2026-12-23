@@ -9,7 +9,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,7 +19,9 @@ import (
 	"github.com/nickreck/guild/internal/cloud/wire"
 	"github.com/nickreck/guild/internal/cloudsync"
 	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/ship"
 	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 // cloudLocal is the daemon as the cloud sync agent sees it: the records of a synced repo and the
@@ -134,6 +138,9 @@ func (l cloudLocal) workSnapshot(r cloudsync.Repo, wk store.Work, spent usageByS
 	if in.Recent, err = st.LastEntries(wk.ID, cloudsync.RecentEntries); err != nil {
 		return cloudsync.Snapshot{}, fmt.Errorf("reading the entries of %s: %w", wk.ID, err)
 	}
+	if in.Bugs, err = st.ListBugs(store.BugQuery{WorkID: wk.ID}); err != nil {
+		return cloudsync.Snapshot{}, fmt.Errorf("reading the bugs of %s: %w", wk.ID, err)
+	}
 	if ov.Cost.CostMicros != nil {
 		in.SpendUSD = float64(*ov.Cost.CostMicros) / 1e6
 	}
@@ -156,6 +163,38 @@ func (s *Server) prChecks(workID string) string {
 // syncsSession reports whether the session is one of the repo's that sync: a private one never is.
 func syncsSession(r cloudsync.Repo, sess store.Session) bool {
 	return sess.Repo == r.Name && !sess.Private
+}
+
+// UsageCounts counts the open commissions and sessions, and the month's estimated spend as the
+// budget bar sums it, in all and per agent tool, for the usage report.
+func (l cloudLocal) UsageCounts(now time.Time) (cloudsync.UsageCounts, error) {
+	st := l.s.store
+	cfg, err := st.LoadConfig()
+	if err != nil {
+		return cloudsync.UsageCounts{}, fmt.Errorf("loading the settings: %w", err)
+	}
+	work, err := st.ListWork(false)
+	if err != nil {
+		return cloudsync.UsageCounts{}, fmt.Errorf("listing the open commissions: %w", err)
+	}
+	open, err := st.ListSessions(false)
+	if err != nil {
+		return cloudsync.UsageCounts{}, fmt.Errorf("listing the open sessions: %w", err)
+	}
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	events, err := st.ListUsage("", monthStart)
+	if err != nil {
+		return cloudsync.UsageCounts{}, fmt.Errorf("listing the month's usage: %w", err)
+	}
+	month := usage.Summarize(events, cfg, now)
+	counts := cloudsync.UsageCounts{OpenCommissions: len(work), OpenSessions: len(open),
+		CostMicros: deref(month.Total.SpendMicros), CostByTool: map[string]int64{}}
+	for _, tm := range month.Tools {
+		if tm.SpendMicros != nil {
+			counts.CostByTool[tm.Tool] = *tm.SpendMicros
+		}
+	}
+	return counts, nil
 }
 
 // Run carries out a command through the daemon's own route for it, so a teammate's answer, approval
@@ -181,8 +220,10 @@ func (l cloudLocal) Run(r cloudsync.Repo, c wire.Command) (string, error) {
 }
 
 // cloudCall is the daemon route a command runs through and its request body, with the to-do to
-// link to the commission it makes when it plans one (empty for any other command).
+// link to the commission it makes when it plans one (empty for any other command). The method is
+// a POST when empty; a GET sends no body.
 type cloudCall struct {
+	method   string
 	path     string
 	body     any
 	linkTodo string
@@ -191,34 +232,149 @@ type cloudCall struct {
 // serve calls the route in process and returns the id of what it made: a session's, or a
 // commission's (which the route's reply holds under work).
 func (l cloudLocal) serve(call cloudCall) (string, error) {
-	raw, err := json.Marshal(call.body)
+	answer, err := l.answer(call)
 	if err != nil {
-		return "", fmt.Errorf("encoding the request to %s: %w", call.path, err)
+		return "", err
 	}
-	req, err := http.NewRequest(http.MethodPost, call.path, bytes.NewReader(raw))
+	var made struct {
+		ID   string `json:"id"`
+		Work struct {
+			ID string `json:"id"`
+		} `json:"work"`
+	}
+	_ = json.Unmarshal(answer, &made) // an answer that is not an object made nothing with an id
+	return cmp.Or(made.ID, made.Work.ID), nil
+}
+
+// answer calls the route in process and returns its JSON. Its 409 is the item refusing
+// (cloudsync.Reject); any other error status is a failure with the route's reason.
+func (l cloudLocal) answer(call cloudCall) (json.RawMessage, error) {
+	var body io.Reader = http.NoBody
+	if call.method != http.MethodGet {
+		raw, err := json.Marshal(call.body)
+		if err != nil {
+			return nil, fmt.Errorf("encoding the request to %s: %w", call.path, err)
+		}
+		body = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(cmp.Or(call.method, http.MethodPost), call.path, body)
 	if err != nil {
-		return "", fmt.Errorf("making the request to %s: %w", call.path, err)
+		return nil, fmt.Errorf("making the request to %s: %w", call.path, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	rec := &recorder{header: http.Header{}, status: http.StatusOK}
 	mux := http.NewServeMux()
 	l.s.routes(mux)
 	mux.ServeHTTP(rec, req)
-	var reply struct {
-		ID   string `json:"id"`
-		Work struct {
-			ID string `json:"id"`
-		} `json:"work"`
+	if rec.status/100 == 2 {
+		return rec.body.Bytes(), nil
+	}
+	var refused struct {
 		Error string `json:"error"`
 	}
-	_ = json.Unmarshal(rec.body.Bytes(), &reply) // a reply that is not an object has no id and no error to read
-	switch {
-	case rec.status == http.StatusConflict:
-		return "", cloudsync.Reject(errors.New(reply.Error))
-	case rec.status/100 != 2:
-		return "", errors.New(cmp.Or(reply.Error, http.StatusText(rec.status)))
+	_ = json.Unmarshal(rec.body.Bytes(), &refused) // an answer that is not an object gives no reason
+	reason := errors.New(cmp.Or(refused.Error, http.StatusText(rec.status)))
+	if rec.status == http.StatusConflict {
+		return nil, cloudsync.Reject(reason)
 	}
-	return cmp.Or(reply.ID, reply.Work.ID), nil
+	return nil, reason
+}
+
+// Reply carries out a command that asks for a reply through the daemon's own route for it, and
+// returns the route's answer unchanged: the same JSON the Mac's own Analytics or Ship sheet reads.
+func (l cloudLocal) Reply(_ cloudsync.Repo, c wire.Command) (json.RawMessage, error) {
+	call, err := replyRoute(c)
+	if err != nil {
+		return nil, err
+	}
+	return l.answer(call)
+}
+
+// replyRoute is the daemon route that answers a command asking for a reply.
+func replyRoute(c wire.Command) (cloudCall, error) {
+	switch c.Action {
+	case wire.ActionSessionShipText:
+		return cloudCall{path: "/v1/sessions/" + c.TargetID + "/ship/text", body: struct{}{}}, nil
+	case wire.ActionAnalyticsReport:
+		var a wire.AnalyticsReportArgs
+		if err := json.Unmarshal(c.Args, &a); err != nil {
+			return cloudCall{}, fmt.Errorf("reading the arguments of %s: %w", c.Action, err)
+		}
+		return analyticsCall(a)
+	}
+	return cloudCall{}, fmt.Errorf("this Mac cannot answer %s", c.Action)
+}
+
+// cloudQuestionsLimit is how many of the newest questions the questions view asks for, as the
+// Mac's Questions tab does.
+const cloudQuestionsLimit = 200
+
+// analyticsView is the route of an Analytics view and the query it asks it with.
+type analyticsView struct {
+	path  string
+	query func(wire.AnalyticsReportArgs) url.Values
+}
+
+// analyticsViews are the routes of the Mac's Analytics tabs, by the view an analytics.report
+// names. Only these routes are asked, with only these parameters: never csv, refresh or a path
+// from the arguments.
+var analyticsViews = map[string]analyticsView{
+	wire.ViewOverview: {"/v1/analytics", periodQuery},
+	wire.ViewDelivery: {"/v1/analytics/delivery", periodQuery},
+	wire.ViewQuality:  {"/v1/analytics/quality", periodQuery},
+	wire.ViewBusiness: {"/v1/analytics/business", periodQuery},
+	wire.ViewExplore:  {"/v1/analytics/explore", exploreQuery},
+	wire.ViewSchema:   {"/v1/analytics/schema", func(wire.AnalyticsReportArgs) url.Values { return nil }},
+	wire.ViewQuestions: {"/v1/work/questions", func(wire.AnalyticsReportArgs) url.Values {
+		return url.Values{"limit": {strconv.Itoa(cloudQuestionsLimit)}}
+	}},
+}
+
+// analyticsCall is the GET of the view an analytics.report asks for.
+func analyticsCall(a wire.AnalyticsReportArgs) (cloudCall, error) {
+	v, ok := analyticsViews[a.View]
+	if !ok {
+		return cloudCall{}, fmt.Errorf("this Mac has no Analytics view %q", a.View)
+	}
+	path := v.path
+	if q := v.query(a); len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	return cloudCall{method: http.MethodGet, path: path}, nil
+}
+
+// periodQuery is the window of a report: its period and page.
+func periodQuery(a wire.AnalyticsReportArgs) url.Values {
+	return url.Values{"period": {a.Period}, "page": {strconv.Itoa(a.Page)}}
+}
+
+// exploreQuery is an Explore question as the Mac's Explore tab asks it (AgentKit ExploreQuery):
+// lists joined by commas, and one where for each clause.
+func exploreQuery(a wire.AnalyticsReportArgs) url.Values {
+	q := periodQuery(a)
+	e := cmp.Or(a.Explore, &wire.ExploreArgs{})
+	for key, list := range map[string][]string{"by": e.By, "measures": e.Measures, "facets": e.Facets} {
+		if len(list) > 0 {
+			q.Set(key, strings.Join(list, ","))
+		}
+	}
+	if e.Dataset != "" {
+		q.Set("dataset", e.Dataset)
+	}
+	if e.Sort != "" {
+		q.Set("sort", e.Sort)
+	}
+	if e.Limit > 0 {
+		q.Set("limit", strconv.Itoa(e.Limit))
+	}
+	for _, w := range e.Where {
+		dim := w.Dim
+		if w.Not {
+			dim += "!"
+		}
+		q.Add("where", dim+"="+strings.Join(w.Values, ","))
+	}
+	return q
 }
 
 // linkTodo links the to-do to the commission planned from it. The commission is made either way, so
@@ -233,6 +389,7 @@ func (l cloudLocal) linkTodo(todo, workID string) {
 const todoAsCommission = "commission"
 
 // cloudRoute is the daemon route (always a POST) that carries out a command, and its request body.
+// A command on a bug runs only on a bug of its commission.
 func (l cloudLocal) cloudRoute(r cloudsync.Repo, c wire.Command) (cloudCall, error) {
 	target := c.TargetID
 	var call cloudCall
@@ -287,6 +444,33 @@ func (l cloudLocal) cloudRoute(r cloudsync.Repo, c wire.Command) (cloudCall, err
 		call = cloudCall{path: "/v1/todos", body: store.Todo{Repo: r.Name, Title: a.Title, Notes: a.Notes}}
 	case wire.ActionTodoRun:
 		return l.todoRunRoute(r, c)
+	case wire.ActionSessionShip:
+		var a wire.SessionShipArgs
+		err = json.Unmarshal(c.Args, &a)
+		call = cloudCall{path: "/v1/sessions/" + target + "/ship", body: ship.Request{Commit: a.Commit, Message: a.Message, Push: a.Push,
+			OpenPR: a.OpenPR, Title: a.Title, Body: a.Body, Draft: a.Draft}}
+	case wire.ActionSessionMerge:
+		call = cloudCall{path: "/v1/sessions/" + target + "/merge", body: struct{}{}}
+	case wire.ActionSessionReopen:
+		call = cloudCall{path: "/v1/history/" + target + "/reopen", body: struct{}{}}
+	case wire.ActionWorkPRReady, wire.ActionWorkPRMerge, wire.ActionWorkPRRetry:
+		call = cloudCall{path: "/v1/work/" + target + "/pr/" + strings.TrimPrefix(c.Action, "work.pr."), body: struct{}{}}
+	case wire.ActionWorkPRMergeCancel:
+		call = cloudCall{path: "/v1/work/" + target + "/pr/merge/cancel", body: struct{}{}}
+	case wire.ActionWorkMend:
+		var a wire.WorkMendArgs
+		err = json.Unmarshal(c.Args, &a)
+		call = cloudCall{path: "/v1/work/" + target + "/mend", body: WorkMendRequest{Fix: a.Fix, Note: a.Note}}
+	case wire.ActionMendStart:
+		var a wire.MendStartArgs
+		err = json.Unmarshal(c.Args, &a)
+		call = cloudCall{path: "/v1/mend", body: MendRequest{Repo: r.Name, PR: a.PR, WorkMendRequest: WorkMendRequest{Fix: a.Fix, Note: a.Note}}}
+	case wire.ActionBugFile:
+		var a wire.BugFileArgs
+		err = json.Unmarshal(c.Args, &a)
+		call = cloudCall{path: "/v1/work/" + target + "/bugs", body: BugFileRequest{Description: a.Description}}
+	case wire.ActionBugStart, wire.ActionBugReopen, wire.ActionBugDeployed:
+		return l.bugRoute(c)
 	case wire.ActionWorkCreate:
 		var a wire.WorkCreateArgs
 		err = json.Unmarshal(c.Args, &a)
@@ -323,6 +507,28 @@ func (l cloudLocal) todoRunRoute(r cloudsync.Repo, c wire.Command) (cloudCall, e
 	}
 	return cloudCall{path: "/v1/work", body: WorkCreateRequest{Repo: r.Name, Title: td.Title, Objective: todoPrompt(td), ClientKey: cloudClientKey(c)},
 		linkTodo: td.ID}, nil
+}
+
+// bugRoute is the route of a command on one of a commission's bugs. A bug.start with no way to fix
+// it takes triage's suggestion, else an errand, and never confirms going over the budget: the
+// route's budget warning refuses it.
+func (l cloudLocal) bugRoute(c wire.Command) (cloudCall, error) {
+	var a wire.BugStartArgs
+	if err := json.Unmarshal(c.Args, &a); err != nil {
+		return cloudCall{}, fmt.Errorf("reading the arguments of %s: %w", c.Action, err)
+	}
+	b, err := l.s.store.GetBug(a.BugID)
+	switch {
+	case errors.Is(err, store.ErrNoBug) || err == nil && b.WorkID != c.TargetID:
+		return cloudCall{}, fmt.Errorf("commission %s has no bug %s", c.TargetID, a.BugID)
+	case err != nil:
+		return cloudCall{}, fmt.Errorf("reading bug %s: %w", a.BugID, err)
+	}
+	path := "/v1/bugs/" + b.ID + "/" + strings.TrimPrefix(c.Action, "bug.")
+	if c.Action != wire.ActionBugStart {
+		return cloudCall{path: path, body: struct{}{}}, nil
+	}
+	return cloudCall{path: path, body: BugStartRequest{As: cmp.Or(a.As, b.TriageKind, store.BugFixErrand)}}, nil
 }
 
 // cloudClientKey makes a command that creates a commission safe to run again: the same command
@@ -422,6 +628,19 @@ func (s *Server) cloudStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) cloudTelemetry(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.cloudAgent(w)
+	if !ok {
+		return
+	}
+	p, err := a.Telemetry()
+	if err != nil {
+		cloudErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
 }
 
 func (s *Server) cloudSignIn(w http.ResponseWriter, r *http.Request) {

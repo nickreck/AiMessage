@@ -35,17 +35,19 @@ The PR body lists the docs and GIFs you updated, or says none were affected.
 Every test must be isolated: no shared state, no dependence on order, no race conditions, and nothing left behind.
 
 - A test builds everything it needs and removes it afterwards. Use `t.TempDir()` for files, `t.Setenv()` for environment (including `HOME`, `PATH` and `GUILD_HOME`), and `t.Cleanup()` for anything else it starts: stop daemons, servers and child processes, close databases and subscriptions.
+- Unit tests never open SQLite. A test file without a build tag is a unit test: it gets a mock of the store (`internal/store/storetest`, generated from `store.API` by `go generate ./internal/store`; `storetest.HoldWork` makes one hold a work item in memory) and sets only the `...Func` fields it needs. Every test builds its own mock, so none shares state. A test that needs a real database (a store, memory or cloud-service test, or a flow through the daemon harness) lives in a file tagged `//go:build integration`; run those with `go test -tags integration <pkg>`. CI runs them as their own `integration` jobs. `TestUnitTestsOpenNoDatabase` fails if an untagged file calls `store.Open`, `memory.Open` or `sql.Open`. When you touch a test that needs only a little of the store, move it onto the mock.
 - Never touch the real `~/.guild`, `~/.claude`, `~/.grok` or the network, and don't share a file, port or socket between tests.
 - Process-wide state is shared state. A package-level cache or variable a test can fill must be reset at the start of every test that depends on it, and again in cleanup. After changing `PATH` or the binary paths, call `agents.ForgetCached()`, as the daemon tests do through `isolateAgents`. Don't add new package-level mutable state without a reset function tests can call.
 - Don't assume timing. Never read a log or state once right after an async change, and never use a fixed `time.Sleep` to wait for something to happen: poll for the condition with a generous deadline (15s or more, since it costs nothing when the test passes). A short window is fine only for asserting that something does not happen.
 - Don't use `t.Parallel()` in a test that sets environment variables or touches a process-wide resource.
-- The `internal/daemon` tests run as up to 4 parallel processes (`internal/daemon/shard_test.go`), because they set process-wide environment and cannot use `t.Parallel()`. `GUILD_TEST_SHARDS=1` turns that off; a `-run`, `-list`, `-bench` or profile run is never split.
-- Don't run the full `-race` suite (`go test -race -shuffle=on -count=2 ./...`) as a routine check: it takes over 15 minutes and slows iteration. Before committing, run `go build ./...` and `go test` on the packages you changed. CI runs `go test ./...`. Use `-race -shuffle=on` on one package only when chasing a flaky or concurrency bug; a test that fails under it is a bug to fix, not to retry or skip.
+- The `internal/daemon` tests run as up to 8 parallel processes (twice the CPU count) (`internal/daemon/shard_test.go`), because they set process-wide environment and cannot use `t.Parallel()`. `GUILD_TEST_SHARDS=1` turns that off; a `-run`, `-list`, `-bench` or profile run is never split.
+- Don't run the full `-race` suite (`go test -race -shuffle=on -count=2 ./...`) as a routine check: it takes over 15 minutes and slows iteration. Before committing, run `go build ./...` and `go test` on the packages you changed, and `go test -tags integration` on them too when you changed anything that touches the store. CI runs `go test ./...` and `go test -tags integration`. Use `-race -shuffle=on` on one package only when chasing a flaky or concurrency bug; a test that fails under it is a bug to fix, not to retry or skip.
 
 ## Building
 
 - Go: `go build ./...` and `go test` on the changed packages (for example `go test ./internal/analytics/`); keep `gofmt -l .` clean.
 - Mac app: `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` first, then `swift build && swift test` in `apps/mac`.
+- Run a built Guild binary only with `GUILD_HOME=$(mktemp -d)` (short path): otherwise it shares the owner's daemon, and quitting it can stop that daemon and close the owner's Guild.
 - After changing API types, regenerate `api/openapi.json` with `go run ./cmd/guild api-schema`.
 
 ## One view, two audiences

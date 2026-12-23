@@ -61,7 +61,7 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/work"), ("POST", "/v1/work"), ("GET", "/v1/work/policy"), ("GET", "/v1/work/{id}"),
         ("GET", "/v1/work/{id}/entries"), ("GET", "/v1/work/{id}/plans"),
         ("POST", "/v1/work/{id}/autonomy"), ("POST", "/v1/work/{id}/answer"), ("POST", "/v1/work/{id}/message"), ("GET", "/v1/work/{id}/chat"), ("POST", "/v1/work/{id}/chat/read"),
-        ("POST", "/v1/work/{id}/approve"), ("POST", "/v1/work/{id}/reject"),
+        ("POST", "/v1/work/{id}/approve"), ("POST", "/v1/work/{id}/reject"), ("POST", "/v1/work/{id}/errand-requests/{entry}"),
         ("POST", "/v1/work/{id}/pause"), ("POST", "/v1/work/{id}/resume"), ("POST", "/v1/work/{id}/cancel"),
         ("POST", "/v1/work/{id}/close"), ("POST", "/v1/work/{id}/handoff-session"), ("POST", "/v1/work/{id}/restart"),
         ("POST", "/v1/work/{id}/cap"),
@@ -87,6 +87,8 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/cloud/repos"), ("GET", "/v1/cloud/records"), ("POST", "/v1/cloud/commands"),
         ("GET", "/v1/cloud/commands/{o}/{r}/{cid}"), ("GET", "/v1/cloud/approvals"), ("POST", "/v1/cloud/approvals"),
         ("POST", "/v1/cloud/share"), ("POST", "/v1/sessions/{id}/private"), ("GET", "/v1/cloud/presence"),
+        // Usage statistics (UsageStatistics.swift): the report a signed-in Mac sends, as it would send it now.
+        ("GET", "/v1/cloud/telemetry"),
     ]
 
     /// Calls whose daemon side is being built on another branch and is not in api/openapi.json yet. Move them into `calls`
@@ -379,6 +381,9 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/cloud/signin/poll", ["status", "login", "interval"]),
         ("GET", "/v1/cloud/presence", ["viewers[].repo", "viewers[].login", "viewers[].machine_id", "viewers[].device", "viewers[].kind",
                                        "viewers[].id", "viewers[].active", "viewers[].since"]),
+        ("GET", "/v1/cloud/telemetry", ["signed_in", "last_sent_at"] + ["machine_id", "app_version", "os_version", "arch",
+                                         "audience", "agents", "projects", "synced_projects", "open_commissions", "open_sessions",
+                                         "month", "cost_micros", "cost_by_tool"].map { "report." + $0 }),
         ("GET", "/v1/cloud/approvals", cloudSharedKeys),
         ("POST", "/v1/cloud/approvals", cloudSharedKeys),
         ("GET", "/v1/cloud/records", ["records[].repo", "records[].mine", "records[].kind", "records[].id", "records[].machine_id",
@@ -526,6 +531,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/{id}/approve", ["version", "raise_to"]),
         ("POST", "/v1/work/{id}/cap", ["usd"]),
         ("POST", "/v1/work/{id}/reject", ["version", "reason"]),
+        ("POST", "/v1/work/{id}/errand-requests/{entry}", ["approve", "reason"]),
         ("POST", "/v1/work/{id}/restart", ["role"]),
         ("POST", "/v1/work/{id}/pieces/{piece}/route", ["model", "effort"]),
         ("POST", "/v1/work/{id}/pieces/{piece}/skip", ["confirm"]),

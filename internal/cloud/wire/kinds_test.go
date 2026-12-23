@@ -132,6 +132,8 @@ func TestCheckCommand(t *testing.T) {
 		{KindWork, ActionBugFile, `{"description":"Totals are off by one"}`},
 		{KindWork, ActionBugFile, `{"description":"` + strings.Repeat("é", MaxBugDescription) + `"}`},
 		{KindWork, ActionBugStart, `{"bug_id":"b1"}`},
+		{KindWork, ActionBugStart, `{"bug_id":"b1","as":"errand"}`},
+		{KindWork, ActionBugStart, `{"bug_id":"b1","as":"commission"}`},
 		{KindWork, ActionBugReopen, `{"bug_id":"b1"}`},
 		{KindWork, ActionBugDeployed, `{"bug_id":"b1"}`},
 	}
@@ -228,6 +230,9 @@ func TestCheckCommand(t *testing.T) {
 		{KindWork, ActionBugStart, `{"bug_id":""}`},
 		{KindWork, ActionBugStart, `{"bug_id":" b1"}`},
 		{KindWork, ActionBugStart, `{"bug_id":"b1","model":"x"}`},
+		{KindWork, ActionBugStart, `{"bug_id":"b1","as":"session"}`},
+		{KindWork, ActionBugStart, `{"as":"errand"}`},
+		{KindWork, ActionBugReopen, `{"bug_id":"b1","as":"errand"}`},
 		{KindWork, ActionBugReopen, `{"bug_id":"a\nb"}`},
 		{KindWork, ActionBugDeployed, `{}`},
 		{KindMachine, ActionBugDeployed, `{"bug_id":"b1"}`},

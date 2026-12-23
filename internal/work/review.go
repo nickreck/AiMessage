@@ -591,6 +591,66 @@ func qualityItems(w store.Work, items []factory.ReviewItem) []factory.ReviewItem
 // policyOf is the policy in force on a work item.
 func policyOf(w store.Work) Policy { return ParsePolicy(w.PolicyJSON, w.Autonomy) }
 
+// RenumberCollidedRound heals a piece under review whose round was already reviewed by another
+// reviewer session. An earlier release counted the rounds from 1 again after the owner retried a
+// piece, so the keys of its new request and verdict were those of the old round: the request was
+// never written, the claimed reviewer never started and the piece waited for ever. The piece moves
+// on to the first round that has no request or review yet, so the request is written afresh. A
+// verdict by the piece's own reviewer is not a collision (the piece is about to move on), and is left
+// alone. It reports whether it renumbered.
+func (s *Service) RenumberCollidedRound(workID, pieceID string) (bool, error) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return false, err
+	}
+	gx, row, err := s.pieceOf(w, pieceID)
+	if err != nil {
+		return false, err
+	}
+	if row.Status != store.PieceStatusReviewing || row.ReviewRound == 0 {
+		return false, nil
+	}
+	rv, ok := s.reviewOfRound(w.ID, pieceID, row.ReviewRound)
+	if !ok || rv.Reviewer == row.ReviewerSession {
+		return false, nil
+	}
+	next := row.ReviewRound
+	for _, v := range s.Reviews(w.ID, pieceID) {
+		next = max(next, v.Round)
+	}
+	reqs, _ := s.Store.EntriesOfKind(w.ID, KindReviewRequested)
+	for _, e := range reqs {
+		if p, _ := e.Data["piece"].(string); p != pieceID {
+			continue
+		}
+		if in, _ := e.Data["integration"].(bool); in {
+			continue
+		}
+		if n, ok := e.Data["round"].(float64); ok {
+			next = max(next, int(n))
+		}
+	}
+	next++
+	_, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusReviewing}, func(p *store.WorkPiece) bool {
+		if p.ReviewRound != row.ReviewRound {
+			return false
+		}
+		p.ReviewRound = next
+		return true
+	})
+	if err != nil || !changed {
+		return false, err
+	}
+	s.note(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("The review of %s starts again as round %d", pieceID, next),
+		Body:    fmt.Sprintf("Round %d of piece %s had been reviewed already, so its new review could not start. It now runs as round %d.", row.ReviewRound, pieceID, next),
+		Data:    map[string]any{"piece": pieceID, "round": next, "was": row.ReviewRound},
+		IdemKey: fmt.Sprintf("reviewrenumber:%s:%s:%d", w.ID, pieceID, next)})
+	s.changed(workID)
+	s.wake(workID)
+	return true, nil
+}
+
 // ReopenReview puts a piece that waits for the planner's decision on a review that was never
 // recorded back under review, and asks its reviewer to submit it again. It reports whether it did.
 // Nothing makes this state any more (the verdict is written before the piece moves on); it heals

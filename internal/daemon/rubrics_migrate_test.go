@@ -1,3 +1,5 @@
+//go:build integration
+
 package daemon
 
 import (
@@ -59,7 +61,7 @@ func backups(t *testing.T) []string {
 }
 
 // oldRubricSettings is a config with every setting the migration clears set, and the old folders.
-func oldRubricSettings(t *testing.T, st *store.Store) config.Config {
+func oldRubricSettings(t *testing.T, st store.API) config.Config {
 	t.Helper()
 	legacyRubric(t, "house-style", "Be kind.", map[string]string{"lint": "print(1)"})
 	legacyRubric(t, "code-review", "Review well.", map[string]string{"vet": "print(2)"}) // an old id that is a use's name

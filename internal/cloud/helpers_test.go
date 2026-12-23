@@ -1,3 +1,5 @@
+//go:build integration
+
 package cloud
 
 import (
@@ -18,19 +20,23 @@ import (
 )
 
 // The accounts every test has. Alice and Bob may write acme/app, Carol only read it, and Dave
-// cannot see it.
+// cannot see it. Erin is an admin of the admin repo, where Alice may only write.
 const (
-	alice = "tok-alice"
-	bob   = "tok-bob"
-	carol = "tok-carol"
-	dave  = "tok-dave"
-	repo  = "acme/app"
+	alice     = "tok-alice"
+	bob       = "tok-bob"
+	carol     = "tok-carol"
+	dave      = "tok-dave"
+	erin      = "tok-erin"
+	repo      = "acme/app"
+	adminRepo = "acme/guild"
+	clientID  = "Iv1.cloud"
 )
 
 // testEnv is a cloud service backed by a fake GitHub and a hand-moved clock.
 type testEnv struct {
 	t      *testing.T
 	gh     *cloudtest.GitHub
+	oauth  *cloudtest.OAuth
 	clock  *cloudtest.Clock
 	srv    *Server
 	url    string
@@ -55,19 +61,23 @@ func newEnvWith(t *testing.T, set func(*Options)) *testEnv {
 	for _, u := range []struct {
 		token, login string
 		id           int64
-		perm         cloudtest.Perm
+		perm, admin  cloudtest.Perm
 	}{
-		{alice, "Alice", 1, cloudtest.Write},
-		{bob, "bob", 2, cloudtest.Write},
-		{carol, "carol", 3, cloudtest.Read},
-		{dave, "dave", 4, cloudtest.None},
+		{alice, "Alice", 1, cloudtest.Write, cloudtest.Write},
+		{bob, "bob", 2, cloudtest.Write, cloudtest.None},
+		{carol, "carol", 3, cloudtest.Read, cloudtest.None},
+		{dave, "dave", 4, cloudtest.None, cloudtest.None},
+		{erin, "erin", 5, cloudtest.None, cloudtest.Admin},
 	} {
 		gh.SetUser(u.token, u.login, u.id)
 		gh.SetRepo(u.token, repo, u.perm)
 		gh.SetRepo(u.token, "acme/other", cloudtest.Write)
+		gh.SetRepo(u.token, adminRepo, u.admin)
 	}
+	oauth := cloudtest.NewOAuth(t)
 	clock := cloudtest.NewClock()
-	o := Options{DB: filepath.Join(t.TempDir(), "cloud.db"), GitHubAPI: gh.URL, Now: clock.Now, PingInterval: time.Hour}
+	o := Options{DB: filepath.Join(t.TempDir(), "cloud.db"), GitHubAPI: gh.URL, GitHubURL: oauth.URL,
+		GitHubClientID: clientID, AdminRepo: adminRepo, Now: clock.Now, PingInterval: time.Hour}
 	set(&o)
 	srv, err := New(o)
 	if err != nil {
@@ -81,7 +91,7 @@ func newEnvWith(t *testing.T, set func(*Options)) *testEnv {
 			t.Error(err)
 		}
 	})
-	return &testEnv{t: t, gh: gh, clock: clock, srv: srv, url: hs.URL, dbPath: o.DB}
+	return &testEnv{t: t, gh: gh, oauth: oauth, clock: clock, srv: srv, url: hs.URL, dbPath: o.DB}
 }
 
 // response is a status and body the service answered.

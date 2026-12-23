@@ -1,3 +1,5 @@
+//go:build integration
+
 package cloudsync
 
 import (
@@ -205,7 +207,7 @@ func TestMachineCommandsOnlyForOwnMachines(t *testing.T) {
 }
 
 func TestCommandsForAnUnsyncedRepoFail(t *testing.T) {
-	_, a, b := pair(t)
+	w, a, b := pair(t)
 	ctx := context.Background()
 	if _, err := b.SendCommand(ctx, siteSlug, wire.CommandPost{Kind: wire.KindTodo, ID: "t1", Action: wire.ActionTodoUpdate}); !errors.Is(err, ErrNotSynced) {
 		t.Errorf("a command in a repo bob does not sync: %v", err)
@@ -217,7 +219,7 @@ func TestCommandsForAnUnsyncedRepoFail(t *testing.T) {
 	// Alice turned sync off since: the command fails on her Mac rather than running.
 	r := Repo{Name: "app", Path: a.app, Slug: appSlug}
 	a.config(func(c *config.Config) { c.CloudRepos = nil })
-	res := a.run(a.machine(t), r, wire.Command{ID: "c1", Kind: wire.KindWork, TargetID: "w1", Action: wire.ActionWorkMessage, Args: json.RawMessage(`{"text":"x"}`)})
+	res := a.run(context.Background(), a.client(w.cloud.URL), a.machine(t), r, wire.Command{ID: "c1", Kind: wire.KindWork, TargetID: "w1", Action: wire.ActionWorkMessage, Args: json.RawMessage(`{"text":"x"}`)})
 	if res.Status != wire.StatusFailed || !strings.Contains(res.Message, "cloud sync is off") {
 		t.Errorf("result %+v", res)
 	}
@@ -242,14 +244,14 @@ func TestRunRefusesWhatIsNotThisMacs(t *testing.T) {
 		{wire.Command{Kind: wire.KindTodo, TargetID: "t1", Action: wire.ActionWorkAnswer, Args: json.RawMessage(`{}`)}, "acts on kind work"},
 		{wire.Command{Kind: wire.KindTodo, TargetID: "t1", Action: wire.ActionTodoUpdate, Args: json.RawMessage(`{"colour":"red"}`)}, "bad args"},
 	} {
-		if res := a.run(machine, r, c.cmd); res.Status != wire.StatusFailed || !strings.Contains(res.Message, c.want) {
+		if res := a.run(context.Background(), a.client(w.cloud.URL), machine, r, c.cmd); res.Status != wire.StatusFailed || !strings.Contains(res.Message, c.want) {
 			t.Errorf("%+v: %+v, want failed with %q", c.cmd, res, c.want)
 		}
 	}
 	if len(a.local.ran()) != 0 {
 		t.Errorf("ran %+v", a.local.ran())
 	}
-	ok := a.run(machine, r, wire.Command{Kind: wire.KindTodo, TargetID: "t1", Action: wire.ActionTodoUpdate, Args: json.RawMessage(`{"done":true}`)})
+	ok := a.run(context.Background(), a.client(w.cloud.URL), machine, r, wire.Command{Kind: wire.KindTodo, TargetID: "t1", Action: wire.ActionTodoUpdate, Args: json.RawMessage(`{"done":true}`)})
 	if ok.Status != wire.StatusDone || len(a.local.ran()) != 1 {
 		t.Errorf("a todo of this Mac: %+v", ok)
 	}

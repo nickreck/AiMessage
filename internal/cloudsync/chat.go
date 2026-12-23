@@ -36,7 +36,7 @@ type ChatPart struct {
 func (b ChatBody) cleanedThenCut(s scrubber) any {
 	parts := make([]ChatPart, len(b.Parts))
 	for i, p := range b.Parts {
-		if p.cut.n > 0 {
+		if p.cut.bytes > 0 {
 			p.Text = p.label[0] + s.cleanThenCut(p.Text, p.cut) + p.label[1]
 			p.cut, p.label = cut{}, [2]string{}
 		}
@@ -62,9 +62,9 @@ const (
 // How the texts of a chat message are cut. A tool call's summary, which a program wrote, has its
 // paths cut to base names too; so has a permission's (see SessionBody).
 var (
-	textCut    = cut{n: maxChatText}
-	thoughtCut = cut{n: maxChatSummary, line: true}
-	toolCut    = cut{n: maxChatSummary, line: true, paths: true}
+	textCut    = cut{bytes: maxChatText}
+	thoughtCut = cut{bytes: maxChatSummary, line: true}
+	toolCut    = cut{bytes: maxChatSummary, line: true, paths: true}
 )
 
 // ChatRecordID is the record id of a session's message at index.

@@ -4,6 +4,8 @@ Guild is a guild of AI craftsmen, and it is built the same way it works: plan be
 
 The full guide is [CONTRIBUTING.md](https://github.com/nickreck/Guild/blob/master/CONTRIBUTING.md). This page is the short version.
 
+To report a security problem, don't open an issue: follow [SECURITY.md](https://github.com/nickreck/Guild/blob/master/SECURITY.md).
+
 ## The craft
 
 - **Plan first.** For anything bigger than an issue, open an issue and describe the problem before you write code. It is easier to agree on a plan than to rework a pull request.
@@ -21,7 +23,8 @@ The full guide is [CONTRIBUTING.md](https://github.com/nickreck/Guild/blob/maste
 
 ```bash
 go build ./...
-go test ./internal/analytics/   # the packages you changed
+go test ./internal/analytics/   # the packages you changed (unit tests, no database)
+go test -tags integration ./internal/analytics/   # the same package with its real-database tests
 gofmt -l .                      # must print nothing
 ```
 

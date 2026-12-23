@@ -17,6 +17,8 @@ const (
 const (
 	RelaunchExited = "exited" // the session's process ended
 	RelaunchOwner  = "owner"  // the owner asked for a restart
+	// RelaunchManager is a restart the planner asked for (manage_session).
+	RelaunchManager = "manager"
 )
 
 // SessionStartedKey is the idempotency key of a session's session_started entry.

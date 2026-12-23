@@ -1,8 +1,11 @@
+//go:build integration
+
 package store
 
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -263,5 +266,30 @@ func TestSessionsOfWork(t *testing.T) {
 	}
 	if none, err := s.SessionsOfWork("nope"); err != nil || none == nil || len(none) != 0 {
 		t.Errorf("sessions of a work item with none: %v %v", none, err)
+	}
+}
+
+// SessionsOfWork's query reads the sessions_work_id index, in its order, and sorts nothing.
+func TestSessionsOfWorkUsesItsIndex(t *testing.T) {
+	s := openTest(t)
+	rows, err := s.DB.Query(`EXPLAIN QUERY PLAN `+sessionsOfWorkQuery, "w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(plan) != 1 || !strings.Contains(plan[0], "USING INDEX sessions_work_id (work_id=?)") {
+		t.Errorf("the plan %q does not search sessions_work_id alone", plan)
 	}
 }

@@ -39,7 +39,7 @@ import (
 
 // Server is one running daemon.
 type Server struct {
-	store *store.Store
+	store store.API
 	bus   *events.Bus
 	sess  *sessions.Manager
 	mem   *memory.Service
@@ -212,7 +212,7 @@ var wireExe = memory.StableExe
 // upgrade). It runs on every daemon start, which the app and every command
 // trigger, so a fresh install needs no separate setup for memory to work.
 // It does nothing when memory is turned off.
-func ensureMemoryWired(st *store.Store, exe string) {
+func ensureMemoryWired(st store.API, exe string) {
 	cfg, err := st.LoadConfig()
 	if err != nil || !cfg.MemoryEnabled || exe == "" || memory.IsPreview(exe) || memory.Wired(exe) {
 		return
@@ -468,6 +468,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/message", s.workMessage},
 		{"POST /v1/work/{id}/approve", s.workApprove},
 		{"POST /v1/work/{id}/reject", s.workReject},
+		{"POST /v1/work/{id}/errand-requests/{entry}", s.workErrandDecide},
 		{"POST /v1/work/{id}/pause", s.workPause},
 		{"POST /v1/work/{id}/resume", s.workResume},
 		{"POST /v1/work/{id}/cancel", s.workCancel},
@@ -476,6 +477,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/cap", s.workCap},
 		{"POST /v1/work/{id}/handoff-session", s.workHandoffSession},
 		{"GET /v1/cloud", s.cloudStatus},
+		{"GET /v1/cloud/telemetry", s.cloudTelemetry},
 		{"POST /v1/cloud/signin", s.cloudSignIn},
 		{"POST /v1/cloud/signin/poll", s.cloudSignInPoll},
 		{"POST /v1/cloud/signout", s.cloudSignOut},

@@ -90,7 +90,7 @@ type sessionInfo struct {
 
 // jobSet is what the job readers load once for any number of jobs.
 type jobSet struct {
-	st       *store.Store
+	st       store.API
 	prices   usage.Table
 	cat      *pricing.Catalog
 	sessions map[string]store.Session
@@ -102,7 +102,7 @@ type jobSet struct {
 
 // loadJobSet reads the sessions, session events, usage and tool calls of the job (every job when
 // workID is empty). Sessions deleted since are still found through the ledger and the usage.
-func loadJobSet(st *store.Store, prices usage.Table, workID string) (*jobSet, error) {
+func loadJobSet(st store.API, prices usage.Table, workID string) (*jobSet, error) {
 	list, err := st.AllSessions()
 	if err != nil {
 		return nil, err
@@ -498,7 +498,7 @@ func (set *jobSet) usageCost(u store.Usage) (micros int64, how string) {
 
 // rawJobEvents builds the events of the jobs in set (one job when workID is set), filtered to
 // those at or after since, ordered by time, then by source and id.
-func rawJobEvents(st *store.Store, prices usage.Table, workID string, since time.Time, includeText bool) ([]rawEvent, map[string]store.Work, error) {
+func rawJobEvents(st store.API, prices usage.Table, workID string, since time.Time, includeText bool) ([]rawEvent, map[string]store.Work, error) {
 	set, err := loadJobSet(st, prices, workID)
 	if err != nil {
 		return nil, nil, err
@@ -547,7 +547,7 @@ func rawJobEvents(st *store.Store, prices usage.Table, workID string, since time
 // JobEvents returns the events of one job (every job when workID is empty), ordered by time. since
 // keeps the events at or after it (zero keeps all); durations always come from the whole history.
 // includeText adds each ledger entry's body. An unknown workID is store.ErrNoWork.
-func JobEvents(st *store.Store, prices usage.Table, workID string, since time.Time, includeText bool) ([]JobEvent, error) {
+func JobEvents(st store.API, prices usage.Table, workID string, since time.Time, includeText bool) ([]JobEvent, error) {
 	raw, _, err := rawJobEvents(st, prices, workID, since, includeText)
 	if err != nil {
 		return nil, err

@@ -93,19 +93,33 @@ func (s *Store) migrate() error {
 	}
 	var v int
 	_ = s.DB.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&v)
-	for i, stmt := range migrations {
-		n := i + 1
-		if n <= v {
-			continue
-		}
-		if _, err := s.DB.Exec(stmt); err != nil && !isDuplicateColumn(err) {
-			return fmt.Errorf("migration %d: %w", n, err)
-		}
-		if _, err := s.DB.Exec(`INSERT INTO schema_migrations(version) VALUES (?)`, n); err != nil {
+	if v < len(migrations) {
+		if err := s.applyMigrations(v); err != nil {
 			return err
 		}
 	}
 	return s.repairIssueSync()
+}
+
+// applyMigrations runs the migrations after version v in one transaction, so a fresh database
+// pays for one synced commit instead of two per migration, and a failed migration leaves the
+// database as it was.
+func (s *Store) applyMigrations(v int) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for i := v; i < len(migrations); i++ {
+		n := i + 1
+		if _, err := tx.Exec(migrations[i]); err != nil && !isDuplicateColumn(err) {
+			return fmt.Errorf("migration %d: %w", n, err)
+		}
+		if _, err := tx.Exec(`INSERT INTO schema_migrations(version) VALUES (?)`, n); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // isDuplicateColumn reports whether err is SQLite refusing an ADD COLUMN for a
@@ -278,9 +292,12 @@ func (s *Store) ListSessions(closed bool) ([]Session, error) {
 	return s.querySessions(`SELECT `+sessionCols+` FROM sessions WHERE closed = ? ORDER BY started_at DESC`, flag)
 }
 
+// sessionsOfWorkQuery reads a work item's sessions in the order of the sessions_work_id index.
+const sessionsOfWorkQuery = `SELECT ` + sessionCols + ` FROM sessions WHERE work_id = ? ORDER BY closed, started_at DESC`
+
 // SessionsOfWork returns a work item's sessions, the open ones first, each newest first.
 func (s *Store) SessionsOfWork(workID string) ([]Session, error) {
-	return s.querySessions(`SELECT `+sessionCols+` FROM sessions WHERE work_id = ? ORDER BY closed, started_at DESC`, workID)
+	return s.querySessions(sessionsOfWorkQuery, workID)
 }
 
 // querySessions runs a query of sessions; no match is an empty list.

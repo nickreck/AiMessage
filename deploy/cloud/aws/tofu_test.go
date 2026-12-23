@@ -777,7 +777,7 @@ func TestWorkflow(t *testing.T) {
 		"  workflow_dispatch:\n",
 		"permissions:\n  contents: read\n\n",
 		"  AWS_REGION: us-east-2\n",
-		"run: go test ./internal/cloud/... ./cmd/guild-cloud/... ./deploy/...\n",
+		"run: go test -tags integration ./internal/cloud/... ./cmd/guild-cloud/... ./deploy/...\n",
 		"aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY }}\n",
 		"aws-secret-access-key: ${{ secrets.AWS_ACCESS_KEY_SECRET }}\n",
 		"role-to-assume: ${{ vars.AWS_ROLE_ARN }}\n",

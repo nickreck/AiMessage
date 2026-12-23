@@ -112,7 +112,7 @@ func conflict(format string, a ...any) error {
 // actions do. Every change to one work item runs under that item's lock, so concurrent tool calls,
 // answers and the orchestrator never interleave halfway.
 type Service struct {
-	Store *store.Store
+	Store store.API
 	// Changed is called after every change to a work item (the daemon publishes a bus event).
 	Changed func(workID string)
 	// OwnerNeeded is called when a new item needs the owner (a question or an approval request).
@@ -148,6 +148,9 @@ type Service struct {
 	// Links lists the commissions and errands linked to the work item, for related_work. Nil lists
 	// none.
 	Links func(w store.Work) ([]LinkedWork, error)
+	// StartErrand starts the errand the owner approved for this work item (one agent in its repo,
+	// linked to it) and returns its session id. Nil means errands cannot be started.
+	StartErrand func(w store.Work, title, prompt string) (session string, err error)
 	// OverlapScanSoon asks the daemon to rescan overlaps in the work item's repo soon (debounced).
 	// Nil is a no-op.
 	OverlapScanSoon func(workID string)
@@ -422,6 +425,12 @@ func (s *Service) callSession(workID, role, session, name string, args map[strin
 		return s.answerWorker(workID, args)
 	case "instruct_worker":
 		return s.instructWorker(workID, args, idem)
+	case "message_reviewer":
+		return s.messageReviewer(workID, args, idem)
+	case "manage_session":
+		return s.manageSession(workID, args, idem)
+	case "retry_piece":
+		return s.retryPieceTool(workID, args, idem)
 	case "complete_work":
 		return s.completeWork(workID, args, idem)
 	case "refresh_workspace":
@@ -434,6 +443,8 @@ func (s *Service) callSession(workID, role, session, name string, args map[strin
 		return s.postCheckpoint(workID, args, idem)
 	case "ask_owner":
 		return s.askOwner(workID, args, idem)
+	case "request_errand":
+		return s.requestErrand(workID, args, idem)
 	case "reply_owner":
 		return s.replyOwner(workID, args, idem)
 	case "update_plan":
@@ -446,7 +457,7 @@ func (s *Service) callSession(workID, role, session, name string, args map[strin
 
 // prPhaseTools are the tools that work while the pull request is open: the master reads, talks to
 // the owner, and plans a tweak round (submit_plan starts it; builders then make it).
-var prPhaseTools = map[string]bool{"get_work_state": true, "related_work": true, "post_checkpoint": true, "ask_owner": true, "reply_owner": true,
+var prPhaseTools = map[string]bool{"get_work_state": true, "related_work": true, "post_checkpoint": true, "ask_owner": true, "request_errand": true, "reply_owner": true,
 	"update_plan": true, "submit_plan_graph": true, "submit_plan": true}
 
 // prPhaseGuard refuses the tools that would change the work once its pull request is open.

@@ -20,7 +20,7 @@ type sessionIndex struct {
 	works map[string]string
 }
 
-func newSessionIndex(st *store.Store) (*sessionIndex, error) {
+func newSessionIndex(st store.API) (*sessionIndex, error) {
 	list, err := st.AllSessions()
 	if err != nil {
 		return nil, err
@@ -131,7 +131,7 @@ func categoryOf(cfg config.Config, repo string) string {
 	return repo
 }
 
-func buildRows(st *store.Store, cfg config.Config, prices usage.Table, dataset string, q Query) ([]frow, []string, error) {
+func buildRows(st store.API, cfg config.Config, prices usage.Table, dataset string, q Query) ([]frow, []string, error) {
 	switch dataset {
 	case "activity":
 		return activityRows(st, cfg, prices, q)
@@ -190,7 +190,7 @@ func factRow(f store.Fact, x *sessionIndex, loc *time.Location) *frow {
 	return r
 }
 
-func activityRows(st *store.Store, cfg config.Config, prices usage.Table, q Query) ([]frow, []string, error) {
+func activityRows(st store.API, cfg config.Config, prices usage.Table, q Query) ([]frow, []string, error) {
 	x, err := newSessionIndex(st)
 	if err != nil {
 		return nil, nil, err
@@ -405,7 +405,7 @@ func stateDurations(s store.Session, evs []store.SessionEvent, now time.Time) (m
 	return out, end
 }
 
-func sessionRows(st *store.Store, cfg config.Config, prices usage.Table, q Query) ([]frow, []string, error) {
+func sessionRows(st store.API, cfg config.Config, prices usage.Table, q Query) ([]frow, []string, error) {
 	x, err := newSessionIndex(st)
 	if err != nil {
 		return nil, nil, err
@@ -512,7 +512,7 @@ func sessionRows(st *store.Store, cfg config.Config, prices usage.Table, q Query
 	return rows, notes, nil
 }
 
-func commitRows(st *store.Store, q Query) ([]frow, []string, error) {
+func commitRows(st store.API, q Query) ([]frow, []string, error) {
 	x, err := newSessionIndex(st)
 	if err != nil {
 		return nil, nil, err
@@ -546,7 +546,7 @@ func commitRows(st *store.Store, q Query) ([]frow, []string, error) {
 	return rows, nil, nil
 }
 
-func prRows(st *store.Store, q Query) ([]frow, []string, error) {
+func prRows(st store.API, q Query) ([]frow, []string, error) {
 	x, err := newSessionIndex(st)
 	if err != nil {
 		return nil, nil, err
@@ -612,7 +612,7 @@ func prRows(st *store.Store, q Query) ([]frow, []string, error) {
 	return rows, nil, nil
 }
 
-func todoRows(st *store.Store, q Query) ([]frow, []string, error) {
+func todoRows(st store.API, q Query) ([]frow, []string, error) {
 	list, err := st.ListTodos("")
 	if err != nil {
 		return nil, nil, err
@@ -646,7 +646,7 @@ func todoRows(st *store.Store, q Query) ([]frow, []string, error) {
 	return rows, nil, nil
 }
 
-func meetingRows(st *store.Store, cfg config.Config, q Query) ([]frow, []string, error) {
+func meetingRows(st store.API, cfg config.Config, q Query) ([]frow, []string, error) {
 	list, err := st.ListMeetings()
 	if err != nil {
 		return nil, nil, err
@@ -681,7 +681,7 @@ func meetingRows(st *store.Store, cfg config.Config, q Query) ([]frow, []string,
 
 // memoryRows turns each memory lookup into a row. A recall by a hook and a
 // search by the agent both count as a lookup; saves are counted apart.
-func memoryRows(st *store.Store, q Query) ([]frow, []string, error) {
+func memoryRows(st store.API, q Query) ([]frow, []string, error) {
 	list, err := st.ListMemoryEvents(q.From, q.To)
 	if err != nil {
 		return nil, nil, err

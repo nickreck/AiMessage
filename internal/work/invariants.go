@@ -28,6 +28,12 @@ func (o *Orchestrator) checkInvariants(w store.Work, gx *ExecGraph, st *runState
 					st.count(&st.anomalies)
 				}
 			}
+		case store.PieceStatusReviewing:
+			if renumbered, err := svc.RenumberCollidedRound(w.ID, row.ID); err != nil {
+				slog.Warn("work: renumbering a review round that was reviewed already", "work", w.ID, "piece", row.ID, "err", err)
+			} else if renumbered {
+				st.count(&st.anomalies)
+			}
 		case store.PieceStatusMerged:
 			o.checkMerged(w, row, st)
 		}
