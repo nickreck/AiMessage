@@ -24,6 +24,10 @@ public final class MendModel {
     public var fix: MendFix = .both
     /// Anything the agent should know.
     public var note = ""
+    /// The Mac's own choices; here the models.
+    public let options: MachineOptionsModel
+    /// The model that mends; empty takes the Mac's default.
+    public var model = ""
     /// Whether the mend is being sent.
     public private(set) var busy = false
     /// Why the mend was not sent.
@@ -38,12 +42,20 @@ public final class MendModel {
     @ObservationIgnored private let home: HomeModel
     @ObservationIgnored private let pulls: any GitHubPulls
 
-    /// repo is the one to start in, when it is one of the repos offered.
-    public init(home: HomeModel, pulls: any GitHubPulls, audience: UserAudience = .engineer, repo: CloudRepo? = nil) {
+    /// repo is the one to start in, when it is one of the repos offered. options asks the Mac for its models.
+    public init(home: HomeModel, pulls: any GitHubPulls, audience: UserAudience = .engineer, repo: CloudRepo? = nil,
+                options: MachineOptionsModel? = nil) {
         self.home = home
         self.pulls = pulls
         self.audience = audience
         choice = MacChoice(home: home, repo: repo)
+        self.options = options ?? MachineOptionsModel(home: home)
+    }
+
+    /// Asks the chosen Mac for its models; a model the Mac does not list is dropped.
+    public func loadOptions() async {
+        await options.load(mac: choice.machine, repo: choice.repo)
+        if options.model(model) == nil { model = "" }
     }
 
     /// The pull requests the search lets through.
@@ -100,7 +112,7 @@ public final class MendModel {
         guard canStart, let pr = picked, let repo = choice.repo, let mac = choice.machine else { return nil }
         busy = true
         defer { busy = false }
-        let action = CloudAction.mendStart(pr: pr.number, fix: fix, note: note.trimmingCharacters(in: .whitespacesAndNewlines))
+        let action = CloudAction.mendStart(pr: pr.number, fix: fix, note: note.trimmingCharacters(in: .whitespacesAndNewlines), model: model)
         let title = "Mend PR #\(pr.number) on \(mac.name.isEmpty ? "your Mac" : mac.name)"
         do {
             let sent = try await home.send(action, to: mac.machineID, in: repo, about: title)

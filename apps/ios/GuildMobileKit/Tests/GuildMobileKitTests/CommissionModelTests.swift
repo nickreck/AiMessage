@@ -623,6 +623,31 @@ final class CommissionModelTests: XCTestCase {
         XCTAssertFalse(tweaking.canMend)
     }
 
+    func testMendSendsTheChosenModel() async {
+        let model = await page(Self.pr(), phase: "in_review")
+        let sent = await model.mend(fix: .both, note: "", model: "sonnet")
+        XCTAssertTrue(sent)
+        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workMend(fix: .both, note: "", model: "sonnet")])
+    }
+
+    func testTheMendModelsComeFromTheMacThatRunsTheCommissionWhenItIsTheirs() async {
+        rig = Rig(self)
+        rig.cloud.answerOptions()
+        home = await rig.loadedHome(machines: [Samples.machine("m-alice", name: "Studio", repos: [Samples.shop])],
+                                    records: [Samples.work("w1", seq: 1, phase: "in_review", extra: Self.pr())])
+        let model = CommissionModel(repo: Samples.shop, id: "w1", home: home)
+        await model.loadOptions()
+        XCTAssertEqual(rig.cloud.sent.first?.target, "m-alice")
+        XCTAssertEqual(model.options.models.map(\.id), ["opus", "sonnet", "grok-4"])
+    }
+
+    func testACommissionOfAnotherPersonsMacAsksNoOne() async {
+        let model = await page(Self.pr(), phase: "in_review")
+        await model.loadOptions()
+        XCTAssertTrue(rig.cloud.sent.isEmpty, "m-alice is not one of this person's Macs")
+        XCTAssertEqual(model.options.models, [], "only the Mac's default model is offered")
+    }
+
     func testAClosedCommissionTakesNoPullRequestActions() async {
         let model = await page(Self.pr(), phase: "in_review", status: "closed")
         let results = [await model.markReady(), await model.mergePullRequest(), await model.mend(fix: .both, note: "")]

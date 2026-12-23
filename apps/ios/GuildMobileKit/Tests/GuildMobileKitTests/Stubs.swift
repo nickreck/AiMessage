@@ -99,10 +99,11 @@ final class StubCloud: @unchecked Sendable {
 
     /// Gives command id its result, as its Mac does, and returns it as the feed sends it.
     @discardableResult
-    func finish(_ id: String, _ status: CloudCommandStatus, message: String = "") -> CloudCommand {
+    func finish(_ id: String, _ status: CloudCommandStatus, message: String = "", workID: String = "") -> CloudCommand {
         lock.withLock {
             let old = commands[id]!
-            let done = Samples.command(id: old.id, target: old.targetID, action: old.request!, status: status, message: message)
+            let done = Samples.command(id: old.id, target: old.targetID, action: old.request!, status: status, message: message,
+                                       workID: workID)
             commands[id] = done
             return done
         }
@@ -512,9 +513,9 @@ enum Samples {
     }
 
     static func command(id: String, target: String, action: CloudAction, status: CloudCommandStatus = .pending,
-                        message: String = "") -> CloudCommand {
+                        message: String = "", workID: String = "") -> CloudCommand {
         decode(["id": id, "kind": action.targetKind, "target_id": target, "action": action.name, "args": args(action),
-                "login": "octocat", "status": status.rawValue, "message": message])
+                "login": "octocat", "status": status.rawValue, "message": message, "work_id": workID])
     }
 
     /// A Mac's reply to a session.ship_text command: the drafted texts, or why it couldn't.
@@ -527,6 +528,16 @@ enum Samples {
     static func analyticsReply(_ commandID: String, body: Any, error: String? = nil) -> CloudReply {
         decode(["command_id": commandID, "kind": "analytics.report", "status": error == nil ? "ok" : "error", "error": error ?? "",
                 "body": error == nil ? body : NSNull(), "machine_id": "m1"])
+    }
+
+    /// A Mac's reply to a machine.options command: its models (id, tool, name), the efforts of each tool and the repo's
+    /// branches, or why it couldn't.
+    static func optionsReply(_ commandID: String, models: [[String: Any]] = [], efforts: [String: [String]] = [:],
+                             branches: [String] = [], error: String? = nil) -> CloudReply {
+        let body: [String: Any] = ["tools": Array(Set(models.compactMap { $0["tool"] as? String })).sorted(), "models": models,
+                                   "efforts": efforts, "branches": branches]
+        return decode(["command_id": commandID, "kind": "machine.options", "status": error == nil ? "ok" : "error",
+                       "error": error ?? "", "body": error == nil ? body as Any : NSNull() as Any, "machine_id": "m1"])
     }
 
     /// An action's arguments as the cloud stores them.
@@ -648,4 +659,31 @@ final class StubCentre: NotificationCentre {
     }
 
     func registerForRemote() { tokenRequests += 1 }
+}
+
+/// JSON a test wrote by hand, which it hands to a closure and never changes.
+private struct JSONList: @unchecked Sendable {
+    let value: [[String: Any]]
+}
+
+extension StubCloud {
+    /// Makes every Mac answer a machine.options at once with these lists.
+    func answerOptions(models: [[String: Any]] = Samples.models, efforts: [String: [String]] = Samples.efforts,
+                       branches: [String] = ["main", "develop"]) {
+        let models = JSONList(value: models), efforts = efforts, branches = branches
+        answerEachCommand { command in
+            guard case .machineOptions = command.request else { return nil }
+            return Samples.optionsReply(command.id, models: models.value, efforts: efforts, branches: branches)
+        }
+    }
+}
+
+extension Samples {
+    /// A Mac with a Grok model listed before the Claude ones.
+    static var models: [[String: Any]] { [
+        ["id": "grok-4", "name": "Grok 4", "tool": "grok", "default": true],
+        ["id": "opus", "name": "Opus", "tool": "claude", "default": true],
+        ["id": "sonnet", "name": "Sonnet", "tool": "claude"],
+    ] }
+    static let efforts: [String: [String]] = ["claude": ["low", "medium", "high", "xhigh"], "grok": ["low", "high"]]
 }

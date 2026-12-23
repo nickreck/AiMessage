@@ -12,6 +12,7 @@ struct CommissionView: View {
     @State private var confirmingReady = false
     @State private var mendFix = MendFix.both
     @State private var mendNote = ""
+    @State private var mendModel = ""
     @State private var bugText = ""
 
     init(model: CommissionModel) { _model = State(initialValue: model) }
@@ -362,9 +363,11 @@ extension CommissionView {
     private var mend: some View {
         DisclosureGroup("Mend this pull request") {
             Picker("Fix", selection: $mendFix) { ForEach(MendFix.allCases) { Text($0.label).tag($0) } }
+            ModelPicker(options: model.options, selection: $mendModel)
             TextField("Anything the fixer should know", text: $mendNote, axis: .vertical).lineLimit(1...4)
-            Button("Mend") { Task { if await model.mend(fix: mendFix, note: mendNote) { mendNote = "" } } }
+            Button("Mend") { Task { if await model.mend(fix: mendFix, note: mendNote, model: mendModel) { mendNote = "" } } }
         }
+        .task { await model.loadOptions() }
     }
 
     @ViewBuilder

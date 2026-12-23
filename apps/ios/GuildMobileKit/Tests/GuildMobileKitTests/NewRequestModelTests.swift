@@ -32,7 +32,9 @@ final class NewRequestModelTests: XCTestCase {
         XCTAssertTrue(model.canStart)
 
         let started = try await unwrap(model.start())
-        XCTAssertEqual(rig.cloud.sent.map(\.action), [.workCreate(kind: .errand, objective: "Tidy the README")])
+        XCTAssertEqual(rig.cloud.sent.map(\.action),
+                       [.workCreate(kind: .errand, objective: "Tidy the README", options: CloudErrandOptions(mode: .chat))],
+                       "the Mac's defaults, in chat, which the phone can follow")
         XCTAssertEqual(rig.cloud.sent.first?.target, "m2")
         XCTAssertEqual(rig.cloud.sent.first?.repo, Samples.shop)
         XCTAssertEqual(started.title, "Start an errand on Laptop")
@@ -91,6 +93,105 @@ final class NewRequestModelTests: XCTestCase {
         XCTAssertEqual(model.choice.repos, [])
         XCTAssertNil(model.choice.repo)
         XCTAssertFalse(model.canStart)
+    }
+
+    private func errand(_ text: String = "Tidy the README") -> NewRequestModel {
+        let model = NewRequestModel(kind: .errand, home: home, options: MachineOptionsModel(home: home, wait: { _ in }, pollLimit: 2))
+        model.text = text
+        return model
+    }
+
+    private var created: CloudAction? { rig.cloud.sent.first { $0.action.name == "work.create" }?.action }
+
+    func testAnErrandSendsEachChoiceOfTheMacsForm() async throws {
+        rig.cloud.answerOptions()
+        let model = errand()
+        await model.loadOptions()
+        XCTAssertEqual(rig.cloud.sent.first?.action, .machineOptions(repo: Samples.shop))
+        model.pick(model: "opus")
+        model.effort = "xhigh"
+        model.branch = "develop"
+        model.inChat = false
+        model.name = "  Readme tidy "
+        _ = try await unwrap(model.start())
+        XCTAssertEqual(created, .workCreate(kind: .errand, objective: "Tidy the README", title: "Readme tidy",
+                                            options: CloudErrandOptions(tool: .claude, model: "opus", effort: "xhigh",
+                                                                        branch: "develop", mode: .terminal)))
+        XCTAssertEqual(model.name, "", "the next errand starts clean")
+    }
+
+    func testANewBranchNeedsAName() async throws {
+        let model = errand()
+        model.newBranch = true
+        XCTAssertFalse(model.canStart, "a new branch needs its name")
+        model.branch = " feature/readme "
+        XCTAssertTrue(model.canStart)
+        _ = try await unwrap(model.start())
+        XCTAssertEqual(created, .workCreate(kind: .errand, objective: "Tidy the README",
+                                            options: CloudErrandOptions(branch: "feature/readme", newBranch: true, mode: .chat)))
+    }
+
+    func testAGrokModelSetsTheToolAndDropsAnEffortItDoesNotTake() async {
+        rig.cloud.answerOptions()
+        let model = errand()
+        await model.loadOptions()
+        model.pick(model: "opus")
+        model.effort = "xhigh"
+        model.pick(model: "grok-4")
+        XCTAssertEqual(model.effort, "", "Grok has no extra high")
+        XCTAssertEqual(model.errandOptions.tool, .grok)
+        model.effort = "high"
+        model.pick(model: "")
+        XCTAssertEqual(model.effort, "", "the Mac's default model has no effort to choose")
+        XCTAssertNil(model.errandOptions.tool)
+    }
+
+    func testBranchesAreTypedOnlyWithoutAListOrForANewBranch() async {
+        rig.cloud.answerOptions()
+        let model = errand()
+        XCTAssertTrue(model.typesBranch, "no list before the Mac answers")
+        await model.loadOptions()
+        XCTAssertFalse(model.typesBranch)
+        model.newBranch = true
+        XCTAssertTrue(model.typesBranch)
+    }
+
+    func testAnotherMacForgetsChoicesItDoesNotOffer() async {
+        rig.cloud.answerOptions()
+        let model = errand()
+        await model.loadOptions()
+        model.pick(model: "opus")
+        model.branch = "develop"
+        rig.cloud.answerOptions(models: [["id": "sonnet", "name": "Sonnet", "tool": "claude"]], branches: ["main"])
+        model.choice.machineID = "m2"
+        await model.loadOptions()
+        XCTAssertEqual(model.model, "", "m2 does not list opus")
+        XCTAssertEqual(model.branch, "", "m2 does not list develop")
+        XCTAssertEqual(rig.cloud.sent.filter { $0.action.name == "machine.options" }.map(\.target), ["m1", "m2"])
+    }
+
+    func testWithoutAnAnswerTheMacsDefaultsAreUsedAndTheFormStillStarts() async throws {
+        let model = errand()
+        await model.loadOptions()
+        XCTAssertEqual(model.options.state, .failed("Studio didn't answer."))
+        _ = try await unwrap(model.start())
+        XCTAssertEqual(created, .workCreate(kind: .errand, objective: "Tidy the README", options: CloudErrandOptions(mode: .chat)))
+    }
+
+    func testACommissionAsksForNothingAndSendsDefaultOptions() async throws {
+        rig.cloud.answerOptions()
+        let model = NewRequestModel(kind: .commission, home: home)
+        await model.loadOptions()
+        XCTAssertTrue(rig.cloud.sent.isEmpty, "a commission has no choices to ask for")
+        model.pick(model: "opus")
+        model.branch = "develop"
+        model.newBranch = true
+        model.inChat = false
+        model.name = "Checkout"
+        model.text = "Add a checkout"
+        XCTAssertEqual(model.errandOptions, CloudErrandOptions(), "the cloud refuses options on a commission")
+        _ = try await unwrap(model.start())
+        XCTAssertEqual(created, .workCreate(kind: .commission, objective: "Add a checkout"))
     }
 
     func testEachMenuItemHasItsKindAndWords() async throws {
