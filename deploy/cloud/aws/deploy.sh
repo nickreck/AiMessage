@@ -50,7 +50,8 @@ domain_summary() {
 	echo
 	echo "### Custom domain"
 	echo
-	if [ "$status" = ISSUED ]; then
+	case $status in
+	ISSUED)
 		if answers "https://$domain"; then
 			echo "\`https://$domain\` answers."
 			return 0
@@ -59,7 +60,12 @@ domain_summary() {
 		echo
 		dns_records "$domain" "$target" '[]'
 		return 0
-	fi
+		;;
+	VALIDATION_TIMED_OUT | FAILED)
+		echo "**The certificate for \`$domain\` is $status and will never be issued.** ACM gives up 72 hours after the request when the validation record is missing. Request it again: with the state set up, run \`tofu -chdir=deploy/cloud/aws apply -replace='aws_acm_certificate.domain[0]'\`, or clear the repository variable GUILD_CLOUD_DOMAIN, deploy, set it again and deploy. Then add the validation record from the new job summary."
+		return 0
+		;;
+	esac
 	echo "The certificate for \`$domain\` is ${status:-missing}, so the service does not answer there yet. Add these records at the domain's DNS provider:"
 	echo
 	dns_records "$domain" "$target" "$records"

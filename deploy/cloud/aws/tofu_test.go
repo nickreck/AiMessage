@@ -1229,6 +1229,24 @@ func TestDeployDomainSummary(t *testing.T) {
 			t.Errorf("curl calls = %q, want exactly one", calls)
 		}
 	})
+	for _, status := range []string{"VALIDATION_TIMED_OUT", "FAILED"} {
+		t.Run(status, func(t *testing.T) {
+			out, calls := summary(t, domain, status, "ok")
+			for _, want := range []string{status, "Request it again", "-replace='aws_acm_certificate.domain[0]'", "GUILD_CLOUD_DOMAIN", "exit=0"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("summary lacks %q:\n%s", want, out)
+				}
+			}
+			for _, never := range []string{"Run workflow", "_abc.api.example.test."} {
+				if strings.Contains(out, never) {
+					t.Errorf("summary for a certificate that will never be issued holds %q:\n%s", never, out)
+				}
+			}
+			if calls != "" {
+				t.Errorf("checked a domain with no certificate: %s", calls)
+			}
+		})
+	}
 	t.Run("no domain", func(t *testing.T) {
 		out, calls := summary(t, "", "", "ok")
 		if strings.TrimSpace(out) != "exit=0" || calls != "" {
