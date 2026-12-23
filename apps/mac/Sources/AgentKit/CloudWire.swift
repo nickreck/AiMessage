@@ -270,10 +270,12 @@ public struct CloudWork: Decodable, Equatable, Sendable {
     public let finalReport: CloudFinalReport?
     /// The commission's sessions: the master, its builders and reviewers.
     public let agents: [CloudAgent]
+    /// The bugs found in it, newest first, at most 50.
+    public let bugs: [CloudBug]
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, title, objective, kind, phase, status, autonomy, plan, questions, entries, paused, pieces, overlaps, consults,
-             health, agents
+             health, agents, bugs
         case repoSlug = "repo_slug"
         case spendUSD = "spend_usd"
         case updatedAt = "updated_at"
@@ -314,6 +316,44 @@ public struct CloudWork: Decodable, Equatable, Sendable {
         budgetWaiting = try c.decodeIfPresent(CloudBudgetWaiting.self, forKey: .budgetWaiting)
         finalReport = try c.decodeIfPresent(CloudFinalReport.self, forKey: .finalReport)
         agents = try c.lenient(.agents, [])
+        bugs = try c.lenient(.bugs, [])
+    }
+}
+
+/// A bug found in a commission. Severity (low to critical) and impact, who it hits (one, some or everyone), are empty
+/// until triage or the owner sets them.
+public struct CloudBug: Decodable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let title: String
+    public let description: String
+    /// open, fixing, awaiting_deploy, fixed, wont_fix or duplicate.
+    public let state: String
+    public let severity: String
+    public let impact: String
+    /// How triage suggests fixing it; nil for no suggestion.
+    public let fixKindSuggested: CloudWorkKind?
+    public let createdAt: Date?
+    /// When its fix deployed; nil until then.
+    public let deployedAt: Date?
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case id, title, description, state, severity, impact
+        case fixKindSuggested = "fix_kind_suggested"
+        case createdAt = "created_at"
+        case deployedAt = "deployed_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.lenient(.title, "")
+        description = try c.lenient(.description, "")
+        state = try c.lenient(.state, "")
+        severity = try c.lenient(.severity, "")
+        impact = try c.lenient(.impact, "")
+        fixKindSuggested = CloudWorkKind(rawValue: try c.lenient(.fixKindSuggested, ""))
+        createdAt = try c.time(.createdAt)
+        deployedAt = try c.time(.deployedAt)
     }
 }
 
@@ -847,6 +887,33 @@ public enum CloudAction: Equatable, Sendable {
     case todoCreate(title: String, notes: String = "")
     /// Starts work on a todo, as an errand or as a commission.
     case todoRun(as: CloudWorkKind)
+    /// Asks the target Mac for one of its Analytics answers, which comes back as a reply. Page counts back from the
+    /// current period (0 is this one); explore is the explore view's question.
+    case analyticsReport(view: CloudAnalyticsView, period: AnalyticsPeriod? = nil, page: Int = 0, explore: ExploreQuery? = nil)
+    /// Commits, pushes and opens a pull request for the session's changes.
+    case sessionShip(CloudShip)
+    /// Asks for a commit message and pull request text for the session's changes, which come back as a reply.
+    case sessionShipText
+    /// Merges the session's pull request.
+    case sessionMerge
+    /// Opens a closed session again.
+    case sessionReopen
+    /// Marks the work item's draft pull request ready for review.
+    case workPRReady
+    case workPRMerge
+    case workPRMergeCancel
+    /// Tries the pull request's failed step again.
+    case workPRRetry
+    /// Starts a Mend run on the work item's pull request.
+    case workMend(fix: MendFix = .both, note: String = "")
+    /// Starts a Mend run on pull request pr of the command's repo, on the target Mac.
+    case mendStart(pr: Int, fix: MendFix = .both, note: String = "")
+    /// Reports a bug against the work item in the owner's words; the Mac titles it.
+    case bugFile(description: String)
+    /// Starts fixing one of the work item's bugs; nil takes triage's suggestion, else an errand.
+    case bugStart(bugID: String, as: CloudWorkKind? = nil)
+    case bugReopen(bugID: String)
+    case bugDeployed(bugID: String)
 
     /// The action's name on the wire.
     public var name: String {
@@ -869,6 +936,21 @@ public enum CloudAction: Equatable, Sendable {
         case .sessionClose: return "session.close"
         case .todoCreate: return "todo.create"
         case .todoRun: return "todo.run"
+        case .analyticsReport: return "analytics.report"
+        case .sessionShip: return "session.ship"
+        case .sessionShipText: return "session.ship_text"
+        case .sessionMerge: return "session.merge"
+        case .sessionReopen: return "session.reopen"
+        case .workPRReady: return "work.pr.ready"
+        case .workPRMerge: return "work.pr.merge"
+        case .workPRMergeCancel: return "work.pr.merge_cancel"
+        case .workPRRetry: return "work.pr.retry"
+        case .workMend: return "work.mend"
+        case .mendStart: return "mend.start"
+        case .bugFile: return "bug.file"
+        case .bugStart: return "bug.start"
+        case .bugReopen: return "bug.reopen"
+        case .bugDeployed: return "bug.deployed"
         }
     }
 
@@ -876,10 +958,12 @@ public enum CloudAction: Equatable, Sendable {
     public var targetKind: String {
         switch self {
         case .workAnswer, .workApprove, .workReject, .workMessage, .workPause, .workResume, .workCancel, .workClose, .workCap,
-             .workAutonomy: return CloudKind.work
-        case .chatSend, .chatPermission, .chatInterrupt, .sessionClose: return CloudKind.session
+             .workAutonomy, .workPRReady, .workPRMerge, .workPRMergeCancel, .workPRRetry, .workMend, .bugFile, .bugStart,
+             .bugReopen, .bugDeployed: return CloudKind.work
+        case .chatSend, .chatPermission, .chatInterrupt, .sessionClose, .sessionShip, .sessionShipText, .sessionMerge,
+             .sessionReopen: return CloudKind.session
         case .todoUpdate, .todoRun: return CloudKind.todo
-        case .workCreate, .todoCreate: return CloudKind.machine
+        case .workCreate, .todoCreate, .analyticsReport, .mendStart: return CloudKind.machine
         }
     }
 
@@ -902,7 +986,8 @@ public enum CloudAction: Equatable, Sendable {
             return try encoder.encode(TodoArgs(title: title, done: done, notes: notes))
         case let .workCreate(kind, objective, title):
             return try encoder.encode(CreateArgs(kind: kind, objective: objective, title: title.isEmpty ? nil : title))
-        case .workPause, .workResume, .workCancel, .workClose, .chatInterrupt, .sessionClose:
+        case .workPause, .workResume, .workCancel, .workClose, .chatInterrupt, .sessionClose, .sessionShipText, .sessionMerge,
+             .sessionReopen, .workPRReady, .workPRMerge, .workPRMergeCancel, .workPRRetry:
             return try encoder.encode([String: String]())
         case let .workCap(usd):
             return try encoder.encode(CapArgs(usd: usd))
@@ -912,6 +997,20 @@ public enum CloudAction: Equatable, Sendable {
             return try encoder.encode(TodoCreateArgs(title: title, notes: notes.isEmpty ? nil : notes))
         case let .todoRun(kind):
             return try encoder.encode(TodoRunArgs(as: kind))
+        case let .analyticsReport(view, period, page, explore):
+            return try encoder.encode(AnalyticsArgs(view: view, period: period, page: page > 0 ? page : nil, explore: explore))
+        case let .sessionShip(ship):
+            return try encoder.encode(ship)
+        case let .workMend(fix, note):
+            return try encoder.encode(MendArgs(fix: fix, note: note.isEmpty ? nil : note))
+        case let .mendStart(pr, fix, note):
+            return try encoder.encode(MendStartArgs(pr: pr, fix: fix, note: note.isEmpty ? nil : note))
+        case let .bugFile(description):
+            return try encoder.encode(BugFileArgs(description: description))
+        case let .bugStart(bugID, kind):
+            return try encoder.encode(BugStartArgs(bug_id: bugID, as: kind))
+        case let .bugReopen(bugID), let .bugDeployed(bugID):
+            return try encoder.encode(BugArgs(bug_id: bugID))
         }
     }
 
@@ -951,6 +1050,29 @@ public enum CloudAction: Equatable, Sendable {
             let a = try TodoCreateArgs(from: decoder)
             self = .todoCreate(title: a.title, notes: a.notes ?? "")
         case "todo.run": self = .todoRun(as: try TodoRunArgs(from: decoder).as)
+        case "analytics.report":
+            let a = try AnalyticsArgs(from: decoder)
+            self = .analyticsReport(view: a.view, period: a.period, page: a.page ?? 0, explore: a.explore)
+        case "session.ship": self = .sessionShip(try CloudShip(from: decoder))
+        case "session.ship_text": self = .sessionShipText
+        case "session.merge": self = .sessionMerge
+        case "session.reopen": self = .sessionReopen
+        case "work.pr.ready": self = .workPRReady
+        case "work.pr.merge": self = .workPRMerge
+        case "work.pr.merge_cancel": self = .workPRMergeCancel
+        case "work.pr.retry": self = .workPRRetry
+        case "work.mend":
+            let a = try MendArgs(from: decoder)
+            self = .workMend(fix: a.fix ?? .both, note: a.note ?? "")
+        case "mend.start":
+            let a = try MendStartArgs(from: decoder)
+            self = .mendStart(pr: a.pr, fix: a.fix ?? .both, note: a.note ?? "")
+        case "bug.file": self = .bugFile(description: try BugFileArgs(from: decoder).description)
+        case "bug.start":
+            let a = try BugStartArgs(from: decoder)
+            self = .bugStart(bugID: a.bug_id, as: a.as)
+        case "bug.reopen": self = .bugReopen(bugID: try BugArgs(from: decoder).bug_id)
+        case "bug.deployed": self = .bugDeployed(bugID: try BugArgs(from: decoder).bug_id)
         default:
             return nil
         }
@@ -998,6 +1120,147 @@ public enum CloudAction: Equatable, Sendable {
     }
 
     private struct TodoRunArgs: Codable { var `as`: CloudWorkKind }
+
+    private struct AnalyticsArgs: Codable {
+        var view: CloudAnalyticsView
+        var period: AnalyticsPeriod?
+        var page: Int?
+        var explore: ExploreQuery?
+    }
+
+    private struct MendArgs: Codable {
+        var fix: MendFix?
+        var note: String?
+    }
+
+    private struct MendStartArgs: Codable {
+        var pr: Int
+        var fix: MendFix?
+        var note: String?
+    }
+
+    private struct BugFileArgs: Codable { var description: String }
+
+    private struct BugArgs: Codable { var bug_id: String }
+
+    private struct BugStartArgs: Codable {
+        var bug_id: String
+        var `as`: CloudWorkKind?
+    }
+}
+
+/// The Analytics answers an analytics.report may ask a Mac for, one per request of the Mac's Analytics tabs.
+public enum CloudAnalyticsView: String, Codable, CaseIterable, Sendable {
+    case overview, delivery, quality, business, explore
+    /// What Explore can ask about; it takes no period.
+    case schema
+    /// The builders' and reviewers' latest questions to the master; it takes no period.
+    case questions
+}
+
+/// What a session.ship does with a session's changes, as the Mac's Ship sheet does it. The pull request goes to the
+/// Mac's default base.
+public struct CloudShip: Codable, Equatable, Sendable {
+    public var commit: Bool
+    public var message: String
+    public var push: Bool
+    public var openPR: Bool
+    public var title: String
+    public var body: String
+    /// Opens the pull request as a draft.
+    public var draft: Bool
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case commit, message, push, title, body, draft
+        case openPR = "open_pr"
+    }
+
+    public init(commit: Bool, message: String = "", push: Bool, openPR: Bool, title: String = "", body: String = "",
+                draft: Bool = false) {
+        self.commit = commit
+        self.message = message
+        self.push = push
+        self.openPR = openPR
+        self.title = title
+        self.body = body
+        self.draft = draft
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        commit = try c.lenient(.commit, false)
+        message = try c.lenient(.message, "")
+        push = try c.lenient(.push, false)
+        openPR = try c.lenient(.openPR, false)
+        title = try c.lenient(.title, "")
+        body = try c.lenient(.body, "")
+        draft = try c.lenient(.draft, false)
+    }
+
+    /// The three switches always, the texts and draft only when set.
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(commit, forKey: .commit)
+        try c.encode(push, forKey: .push)
+        try c.encode(openPR, forKey: .openPR)
+        try c.encodeUnlessEmpty(message, forKey: .message)
+        try c.encodeUnlessEmpty(title, forKey: .title)
+        try c.encodeUnlessEmpty(body, forKey: .body)
+        if draft { try c.encode(draft, forKey: .draft) }
+    }
+}
+
+extension AnalyticsPeriod: Codable {}
+
+extension MendFix: Codable {}
+
+/// An Explore question as analytics.report carries it, with the empty parts left out.
+extension ExploreQuery: Codable {
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case dataset, by, measures, sort, limit, facets
+        case wheres = "where"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(dataset: try c.lenient(.dataset, ""), by: try c.lenient(.by, []), measures: try c.lenient(.measures, []),
+                  wheres: try c.lenient(.wheres, []), sort: try c.lenient(.sort, ""), limit: try c.lenient(.limit, 0),
+                  facets: try c.lenient(.facets, []))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeUnlessEmpty(dataset, forKey: .dataset)
+        try c.encodeUnlessEmpty(by, forKey: .by)
+        try c.encodeUnlessEmpty(measures, forKey: .measures)
+        try c.encodeUnlessEmpty(wheres, forKey: .wheres)
+        try c.encodeUnlessEmpty(sort, forKey: .sort)
+        if limit > 0 { try c.encode(limit, forKey: .limit) }
+        try c.encodeUnlessEmpty(facets, forKey: .facets)
+    }
+}
+
+extension ExploreQuery.Clause: Codable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case dim, values, not }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(dim: try c.decode(String.self, forKey: .dim), values: try c.lenient(.values, []), not: try c.lenient(.not, false))
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(dim, forKey: .dim)
+        try c.encode(values, forKey: .values)
+        if not { try c.encode(not, forKey: .not) }
+    }
+}
+
+extension KeyedEncodingContainer {
+    /// Writes value unless it is empty, as Go's omitempty leaves it out.
+    mutating func encodeUnlessEmpty<T: Encodable & Collection>(_ value: T, forKey key: Key) throws {
+        if !value.isEmpty { try encode(value, forKey: key) }
+    }
 }
 
 /// What work.create and todo.run start.
@@ -1053,6 +1316,46 @@ public struct CloudCommand: Decodable, Equatable, Sendable, Identifiable {
         message = try c.lenient(.message, "")
         workID = try c.lenient(.workID, "")
         createdAt = try c.time(.createdAt)
+        updatedAt = try c.time(.updatedAt)
+    }
+}
+
+/// GET /v1/me/records/reply/{command id}: a Mac's answer to a command that asks for one (analytics.report,
+/// session.ship_text). It belongs to whoever sent the command, and the cloud keeps it 7 days after its last write.
+public struct CloudReply: Decodable, Equatable, Sendable {
+    public enum Kind: String, Decodable, CaseIterable, Sendable {
+        case analytics = "analytics.report"
+        case shipText = "ship.text"
+    }
+
+    public enum Status: String, Decodable, CaseIterable, Sendable { case ok, error }
+
+    public let commandID: String
+    public let kind: Kind
+    public let status: Status
+    /// Why it failed, for an error reply.
+    public let error: String
+    /// The answer: the Mac's own JSON for the route the command asked, null for an error reply.
+    public let body: JSONValue
+    /// The Mac that wrote it.
+    public let machineID: String
+    public let updatedAt: Date?
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case kind, status, error, body
+        case commandID = "command_id"
+        case machineID = "machine_id"
+        case updatedAt = "updated_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        commandID = try c.decode(String.self, forKey: .commandID)
+        kind = try c.decode(Kind.self, forKey: .kind)
+        status = try c.decode(Status.self, forKey: .status)
+        error = try c.lenient(.error, "")
+        body = try c.lenient(.body, .null)
+        machineID = try c.lenient(.machineID, "")
         updatedAt = try c.time(.updatedAt)
     }
 }
