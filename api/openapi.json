@@ -1586,6 +1586,18 @@
             },
             "type": "array"
           },
+          "readonly_allow_env": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "readonly_allowed_hosts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "readonly_write_paths": {
             "items": {
               "type": "string"
@@ -1756,6 +1768,8 @@
           "notify",
           "pr_summary",
           "readonly_allow_commands",
+          "readonly_allow_env",
+          "readonly_allowed_hosts",
           "readonly_write_paths",
           "repos",
           "repos_dir",
