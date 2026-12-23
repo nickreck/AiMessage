@@ -276,6 +276,15 @@ guild config set timesheet_categories.my-repo "Pricing (1006802)"
 
 A repo with no entry is its own category. A meeting uses its own `category`, else its repo's category, else `Meetings (no category)`. A repo's work excludes its meeting time, which is counted under the meeting's category.
 
+## On your iPhone
+
+The iPhone app has Analytics too, with the Mac's tabs and periods: Overview, Delivery, Quality, Costs, Agents, Code, Memory, Questions and Explore, for a day, week, month, quarter or year, and earlier windows.
+
+- **For one of your Macs.** Pick the Mac. Each tab asks that Mac live with an `analytics.report` command (Explore asks for its schema first, Questions asks for its question list). The answer comes back in your personal space, so only you can read it (see [Cloud sync](cloud-sync.md#the-personal-space)).
+- **Last figures.** The phone keeps the last answer for each question with the time it was fetched, and shows that age. When the Mac is offline, the phone shows those last figures with their age and says it is offline; a question with no answer yet shows nothing.
+- **Copy.** "Copy hours CSV" copies the Hours table as the Mac does, and Explore's "Copy CSV" copies its table.
+- **Not on the phone.** The Mac's other exports are not on the phone; open them on the Mac.
+
 ## Known gaps
 
 Cursor and memory history are not imported: history comes from Claude Code transcripts, Grok prompt logs and git, and only for repos you added with `repo add` or `repo clone`. A grok session on the Cursor Agent fallback is still a Guild session, but Cursor's own history is not imported.

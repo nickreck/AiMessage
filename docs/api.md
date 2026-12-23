@@ -64,6 +64,8 @@ The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](clou
 | `POST /v1/repos/{o}/{r}/commands` | Send a command to the owning machine |
 | `POST /v1/repos/{o}/{r}/commands/{cid}/result` | The owning machine reports a command's result |
 | `GET /v1/repos/{o}/{r}/commands/{cid}` | A command and its status |
+| `PUT /v1/me/records/reply/{id}` | Write the reply to a command (`id` is the command's): a `wire.ReplyPut` with `machine_id` and the `body` (`command_id`, `kind`, `status` `ok` or `error`, and the answer or `error`). Only the Mac that runs the command writes it, while the command is pending; a later write is `409` (already answered). A reply is at most 1 MiB, kept 7 days after its last write, and an account keeps at most 200 |
+| `GET /v1/me/records/reply/{id}` | Read the reply to a command you sent: the reply's fields (`command_id`, `kind`, `status`, `error`, `body`) with `machine_id` and `updated_at` beside them. Only the sender can read it; anyone else, or an expired reply, is `404` |
 | `PUT /v1/telemetry` | A signed-in Mac's [usage statistics](cloud-sync.md#usage-statistics) for one of the account's own machines (`403` with code `machine` otherwise). The body has exactly the documented fields; an unknown field, a string over 64 bytes, more than 16 agents or tools, a negative number or a `month` that is not `YYYY-MM` is a `400`. It replaces that machine's last report and answers `204` |
 | `GET /v1/admin/summary` | Admin only. The reports totalled, as of `as_of` (when the totals were computed): `users` and `machines` (all that ever reported), `live_users` and `live_machines` (reported in the last 10 minutes), `active_7d` and `active_30d` (accounts that reported on one of the last 7 or 30 UTC days), `versions`, `agents` and `audiences` (`[{version or agent or audience, machines}]`, most machines first) and `projects` and `synced_projects` over the machines seen in 30 days, `cost_month` (`{month, micros, by_tool}` for the current UTC month), and `daily_active` (`[{day, users}]` for the last 30 days, oldest first, zero-filled) |
 | `GET /v1/admin/users` | Admin only. One row per account, the latest first, at most 500: `login`, `machines`, `app_version` and `last_seen` of its latest report, `projects` and `cost_month_micros` |
@@ -73,6 +75,23 @@ The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](clou
 **Record kinds.** `work` (commissions), `session` (sessions and errands; `pending_permissions` lists the waiting permission requests that can be answered with Allow or Deny), `chat` (one record per message, keyed `<session>/<index>`), `todo`, `memory` (keyed by a hash of label and key) and `repo_settings` (rubrics, skills and memory rules).
 
 **Record actions** sent as commands: `work.answer`, `work.approve`, `work.reject`, `work.message`, `chat.send`, `chat.permission` (`{id, allow}`), `work.pause`, `work.resume`, `work.cancel`, `work.close`, `work.cap` (the budget), `work.autonomy` (`{level}`, 1 to 9), `chat.interrupt`, `session.close`, and `todo.update`. Machine actions are `work.create`, `todo.create` and `todo.run` (`{as}`: `errand` or `commission`). Any signed-in account with write access to the repo may send them. The owning Mac carries each one out. A `409` from the Mac's own route (such as "already answered") is a rejection, and the command is not run again.
+
+**M2 record fields.** A `work` body's `pull_request` carries `draft`, `merge_waiting` and `mend_running` (booleans, false from an older Mac), and `bugs` lists each bug (`id`, `title`, `description` cut at 1000 bytes, `state`, `severity`, `impact`, `fix_kind_suggested`, `created_at`, `deployed_at`).
+
+**M2 actions** sent as commands (each takes the args shown, and refuses others):
+
+| Action | Args | Target |
+| --- | --- | --- |
+| `session.ship` | the ship request's fields except `base` (commit message, title, body, switches) | the errand's Mac |
+| `session.ship_text` | `{}`; its reply is in the sender's personal space | the errand's Mac |
+| `session.merge`, `session.reopen` | `{}` | the errand's Mac |
+| `work.pr.ready`, `work.pr.merge`, `work.pr.merge_cancel`, `work.pr.retry` | `{}` | the commission's Mac |
+| `work.mend` | `{fix, note}` | the commission's Mac |
+| `mend.start` | `{pr, fix, note}`; no repo, the command's repo is used | a Mac chosen by the sender |
+| `bug.file` | `{description}`; no title | the commission's Mac |
+| `bug.start` | `{bug_id, as?}`; `as` is `errand` or `commission`, empty means triage's suggestion, else errand | the commission's Mac |
+| `bug.reopen`, `bug.deployed` | `{bug_id}` | the commission's Mac |
+| `analytics.report` | `{view, period, page?, explore?}`; views `overview`, `delivery`, `quality`, `business`, `explore`, `schema`, `questions`; `schema` and `questions` take no period or page; `explore` only for the `explore` view | one of the sender's own Macs |
 
 Bodies are snapshots. They never contain local absolute paths, secrets or Keychain values. Times are RFC 3339. Missing keys read as defaults, unknown keys are ignored, and a deleted record has a `null` body.
 

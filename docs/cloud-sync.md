@@ -10,6 +10,20 @@ Sync is **off by default**. It is turned on per project, and only for repos with
 - Anyone else who acts on an item (answers a question, approves a plan, sends a message) sends a command. The Mac that runs the item carries it out. The first answer wins; a later answer to the same question is "already answered".
 - Access follows GitHub. Read access to the repo lets you view; write access lets you send commands and change the shared settings.
 
+### The personal space
+
+Some answers are not shared with the repo. A command that asks for an answer (Analytics on the phone, and Draft with AI for a ship) gets its reply in your **personal space**, through `PUT` and `GET /v1/me/records/reply/{command id}` (see [the cloud service API](api.md#the-cloud-service-api)).
+
+- **Yours.** A reply belongs to the GitHub account that sent the command. Only that account can read it; anyone else, or an unknown id, gets "not found".
+- **Written by one Mac only.** Only the Mac the command was sent to can write its reply, and only while the command is still waiting. Any later write is refused as "already answered".
+- **Size and life.** A reply is at most 1 MiB. It is kept 7 days after its last write, and an account keeps at most 200 replies: a new one drops the oldest.
+- **Never in the repo.** Replies are not records, so they never appear in a repo's feed or its record list.
+
+### Who may send what
+
+Anyone with push access to the repo can send the phone's actions below. A machine action goes to one Mac, and the owning Mac carries it out.
+
+
 ## Setup
 
 1. Deploy the service once (see [Running the service on AWS](#running-the-service-on-aws)). The deploy's job summary shows its address, `https://<id>.cloudfront.net`, and says whether Guild already ships it.
@@ -43,7 +57,7 @@ Guild signs in through a GitHub OAuth app the project owner registered. It is al
 
 **Syncs, for each synced repo:**
 
-- open commissions, with their plan, status, questions and the last 50 ledger entries. Each also carries its pieces (title, state, builder model, cost), pieces done of total, the spend and budget cap, the pull request with its checks state, the overlaps with other work, the builder questions still open, the health lines, the final report, and the agents. A budget approval that waits for you is published too, with its kind (start or cap) and cap;
+- open commissions, with their plan, status, questions and the last 50 ledger entries. Each also carries its pieces (title, state, builder model, cost), pieces done of total, the spend and budget cap, the pull request with its checks state and three flags (`draft`, `merge_waiting` for a merge that waits on checks, and `mend_running` for a Mend run on it; an older Mac that does not send them reads as false), the bugs found in it (see below), the overlaps with other work, the builder questions still open, the health lines, the final report, and the agents. A budget approval that waits for you is published too, with its kind (start or cap) and cap;
 - the activity entries of a commission, as an allow-listed copy of their data: flags and a few fixed words only, never free text or file paths;
 - the newest 50 closed commissions and the newest 50 closed errands of each repo, marked closed. Closed builder sessions are not published;
 - sessions, including errands (an errand is a session with no commission). An errand also carries its cost, the context left, its branch, its pull request and whether it is closed;
@@ -53,8 +67,13 @@ Guild signs in through a GitHub OAuth app the project owner registered. It is al
 - shared rubrics, skills and memory rules (see [Shared rubrics and skills](#shared-rubrics-and-skills));
 - the permission requests a session is waiting on: the tool name and a short summary.
 
+**Bugs** of a commission sync with it: each one's id, title, description (cut at 1000 bytes), state (`open`, `fixing`, `awaiting_deploy`, `fixed`, `wont_fix` or `duplicate`), severity, who it hits (impact), the way to fix that triage suggested, when it was created, and when its fix deployed. Severity and impact are empty until triage or the owner sets them.
+
+**Limits count bytes, not characters.** Each text cut is a number of UTF-8 bytes, cut on a whole character. So a long non-English text (Chinese, Japanese, emoji) is cut sooner than the same length of English. A worst-case commission body is about 664 KB, which stays under the 1 MiB request limit.
+
 **Never syncs:**
 
+- **diffs and code.** An errand's changes stay on the Mac. A phone's Ship sheet asks the Mac to write the commit and pull request text, and never shows a diff.
 - **private sessions.** Mark a session private in Settings > Cloud sync and it is never uploaded;
 - global memory (only project memory syncs);
 - analytics, usage, terminals, shell history, bugs and meetings. The only exception is the few counts listed in [Usage statistics](#usage-statistics), which a signed-in Mac sends whether or not any project syncs;
@@ -81,8 +100,22 @@ When someone opens one of a synced project's commissions, errands or sessions, t
 The phone acts only by sending commands, and the Mac that owns the item carries each one out. Anyone with push access to the repo may send these, as with approve; there is no owner-only check.
 
 - Commissions: `work.pause`, `work.resume`, `work.cancel`, `work.close`, `work.cap` (the budget), and `work.autonomy` (how involved you want to be, level 1 to 9).
-- Errands: `chat.interrupt` (Stop) and `session.close` (Close).
+- Commission pull requests: `work.pr.ready` (mark ready), `work.pr.merge`, `work.pr.merge_cancel`, `work.pr.retry` (try again), and `work.mend` (`{fix, note}`, a Mend run on the commission's pull request).
+- Bugs on a commission: `bug.file` (`{description}`; there is no title), `bug.start` (`{bug_id, as?}`: an empty `as` means triage's suggestion, else an errand; `as` may be `errand` or `commission`), `bug.reopen` and `bug.deployed` (both `{bug_id}`).
+- Errands: `chat.interrupt` (Stop), `session.close` (Close), `session.ship` (the commit message, the pull request's title and body, and the switches for commit, push, opening a pull request and draft), `session.ship_text` (Draft with AI; the reply is in your personal space), `session.merge` (merge the errand's pull request) and `session.reopen` (reopen a closed errand).
 - To-dos: `todo.create`, `todo.update` and `todo.run` (as an errand, or as a commission). Saving new notes on a to-do clears its stored prompt, so the next run uses the new notes. The title is kept.
+- Mend a PR from New: `mend.start` (`{pr, fix, note}`) names no repo: the command's repo is used.
+- Analytics: `analytics.report` (`{view, period, page, explore}`) asks one of your own Macs for one Analytics answer. Views are `overview`, `delivery`, `quality`, `business`, `explore`, `schema` and `questions`. Its reply is in your personal space and only you can read it. A Mac answers only the sender's own machines.
+
+The phone reads a repo's open pull requests itself, from GitHub, for Mend a PR (see [The GitHub pull requests on the phone](#the-github-pull-requests-on-the-phone)).
+
+### The GitHub pull requests on the phone
+
+Mend a PR lists open pull requests with their checks and labels. The phone reads them straight from GitHub's GraphQL API with the sign-in token it already holds, not through the cloud. Only **public** repos are read, for the same reason as sync: the token has no scopes. For a private repo, start Mend a PR on the Mac instead. A failed read says why in plain words.
+
+### Analytics is only for you
+
+Analytics on the phone is for the person who asked. The answer comes back in your personal space, so no teammate can read it, and it is never written to the repo. The phone keeps the last figures per question with their age, so they still show when the Mac is offline.
 
 The phone's settings that configure a Mac (projects, tools, read-only permission lists, Doctor, keys) are read-only on the phone. No command changes a Mac's sandbox, tools or permission lists.
 
@@ -222,6 +255,10 @@ This part is for whoever deploys the service.
 - **Address:** the URL is in the workflow's job summary, with what to set to ship it (see [Setup](#setup)).
 
 **Running it locally** (for development): `go run ./cmd/guild-cloud --addr :8080 --db ./guild-cloud.db`, or build the image from `deploy/cloud/Dockerfile`. `--admin-repo owner/repo` (default `nickreck/guild`) picks the repo whose admins may read the usage statistics, and `--github-client-id` (default Guild's OAuth app) the app the admin sign-in uses. `GUILD_CLOUD_GITHUB_API` and `GUILD_CLOUD_GITHUB_URL` point the token checks and the admin sign-in at another GitHub, for tests.
+
+## Upgrading a local test cloud
+
+The order of the cloud service's database migrations changed in this milestone. A local test cloud (`--db`) created from an earlier build of this branch must be deleted and created again. Production is not affected: its database is migrated by the deploy.
 
 ## Known limits
 
