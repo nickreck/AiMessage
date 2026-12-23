@@ -8,6 +8,10 @@ struct CommissionView: View {
     @State private var changingBudget = false
     @State private var budgetText = ""
     @State private var confirmingCancel = false
+    @State private var confirmingMerge = false
+    @State private var mendFix = MendFix.both
+    @State private var mendNote = ""
+    @State private var bugText = ""
 
     init(model: CommissionModel) { _model = State(initialValue: model) }
 
@@ -41,6 +45,12 @@ struct CommissionView: View {
             Button("Keep it", role: .cancel) {}
         } message: {
             Text("The master and builders stop. Nothing more is built.")
+        }
+        .confirmationDialog("Merge the pull request?", isPresented: $confirmingMerge, titleVisibility: .visible) {
+            Button("Merge") { Task { await model.mergePullRequest() } }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("It merges as soon as GitHub allows.")
         }
     }
 
@@ -98,14 +108,8 @@ struct CommissionView: View {
                     }
                 }
             }
-        case .pullRequest:
-            if let pr = work.pullRequest {
-                Section("Pull request") {
-                    if let url = URL(string: pr.url) { Link("Pull request #\(pr.number)", destination: url) }
-                    LabeledContent("State", value: pr.state.capitalized)
-                    if !pr.checks.isEmpty, pr.checks != "none" { LabeledContent("Checks", value: pr.checks.capitalized) }
-                }
-            }
+        case .pullRequest: pullRequest(work)
+        case .bugs: bugs(work)
         case .agents:
             Section("Agents") {
                 ForEach(work.agents) { agent in
@@ -322,5 +326,68 @@ enum PlainMarkdown {
     static func text(_ markdown: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         return (try? AttributedString(markdown: markdown, options: options)) ?? AttributedString(markdown)
+    }
+}
+
+extension CommissionView {
+    @ViewBuilder
+    fileprivate func pullRequest(_ work: CloudWork) -> some View {
+        Section("Pull request") {
+            if let pr = work.pullRequest {
+                if let url = URL(string: pr.url) { Link("Pull request #\(pr.number)", destination: url) }
+                LabeledContent("State", value: pr.state.capitalized)
+                if !pr.checks.isEmpty, pr.checks != "none" { LabeledContent("Checks", value: pr.checks.capitalized) }
+            }
+            if model.mergeWaiting { Text("Waiting to merge. Guild merges it as soon as GitHub allows.").foregroundStyle(.secondary) }
+            if model.canMarkReady { Button("Ready for review") { Task { await model.markReady() } } }
+            if model.canMerge { Button("Merge") { confirmingMerge = true } }
+            if model.mergeWaiting { Button("Cancel merge") { Task { await model.cancelMerge() } } }
+            if model.canRetryPullRequest {
+                Text("The pull request could not be opened.").foregroundStyle(.secondary)
+                Button("Try again") { Task { await model.retryPullRequest() } }
+            }
+            if model.canMend { mend }
+        }
+        .disabled(model.acting)
+    }
+
+    private var mend: some View {
+        DisclosureGroup("Mend this pull request") {
+            Picker("Fix", selection: $mendFix) { ForEach(MendFix.allCases) { Text($0.label).tag($0) } }
+            TextField("Anything the fixer should know", text: $mendNote, axis: .vertical).lineLimit(1...4)
+            Button("Mend") { Task { if await model.mend(fix: mendFix, note: mendNote) { mendNote = "" } } }
+        }
+    }
+
+    @ViewBuilder
+    fileprivate func bugs(_ work: CloudWork) -> some View {
+        Section("Bugs") {
+            ForEach(work.bugs) { bug in
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(bug.title.isEmpty ? "Naming this bug…" : bug.title)
+                    Text(model.bugLine(bug)).font(.footnote).foregroundStyle(.secondary)
+                    bugButtons(bug)
+                }
+            }
+            if !model.isReadOnly {
+                TextField("What went wrong?", text: $bugText, axis: .vertical).lineLimit(1...5)
+                Button("Report a bug") { Task { if await model.fileBug(bugText) { bugText = "" } } }
+                    .disabled(model.acting || bugText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bugButtons(_ bug: CloudBug) -> some View {
+        HStack {
+            if bug.canStart {
+                let other: CloudWorkKind = bug.suggestedFix == .errand ? .commission : .errand
+                Button("Start fix as \(bug.suggestedFix.rawValue)") { Task { await model.startFix(bug, as: bug.suggestedFix) } }
+                Button("As \(other.rawValue)") { Task { await model.startFix(bug, as: other) } }
+            }
+            if bug.canMarkDeployed { Button("Mark deployed") { Task { await model.markDeployed(bug) } } }
+            if bug.canReopen { Button("Reopen") { Task { await model.reopen(bug) } } }
+        }
+        .buttonStyle(.bordered).controlSize(.small).disabled(model.isReadOnly || model.acting)
     }
 }

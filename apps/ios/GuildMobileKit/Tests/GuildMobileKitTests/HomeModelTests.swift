@@ -351,7 +351,7 @@ final class HomeModelTests: XCTestCase {
         let gone = try XCTUnwrap(groups.last?.entries.first)
         XCTAssertTrue(gone.isFinished, "Earlier is drawn greyed")
         let quiet = try XCTUnwrap(groups[1].entries.last)
-        XCTAssertEqual(HomeRowView.line(quiet), "Commission · octo/shop · \(quiet.status)")
+        XCTAssertEqual(navLine(quiet), "Commission · octo/shop · \(quiet.status)")
         XCTAssertNotNil(quiet.request, "a commission draws its ring")
         XCTAssertEqual(quiet.request?.mark, RequestList.mark(phase: "implementing", closed: false))
         let header = try XCTUnwrap(groups[1].entries.first { $0.title == "Header" })
