@@ -1,6 +1,6 @@
 # Guild docs
 
-Guild is a guild of AI craftsmen for your codebase. A master plans the work, builders make it in their own worktrees, reviewers check every piece, and you stay the master who approves. These pages explain how to use it and how it works.
+Guild is how an organization hands AI coding tools to business teams and stays in control. People get one easy app. A master plans the work, builders make it in their own worktrees, reviewers check every piece, and one pull request goes to engineering. You see the plan, its cost and the spend, and the app works the same when you change coding agent plans. These pages explain how to use it and how it works.
 
 The app is called Guild; its command is `guild`.
 
@@ -32,7 +32,7 @@ Commissions come first here, because a commission is the careful way to work. An
 | [Analytics](analytics.md) | Hours, tokens, spend, tools, pull requests |
 | [Settings](settings.md) | Every setting, color schemes, the keymap |
 | [Command line](command-line.md) | Every command and flag |
-| [Upgrading](upgrading.md) | You used an earlier name of the app |
+| [Upgrading](upgrading.md) | Keep Guild up to date |
 
 ## I want to build on it or work on it
 

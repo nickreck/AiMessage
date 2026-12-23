@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-labelledby="t d">
   <title id="t">GUILD</title>
-  <desc id="d">Guild: a guild of AI craftsmen for your codebase. A master plans, builders each make one piece in their own worktree, reviewers check every piece, and you approve. A viking shield with crossed axes, and a longship under the northern lights.</desc>
+  <desc id="d">Guild: AI coding your whole organization can govern. Business teams get one easy app, engineering reviews the result, and you keep control of the work and the spend. A viking shield with crossed axes, and a longship under the northern lights.</desc>
   <defs>
     <linearGradient id="night" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0b1520"/><stop offset="0.6" stop-color="#12233a"/><stop offset="1" stop-color="#1a3250"/>
@@ -101,9 +101,9 @@
       <path d="M298 6 V90 H324 L348 68 V28 L324 6 Z"/>
     </g>
     <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
-      <text x="72" y="256" font-size="30" font-weight="600" fill="#f4ead9">A guild of AI craftsmen for your codebase.</text>
-      <text x="72" y="296" font-size="18" fill="#b9c6d2">A master plans. Builders build in small pieces. Reviewers check every one.</text>
-      <text x="72" y="322" font-size="18" fill="#b9c6d2">You stay the master who approves.</text>
+      <text x="72" y="256" font-size="30" font-weight="600" fill="#f4ead9">AI coding your organization can govern.</text>
+      <text x="72" y="296" font-size="18" fill="#b9c6d2">One easy app for business teams. Cost and work you can see.</text>
+      <text x="72" y="322" font-size="18" fill="#b9c6d2">Engineering reviews it. Any agent plan underneath.</text>
     </g>
     <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14">
       <rect x="72" y="346" width="112" height="32" rx="16" fill="#d9a441" fill-opacity="0.12" stroke="#d9a441" stroke-opacity="0.55"/>
