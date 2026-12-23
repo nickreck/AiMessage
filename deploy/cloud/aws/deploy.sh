@@ -62,7 +62,7 @@ domain_summary() {
 		return 0
 		;;
 	VALIDATION_TIMED_OUT | FAILED)
-		echo "**The certificate for \`$domain\` is $status and will never be issued.** ACM gives up 72 hours after the request when the validation record is missing. Request it again: with the state set up, run \`tofu -chdir=deploy/cloud/aws apply -replace='aws_acm_certificate.domain[0]'\`, or clear the repository variable GUILD_CLOUD_DOMAIN, deploy, set it again and deploy. Then add the validation record from the new job summary."
+		echo "**The certificate for \`$domain\` is $status and will never be issued.** ACM gives up 72 hours after the request when the validation record is missing. Request it again: after \`tofu -chdir=deploy/cloud/aws init\` with the state's -backend-config, run \`TF_VAR_alert_email=<address> TF_VAR_domain=$domain tofu -chdir=deploy/cloud/aws apply -replace='aws_acm_certificate.domain[0]'\`, or clear the repository variable GUILD_CLOUD_DOMAIN, deploy, set it again and deploy. Then add the validation record from the new job summary."
 		return 0
 		;;
 	esac

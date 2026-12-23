@@ -1232,7 +1232,7 @@ func TestDeployDomainSummary(t *testing.T) {
 	for _, status := range []string{"VALIDATION_TIMED_OUT", "FAILED"} {
 		t.Run(status, func(t *testing.T) {
 			out, calls := summary(t, domain, status, "ok")
-			for _, want := range []string{status, "Request it again", "-replace='aws_acm_certificate.domain[0]'", "GUILD_CLOUD_DOMAIN", "exit=0"} {
+			for _, want := range []string{status, "Request it again", "TF_VAR_alert_email=<address> TF_VAR_domain=" + domain + " tofu -chdir=deploy/cloud/aws apply -replace='aws_acm_certificate.domain[0]'", "GUILD_CLOUD_DOMAIN", "exit=0"} {
 				if !strings.Contains(out, want) {
 					t.Errorf("summary lacks %q:\n%s", want, out)
 				}
