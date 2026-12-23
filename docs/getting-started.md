@@ -1,8 +1,6 @@
 # Getting started
 
-Guild is a guild of AI craftsmen for your codebase. You ask for a **commission**. A master studies the repository and writes a plan, builders each make one piece in their own git worktree, reviewers check every piece, and you approve the result as one pull request. For smaller things you start a **errand**: one agent, straight away. A Mac app and a command line sit over one local daemon that runs Claude Code and Grok, gives them shared memory, tracks spend against budgets, and ships their work as pull requests. This page takes you from install to your first commission and your first errand.
-
-**The app is called Guild and its command is `guild`.** If you used it under an earlier name, see [Upgrading](upgrading.md).
+Guild is an AI coding app for organizations: business teams get one easy way to have software built, and the organization keeps control of the work and the spend. You ask for a **commission**. A master studies the repository and writes a plan, builders each make one piece in their own git worktree, reviewers check every piece, and you approve the result as one pull request. For smaller things you start a **errand**: one agent, straight away. A Mac app and a command line sit over one local daemon that runs Claude Code and Grok, gives them shared memory, tracks spend against budgets, and ships their work as pull requests. This page takes you from install to your first commission and your first errand.
 
 ## What you need
 
@@ -108,8 +106,6 @@ Everything is under `~/.guild` (override the whole folder with `GUILD_HOME`).
 | `pricing.json` | Optional Grok price table, see [Models and budget](models-and-budget.md) |
 
 Settings are stored in `guild.db`. `guild config path` prints that file.
-
-Under its earlier names the data lived in a differently named folder in your home directory. The first start of Guild moves it to `~/.guild` and leaves a link behind; see [Upgrading](upgrading.md).
 
 ## Next
 

@@ -41,6 +41,7 @@ resource "aws_cloudfront_distribution" "main" {
   http_version    = "http2and3"
   is_ipv6_enabled = true
   price_class     = "PriceClass_100"
+  aliases         = local.domain_certificate_issued ? [var.domain] : []
 
   origin {
     origin_id   = "guild-cloud"
@@ -70,6 +71,9 @@ resource "aws_cloudfront_distribution" "main" {
   }
 
   viewer_certificate {
-    cloudfront_default_certificate = true
+    cloudfront_default_certificate = !local.domain_certificate_issued
+    acm_certificate_arn            = local.domain_certificate_issued ? aws_acm_certificate.domain[0].arn : null
+    ssl_support_method             = local.domain_certificate_issued ? "sni-only" : null
+    minimum_protocol_version       = local.domain_certificate_issued ? "TLSv1.2_2021" : null
   }
 }
