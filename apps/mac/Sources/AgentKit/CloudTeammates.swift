@@ -274,7 +274,8 @@ extension CloudAction {
         case let .bugStart(id, _), let .bugReopen(id), let .bugDeployed(id): return name + ":" + id
         case let .mendStart(pr, _, _, _): return "mend.start:\(pr)"
         case let .workPieceRoute(piece, _, _), let .workPieceRetry(piece), let .workPieceSkip(piece): return name + ":" + piece
-        case let .workRestart(role, piece): return [name, role.rawValue, piece].joined(separator: ":")
+        case .workRestart(.manager): return name + ":manager"
+        case let .workRestart(.worker(piece)): return name + ":worker:" + piece
         case let .machineOptions(repo): return name + ":" + (repo?.slug ?? "")
         case let .analyticsReport(view, period, page, explore):
             return [name, view.rawValue, period?.rawValue ?? "", String(page), explore?.answerKey ?? ""].joined(separator: ":")

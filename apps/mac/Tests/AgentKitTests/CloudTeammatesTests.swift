@@ -81,8 +81,8 @@ final class CloudTeammatesTests: XCTestCase {
                           CloudAction.workPieceRoute(piece: "p2", model: "opus").answerKey)
         XCTAssertNotEqual(CloudAction.workPieceRetry(piece: "p1").answerKey, CloudAction.workPieceSkip(piece: "p1").answerKey)
         XCTAssertNotEqual(CloudAction.workPieceRetry(piece: "p1").answerKey, CloudAction.workPieceRetry(piece: "p2").answerKey)
-        let restarts = [CloudAction.workRestart(role: .manager), .workRestart(role: .worker), .workRestart(role: .worker, piece: "p1"),
-                        .workRestart(role: .worker, piece: "p2")].map(\.answerKey)
+        let restarts = [CloudAction.workRestart(.manager), .workRestart(.worker()), .workRestart(.worker(piece: "p1")),
+                        .workRestart(.worker(piece: "p2"))].map(\.answerKey)
         XCTAssertEqual(Set(restarts).count, restarts.count, "each role and piece restarts on its own")
         let app = try XCTUnwrap(CloudRepo("octo/app")), web = try XCTUnwrap(CloudRepo("octo/web"))
         let options = [CloudAction.machineOptions(), .machineOptions(repo: app), .machineOptions(repo: web)].map(\.answerKey)

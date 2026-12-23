@@ -314,7 +314,7 @@ final class ContractDriftTests: XCTestCase {
         XCTAssertEqual(try values("Reply"), Set(CloudReply.Kind.allCases.map(\.rawValue) + CloudReply.Status.allCases.map(\.rawValue)))
         XCTAssertEqual(try values("Tool"), Set(CloudTool.allCases.map(\.rawValue)))
         XCTAssertEqual(try values("Mode"), Set(CloudErrandMode.allCases.map(\.rawValue)))
-        XCTAssertEqual(try values("Role"), Set(CloudRestartRole.allCases.map(\.rawValue)))
+        XCTAssertEqual(try values("Role"), Set([CloudRestart.manager, .worker()].map(\.role)))
     }
 
     /// The service's error codes, each with the status it comes with and the error the apps make of it; .refused for the

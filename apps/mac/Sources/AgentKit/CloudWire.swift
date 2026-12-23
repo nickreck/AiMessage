@@ -943,8 +943,8 @@ public enum CloudAction: Equatable, Sendable {
     case workPieceRetry(piece: String)
     /// Skips a piece; only the commission's owner may.
     case workPieceSkip(piece: String)
-    /// Restarts the work item's master, or a builder: the one of piece, or the worker of a work item without pieces.
-    case workRestart(role: CloudRestartRole, piece: String = "")
+    /// Restarts the work item's master or one of its builders.
+    case workRestart(CloudRestart)
     /// Forgets a finished session, which leaves History on every device.
     case sessionForget
     /// Asks the target Mac for the choices of its new-errand form, and the local branches of repo when one is given;
@@ -1062,8 +1062,8 @@ public enum CloudAction: Equatable, Sendable {
             return try encoder.encode(PieceRouteArgs(piece: piece, model: model, effort: effort.isEmpty ? nil : effort))
         case let .workPieceRetry(piece), let .workPieceSkip(piece):
             return try encoder.encode(PieceArgs(piece: piece))
-        case let .workRestart(role, piece):
-            return try encoder.encode(RestartArgs(role: role, piece: piece.isEmpty ? nil : piece))
+        case let .workRestart(restart):
+            return try encoder.encode(RestartArgs(restart))
         case let .machineOptions(repo):
             return try encoder.encode(MachineOptionsArgs(repo: repo))
         }
@@ -1139,8 +1139,7 @@ public enum CloudAction: Equatable, Sendable {
         case "work.piece.retry": self = .workPieceRetry(piece: try PieceArgs(from: decoder).piece)
         case "work.piece.skip": self = .workPieceSkip(piece: try PieceArgs(from: decoder).piece)
         case "work.restart":
-            let a = try RestartArgs(from: decoder)
-            self = .workRestart(role: a.role, piece: a.piece ?? "")
+            self = .workRestart(try RestartArgs(from: decoder).restart(decoder))
         case "session.forget": self = .sessionForget
         case "machine.options": self = .machineOptions(repo: try MachineOptionsArgs(from: decoder).repo)
         default:
@@ -1249,10 +1248,26 @@ public enum CloudAction: Equatable, Sendable {
     }
 
     struct RestartArgs: Codable {
-        var role: CloudRestartRole
+        var role: String
         var piece: String?
 
         enum CodingKeys: String, CodingKey, CaseIterable { case role, piece }
+
+        init(_ restart: CloudRestart) {
+            role = restart.role
+            if case let .worker(piece) = restart, !piece.isEmpty { self.piece = piece }
+        }
+
+        /// The restart these args name; a role the service does not know, or a piece with the manager, fails to decode.
+        func restart(_ decoder: Decoder) throws -> CloudRestart {
+            switch (role, piece) {
+            case (CloudRestart.manager.role, nil): return .manager
+            case (CloudRestart.worker().role, let piece): return .worker(piece: piece ?? "")
+            default:
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                                                        debugDescription: "\(role) with piece \(piece ?? "none") is not a restart"))
+            }
+        }
     }
 
     struct MachineOptionsArgs: Codable {
@@ -1489,9 +1504,19 @@ public struct CloudErrandOptions: Codable, Equatable, Sendable {
     }
 }
 
-/// Who a work.restart restarts: the master (the work item's manager) or a builder (its worker).
-public enum CloudRestartRole: String, Codable, CaseIterable, Sendable {
-    case manager, worker
+/// Who a work.restart restarts: the master (the work item's manager), or a builder (its worker): the one of piece, or
+/// the worker of a work item without pieces when piece is empty. Only a builder names a piece, as the service requires.
+public enum CloudRestart: Equatable, Sendable {
+    case manager
+    case worker(piece: String = "")
+
+    /// The role the service names it by.
+    public var role: String {
+        switch self {
+        case .manager: return "manager"
+        case .worker: return "worker"
+        }
+    }
 }
 
 extension WorkDials {
