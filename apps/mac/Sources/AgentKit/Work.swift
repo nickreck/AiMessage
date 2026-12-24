@@ -759,7 +759,6 @@ public enum WorkOrder {
             return a.offset < b.offset
         }.map(\.element)
     }
-
 }
 
 // MARK: Feed

@@ -200,9 +200,6 @@ final class ContractDriftTests: XCTestCase {
         ("cloudapi/wire/wire.go", "Presence", keys(CloudPresenceAnswer.CodingKeys.self)),
         // The daemon's viewers (GET /v1/cloud/presence) add the repo, which the cloud's leave to the call.
         ("cloudapi/wire/wire.go", "Viewer", keys(CloudViewer.CodingKeys.self).filter { $0 != "repo" }),
-        ("cloudapi/wire/wire.go", "PresencePut", keys(PresencePut.CodingKeys.self)),
-        ("cloudapi/wire/wire.go", "PresenceItem", keys(CloudPresenceItem.CodingKeys.self)),
-        ("cloudapi/wire/wire.go", "PushDevice", keys(CloudPushDevice.CodingKeys.self)),
         // A stored reply is the Mac's reply with who wrote it and when.
         ("cloudapi/wire/wire.go", "Reply", keys(CloudReply.CodingKeys.self).filter { !storedReplyKeys.contains($0) }),
         ("cloudapi/wire/wire.go", "StoredReply", storedReplyKeys),

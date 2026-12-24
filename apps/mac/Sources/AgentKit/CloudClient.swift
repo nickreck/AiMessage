@@ -314,58 +314,7 @@ public final class CloudClient: Sendable {
     }
 }
 
-/// One item on a device's screen; active while its viewer types or sends in it.
-public struct CloudPresenceItem: Encodable, Equatable, Sendable {
-    /// work for a commission, session for an errand.
-    public let kind: String
-    public let id: String
-    public let active: Bool
-
-    enum CodingKeys: String, CodingKey, CaseIterable { case kind, id, active }
-
-    public init(kind: String, id: String, active: Bool = false) {
-        self.kind = kind
-        self.id = id
-        self.active = active
-    }
-}
-
-/// A phone's push registration for a repo: its device id, its APNs token in hex, the APNs server the token belongs to,
-/// and whether it asks about teammates' items too.
-public struct CloudPushDevice: Encodable, Equatable, Sendable {
-    public enum Environment: String, Encodable, Sendable { case sandbox, production }
-
-    public let deviceID: String
-    public let token: String
-    public let environment: Environment
-    public let teammates: Bool
-
-    enum CodingKeys: String, CodingKey, CaseIterable {
-        case token, environment, teammates
-        case deviceID = "device_id"
-    }
-
-    public init(deviceID: String, token: String, environment: Environment, teammates: Bool) {
-        self.deviceID = deviceID
-        self.token = token
-        self.environment = environment
-        self.teammates = teammates
-    }
-}
-
-/// The body of a presence PUT.
-struct PresencePut: Encodable {
-    let machineID: String
-    let device: CloudDevice
-    let items: [CloudPresenceItem]
-
-    enum CodingKeys: String, CodingKey, CaseIterable {
-        case device, items
-        case machineID = "machine_id"
-    }
-}
-
-/// The cloud's presence: a feed event, and the answer to a presence PUT.
+/// The cloud's presence, as a feed event carries it.
 struct CloudPresenceAnswer: Decodable {
     let viewers: [CloudViewer]
 
