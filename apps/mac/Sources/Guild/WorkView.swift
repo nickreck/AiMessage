@@ -37,9 +37,9 @@ struct WorkView: View {
         }
         .task(id: controller.workID) {
             await model.loadWorkPolicy()
-            await model.reloadSkills()
             await controller.refresh()
         }
+        .onChange(of: chatOpen, initial: true) { _, open in controller.chatOpen = open }
         .overlay(alignment: .trailing) { drawer }
     }
 
@@ -108,7 +108,7 @@ struct WorkView: View {
 
     private func header(_ detail: WorkDetail) -> some View {
         let w = detail.work
-        let summary = RequestSummaries.make(work: w, detail: detail, entries: controller.feed.entries)
+        let summary = controller.summary ?? RequestSummaries.make(work: w, detail: detail)
         return HStack(alignment: .center, spacing: AppSpacing.xxl) {
             ZStack {
                 RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).fill(theme.accent.opacity(0.16))
@@ -131,7 +131,7 @@ struct WorkView: View {
             }
             Spacer(minLength: 0)
             PresenceFaces(viewers: model.viewers.viewers(workID: w.id))
-            chatButton(unread: controller.chat.unread)
+            chatButton(unread: detail.chatUnread)
             Menu {
                 WorkMenu(work: w)
             } label: { Text("More") }
