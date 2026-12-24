@@ -4,7 +4,6 @@ dist/
 *.db
 *.db-*
 /guild
-/guild-cloud
 .DS_Store
 apps/mac/.build/
 *.sock

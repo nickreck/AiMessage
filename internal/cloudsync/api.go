@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/ghauth"
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/ghauth"
+	"github.com/nickreck/guild/cloudapi/wire"
 	"github.com/nickreck/guild/internal/id"
 	"github.com/nickreck/guild/internal/store"
 )

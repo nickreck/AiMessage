@@ -17,6 +17,7 @@
 | `internal/work`, `internal/factory`, `internal/rubrics`, `internal/skills` | Structured work (commissions): ledger, plan graph, routing, rubrics, skill library |
 | `internal/analytics`, `internal/usage` | Reports and history import; spend and budgets |
 | `internal/ship`, `internal/github`, `internal/gitx`, `internal/issues` | Git, `gh`, pull requests, issue reports |
+| `cloudapi/wire`, `cloudapi/ghauth`, `cloudapi/cloudtest` | The public contract the cloud service builds on: its JSON wire types, the GitHub sign-in and access checks, and the fakes its tests and the client's tests share. Public so a service outside this repo can import them |
 | `internal/ipc`, `internal/frames`, `internal/client`, `internal/events` | Socket, attach frames, daemon client, event bus |
 | `apps/mac` | SwiftUI app: `Guild` (UI) and `AgentKit` (client, JSON, logic), with tests |
 | `api/openapi.json` | Checked-in API contract |
@@ -43,6 +44,8 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 swift build --package-path apps/mac
 swift test --package-path apps/mac
 ```
+
+`AgentKit`'s `CloudDefaults` holds the shipped cloud address and GitHub client id for apps with no daemon to ask, such as the iPhone app, which copies `AgentKit`'s sources from this repository. A Go test in `internal/config` keeps them equal to `DefaultCloudURL` and `DefaultCloudGitHubClientID`.
 
 The Swift integration tests build the Go CLI and run a real daemon in a temporary short-path home, so they need `go` on your path (or in `/opt/homebrew/bin` or `/usr/local/go/bin`); they skip when `go` is missing.
 
@@ -216,7 +219,7 @@ It runs `demo-env.sh` with stand-ins for `rm` and `pkill`, checks that `down` re
 | `test` | ubuntu | `gofmt`, OpenAPI drift, `go vet`, build with `CGO_ENABLED=0`, mocks are current (`go generate ./internal/store`), then `go test` (unit tests) |
 | `build-darwin` | ubuntu, in parallel with `test` | `go vet` and build for darwin/arm64 |
 | `integration` | ubuntu, three groups (daemon, work, rest) in parallel | `go test -tags integration`: the tests that need a real SQLite database |
-| `bundle` | macos-latest, in parallel with `test`; the only macOS job | On a push, `release-decide.sh` plans the version (no commit). Runs `swift test` (includes the contract test; on a PR only if `apps/mac/`, `api/` or `ci.yml` changed, decided by the `changes` job; always on `master`), then builds the bundle once (with ONNX), verifies it and runs `scripts/smoke-test.sh`. On `master` it uploads `release-bundle`; on a PR it builds the preview and uploads `Guild-Preview-pr<N>` |
+| `bundle` | macos-latest, in parallel with `test` | On a push, `release-decide.sh` plans the version (no commit). Runs `swift test` (includes the contract test; on a PR only if `apps/mac/`, `api/` or `ci.yml` changed, decided by the `changes` job; always on `master`), then builds the bundle once (with ONNX), verifies it and runs `scripts/smoke-test.sh`. On `master` it uploads `release-bundle`; on a PR it builds the preview and uploads `Guild-Preview-pr<N>` |
 | `preview-comment` | ubuntu, same-repo PRs, after `bundle` | Posts or updates the sticky preview comment (`pull-requests: write`) |
 
 Go modules (setup-go), SwiftPM's `.build` (keyed on `Package.resolved`) and the ONNX download are cached. Pull requests do not bump the version. The `release.yml` workflow bumps it, then publishes the release (on ubuntu, without building anything) using the bundle CI built, after CI passes on `master`; see [Releasing](releasing.md).
