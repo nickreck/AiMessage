@@ -6,6 +6,7 @@
 #   BUILD_NUMBER        CFBundleVersion; default: BUNDLE_VERSION
 #   GUILD_PREVIEW=1  a distinct app for testing a pull request: name "Guild Preview" (shown as "Guild Preview"), bundle id
 #                       ending in .preview, and its own data folder (~/.guild-preview)
+#   GUILD_CLOUD_DOMAIN  host of the Guild cloud, optional :port; default: the address in internal/config
 #   GUILD_CLI_BIN, GUILD_NO_ONNX, GUILD_REQUIRE_ONNX: see docs/development.md
 set -eu
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -25,6 +26,20 @@ else
   home_entry=''
 fi
 case "$VERSION$BUNDLE_VERSION$BUILD_NUMBER" in *[!A-Za-z0-9._+-]*) echo "bad version string" >&2; exit 2 ;; esac
+ldflags="-X main.version=$VERSION"
+cloud_domain=${GUILD_CLOUD_DOMAIN:-}
+if [ -n "$cloud_domain" ]; then
+  # grep matches line by line, so reject newlines and any other stray character first.
+  case "$cloud_domain" in
+    *[!A-Za-z0-9.:-]*) cloud_ok=no ;;
+    *) printf '%s\n' "$cloud_domain" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$' && cloud_ok=yes || cloud_ok=no ;;
+  esac
+  if [ "$cloud_ok" != yes ]; then
+    echo "bad GUILD_CLOUD_DOMAIN: want a host, with an optional :port" >&2
+    exit 2
+  fi
+  ldflags="$ldflags -X github.com/nickreck/guild/internal/config.cloudURL=https://$cloud_domain"
+fi
 if [ -d /Applications/Xcode.app/Contents/Developer ]; then
   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
@@ -33,7 +48,7 @@ swift build --package-path apps/mac -c release
 if [ -n "${GUILD_CLI_BIN:-}" ]; then
   cp "$GUILD_CLI_BIN" "$root/apps/mac/.build/release/guild-cli"
 else
-  go build -ldflags "-X main.version=$VERSION" -o "$root/apps/mac/.build/release/guild-cli" ./cmd/guild
+  go build -ldflags "$ldflags" -o "$root/apps/mac/.build/release/guild-cli" ./cmd/guild
 fi
 app="$root/dist/$app_name.app"
 rm -rf "$app"

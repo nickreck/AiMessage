@@ -1,19 +1,14 @@
 import AgentKit
 import SwiftUI
 
-/// Settings > Cloud sync: the GitHub sign-in (and the cloud's address, when none ships with Guild or you use your own), which projects sync, which of your sessions stay
+/// Settings > Cloud sync: the GitHub sign-in, which projects sync, which of your sessions stay
 /// private, and what teammates share with you (approve code before it runs here, set a shared skill's secrets).
 struct CloudSyncPane: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var cloud = AppModel.shared.cloudSync
-    @State private var url = ""
 
     private var status: CloudSyncStatus? { cloud.status }
     private var signedIn: Bool { status?.signedIn == true }
-    /// The address you set yourself; empty when Guild's own cloud is in use.
-    private var customURL: String { status?.custom == true ? status?.url ?? "" : "" }
-    /// Whether the cloud that ships with Guild is in use, so there is no address to enter.
-    private var usesShippedCloud: Bool { status?.custom == false && status?.url.isEmpty == false }
 
     var body: some View {
         Form {
@@ -23,7 +18,6 @@ struct CloudSyncPane: View {
                     WarningLine(text: status?.error ?? "")
                 }
             }
-            addressSection
             accountSection
             usageSection
             projectsSection
@@ -32,45 +26,7 @@ struct CloudSyncPane: View {
         }
         .formStyle(.grouped)
         .overlay { if status == nil && cloud.error.isEmpty { ProgressView() } }
-        .task {
-            await cloud.load()
-            url = customURL
-        }
-    }
-
-    // MARK: Address
-
-    @ViewBuilder private var addressSection: some View {
-        if usesShippedCloud {
-            Section {
-                DisclosureGroup("Use a different cloud") { addressField }
-            } header: { Text("Cloud") } footer: {
-                Text("Guild's own cloud is used. Nothing leaves this Mac until you sign in: then it sends the usage report below, and a project's work only once you switch that project on.")
-            }
-        } else {
-            Section {
-                addressField
-            } header: { Text("Cloud") } footer: {
-                Text(status?.custom == true
-                     ? "Your own cloud is used. Leave the address empty to go back to Guild's own cloud."
-                     : "The address of your team's Guild cloud, from its deploy summary. Nothing leaves this Mac until you sign in: then it sends the usage report below, and a project's work only once you switch that project on.")
-            }
-        }
-    }
-
-    private var addressField: some View {
-        HStack {
-            TextField("Cloud address", text: $url, prompt: Text("https://d111111abcdef8.cloudfront.net"))
-                .onSubmit(saveURL)
-            Button("Save", action: saveURL).disabled(url.trimmingCharacters(in: .whitespaces) == customURL || cloud.busy)
-        }
-    }
-
-    private func saveURL() {
-        Task {
-            await cloud.saveURL(url)
-            if cloud.error.isEmpty { url = customURL }
-        }
+        .task { await cloud.load() }
     }
 
     // MARK: Account
@@ -87,7 +43,7 @@ struct CloudSyncPane: View {
                 CloudSignInView(cloud: cloud)
             }
         } header: { Text("GitHub account") } footer: {
-            Text("Your GitHub account says which repos you can see and change. Guild asks only for your account's name; it never sees your password or your code.")
+            Text("Your GitHub account says which repos you can see and change. Guild asks only for your account's name; it never sees your password or your code. Nothing leaves this Mac until you sign in: then it sends the usage report below, and a project's work only once you switch that project on.")
         }
     }
 
