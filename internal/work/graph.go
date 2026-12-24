@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/forecast"
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/pricing"
@@ -129,7 +130,7 @@ type GraphView struct {
 	// EstUSD is the likely cost (p50) of the forecast; 0 without one.
 	EstUSD float64 `json:"est_usd,omitempty"`
 	// Forecast is the cost forecast with its split and the plan's specificity; absent without one.
-	Forecast *factory.CostForecast `json:"forecast,omitempty"`
+	Forecast *forecast.CostForecast `json:"forecast,omitempty"`
 	// EstP50Sec and EstP85Sec are how long building and reviewing what is left of the graph is
 	// likely (p50) and at the latest expected (p85) to take, in seconds, counting from approval
 	// (or from now once building has started); EstTimeBasis is "history" (fitted on this Mac's
@@ -296,18 +297,18 @@ func (s *Service) forecast(w store.Work, graph factory.Graph, rows map[string]st
 	if mgrs, err := s.Store.WorkSessionsOfRole(w.ID, "manager"); err == nil && len(mgrs) > 0 && mgrs[0].Model != "" {
 		master = mgrs[0].Model
 	}
-	traits := make([]factory.PieceTraits, len(graph.Pieces))
-	planned := make([]factory.PlannedPiece, len(graph.Pieces))
+	traits := make([]forecast.Traits, len(graph.Pieces))
+	planned := make([]forecast.PlannedPiece, len(graph.Pieces))
 	for i, p := range graph.Pieces {
 		row := rows[p.ID]
 		traits[i] = traitsOf(p, row)
-		planned[i] = factory.PlannedPiece{PieceTraits: traits[i], Builder: row.Model, Reviewer: cmp.Or(p.ReviewerModel, reviewer)}
+		planned[i] = forecast.PlannedPiece{Traits: traits[i], Builder: row.Model, Reviewer: cmp.Or(p.ReviewerModel, reviewer)}
 	}
-	if fc, ok := factory.ForecastCost(models, planned, master, ratio); ok {
+	if fc, ok := forecast.ForecastCost(models, planned, master, ratio); ok {
 		v.Forecast = &fc
 		v.EstLowMicros, v.EstHighMicros, v.EstUSD = fc.LowMicros, fc.HighMicros, usdOf(fc.P50Micros)
 	}
-	p50, p85 := factory.PieceTimes(models.Duration, traits)
+	p50, p85 := forecast.PieceTimes(models.Duration, traits)
 	d := factory.EstimateDuration(graph, final, finished, p50, p85, models.Duration.Basis, s.maxBuilders())
 	v.EstP50Sec, v.EstP85Sec, v.EstTimeBasis = int64(d.P50/time.Second), int64(d.P85/time.Second), d.Basis
 }

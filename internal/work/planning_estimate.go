@@ -4,14 +4,14 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/cloudapi/forecast"
 	"github.com/nickreck/guild/internal/store"
 )
 
 // PlanningEstimate is what a commission's planning phase is expected to cost and take, from the
 // sizing model's guess of how many pieces its plan will have and this Mac's history.
 type PlanningEstimate struct {
-	factory.PlanningForecast
+	forecast.PlanningForecast
 	// SizedBy is the model that guessed the pieces; empty when it could not guess, so the
 	// forecast assumed a plan of two pieces.
 	SizedBy string  `json:"sized_by,omitempty"`
@@ -36,7 +36,7 @@ func (s *Service) RecordPlanningEstimate(workID string, guess int, sizedBy strin
 		planner = mgrs[0].Model
 	}
 	models, ratio := s.forecastModels()
-	fc, ok := factory.ForecastPlanning(models, guess, planner, ratio)
+	fc, ok := forecast.ForecastPlanning(models, guess, planner, ratio)
 	if !ok {
 		return nil
 	}
@@ -67,7 +67,7 @@ func (s *Service) PlanningEstimateOf(workID string) *PlanningEstimate {
 	num := func(k string) float64 { f, _ := d[k].(float64); return f }
 	str := func(k string) string { v, _ := d[k].(string); return v }
 	return &PlanningEstimate{
-		PlanningForecast: factory.PlanningForecast{Guess: int(num("guess_pieces")), P50Micros: int64(num("p50_micros")), LowMicros: int64(num("low_micros")),
+		PlanningForecast: forecast.PlanningForecast{Guess: int(num("guess_pieces")), P50Micros: int64(num("p50_micros")), LowMicros: int64(num("low_micros")),
 			HighMicros: int64(num("high_micros")), P50Sec: int64(num("p50_sec")), P85Sec: int64(num("p85_sec")), Basis: str("basis")},
 		SizedBy: str("sized_by"), LowUSD: num("low_usd"), USD: num("usd"), HighUSD: num("high_usd"),
 	}

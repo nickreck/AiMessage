@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/forecast"
 	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/store"
 )
@@ -37,7 +38,7 @@ func TestThePlanningEstimateIsWrittenOnceAndRead(t *testing.T) {
 	}
 	got := f.PlanningEstimateOf("w1")
 	ratio := factory.RatioFrom(factory.CatalogPrices{})
-	want, _ := factory.ForecastPlanning(factory.DefaultForecast(), 3, "opus", ratio)
+	want, _ := forecast.ForecastPlanning(forecast.DefaultModels(), 3, "opus", ratio)
 	if got == nil || got.PlanningForecast != want || got.SizedBy != "haiku" || got.USD != usdOf(want.P50Micros) || got.LowUSD >= got.HighUSD {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
@@ -84,7 +85,7 @@ func TestTheCommissionSampleSplitsPlanningFromTheRest(t *testing.T) {
 		}
 	}
 	c, ok := f.commissionSample(w)
-	want := factory.CommissionSample{Pieces: 1, Guess: 4, Planner: "opus", PlanMicros: 1_000_000, PlanTime: end.Sub(w.CreatedAt), MasterMicros: 500_000}
+	want := forecast.CommissionSample{Pieces: 1, Guess: 4, PlannerRatio: ratioOf(catalogRatio(), "opus"), PlanMicros: 1_000_000, PlanTime: end.Sub(w.CreatedAt), MasterMicros: 500_000}
 	if !ok || c != want {
 		t.Fatalf("got %+v %v, want %+v", c, ok, want)
 	}
@@ -108,7 +109,7 @@ func TestTheGraphViewCarriesTheCostForecast(t *testing.T) {
 		t.Fatalf("%v %+v", err, gv)
 	}
 	fc := gv.Forecast
-	if fc.BuildersMicros <= 0 || fc.ReviewersMicros <= 0 || fc.MasterMicros <= 0 || fc.Basis != factory.BasisDefaults {
+	if fc.BuildersMicros <= 0 || fc.ReviewersMicros <= 0 || fc.MasterMicros <= 0 || fc.Basis != forecast.BasisDefaults {
 		t.Errorf("%+v", fc)
 	}
 	if gv.EstLowMicros != fc.LowMicros || gv.EstHighMicros != fc.HighMicros || gv.EstUSD != usdOf(fc.P50Micros) || !(gv.EstLowMicros < fc.P50Micros && fc.P50Micros < gv.EstHighMicros) {

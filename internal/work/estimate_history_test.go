@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/forecast"
 	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/store"
 )
@@ -65,7 +66,7 @@ func (f *svcFixture) entry(t *testing.T, workID, kind, piece string, at time.Tim
 	}
 }
 
-func durations(h []factory.PieceSample) map[string][]time.Duration {
+func durations(h []forecast.PieceSample) map[string][]time.Duration {
 	out := map[string][]time.Duration{}
 	for _, p := range h {
 		k := fmt.Sprint(p.Grade)
@@ -177,7 +178,7 @@ func TestTheTimeEstimateReachesTheReplyTheViewTheLedgerAndTheApproval(t *testing
 	check("the approval request", func(k string) any { return req.Data[k] })
 }
 
-// With factory.MinForecastPieces merged pieces on this Mac the estimate is fitted on them and
+// With forecast.MinForecastPieces merged pieces on this Mac the estimate is fitted on them and
 // says so.
 func TestTheTimeEstimateLearnsFromThisMacsHistory(t *testing.T) {
 	f := newSvc(t, 5)
@@ -255,7 +256,7 @@ func TestTheTimeEstimateOfAPartBuiltGraphCountsOnlyWhatIsLeft(t *testing.T) {
 		t.Fatalf("%v %v", gv, err)
 	}
 	// Piece a is merged: b (in progress and counted in full) and c are left, one after the other.
-	p50, p85 := factory.PieceTimes(factory.DefaultForecast().Duration, []factory.PieceTraits{traitsOf(g.Pieces[1], rows[1]), traitsOf(g.Pieces[2], rows[2])})
+	p50, p85 := forecast.PieceTimes(forecast.DefaultModels().Duration, []forecast.Traits{traitsOf(g.Pieces[1], rows[1]), traitsOf(g.Pieces[2], rows[2])})
 	if gv.EstP50Sec != int64((p50[0]+p50[1])/time.Second) || gv.EstP85Sec != int64((p85[0]+p85[1])/time.Second) || gv.EstTimeBasis != "defaults" {
 		t.Fatalf("%d %d %q, want %v %v", gv.EstP50Sec, gv.EstP85Sec, gv.EstTimeBasis, p50, p85)
 	}
@@ -266,7 +267,7 @@ func TestHistoryCacheReadsTheLedgerOncePerWindow(t *testing.T) {
 	loads := 0
 	load := func() forecastHistory {
 		loads++
-		return forecastHistory{pieces: []factory.PieceSample{{PieceTraits: factory.PieceTraits{Grade: loads}, Duration: time.Minute}}}
+		return forecastHistory{pieces: []forecast.PieceSample{{Traits: forecast.Traits{Grade: loads}, Duration: time.Minute}}}
 	}
 	want := func(now time.Time, loadsAfter int) {
 		t.Helper()
@@ -285,12 +286,12 @@ func TestHistoryCacheReadsTheLedgerOncePerWindow(t *testing.T) {
 	want(historyBase, 4)                             // a clock that went back does not keep it
 }
 
-// pastHistory adds factory.MinForecastPieces merged pieces of grade 1 that took two hours each:
+// pastHistory adds forecast.MinForecastPieces merged pieces of grade 1 that took two hours each:
 // enough to turn the time estimate from the defaults to history.
 func (f *svcFixture) pastHistory(t *testing.T, workID string) {
 	t.Helper()
 	var past []pastPiece
-	for i := 0; i < factory.MinForecastPieces; i++ {
+	for i := 0; i < forecast.MinForecastPieces; i++ {
 		start := historyBase.Add(time.Duration(i) * 3 * time.Hour)
 		past = append(past, pastPiece{id: fmt.Sprintf("h%d", i), grade: 1, started: start, merged: start.Add(2 * time.Hour)})
 	}
@@ -357,7 +358,7 @@ func TestACachedHistoryEqualsTheOneReadFromTheLedger(t *testing.T) {
 	f.pastHistory(t, "past")
 	f.addPast(t, "other", false, pastPiece{id: "x", grade: 4, started: historyBase, merged: historyBase.Add(90 * time.Minute)})
 	fresh := f.historyUncached().pieces
-	if len(fresh) != factory.MinForecastPieces+1 {
+	if len(fresh) != forecast.MinForecastPieces+1 {
 		t.Fatalf("%v", fresh)
 	}
 	for i := 0; i < 2; i++ { // the first read fills the cache, the second is served from it
