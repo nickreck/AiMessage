@@ -20,12 +20,12 @@ import (
 const tripwireEvery = 3 * time.Second
 
 // tripwire watches the trees of every open read-only session: its primary folder and the folder
-// of each of its other projects. Once a session has settled (its
-// status is waiting, the same signal watchWaiting uses, never raw chat idle) it compares the
-// tracked files and HEAD with the baseline recorded at launch. A scratch worktree that differs is
-// reset; any violation is written to the session's events and announced with a notify event. The
-// bus can drop events, so the periodic sweep is the correctness path and the transition only
-// makes it prompt.
+// of each of its other projects. Once a session has settled (its status is waiting, the same
+// signal watchWaiting uses, never raw chat idle) it compares the tracked files and HEAD of each
+// tree with the baseline recorded at launch. A scratch worktree that differs is reset; any
+// violation is written to the session's events and announced with a notify event. The bus can
+// drop events, so the periodic sweep is the correctness path and the transition only makes it
+// prompt.
 type tripwire struct {
 	// list returns the open sessions.
 	list func() ([]store.Session, error)

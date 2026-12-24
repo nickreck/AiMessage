@@ -332,7 +332,7 @@ func (m *Manager) preflight(cfg config.Config, req CreateRequest) (Preflight, []
 		return out, nil, nil
 	}
 	create := req.NewBranch || req.Branch == ""
-	if !create {
+	if !req.NewBranch {
 		if existing, err := gitx.WorktreePath(repo.Path, branch); err == nil && existing != "" {
 			out.OK = false
 			out.Conflicts = append(out.Conflicts, fmt.Sprintf("%s is already checked out at %s", branch, existing))

@@ -122,7 +122,7 @@ func LoadBaseline(key string) (b Baseline, ok bool) {
 // RemoveBaseline deletes the baseline files of every folder of a session.
 func RemoveBaseline(sessionID string) {
 	_ = os.Remove(BaselinePath(sessionID))
-	extras, _ := filepath.Glob(BaselinePath(TreeKey(sessionID, 0) + ".*"))
+	extras, _ := filepath.Glob(BaselinePath(sessionID + ".*"))
 	for _, p := range extras {
 		_ = os.Remove(p)
 	}

@@ -177,6 +177,28 @@ func TestClosedSessionDeletesEachProjectsBranchByItsOwnPRs(t *testing.T) {
 	}
 }
 
+// An extra project whose origin is not on GitHub cannot be matched to any PR, so its branch is
+// kept on close even when every PR the session made merged; the primary's branch still goes.
+func TestClosedSessionKeepsTheBranchOfAProjectWithoutAGitHubOrigin(t *testing.T) {
+	h := newHarness(t)
+	app, mobile := twoProjects(t, h)
+	row := errandInTwo(t, h)
+	h.waitLaunches(1)
+	gitIn(t, app, "remote", "add", "origin", "https://github.com/o/app.git")
+	for _, url := range []string{"https://github.com/o/app/pull/5", "https://github.com/o/mobile/pull/5"} {
+		if err := h.srv.store.SavePR(row.ID, store.SessionPR{Number: 5, URL: url, State: "MERGED", Head: row.Branch}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/close", nil, nil)
+	if gitx.BranchTip(app, row.Branch) != "" {
+		t.Error("the branch in app, whose PR merged, was kept")
+	}
+	if gitx.BranchTip(mobile, row.Branch) == "" {
+		t.Error("the branch in mobile, which has no GitHub origin, was deleted")
+	}
+}
+
 // A session in one project still counts every PR it made, whatever repository the URL names.
 func TestClosedSessionInOneProjectCountsAllItsPRs(t *testing.T) {
 	h := newHarness(t)
