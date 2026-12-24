@@ -679,6 +679,15 @@ func badWork(format string, args ...any) error {
 	return &badWorkRequest{msg: fmt.Sprintf(format, args...)}
 }
 
+// undoNewWork removes a work item newWork could not finish creating, with its attachments. A
+// failure to remove it is logged, and the item then stays listed.
+func (s *Server) undoNewWork(workID string) {
+	if err := s.store.DeleteWork(workID); err != nil {
+		slog.Warn("a commission that failed to start stays listed because removing it failed", "work", workID, "err", err)
+	}
+	removeAttachments(workID)
+}
+
 // newWork creates the work item req asks for, under the idempotency key (empty for none): its row,
 // the kickoff for its manager and the manager's session. A twin request with the same key that saved
 // first wins, and its item is returned. A request it refuses is a *badWorkRequest; the budget is
@@ -753,13 +762,11 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 	// item whose first reconcile creates the manager (the kickoff never reached it) and delivers it.
 	if _, _, err := s.store.AppendEntry(store.WorkEntry{WorkID: workID, Kind: work.KindDirective, FromRole: work.RoleSystem, ToRole: work.RoleManager,
 		Title: "Kickoff", Body: work.KickoffMessage(wk, pol, attPaths, base), IdemKey: work.KickoffKey(workID)}); err != nil {
-		_ = s.store.DeleteWork(workID)
-		removeAttachments(workID)
+		s.undoNewWork(workID)
 		return store.Work{}, err
 	}
 	if err := s.startManager(wk, model, effort); err != nil {
-		_ = s.store.DeleteWork(workID)
-		removeAttachments(workID)
+		s.undoNewWork(workID)
 		s.workTokens.forget(mgrID)
 		return store.Work{}, badWork("%s", err)
 	}

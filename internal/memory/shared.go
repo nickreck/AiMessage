@@ -49,21 +49,16 @@ func splitAliases(s string) []string {
 // ProjectRecords lists the records of a project (scope project, project_key project), oldest
 // first. Sources are left out: they stand for files on this Mac.
 func (s *Service) ProjectRecords(project string) ([]Record, error) {
-	rows, err := s.db.Query(`SELECT label, key, name, summary, aliases, props, status, confidence, created_at, updated_at
+	out, err := queryAll(&s.db, "project records", func(rows *sql.Rows) (Record, error) { return scanRecord(rows) },
+		`SELECT label, key, name, summary, aliases, props, status, confidence, created_at, updated_at
 		FROM nodes WHERE scope='project' AND project_key=? AND label!='Source' ORDER BY id`, project)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []Record{}
-	for rows.Next() {
-		r, err := scanRecord(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
+	if out == nil {
+		out = []Record{}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func scanRecord(sc interface{ Scan(...any) error }) (Record, error) {

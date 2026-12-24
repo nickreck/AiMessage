@@ -87,6 +87,8 @@ type Server struct {
 	// secrets holds skill credentials (the macOS Keychain; a test sets an in-memory fake).
 	secretsMu sync.Mutex
 	secrets   skills.Store
+	// configMu serializes updates of the settings (updateConfig).
+	configMu sync.Mutex
 	// skillsMu serializes changes to the skill library.
 	skillsMu sync.Mutex
 	// rubricsMu serializes reads and changes of the rubric files through the API, and guards

@@ -13,6 +13,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -501,20 +502,11 @@ func (s *Service) migrateV2() error {
 }
 
 func (s *Service) addColumn(table, col, def string) error {
-	rows, err := s.db.Query(`SELECT name FROM pragma_table_info(?)`, table)
+	cols, err := queryAll(&s.db, "the columns of "+table, scanString, `SELECT name FROM pragma_table_info(?)`, table)
 	if err != nil {
 		return err
 	}
-	has := false
-	for rows.Next() {
-		var n string
-		_ = rows.Scan(&n)
-		if n == col {
-			has = true
-		}
-	}
-	rows.Close()
-	if has {
+	if slices.Contains(cols, col) {
 		return nil
 	}
 	_, err = s.db.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, table, col, def))

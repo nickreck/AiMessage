@@ -41,21 +41,12 @@ func (s *Server) setSetting(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	cfg, err := s.store.LoadConfig()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+	cfg, ok := s.saveConfigWith(w, func(c *config.Config) error {
+		return config.SetKey(c, body.Key, body.Value)
+	})
+	if ok {
+		writeJSON(w, http.StatusOK, cfg)
 	}
-	if err := config.SetKey(&cfg, body.Key, body.Value); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if err := s.store.SaveConfig(cfg); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	s.applyConfig(cfg)
-	writeJSON(w, http.StatusOK, cfg)
 }
 
 func (s *Server) doctor(w http.ResponseWriter, r *http.Request) {
@@ -277,47 +268,48 @@ func (s *Server) saveScheme(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "scheme name is required")
 		return
 	}
-	cfg, _ := s.store.LoadConfig()
-	for _, sc := range cfg.Schemes {
-		if sc.Name == body.Name && sc.Builtin {
-			writeErr(w, http.StatusBadRequest, "built-in schemes keep their colors; save under a new name")
-			return
-		}
-	}
 	body.Builtin = false
-	replaced := false
-	for i, sc := range cfg.Schemes {
-		if sc.Name == body.Name {
-			cfg.Schemes[i] = body
+	if _, ok := s.saveConfigWith(w, func(c *config.Config) error {
+		replaced := false
+		for i, sc := range c.Schemes {
+			if sc.Name != body.Name {
+				continue
+			}
+			if sc.Builtin {
+				return &httpErr{http.StatusBadRequest, "built-in schemes keep their colors; save under a new name"}
+			}
+			c.Schemes[i] = body
 			replaced = true
 		}
+		if !replaced {
+			c.Schemes = append(c.Schemes, body)
+		}
+		return nil
+	}); ok {
+		writeJSON(w, http.StatusOK, body)
 	}
-	if !replaced {
-		cfg.Schemes = append(cfg.Schemes, body)
-	}
-	_ = s.store.SaveConfig(cfg)
-	writeJSON(w, http.StatusOK, body)
 }
 
 func (s *Server) deleteScheme(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	cfg, _ := s.store.LoadConfig()
-	var next []config.Scheme
-	for _, sc := range cfg.Schemes {
-		if sc.Name == name && sc.Builtin {
-			writeErr(w, http.StatusBadRequest, "built-in schemes stay")
-			return
+	if _, ok := s.saveConfigWith(w, func(c *config.Config) error {
+		var next []config.Scheme
+		for _, sc := range c.Schemes {
+			if sc.Name == name && sc.Builtin {
+				return &httpErr{http.StatusBadRequest, "built-in schemes stay"}
+			}
+			if sc.Name != name {
+				next = append(next, sc)
+			}
 		}
-		if sc.Name != name {
-			next = append(next, sc)
+		c.Schemes = next
+		if c.ActiveScheme == name {
+			c.ActiveScheme = "system"
 		}
+		return nil
+	}); ok {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}
-	cfg.Schemes = next
-	if cfg.ActiveScheme == name {
-		cfg.ActiveScheme = "system"
-	}
-	_ = s.store.SaveConfig(cfg)
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) checkScheme(w http.ResponseWriter, r *http.Request) {

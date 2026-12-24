@@ -46,13 +46,9 @@ func gh(dir string, args ...string) (string, error) {
 	return stdout.String(), nil
 }
 
-// Create opens a pull request and returns its number and URL. gh pr create
-// prints the new PR's URL, so the details come from a follow-up view.
-func Create(dir, base, title, body string) (PR, error) {
-	return CreateDraft(dir, base, title, body, false)
-}
-
-// CreateDraft is Create, opening the pull request as a draft when draft is true.
+// CreateDraft opens a pull request, as a draft when draft is true, and returns
+// its number and URL. gh pr create prints the new PR's URL, so the details come
+// from a follow-up view.
 func CreateDraft(dir, base, title, body string, draft bool) (PR, error) {
 	args := []string{"pr", "create", "--base", base, "--title", title, "--body", body}
 	if draft {
@@ -340,14 +336,10 @@ func FindAll(dir, branch string) ([]PR, error) {
 	return prs, nil
 }
 
-// ViewDetail fetches one pull request with its checks, comments and reviews,
-// and the inline review comments (a second gh call whose failure is ignored).
-func ViewDetail(dir string, number int) (Detail, error) {
-	return ViewDetailRef(dir, strconv.Itoa(number))
-}
-
-// ViewDetailRef is ViewDetail for a PR given as a number or a full URL. A URL
-// works from any directory, so it finds PRs in repos other than dir's.
+// ViewDetailRef fetches one pull request, given as a number or a full URL, with
+// its checks, comments and reviews, and the inline review comments (a second gh
+// call whose failure is ignored). A URL works from any directory, so it finds
+// PRs in repos other than dir's.
 func ViewDetailRef(dir, ref string) (Detail, error) {
 	out, err := gh(dir, "pr", "view", ref, "--json",
 		"number,url,state,title,baseRefName,headRefName,isDraft,reviewDecision,statusCheckRollup,comments,reviews,"+
