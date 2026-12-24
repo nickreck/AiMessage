@@ -369,7 +369,7 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 		return nil, err
 	}
 	if inRound && w.Phase == PhaseDone {
-		return nil, fmt.Errorf("tweak round %d is being pushed to pull request #%d, so its report cannot change now; you are told when it is on the pull request", round.Number, s.prNumber(workID))
+		return nil, fmt.Errorf("tweak round %d is being pushed to pull request %s, so its report cannot change now; you are told when it is on the pull request", round.Number, prRefs(w, s.OpenPRs(workID)))
 	}
 	waive, waived := str(args, "waive"), false
 	var unverified []string
@@ -391,7 +391,7 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 			return nil, fmt.Errorf("the work cannot be completed yet: these pieces are not merged: %s", strings.Join(open, ", "))
 		}
 		if w.Phase != PhaseDone && needsIntegrationReview(gx) {
-			tip := s.IntegrationTip(w.ID)
+			tip := s.IntegrationTarget(w)
 			rv, ok := s.integrationReviewOf(w.ID, tip)
 			if !ok {
 				return nil, errors.New("the work cannot be completed yet: the whole integrated change has not been reviewed. The reviewer's verdict arrives as a message; then you complete the work")
@@ -429,13 +429,16 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 	s.changed(workID)
 	s.wake(workID)
 	if inRound {
-		return map[string]any{"status": "done", "note": fmt.Sprintf("The report went to the owner. The daemon now pushes the integration branch to the existing pull request #%d and rewrites its description from your report%s. %s", s.prNumber(workID), labelsNote(labels), afterDoneText)}, nil
+		return map[string]any{"status": "done", "note": fmt.Sprintf("The report went to the owner. The daemon now pushes the integration branch to the existing pull request %s and rewrites its description from your report%s. %s", prRefs(w, s.OpenPRs(workID)), labelsNote(labels), afterDoneText)}, nil
 	}
-	branch := "the worker's branch"
+	branch, prs := "the worker's branch", "ONE draft pull request for the whole request"
 	if w.IntegrationBranch != "" {
 		branch = "the integration branch"
 	}
-	return map[string]any{"status": "done", "note": "The report went to the owner. The daemon now pushes " + branch + " and opens ONE draft pull request for the whole request, with your report in it" + labelsNote(labels) + ". " + afterDoneText}, nil
+	if len(w.ExtraRepos) > 0 {
+		branch, prs = "the integration branch of each project with merged pieces", "one draft pull request in each of those projects, each linking the others"
+	}
+	return map[string]any{"status": "done", "note": "The report went to the owner. The daemon now pushes " + branch + " and opens " + prs + ", with your report in it" + labelsNote(labels) + ". " + afterDoneText}, nil
 }
 
 // afterDoneText tells the master what it does once the work is complete.

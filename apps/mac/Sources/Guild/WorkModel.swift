@@ -18,8 +18,10 @@ final class WorkController: ObservableObject {
     @Published private(set) var loaded = false
     /// What the builders and reviewers asked the planner (empty until fetched, or from an older daemon).
     @Published private(set) var questions = QuestionList()
-    /// The commission's pull request as the daemon last read it; nil until one exists and has been fetched.
-    @Published private(set) var pullRequest: PullRequestPage?
+    /// The commission's pull requests as the daemon last read them, one per project, the main project's first; empty until one exists and has been fetched.
+    @Published private(set) var pullRequests: [PullRequestPage] = []
+    /// The main project's pull request, or the only one.
+    var pullRequest: PullRequestPage? { pullRequests.first }
     /// Why the owner's own refresh of the pull request failed.
     @Published private(set) var pullRequestError = ""
     @Published private(set) var refreshingPullRequest = false
@@ -144,16 +146,18 @@ final class WorkController: ObservableObject {
         }
         defer { if force { refreshingPullRequest = false } }
         do {
-            let obj = try await client.json("GET", "/v1/work/\(workID)/pr" + (force ? "?refresh=1" : "")) as? JSON ?? [:]
-            show(pullRequest: obj)
+            let obj = try await client.json("GET", "/v1/work/\(workID)/prs" + (force ? "?refresh=1" : "")) as? JSON ?? [:]
+            let next = PullRequestPage.list(obj)
+            if !next.isEmpty { pullRequests = next }
         } catch {
             if force { pullRequestError = errorText(error) } else { Self.log.debug("reading the pull request of \(self.workID, privacy: .public): \(error.localizedDescription, privacy: .public)") }
         }
     }
 
-    /// Shows the pull request an action answered with.
+    /// Shows the pull request an action answered with, in place of the same project's.
     func show(pullRequest obj: JSON) {
-        if let next = PullRequestPage(obj) { pullRequest = next }
+        guard let next = PullRequestPage(obj) else { return }
+        pullRequests = PullRequestPage.replacing(next, in: pullRequests)
     }
 
     /// Reads the commission's bugs. A failed read keeps what is shown and says why. Called on a refresh while the bugs page
@@ -217,7 +221,7 @@ final class WorkController: ObservableObject {
 
     /// Fills the controller from fixed data, for the preview-only snapshot page (SnapshotFixture).
     func seed(detail d: JSON, entries: [JSON], questions q: JSON, chat c: JSON = [:], pullRequest pr: JSON? = nil, bugs b: JSON = [:]) {
-        pullRequest = pr.flatMap(PullRequestPage.init)
+        pullRequests = pr.flatMap(PullRequestPage.init).map { [$0] } ?? []
         chat = PlannerChat(c)
         bugs = BugList(b)
         feed.merge(page: ["entries": entries, "last": Int64(entries.count)])
@@ -274,12 +278,13 @@ extension AppModel {
     func createWork(repo: String, objective: String, title: String = "", base: String = "", branch: String = "",
                     autonomy: Int, managerModel: String = "", managerEffort: String = "",
                     attachments: [DraftAttachment] = [], costCapUSD: Double? = nil, confirmBudget: Bool = false,
-                    reviewRounds: Int = 0, consultLimit: Int = 0, dials: WorkDials? = nil) async -> WorkCreateOutcome {
+                    reviewRounds: Int = 0, consultLimit: Int = 0, dials: WorkDials? = nil,
+                    extraRepos: [String] = []) async -> WorkCreateOutcome {
         let body = WorkCreateBody.make(
             repo: repo, objective: objective, title: title, base: base, branch: branch, autonomy: autonomy,
             managerModel: managerModel, managerEffort: managerEffort,
             attachments: Self.createAttachments(attachments), costCapUSD: costCapUSD, confirmBudget: confirmBudget,
-            reviewRounds: reviewRounds, consultLimit: consultLimit, dials: dials)
+            reviewRounds: reviewRounds, consultLimit: consultLimit, dials: dials, extraRepos: extraRepos)
         do {
             let obj = try await postJSON("/v1/work", body)
             guard let detail = WorkDetail(obj) else { throw DaemonError.connect("the daemon did not return the work item") }
@@ -439,22 +444,22 @@ extension AppModel {
         }
     }
 
-    /// Marks the draft pull request ready for review on GitHub.
+    /// Marks the draft pull request of `project` (empty: the main one) ready for review on GitHub.
     @discardableResult
-    func markPullRequestReady(_ id: String) async -> Bool {
-        await pullRequestAction(id) { try await self.postJSON("/v1/work/\(id)/pr/ready") }
+    func markPullRequestReady(_ id: String, project: String = "") async -> Bool {
+        await pullRequestAction(id) { try await self.postJSON("/v1/work/\(id)/pr/ready" + PullRequestPage.repoQuery(project)) }
     }
 
-    /// Asks for the pull request to be merged; the daemon merges it once GitHub allows.
+    /// Asks for the pull request of `project` to be merged; the daemon merges it once GitHub allows.
     @discardableResult
-    func mergePullRequest(_ id: String) async -> Bool {
-        await pullRequestAction(id) { try await self.postJSON("/v1/work/\(id)/pr/merge") }
+    func mergePullRequest(_ id: String, project: String = "") async -> Bool {
+        await pullRequestAction(id) { try await self.postJSON("/v1/work/\(id)/pr/merge" + PullRequestPage.repoQuery(project)) }
     }
 
-    /// Withdraws a merge that was waiting.
+    /// Withdraws a merge of `project`'s pull request that was waiting.
     @discardableResult
-    func cancelPullRequestMerge(_ id: String) async -> Bool {
-        await pullRequestAction(id) { try await self.postJSON("/v1/work/\(id)/pr/merge/cancel") }
+    func cancelPullRequestMerge(_ id: String, project: String = "") async -> Bool {
+        await pullRequestAction(id) { try await self.postJSON("/v1/work/\(id)/pr/merge/cancel" + PullRequestPage.repoQuery(project)) }
     }
 
     /// Menu commands for a work row. Close and cancel act on the item as a whole, so the app asks first.

@@ -136,6 +136,8 @@ public struct WorkItem: Identifiable, Equatable, Sendable {
     public let title: String
     public let repo: String
     public let base: String
+    /// The other projects the commission changes, after `repo`; empty for a one-project commission or an older daemon.
+    public let extraRepos: [String]
     public let objective: String
     public let shape: String
     public let autonomy: Int
@@ -171,6 +173,7 @@ public struct WorkItem: Identifiable, Equatable, Sendable {
         title = j.str("title").isEmpty ? "Work" : j.str("title")
         repo = j.str("repo")
         base = j.str("base")
+        extraRepos = j.list("extra_repos").map { $0.str("repo") }.filter { !$0.isEmpty }
         objective = j.str("objective")
         shape = j.str("shape")
         autonomy = Int(j.int("autonomy") ?? 0)
@@ -385,6 +388,8 @@ public struct WorkDetail: Sendable, Equatable {
     public let deliverables: [DeliverableInfo]
     /// Other work in the same repo that touches the same files; empty from an older daemon.
     public let overlaps: [WorkOverlap]
+    /// Each project the commission changes, the main one first, with its integration branch and pull request; empty from an older daemon.
+    public let projects: [WorkProject]
     private let source: Source
 
     /// The detail's JSON as the daemon sent it, kept for equality.
@@ -428,6 +433,7 @@ public struct WorkDetail: Sendable, Equatable {
         planningEstimate = PlanningEstimate(j.obj("planning_estimate"))
         deliverables = DeliverableInfo.list(j)
         overlaps = WorkOverlap.list(j)
+        projects = j.list("repos").compactMap(WorkProject.init)
         source = Source(json: j)
     }
 
@@ -451,6 +457,26 @@ public struct WorkDetail: Sendable, Equatable {
     public var costCapLine: String? { WorkCostCap.line(cost: costLabel, cap: capLabel, percent: capPercent) }
     /// The cap in dollars, for suggesting a raise.
     public var capUSD: Double? { capMicros.map { Double($0) / 1_000_000 } }
+}
+
+/// One project of a commission, from `repos` of GET /v1/work/{id}.
+public struct WorkProject: Identifiable, Equatable, Sendable {
+    /// The project's name, as every route takes it.
+    public let repo: String
+    public let base: String
+    /// The branch the commission's pieces merge into in this project; empty until the project has a piece.
+    public let integrationBranch: String
+    /// Its pull request, once opened.
+    public let pullRequest: DeliverableInfo?
+    public var id: String { repo }
+
+    public init?(_ j: JSON) {
+        repo = j.str("repo")
+        guard !repo.isEmpty else { return nil }
+        base = j.str("base")
+        integrationBranch = j.str("integration_branch")
+        pullRequest = j["pr"] is JSON ? DeliverableInfo(j.obj("pr")) : nil
+    }
 }
 
 // MARK: Ledger cursor

@@ -1947,6 +1947,12 @@
           "effort": {
             "type": "string"
           },
+          "extra_repos": {
+            "items": {
+              "$ref": "#/components/schemas/RepoRef"
+            },
+            "type": "array"
+          },
           "mode": {
             "type": "string"
           },
@@ -2139,6 +2145,9 @@
           },
           "number": {
             "type": "integer"
+          },
+          "repo": {
+            "type": "string"
           },
           "state": {
             "type": "string"
@@ -4014,6 +4023,9 @@
           "note": {
             "type": "string"
           },
+          "repo": {
+            "type": "string"
+          },
           "session": {
             "type": "string"
           },
@@ -4806,6 +4818,9 @@
           "rejections": {
             "type": "integer"
           },
+          "repo": {
+            "type": "string"
+          },
           "review": {
             "$ref": "#/components/schemas/ReviewBrief"
           },
@@ -5112,6 +5127,26 @@
         },
         "required": [
           "private"
+        ],
+        "type": "object"
+      },
+      "ProjectPR": {
+        "properties": {
+          "base": {
+            "type": "string"
+          },
+          "integration_branch": {
+            "type": "string"
+          },
+          "pr": {
+            "$ref": "#/components/schemas/Deliverable"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo"
         ],
         "type": "object"
       },
@@ -5939,6 +5974,20 @@
         },
         "required": [
           "title"
+        ],
+        "type": "object"
+      },
+      "RepoRef": {
+        "properties": {
+          "base": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo"
         ],
         "type": "object"
       },
@@ -7009,6 +7058,20 @@
         ],
         "type": "object"
       },
+      "SessionMergeRequest": {
+        "properties": {
+          "method": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "SessionPR": {
         "properties": {
           "additions": {
@@ -7071,6 +7134,9 @@
           "number": {
             "type": "integer"
           },
+          "repo": {
+            "type": "string"
+          },
           "review": {
             "type": "string"
           },
@@ -7101,6 +7167,20 @@
           "updated_at",
           "url"
         ],
+        "type": "object"
+      },
+      "SessionPRRequest": {
+        "properties": {
+          "detach": {
+            "type": "boolean"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "SessionStat": {
@@ -7151,6 +7231,29 @@
         ],
         "type": "object"
       },
+      "SessionWorktree": {
+        "properties": {
+          "base_branch": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "repo_path": {
+            "type": "string"
+          },
+          "worktree": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo"
+        ],
+        "type": "object"
+      },
       "SessionsRow": {
         "properties": {
           "actions": {
@@ -7185,6 +7288,12 @@
           },
           "exited": {
             "type": "boolean"
+          },
+          "extra_worktrees": {
+            "items": {
+              "$ref": "#/components/schemas/SessionWorktree"
+            },
+            "type": "array"
           },
           "fallback_model": {
             "type": "string"
@@ -7670,6 +7779,9 @@
           },
           "push": {
             "type": "boolean"
+          },
+          "repo": {
+            "type": "string"
           },
           "title": {
             "type": "string"
@@ -8423,6 +8535,21 @@
         ],
         "type": "object"
       },
+      "Text": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "title"
+        ],
+        "type": "object"
+      },
       "Todo": {
         "properties": {
           "created_at": {
@@ -9103,6 +9230,12 @@
             "format": "date-time",
             "type": "string"
           },
+          "extra_repos": {
+            "items": {
+              "$ref": "#/components/schemas/WorkRepo"
+            },
+            "type": "array"
+          },
           "id": {
             "type": "string"
           },
@@ -9339,6 +9472,12 @@
           "dials": {
             "$ref": "#/components/schemas/Dials"
           },
+          "extra_repos": {
+            "items": {
+              "$ref": "#/components/schemas/RepoRef"
+            },
+            "type": "array"
+          },
           "manager_effort": {
             "type": "string"
           },
@@ -9441,6 +9580,12 @@
           "proposed_plan": {
             "$ref": "#/components/schemas/WorkPlan"
           },
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectPR"
+            },
+            "type": "array"
+          },
           "rubrics": {
             "$ref": "#/components/schemas/WorkRubrics"
           },
@@ -9466,6 +9611,7 @@
           "overlaps",
           "piece_counts",
           "policy",
+          "repos",
           "rubrics",
           "sessions",
           "work"
@@ -9662,6 +9808,9 @@
           "reason": {
             "type": "string"
           },
+          "repo": {
+            "type": "string"
+          },
           "state": {
             "type": "string"
           }
@@ -9762,6 +9911,15 @@
             "format": "date-time",
             "type": "string"
           },
+          "pr_phase": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
           "review": {
             "type": "string"
           },
@@ -9790,10 +9948,26 @@
           "merged_at",
           "number",
           "phase",
+          "pr_phase",
+          "project",
           "state",
           "title",
           "updated_at",
           "url"
+        ],
+        "type": "object"
+      },
+      "WorkPRsReply": {
+        "properties": {
+          "prs": {
+            "items": {
+              "$ref": "#/components/schemas/WorkPRReply"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "prs"
         ],
         "type": "object"
       },
@@ -9927,6 +10101,20 @@
         ],
         "type": "object"
       },
+      "WorkRepo": {
+        "properties": {
+          "base": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo"
+        ],
+        "type": "object"
+      },
       "WorkRubrics": {
         "properties": {
           "current_hash": {
@@ -9986,6 +10174,12 @@
           "deliverables": {
             "items": {
               "$ref": "#/components/schemas/Deliverable"
+            },
+            "type": "array"
+          },
+          "extra_repos": {
+            "items": {
+              "$ref": "#/components/schemas/WorkRepo"
             },
             "type": "array"
           },
@@ -13123,7 +13317,32 @@
             }
           }
         ],
-        "summary": "POST /v1/sessions/{id}/merge"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionMergeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Merge a pull request of the session: number, else the session's own one in its primary project, else the open one recorded in the project repo names. A merge that ends the session's last open pull request closes it as a refresh would. 400 when gh refuses, there is no pull request to merge, or the session does not work in repo; 404 for an unknown session."
       }
     },
     "/v1/sessions/{id}/mode": {
@@ -13272,7 +13491,39 @@
             }
           }
         ],
-        "summary": "POST /v1/sessions/{id}/pr"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionPRRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PR"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Attach the pull request number, looked up in the project repo names (default the session's primary project), and record it; detach true clears the primary project's pull request from the session. 400 when gh cannot find it, the session does not work in repo, or detach names another project; 404 for an unknown session."
       }
     },
     "/v1/sessions/{id}/private": {
@@ -13427,7 +13678,7 @@
               }
             }
           },
-          "description": "base is the pull request's base branch. When empty it is the session's base branch, then the repository's default branch (origin/HEAD or GitHub's default). title falls back to message, then the branch name.",
+          "description": "base is the pull request's base branch. When empty it is the session's base branch in that project, then the repository's default branch (origin/HEAD or GitHub's default). title falls back to message, then the branch name.",
           "required": true
         },
         "responses": {
@@ -13452,7 +13703,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Commit, push and open a pull request for the session. When the session works on a to-do with a GitHub issue, the pull request body gets a Closes #N line unless it already names #N. 400 when that fails (nothing to commit, push refused, gh not signed in); 404 for an unknown session."
+        "summary": "Commit, push and open a pull request for the session, in the project repo names (default the session's primary project). When the session works on a to-do with a GitHub issue, the primary project's pull request body gets a Closes #N line unless it already names #N. 400 when that fails (nothing to commit, push refused, gh not signed in) or the session does not work in repo; 404 for an unknown session."
       }
     },
     "/v1/sessions/{id}/ship/text": {
@@ -13465,9 +13716,39 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
-        "summary": "POST /v1/sessions/{id}/ship/text"
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Text"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Draft a commit message and pull request title and body from the changes in the project repo names (default the session's primary project). 400 when the session does not work in repo or the draft fails; 404 for an unknown session."
       }
     },
     "/v1/sessions/{id}/state": {
@@ -14738,7 +15019,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Create a work item: its row, a read-only manager session (role manager, policy readonly, work_id set) in a scratch checkout of repo at base, and the kickoff message the orchestrator delivers. 409 with budget_warning when over budget; resend with confirm_budget true. A request repeating an Idempotency-Key header (or client_key) that already created an item gets that item back with 200. 400 for a missing objective or repo, an invalid autonomy, dial, cost cap, review round or consult limit, or a planner that is not a Claude chat model; 500 when the item cannot be created."
+        "summary": "Create a work item: its row, a read-only manager session (role manager, policy readonly, work_id set) in a scratch checkout of repo at base, with one more scratch checkout for each of extra_repos (more projects the item changes, each at its own base, with its own rubrics recorded), and the kickoff message the orchestrator delivers. 409 with budget_warning when over budget; resend with confirm_budget true. A request repeating an Idempotency-Key header (or client_key) that already created an item gets that item back with 200. 400 for a missing objective or repo, an extra project that is unknown, named twice or the repo again, an invalid autonomy, dial, cost cap, review round or consult limit, or a planner that is not a Claude chat model; 500 when the item cannot be created."
       }
     },
     "/v1/work/call": {
@@ -15110,7 +15391,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "One work item with its resolved policy, current plan, proposed plan, open owner items, unanswered consults, unread planner chat, sessions, summed cost and cap, health, the plan graph with piece counts, and the planner's model and effort. 404 for an unknown item."
+        "summary": "One work item with its resolved policy, current plan, proposed plan, open owner items, unanswered consults, unread planner chat, sessions, summed cost and cap, health, the plan graph with piece counts, the planner's model and effort, and repos: each project it changes, the primary one first, with its integration branch and pull request. 404 for an unknown item."
       }
     },
     "/v1/work/{id}/answer": {
@@ -15756,6 +16037,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -15790,7 +16079,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Start the owner's Mend run on the commission's open pull request: a quick session (work_id set) on its head branch, from the commit GitHub reports now, recorded in the ledger as a mend_started entry. fix is both (default), ci or comments; model defaults to the work_worker_model setting. 409 unless the pull request is open in a pull request phase, or while another Mend run is open; 409 with budget_warning when over budget (resend with confirm_budget true); 502 when GitHub cannot be read."
+        "summary": "Start the owner's Mend run on an open pull request of the commission (of project repo, picked as for GET /v1/work/{id}/pr): a quick session (work_id set) in that project on its head branch, from the commit GitHub reports now, recorded in the ledger as a mend_started entry. fix is both (default), ci or comments; model defaults to the work_worker_model setting. 400 for a project the commission does not change; 409 unless the pull request is open in a pull request phase, or while another Mend run is open on it; 409 with budget_warning when over budget (resend with confirm_budget true); 502 when GitHub cannot be read."
       }
     },
     "/v1/work/{id}/message": {
@@ -16172,6 +16461,14 @@
           },
           {
             "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "refresh",
             "required": false,
             "schema": {
@@ -16201,7 +16498,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The commission's pull request as last read from GitHub (refresh=1 reads it now; the first call always does): number, url, title, body, draft, state, ci with checks, labels, comments (conversation, reviews and inline), review decision, merge_state, head_sha, the owner's waiting merge with GitHub's state and the reason in plain words, the Mend runs and polled_at. The watcher reads it every 30 seconds while CI is pending or failing, a merge waits or the commission is on screen, else every 2 minutes. When GitHub cannot be read the reply is still 200 with error set and the fields of the last read (or the ledger). 404 when the commission has no pull request yet."
+        "summary": "One pull request of the commission as last read from GitHub (refresh=1 reads it now; the first call always does): the one of project repo, else the primary project's, else (the primary project got none) the first opened. It has number, url, title, body, draft, state, ci with checks, labels, comments (conversation, reviews and inline), review decision, merge_state, head_sha, its project, the commission's phase and the pull request's own pr_phase, the owner's waiting merge with GitHub's state and the reason in plain words, the Mend runs on it and polled_at. The watcher reads every open pull request every 30 seconds while the phase is pr_open, a merge waits or the commission is on screen, else every 2 minutes. When GitHub cannot be read the reply is still 200 with error set and the fields of the last read (or the ledger). 400 for a project the commission does not change; 404 when it has no pull request yet."
       }
     },
     "/v1/work/{id}/pr/merge": {
@@ -16214,6 +16511,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -16238,7 +16543,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Record the owner's merge of a pull request that is ready for review and read it at once. It merges (squash if the repository allows it, else merge, else rebase) as soon as GitHub's merge state is CLEAN or HAS_HOOKS; while it is BLOCKED, BEHIND, UNSTABLE or UNKNOWN the merge waits with the reason in merge; DIRTY withdraws it and asks the owner. A refused merge is withdrawn and the owner asked. Asking again while one waits changes nothing. 409 unless the phase is in_review."
+        "summary": "Record the owner's merge of a pull request of the commission (of project repo, picked as for GET /v1/work/{id}/pr) that is ready for review and read it at once. It merges (squash if the repository allows it, else merge, else rebase) as soon as GitHub's merge state is CLEAN or HAS_HOOKS; while it is BLOCKED, BEHIND, UNSTABLE or UNKNOWN the merge waits with the reason in merge; DIRTY withdraws it and asks the owner. A refused merge is withdrawn and the owner asked. Asking again while one waits changes nothing. 400 for a project the commission does not change; 409 unless that pull request is in in_review."
       }
     },
     "/v1/work/{id}/pr/merge/cancel": {
@@ -16251,40 +16556,11 @@
             "schema": {
               "type": "string"
             }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkPRReply"
-                }
-              }
-            },
-            "description": "Success"
           },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "Withdraw the owner's waiting merge. 409 when none waits."
-      }
-    },
-    "/v1/work/{id}/pr/ready": {
-      "post": {
-        "parameters": [
           {
-            "in": "path",
-            "name": "id",
-            "required": true,
+            "in": "query",
+            "name": "repo",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -16312,7 +16588,52 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Mark the draft pull request ready for review on GitHub (gh pr ready), record it and read the pull request again; the phase follows GitHub (in_review). 409 unless the phase is pr_open or draft_ready; 502 when GitHub refuses."
+        "summary": "Withdraw the owner's waiting merge of a pull request of the commission (of project repo, picked as for GET /v1/work/{id}/pr). 400 for a project the commission does not change; 409 when none waits."
+      }
+    },
+    "/v1/work/{id}/pr/ready": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPRReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Mark a draft pull request of the commission (of project repo, picked as for GET /v1/work/{id}/pr) ready for review on GitHub (gh pr ready), record it and read the pull request again; its phase follows GitHub (in_review). 400 for a project the commission does not change; 409 unless that pull request is in pr_open or draft_ready; 502 when GitHub refuses."
       }
     },
     "/v1/work/{id}/pr/retry": {
@@ -16349,7 +16670,52 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Try again to push the work's branch (the integration branch, or the single builder's branch) and open the draft pull request after it failed (the pr_failed decision is withdrawn). 409 unless the work is done (phase done) and has no pull request yet."
+        "summary": "Try again to push the work's branches (the integration branch of each project with merged pieces, or the single builder's branch) and open the draft pull requests not opened yet after it failed (the pr_failed decision is withdrawn). 409 unless the work is done (phase done) and a pull request is still to be opened."
+      }
+    },
+    "/v1/work/{id}/prs": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPRsReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Every pull request of the commission, one per project with merged pieces, the primary project's first, each as GET /v1/work/{id}/pr returns it (refresh=1 reads them all now; one never read is read now). The commission's phase is the least advanced phase of the open ones (pr_open, then draft_ready, then in_review); once every one ended it is merged when all merged, else not_merged. An empty list before any is opened."
       }
     },
     "/v1/work/{id}/questions": {

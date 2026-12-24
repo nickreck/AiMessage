@@ -135,7 +135,7 @@ func (o *Orchestrator) reconcileGraph(w store.Work, st *runState) bool {
 	if x, err := svc.ExecGraph(w); err == nil && x != nil {
 		gx = x
 	}
-	if !o.ensureIntegration(&w, st) || !o.syncRound(&w, st) {
+	if !o.ensureIntegration(&w, gx, st) || !o.syncRound(&w, st) {
 		return true
 	}
 	reload := func() *ExecGraph {
@@ -182,9 +182,11 @@ func (o *Orchestrator) reconcileGraph(w store.Work, st *runState) bool {
 	return true
 }
 
-// ensureIntegration makes sure the work item has its integration branch and worktree. The branch
-// name is recorded before anything is created, so a crash in between is repaired, not repeated.
-func (o *Orchestrator) ensureIntegration(w *store.Work, st *runState) bool {
+// ensureIntegration makes sure the work item has its integration branch and worktree: in its
+// primary project always, and in each extra project once a piece of the graph changes it. The
+// branch name is recorded before anything is created, so a crash in between is repaired, not
+// repeated.
+func (o *Orchestrator) ensureIntegration(w *store.Work, gx *ExecGraph, st *runState) bool {
 	if w.IntegrationBranch == "" {
 		name := "agent/" + gitx.Slug(w.Title) + "-" + gitx.ShortID()
 		nw, _, err := o.o.Store.SetIntegration(w.ID, name, "")
@@ -193,21 +195,22 @@ func (o *Orchestrator) ensureIntegration(w *store.Work, st *runState) bool {
 		}
 		*w = nw
 	}
-	if st.intReady && w.IntegrationWorktree != "" {
-		return true
+	if !st.intReady || w.IntegrationWorktree == "" {
+		if !o.preparePrimaryIntegration(w, st) {
+			return false
+		}
 	}
+	return o.prepareExtraIntegrations(*w, gx, st)
+}
+
+// preparePrimaryIntegration makes the primary project's integration worktree and records it.
+func (o *Orchestrator) preparePrimaryIntegration(w *store.Work, st *runState) bool {
 	if o.o.Now().Before(st.intNext) {
 		return false
 	}
-	wt, err := o.o.Agents.PrepareIntegration(*w, w.IntegrationBranch)
+	wt, err := o.o.Agents.PrepareIntegration(*w, "")
 	if err != nil {
-		slog.Warn("work: preparing the integration branch", "work", w.ID, "err", err)
-		st.intFails++
-		st.intNext = o.o.Now().Add(o.backoff(st.intFails))
-		if st.intFails == maxFailures {
-			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The integration branch could not be prepared",
-				Body: "Creating the integration branch " + w.IntegrationBranch + " failed " + fmt.Sprint(st.intFails) + " times: " + err.Error() + ". The daemon keeps trying.", IdemKey: "stalled:integration:" + w.ID})
-		}
+		o.integrationFailed(*w, st, err)
 		return false
 	}
 	st.intFails = 0
@@ -221,6 +224,61 @@ func (o *Orchestrator) ensureIntegration(w *store.Work, st *runState) bool {
 		Body: fmt.Sprintf("Pieces are merged into %s as they are accepted; one pull request is opened for it when the work is complete.", w.IntegrationBranch),
 		Data: map[string]any{"integration_branch": w.IntegrationBranch, "integration_worktree": wt}, IdemKey: "integration:" + w.ID})
 	return true
+}
+
+// prepareExtraIntegrations makes the integration worktree of each extra project a piece changes,
+// once per daemon start. A project no piece changes gets no branch.
+func (o *Orchestrator) prepareExtraIntegrations(w store.Work, gx *ExecGraph, st *runState) bool {
+	for _, repo := range reposWithPieces(w, gx) {
+		if repo == "" || st.extraReady[repo] {
+			continue
+		}
+		if o.o.Now().Before(st.intNext) {
+			return false
+		}
+		wt, err := o.o.Agents.PrepareIntegration(w, repo)
+		if err != nil {
+			o.integrationFailed(w, st, err)
+			return false
+		}
+		st.intFails = 0
+		if st.extraReady == nil {
+			st.extraReady = map[string]bool{}
+		}
+		st.extraReady[repo] = true
+		_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Integration branch ready in " + repo,
+			Body: fmt.Sprintf("Pieces that change %s are merged into its %s as they are accepted.", repo, w.IntegrationBranch),
+			Data: map[string]any{"integration_branch": w.IntegrationBranch, "integration_worktree": wt, "repo": repo}, IdemKey: "integration:" + w.ID + ":" + repo})
+	}
+	return true
+}
+
+// integrationFailed counts a failure to prepare an integration worktree, waits longer before the
+// next try, and tells the owner once it keeps failing.
+func (o *Orchestrator) integrationFailed(w store.Work, st *runState, err error) {
+	slog.Warn("work: preparing the integration branch", "work", w.ID, "err", err)
+	st.intFails++
+	st.intNext = o.o.Now().Add(o.backoff(st.intFails))
+	if st.intFails == maxFailures {
+		_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The integration branch could not be prepared",
+			Body: "Creating the integration branch " + w.IntegrationBranch + " failed " + fmt.Sprint(st.intFails) + " times: " + err.Error() + ". The daemon keeps trying.", IdemKey: "stalled:integration:" + w.ID})
+	}
+}
+
+// reposWithPieces are the projects the graph's pieces change, as pieces name them ("" for the
+// primary one), in the work item's order.
+func reposWithPieces(w store.Work, gx *ExecGraph) []string {
+	has := map[string]bool{}
+	for _, p := range gx.Graph.Pieces {
+		has[p.Repo] = true
+	}
+	var out []string
+	for _, repo := range PieceRepoNames(w) {
+		if has[repo] {
+			out = append(out, repo)
+		}
+	}
+	return out
 }
 
 // driveBuilder looks after one running piece: its session (created, relaunched, resumed), what is
@@ -376,7 +434,7 @@ func (o *Orchestrator) startBuilder(w store.Work, gx *ExecGraph, row store.WorkP
 	o.sweepSessions(w, gx, st) // a replaced builder is gone before its branch is used again
 	piece, _ := gx.Graph.Piece(row.ID)
 	bp := o.o.Service.BuilderPieceFor(w, gx, row)
-	spec := BuilderSpec{Piece: row.ID, SessionID: row.SessionID, Name: fmt.Sprintf("Build %s: %s", row.ID, piece.Title), Model: row.Model, Effort: row.Effort, Base: w.IntegrationBranch, Skills: o.o.Service.BuilderSkills(w, gx, row.ID)}
+	spec := BuilderSpec{Piece: row.ID, Repo: row.Repo, SessionID: row.SessionID, Name: fmt.Sprintf("Build %s: %s", row.ID, piece.Title), Model: row.Model, Effort: row.Effort, Base: w.IntegrationBranch, Skills: o.o.Service.BuilderSkills(w, gx, row.ID)}
 	if row.Branch != "" {
 		// An earlier builder worked on this branch (escalation or retry): the new one continues on it.
 		spec.Branch = row.Branch
@@ -384,7 +442,7 @@ func (o *Orchestrator) startBuilder(w store.Work, gx *ExecGraph, row store.WorkP
 		if row.Escalations == 0 {
 			reason = "This piece is being run again with a new builder (the owner or the planner asked for it)."
 		}
-		spec.Kickoff = BuilderBootstrapPrompt(w, plan, bp, o.o.Agents.BranchSummary(w, row.Branch), o.o.Service.PieceNotes(w.ID, row.ID), reason)
+		spec.Kickoff = BuilderBootstrapPrompt(w, plan, bp, o.o.Agents.BranchSummary(w, row.Repo, row.Branch), o.o.Service.PieceNotes(w.ID, row.ID), reason)
 	} else {
 		spec.Kickoff = BuilderKickoff(w, plan, bp)
 	}
@@ -677,56 +735,126 @@ func (o *Orchestrator) RestartSession(workID, session string) error {
 	return conflict("session %s does not belong to this work item", session)
 }
 
-// shipGate says whether a completed work item's draft pull request is open and recorded. It opens it
-// (once; a failure raises a decision and waits for the owner's retry) from the integration branch, or
-// from the single worker's branch, and never touches the branch otherwise.
+// shipGate says whether a completed work item's draft pull requests are open and recorded: one in
+// each project with a merged piece (PRRepos). It opens each missing one (once; a failure raises a
+// decision and waits for the owner's retry) from that project's integration branch, or from the
+// single worker's branch, and never touches a branch otherwise. Several pull requests are then
+// linked to each other (linkPRs).
 func (o *Orchestrator) shipGate(w store.Work) bool {
 	svc := o.o.Service
 	if svc == nil {
 		return true
 	}
-	if len(svc.Deliverables(w.ID)) > 0 {
-		return true
+	if missing := svc.missingPRs(w.ID, svc.PRRepos(w)); len(missing) > 0 {
+		if _, open := svc.openPRDecision(w.ID); open {
+			return false
+		}
+		if o.closedNow(w.ID) {
+			return false
+		}
+		for _, repo := range missing {
+			if !o.openPR(w, repo) {
+				return false
+			}
+		}
 	}
-	if _, open := svc.openPRDecision(w.ID); open {
-		return false
-	}
-	if o.closedNow(w.ID) {
-		return false
-	}
-	dir, branch, err := o.prHead(w)
+	o.linkPRs(w)
+	return true
+}
+
+// openPR opens and records the draft pull request of a project (repo as pieces name it, "" the
+// primary one), and reports whether it did; a failure asks the owner.
+func (o *Orchestrator) openPR(w store.Work, repo string) bool {
+	svc := o.o.Service
+	dir, branch, err := o.prHead(w, repo)
 	if err != nil {
-		slog.Warn("work: finding the branch of the pull request", "work", w.ID, "err", err)
-		svc.PRFailed(w.ID, branch, err)
+		slog.Warn("work: finding the branch of the pull request", "work", w.ID, "repo", repo, "err", err)
+		svc.PRFailed(w.ID, branchIn(w, repo, branch), err)
 		return false
 	}
-	gx, _ := svc.ExecGraph(w)
-	var plan *store.WorkPlan
-	if p, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent); ok {
-		plan = &p
-	}
-	title, body := PRText(w, plan, gx, o.o.Agents.PieceCosts(w), svc.CompletionReport(w.ID))
+	title, body := o.prText(w, repo)
 	labels := svc.CompletionLabels(w.ID)
 	pr, err := o.o.Agents.OpenPR(w, PRRequest{Dir: dir, Branch: branch, Title: title, Body: body, Labels: labels})
 	if err != nil {
-		slog.Warn("work: opening the pull request", "work", w.ID, "err", err)
-		svc.PRFailed(w.ID, branch, err)
+		slog.Warn("work: opening the pull request", "work", w.ID, "repo", repo, "err", err)
+		svc.PRFailed(w.ID, branchIn(w, repo, branch), err)
 		return false
 	}
 	pr.Title, pr.State = firstNonEmpty(pr.Title, title), orDefault(pr.State, "OPEN")
-	if err := svc.RecordDeliverable(w.ID, branch, pr, labels); err != nil {
-		slog.Warn("work: recording the pull request", "work", w.ID, "err", err)
+	if err := svc.RecordDeliverable(w.ID, repo, branch, pr, labels); err != nil {
+		slog.Warn("work: recording the pull request", "work", w.ID, "repo", repo, "err", err)
 		return false
 	}
 	return true
 }
 
-// prHead is the worktree and branch the pull request is opened from: the integration branch of work
-// built by pieces, else the single worker's branch, with what the worker left uncommitted committed
+// branchIn names a branch of a project in a message: with several projects, with the project's name.
+func branchIn(w store.Work, repo, branch string) string {
+	if branch == "" || len(w.ExtraRepos) == 0 {
+		return branch
+	}
+	return branch + " in " + orDefault(repo, w.Repo)
+}
+
+// prText is the title and body of a project's pull request as the work item stands now, with the
+// links to its other pull requests.
+func (o *Orchestrator) prText(w store.Work, repo string) (title, body string) {
+	svc := o.o.Service
+	gx, _ := svc.ExecGraph(w)
+	var plan *store.WorkPlan
+	if p, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent); ok {
+		plan = &p
+	}
+	title, body = PRText(w, plan, gx, o.o.Agents.PieceCosts(w), svc.CompletionReport(w.ID), repo)
+	return title, body + PRLinksText(w, gx, svc.PRDeliverables(w.ID), repo)
+}
+
+// updatePR pushes a project's integration branch to its open pull request d and rewrites the body
+// from the work item as it stands now, adding labels.
+func (o *Orchestrator) updatePR(w store.Work, d Deliverable, labels []string) error {
+	dir, err := o.o.Agents.PrepareIntegration(w, d.Repo)
+	if err != nil {
+		return fmt.Errorf("preparing the integration worktree: %w", err)
+	}
+	_, body := o.prText(w, d.Repo)
+	return o.o.Agents.UpdatePR(w, PRUpdate{Dir: dir, Branch: w.IntegrationBranch, Number: d.Number, Body: body, Labels: labels})
+}
+
+// linkPRs rewrites the body of each open pull request of the work item, once for each set of them,
+// so each links the others and says which merges first. A failure is told to the owner: the pull
+// requests stay open and a tweak round's push rewrites the bodies again.
+func (o *Orchestrator) linkPRs(w store.Work) {
+	svc := o.o.Service
+	ds := svc.PRDeliverables(w.ID)
+	if len(ds) < 2 {
+		return
+	}
+	key := prLinksKey(w.ID, ds)
+	if _, done, _ := o.o.Store.EntryByIdem(key); done {
+		return
+	}
+	for _, d := range ds {
+		if endedPhase(d.State) != "" {
+			continue
+		}
+		if err := o.updatePR(w, d, nil); err != nil {
+			slog.Warn("work: linking a pull request to the others", "work", w.ID, "repo", d.Repo, "number", d.Number, "err", err)
+			_, _, _ = svc.Record(w.ID, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The pull requests could not be linked to each other",
+				Body: fmt.Sprintf("Rewriting the description of pull request %s to link the others failed: %s. The pull requests are open: %s.", prRef(w, d.Repo, d.Number), store.Excerpt(err.Error(), 300), prURLs(ds)),
+				Data: withRepo(map[string]any{"number": d.Number}, d.Repo), IdemKey: key + ":failed"})
+			return
+		}
+	}
+	_, _, _ = svc.Record(w.ID, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The pull requests link each other",
+		Body: fmt.Sprintf("Each of the pull requests %s lists the others and the order to merge them in.", prRefs(w, ds)), IdemKey: key})
+}
+
+// prHead is the worktree and branch a project's pull request is opened from: its integration branch
+// for work built by pieces, else the single worker's branch, with what the worker left uncommitted committed
 // first so nothing is lost. branch is "" when it cannot be told.
-func (o *Orchestrator) prHead(w store.Work) (dir, branch string, err error) {
+func (o *Orchestrator) prHead(w store.Work, repo string) (dir, branch string, err error) {
 	if w.IntegrationBranch != "" {
-		dir, err = o.o.Agents.PrepareIntegration(w, w.IntegrationBranch)
+		dir, err = o.o.Agents.PrepareIntegration(w, repo)
 		return dir, w.IntegrationBranch, err
 	}
 	if w.WorkerSession == "" {

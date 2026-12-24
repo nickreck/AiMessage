@@ -46,7 +46,11 @@ Objective (from the owner):
 	} else {
 		b.WriteString("\n\n# WHAT YOU REVIEW\n\nThe whole integrated change: every piece is merged into the integration branch, and your checkout is its tip. Judge the result as one change against the plan's acceptance criteria.")
 	}
-	b.WriteString(reviewScriptsReviewerText(RubricsOf(w)))
+	rub := RubricsOf(w)
+	if piece != nil {
+		rub = rubricsIn(w, piece.Repo)
+	}
+	b.WriteString(reviewScriptsReviewerText(rub))
 	return b.String()
 }
 
@@ -69,6 +73,9 @@ type ReviewRequest struct {
 	DoneSummary, DoneVerification string
 	// Tip is the integration commit under review (whole change).
 	Tip string
+	// Tips are, for a whole change across several projects, each project's commit under review
+	// ("<project>: <commit>"); Tip is then their combination.
+	Tips []string
 	// QualityBar is the job's code review and testing standard (Policy.QualityBarText), read from
 	// the policy in force when the round is requested.
 	QualityBar string
@@ -91,10 +98,15 @@ func ReviewRequestText(r ReviewRequest) string {
 	var b strings.Builder
 	if r.Integration {
 		fmt.Fprintf(&b, "Review request, round %d: the WHOLE integrated change of %q, on branch %s", r.Round, r.Piece.Title, r.Branch)
-		if r.Tip != "" {
-			fmt.Fprintf(&b, " at commit %s", r.Tip)
+		switch {
+		case len(r.Tips) > 0:
+			b.WriteString(" in every project, at these commits (your checkout of each project's folder is at its commit):\n" + bullets(r.Tips) + "\n")
+		case r.Tip != "":
+			fmt.Fprintf(&b, " at commit %s.\n\n", r.Tip)
+		default:
+			b.WriteString(".\n\n")
 		}
-		b.WriteString(".\n\nAcceptance criteria of the pieces that were merged:\n" + bullets(r.Piece.Acceptance))
+		b.WriteString("Acceptance criteria of the pieces that were merged:\n" + bullets(r.Piece.Acceptance))
 	} else {
 		fmt.Fprintf(&b, "Review request, round %d: piece %q (%s), branch %s.\n\n", r.Round, r.Piece.ID, r.Piece.Title, r.Branch)
 		fmt.Fprintf(&b, "Scope (only these paths may change):\n%s\nAcceptance criteria:\n%s", bullets(r.Piece.Scope), bullets(r.Piece.Acceptance))

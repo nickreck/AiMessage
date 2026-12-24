@@ -219,3 +219,71 @@ func TestTripwireEndToEnd(t *testing.T) {
 		return found
 	})
 }
+
+// twExtraTree gives the fixture's session a second project with its own scratch tree and baseline,
+// and returns that tree's folder.
+func twExtraTree(t *testing.T, sess *store.Session) string {
+	t.Helper()
+	repo := gitRepo(t)
+	dest := readonly.ScratchPath("mobile", sess.ID)
+	if err := readonly.CreateScratch(repo, dest, "main"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = readonly.RemoveScratch(repo, dest) })
+	base, err := readonly.TakeBaseline(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := readonly.SaveBaseline(readonly.TreeKey(sess.ID, 1), base); err != nil {
+		t.Fatal(err)
+	}
+	sess.ExtraWorktrees = []store.SessionWorktree{{Repo: "mobile", RepoPath: repo, BaseBranch: "main", Worktree: dest}}
+	return dest
+}
+
+// An edit in the scratch tree of a session's other project is a violation too: it is reported
+// once, naming the project, and that tree is reset while the primary one is left as it is.
+func TestTripwireChecksAndResetsAnExtraTree(t *testing.T) {
+	tw, rec, sess, primary := twFixture(t)
+	extra := twExtraTree(t, &sess)
+	if err := os.WriteFile(filepath.Join(primary, "build.out"), []byte("artifact"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(extra, "a.txt"), []byte("edited"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tw.maybeCheck(sess, true)
+	if n, a := rec.counts(); n != 1 || a != 1 {
+		t.Fatalf("events %v announced %v", rec.events, rec.announced)
+	}
+	if e := rec.events[0]; !strings.Contains(e, "violation in mobile: tracked files changed: ") || !strings.Contains(e, "a.txt") || !strings.Contains(e, "(scratch tree reset)") {
+		t.Errorf("event %q", e)
+	}
+	if b, _ := os.ReadFile(filepath.Join(extra, "a.txt")); string(b) != "a" {
+		t.Errorf("extra a.txt = %q, want it restored", b)
+	}
+	if _, err := os.Stat(filepath.Join(primary, "build.out")); err != nil {
+		t.Error("the primary tree, which did not change, was reset")
+	}
+	tw.maybeCheck(sess, true)
+	if n, _ := rec.counts(); n != 1 {
+		t.Fatalf("a reset tree is reported again: %v", rec.events)
+	}
+}
+
+// An extra tree on a branch of its own is reported but never reset.
+func TestTripwireReportsButKeepsAnExtraBranchTree(t *testing.T) {
+	tw, rec, sess, _ := twFixture(t)
+	extra := twExtraTree(t, &sess)
+	sess.ExtraWorktrees[0].Branch = "feature"
+	if err := os.WriteFile(filepath.Join(extra, "a.txt"), []byte("edited"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tw.maybeCheck(sess, true)
+	if n, _ := rec.counts(); n != 1 || !strings.Contains(rec.events[0], "is not reset") {
+		t.Fatalf("events %v", rec.events)
+	}
+	if b, _ := os.ReadFile(filepath.Join(extra, "a.txt")); string(b) != "edited" {
+		t.Errorf("a tree on its own branch was reset: %q", b)
+	}
+}

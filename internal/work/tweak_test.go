@@ -11,10 +11,11 @@ import (
 	"github.com/nickreck/guild/internal/store"
 )
 
-func (f *fakeAgents) SyncIntegration(w store.Work) (string, error) {
+func (f *fakeAgents) SyncIntegration(w store.Work, repo string) (string, error) {
 	f.gmu.Lock()
 	defer f.gmu.Unlock()
 	f.buildersAtSync = append(f.buildersAtSync, len(f.specs))
+	f.syncedIn = append(f.syncedIn, repo)
 	if f.syncErr != nil {
 		return "", f.syncErr
 	}
@@ -135,7 +136,7 @@ func (f *orchFixture) execPiece(t *testing.T, id string) store.WorkPiece {
 func TestSubmitPlanInAnOpenPullRequestStartsATweakRound(t *testing.T) {
 	f := graphPR(t)
 	f.observe(t, PRSnapshot{Number: 1, State: PRStateOpen, Draft: false, HeadSHA: "sha0", CI: CIPending})
-	if _, err := f.svc.RequestMerge("w1"); err != nil {
+	if _, err := f.svc.RequestMerge("w1", ""); err != nil {
 		t.Fatal(err)
 	}
 	f.planTweak(t, 1, []string{"a"}, "b")
@@ -154,7 +155,7 @@ func TestSubmitPlanInAnOpenPullRequestStartsATweakRound(t *testing.T) {
 	if _, waiting := f.svc.PendingMerge("w1"); waiting || len(f.entriesOfKind(KindMergeCancelled)) != 1 {
 		t.Fatal("the waiting merge is withdrawn when the round starts")
 	}
-	if _, err := f.svc.RequestMerge("w1"); err == nil {
+	if _, err := f.svc.RequestMerge("w1", ""); err == nil {
 		t.Fatal("no merge is accepted while the round builds")
 	}
 }

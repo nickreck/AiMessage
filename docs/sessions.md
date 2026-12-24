@@ -56,6 +56,18 @@ A quick session is an ordinary chat session in its own branch and worktree, mark
 
 A screen recording (`.mov`, `.mp4`, `.m4v`) is sent as the file plus up to eight evenly spaced still frames as PNG pictures, because the agent cannot watch video. A single file can be at most 25 MB. The question limit and the quick contract apply to Claude; other agents get the session and its attachments without them. A quick session is `role: "quick"` on `POST /v1/sessions`, with `attachments` as `{name, media_type, data}` (base64), as in a chat send.
 
+### Errands across projects
+
+In the Mac app, **Also change** in the Quick errand panel (and in the Home start box in Errand mode) adds the other projects; it is greyed out for a model that is not Claude. The work list shows every project joined with " + ", and the errand's Pull requests & commits page lists each project with its branch and names the repository of each pull request. One errand can change several projects at once, for example a change that touches both the Mac app and the iPhone app. The first project picked is the primary one; the others are its extra projects. `POST /v1/sessions` and `POST /v1/sessions/preflight` take them as `extra_repos`, a list of `{repo, base}` (`base` empty for that project's default branch), and the session reports each folder in `extra_worktrees` (`repo`, `repo_path`, `branch`, `base_branch`, `worktree`).
+
+- **Folders.** Every project gets its own worktree on the same branch name, at `~/.guild/worktrees/<repo>/<branch>`, with the ignored files copied as for the primary. The agent runs in the primary's worktree and is given the others as extra folders, so one agent edits them all. The preflight reports a branch conflict in any of them, and a start that fails in one project removes what it made in the others.
+- **Limits.** Several projects need Claude, because other agents cannot work in more than one folder. An errand without a project (`no_repo`) or without a worktree (`no_worktree`) cannot have extra projects. A project named twice, or the primary named again, is refused.
+- **Instructions.** A quick errand in several projects is told each project's folder and branch. It commits in each project it changes, opens one draft pull request per project from that project's folder, and links the other pull requests in each body. When one must merge before another, the body says which merges first.
+- **Pull requests.** The [GitHub sync](#github-sync) reads the commits of every folder and looks for pull requests on each folder's branch. Pull requests are kept by repository and number, so two projects' #5 are both listed.
+- **Shipping.** Ship, ship text, merge and attach (`POST /v1/sessions/{id}/ship`, `ship/text`, `merge` and `pr`) take `repo` to work in an extra project; without it they use the primary. A merge in an extra project without a number merges that project's open pull request. The session row's own pull request is always the primary's; detaching works only for the primary. A project the errand does not work in is a 400.
+- **Closing.** The errand closes only when every project with commits beyond its base has a pull request and all its pull requests have ended. A project left unchanged does not hold it open. An errand in one project closes as before, when its pull request ends.
+- **Cleanup.** Closing the errand removes every project's worktree. A project's branch is deleted only when its own pull requests all ended and one merged.
+
 ### Compare
 
 `--compare` (or `v` in the app) starts two sessions with the same prompt, one on Claude and one on Grok, each with its own branch and worktree. Names get a ` (claude)` or ` (grok)` suffix. A model that belongs to the other tool is dropped for that side, so the tool's default model is used.
@@ -134,7 +146,7 @@ If hooks are not firing, Guild falls back to watching output: a session that pri
 
 ### GitHub sync
 
-The daemon syncs a session's commits, pull requests, checks and comments with GitHub every time its status moves to `waiting` (once per move, not on every update), and every 2 minutes for sessions with an open pull request. A pull request opened with plain `gh pr create` inside a session is picked up at the next sync, and a session whose pull request was closed or merged is closed.
+The daemon syncs a session's commits, pull requests, checks and comments with GitHub every time its status moves to `waiting` (once per move, not on every update), and every 2 minutes for sessions with an open pull request. A pull request opened with plain `gh pr create` inside a session is picked up at the next sync, and a session whose pull request was closed or merged is closed (an errand in several projects waits for all of them, see [Errands across projects](#errands-across-projects)).
 
 ## Notifications
 

@@ -216,18 +216,23 @@ func Dependents(g Graph) map[string]int {
 	return out
 }
 
-// GradeGraph grades every piece and the plan.
+// GradeGraph grades every piece and the plan, with the sensitive paths of the main project.
 func GradeGraph(g Graph, r GradingRubric, sensitive map[string]string) ([]Grade, PlanGradeResult) {
-	return GradeGraphWith(g, r, sensitive, nil)
+	return GradeGraphWith(g, r, SensitiveByRepo{"": sensitive}, nil)
 }
 
-// GradeGraphWith is GradeGraph with the risk facts of the pieces' skills.
-func GradeGraphWith(g Graph, r GradingRubric, sensitive map[string]string, skills map[string]SkillRisk) ([]Grade, PlanGradeResult) {
+// SensitiveByRepo is the sensitive paths in force in each project of a graph, by Piece.Repo ("" for
+// the main project). A project it lacks has none.
+type SensitiveByRepo map[string]map[string]string
+
+// GradeGraphWith is GradeGraph with each piece's code facts taken from the sensitive paths of its
+// own project, and with the risk facts of the pieces' skills.
+func GradeGraphWith(g Graph, r GradingRubric, sensitive SensitiveByRepo, skills map[string]SkillRisk) ([]Grade, PlanGradeResult) {
 	dep := Dependents(g)
 	grades := make([]Grade, len(g.Pieces))
 	final := make([]int, len(g.Pieces))
 	for i, p := range g.Pieces {
-		grades[i] = GradePieceWith(p, dep[p.ID], r, sensitive, skills)
+		grades[i] = GradePieceWith(p, dep[p.ID], r, sensitive[p.Repo], skills)
 		final[i] = grades[i].Final
 	}
 	return grades, GradePlan(g, final)

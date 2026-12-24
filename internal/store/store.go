@@ -66,6 +66,20 @@ type Session struct {
 	AgentCLI string `json:"agent_cli,omitempty"`
 	// LastPromptAt is when a prompt was last sent to the session (its start counts).
 	LastPromptAt time.Time `json:"last_prompt_at"`
+	// ExtraWorktrees are the session's folders in projects besides its primary one (Repo), in the
+	// order they were picked. Empty for a session in one project.
+	ExtraWorktrees []SessionWorktree `json:"extra_worktrees,omitempty"`
+}
+
+// SessionWorktree is a session's folder in one more project: the repository, its local checkout,
+// the branch and base branch the session works on there, and the worktree (or read-only scratch)
+// it works in.
+type SessionWorktree struct {
+	Repo       string `json:"repo"`
+	RepoPath   string `json:"repo_path,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+	BaseBranch string `json:"base_branch,omitempty"`
+	Worktree   string `json:"worktree,omitempty"`
 }
 
 // Open opens or creates the database and applies migrations.
@@ -245,11 +259,15 @@ func (s *Store) SaveSession(sess Session) error {
 	if sess.Private {
 		private = 1
 	}
-	_, err := s.DB.Exec(`INSERT INTO sessions(
+	extras, err := extraWorktreesJSON(sess.ExtraWorktrees)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`INSERT INTO sessions(
 		id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy, skills, private, agent_cli)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy, skills, private, agent_cli, extra_worktrees)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 name=excluded.name, repo=excluded.repo, repo_path=excluded.repo_path, branch=excluded.branch,
 		 base_branch=excluded.base_branch, tool=excluded.tool, model=excluded.model,
@@ -260,18 +278,18 @@ func (s *Store) SaveSession(sess Session) error {
 		 fallback_model=excluded.fallback_model, hook_state=excluded.hook_state, status_source=excluded.status_source, effort=excluded.effort,
 		 pinned=excluded.pinned, last_prompt_at=excluded.last_prompt_at, mode=excluded.mode, chrome=excluded.chrome,
 		 role=excluded.role, work_id=excluded.work_id, policy=excluded.policy, skills=excluded.skills,
-		 private=excluded.private, agent_cli=excluded.agent_cli`,
+		 private=excluded.private, agent_cli=excluded.agent_cli, extra_worktrees=excluded.extra_worktrees`,
 		sess.ID, sess.Name, sess.Repo, sess.RepoPath, sess.Branch, sess.BaseBranch, sess.Tool, sess.Model,
 		sess.ProviderSession, sess.Worktree, sess.Prompt, sess.Status, sess.Activity,
 		sess.StartedAt.Unix(), sess.StateAt.Unix(), exit, closed, sess.PRNumber, sess.PRURL, sess.PRState,
 		sess.PRBase, sess.PRHead, sess.FallbackModel, sess.HookState, sess.StatusSource, sess.Effort,
-		pinned, sess.LastPromptAt.Unix(), sess.Mode, chrome, sess.Role, sess.WorkID, sess.Policy, skillsJSON(sess.Skills), private, sess.AgentCLI)
+		pinned, sess.LastPromptAt.Unix(), sess.Mode, chrome, sess.Role, sess.WorkID, sess.Policy, skillsJSON(sess.Skills), private, sess.AgentCLI, extras)
 	return err
 }
 
 const sessionCols = `id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy, skills, private, agent_cli`
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy, skills, private, agent_cli, extra_worktrees`
 
 // GetSession loads one session.
 func (s *Store) GetSession(id string) (Session, error) {
@@ -364,13 +382,18 @@ func scanSession(sc rowScanner) (Session, error) {
 	var exit sql.NullInt64
 	var closed, pinned, chrome, private int
 	var prompted int64
-	var skills string
+	var skills, extras string
 	err := sc.Scan(&sess.ID, &sess.Name, &sess.Repo, &sess.RepoPath, &sess.Branch, &sess.BaseBranch, &sess.Tool, &sess.Model,
 		&sess.ProviderSession, &sess.Worktree, &sess.Prompt, &sess.Status, &sess.Activity, &started, &state, &exit, &closed,
 		&sess.PRNumber, &sess.PRURL, &sess.PRState, &sess.PRBase, &sess.PRHead, &sess.FallbackModel, &sess.HookState, &sess.StatusSource, &sess.Effort,
-		&pinned, &prompted, &sess.Mode, &chrome, &sess.Role, &sess.WorkID, &sess.Policy, &skills, &private, &sess.AgentCLI)
+		&pinned, &prompted, &sess.Mode, &chrome, &sess.Role, &sess.WorkID, &sess.Policy, &skills, &private, &sess.AgentCLI, &extras)
 	if err != nil {
 		return Session{}, err
+	}
+	if extras != "" {
+		if err := json.Unmarshal([]byte(extras), &sess.ExtraWorktrees); err != nil {
+			return Session{}, fmt.Errorf("reading session %s's extra worktrees: %w", sess.ID, err)
+		}
 	}
 	if skills != "" {
 		_ = json.Unmarshal([]byte(skills), &sess.Skills)
@@ -391,6 +414,18 @@ func scanSession(sc rowScanner) (Session, error) {
 		sess.ExitCode = &v
 	}
 	return sess, nil
+}
+
+// extraWorktreesJSON is the stored form of a session's extra worktrees: a JSON array, or "" for none.
+func extraWorktreesJSON(trees []SessionWorktree) (string, error) {
+	if len(trees) == 0 {
+		return "", nil
+	}
+	raw, err := json.Marshal(trees)
+	if err != nil {
+		return "", fmt.Errorf("encoding the session's extra worktrees: %w", err)
+	}
+	return string(raw), nil
 }
 
 // skillsJSON is the stored form of a session's skill ids: a JSON array, or "" for none.

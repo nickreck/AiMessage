@@ -107,12 +107,12 @@ func Validate(g Graph, r GradingRubric) []string {
 		add("the dependencies form a cycle: %s", strings.Join(cyc, " -> "))
 	}
 
-	// Independent pieces must not touch the same paths.
+	// Independent pieces in the same project must not touch the same paths.
 	reach := reachability(g, ids)
 	for i := 0; i < n; i++ {
 		for j := i + 1; j < n; j++ {
 			a, b := g.Pieces[i], g.Pieces[j]
-			if a.ID == "" || b.ID == "" || a.ID == b.ID {
+			if a.ID == "" || b.ID == "" || a.ID == b.ID || a.Repo != b.Repo {
 				continue
 			}
 			if reach[a.ID][b.ID] || reach[b.ID][a.ID] {
@@ -121,6 +121,27 @@ func Validate(g Graph, r GradingRubric) []string {
 			if x, y, ok := ScopeSetsOverlap(a.Scope, b.Scope); ok {
 				add("pieces %q and %q are independent but their scopes overlap (%q and %q): add a dependency between them or merge them", a.ID, b.ID, x, y)
 			}
+		}
+	}
+	return errs
+}
+
+// ValidateRepos checks the project each piece names, by its name: "" or main for the main
+// project, or one of extras, the work's other projects. It lists every problem, each naming the
+// valid projects.
+func ValidateRepos(g Graph, main string, extras []string) []string {
+	ok := map[string]bool{"": true, main: true}
+	for _, r := range extras {
+		ok[r] = true
+	}
+	valid := main + " (the main one, also when repo is left out)"
+	if len(extras) > 0 {
+		valid += ", " + strings.Join(extras, ", ")
+	}
+	var errs []string
+	for i, p := range g.Pieces {
+		if !ok[p.Repo] {
+			errs = append(errs, fmt.Sprintf("%s: repo %q is not a project of this work: name a project by its name as get_work_state lists it, one of %s", pieceLabel(i, p), p.Repo, valid))
 		}
 	}
 	return errs

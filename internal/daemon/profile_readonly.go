@@ -22,6 +22,7 @@ func readonlyProfile(sess store.Session, cfg config.Config, exe string) agents.P
 		dir = paths.ChatDir()
 	}
 	o := readonly.FromConfig(cfg, exe, dir)
+	o.ExtraWorkdirs = sessions.ExtraDirs(sess)
 	o.RequireGit = sess.RepoPath != ""
 	o.Verify = sess.Role == sessions.RoleReviewer
 	return readonly.Profile(o)

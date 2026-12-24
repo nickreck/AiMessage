@@ -20,7 +20,7 @@ import (
 const checkTimeout = 10 * time.Minute
 
 // runRubricChecks runs the owner's rubric checks (Python scripts) on the branch or commit of t, in
-// a throwaway detached checkout, each from the checkout's root, with the shared runner (pyrun); exit
+// a throwaway detached checkout of t's project, each from the checkout's root, with the shared runner (pyrun); exit
 // code 0 passes. A builder's uncommitted work is saved to its branch first, as a merge does. A check
 // that cannot run (no python3, no checkout, a timeout) fails with the reason, never passes. The
 // runner writes the scripts outside the checkout so they cannot dirty it, and the checkout is
@@ -39,7 +39,11 @@ func (s *Server) runRubricChecks(w store.Work, t work.ChecksTarget, checks []fac
 			slog.Warn("work: saving a builder's uncommitted work before its checks", "work", w.ID, "err", err)
 		}
 	}
-	repo, err := s.workRepoPath(w)
+	proj, ok := w.RepoNamed(t.Repo)
+	if !ok {
+		return fail("the checks could not run: the work item does not change project " + t.Repo)
+	}
+	repo, err := s.repoPath(proj.Repo)
 	if err != nil {
 		return fail("the checks could not run: " + err.Error())
 	}
@@ -59,7 +63,7 @@ func (s *Server) runRubricChecks(w store.Work, t work.ChecksTarget, checks []fac
 			_, _ = gitx.Run(repo, "worktree", "prune")
 		}
 	}()
-	env := pyrun.Env("GUILD_BRANCH="+t.Ref, "GUILD_BASE="+w.Base)
+	env := pyrun.Env("GUILD_BRANCH="+t.Ref, "GUILD_BASE="+proj.Base)
 	timeout := checkTimeout
 	if s.checkTimeout > 0 {
 		timeout = s.checkTimeout

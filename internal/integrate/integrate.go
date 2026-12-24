@@ -15,9 +15,13 @@ import (
 )
 
 // Prepare makes sure the integration branch exists, cut from base, and is checked out in the
-// worktree dest. It is idempotent: an existing branch and worktree are left as they are.
+// worktree dest. It is idempotent: an existing branch and worktree are left as they are. A dest
+// that is a checkout of another repository is an error, never taken for this one's.
 func Prepare(repo, branch, base, dest string) error {
 	if gitx.IsRepo(dest) {
+		if !sameRepository(dest, repo) {
+			return fmt.Errorf("%s is a checkout of another repository than %s", dest, repo)
+		}
 		if cur, err := gitx.Run(dest, "symbolic-ref", "--short", "-q", "HEAD"); err == nil && cur == branch {
 			return nil
 		}
@@ -42,6 +46,13 @@ func Prepare(repo, branch, base, dest string) error {
 	}
 	_ = gitx.PruneWorktrees(repo)
 	return gitx.AddWorktree(repo, dest, branch, base, true)
+}
+
+// sameRepository reports whether dir is a checkout of repo: repo itself or one of its worktrees.
+func sameRepository(dir, repo string) bool {
+	a, _, errA := gitx.GitDirs(dir)
+	b, _, errB := gitx.GitDirs(repo)
+	return errA == nil && errB == nil && a[len(a)-1] == b[len(b)-1]
 }
 
 // Worktree is where the integration worktree of a branch lives.

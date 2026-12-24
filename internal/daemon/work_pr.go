@@ -17,9 +17,10 @@ import (
 	"github.com/nickreck/guild/internal/work"
 )
 
-// The pull request of a completed commission: the watcher polls it on GitHub and hands each snapshot to
-// work.Service.ObservePR, which moves the phase; the daemon carries out what ObservePR asks (start an
-// automatic Mend run, merge). The owner's actions (ready for review, merge, Mend) are endpoints here.
+// The pull requests of a completed commission, one per project with merged pieces: the watcher polls
+// each on GitHub and hands each snapshot to work.Service.ObservePR, which moves the phase; the daemon
+// carries out what ObservePR asks (start an automatic Mend run, merge). The owner's actions (ready
+// for review, merge, Mend) are endpoints here, each on one pull request picked by the repo query.
 
 // PR watch cadence.
 const (
@@ -49,8 +50,20 @@ type prPoll struct {
 	err string
 }
 
-// prWatcher is the watcher's memory: the latest poll of each commission, the commissions on screen,
-// and the merges already sent to GitHub.
+// prKey names a commission's pull request in the watcher's memory: the commission's id for the
+// primary project's (as before projects), with the project for another's.
+func prKey(workID, repo string) string {
+	if repo == "" {
+		return workID
+	}
+	return workID + " " + repo
+}
+
+// sentMerge is the pull request a merge was sent to GitHub for: its commission and project.
+type sentMerge struct{ workID, repo string }
+
+// prWatcher is the watcher's memory: the latest poll of each pull request (by prKey), the
+// commissions on screen, and the merges already sent to GitHub.
 type prWatcher struct {
 	// pollMu serializes polls and the owner's actions that read and change the pull request (ready,
 	// Mend), so a merge is never decided twice at once and no read comes between a change and its record.
@@ -59,31 +72,32 @@ type prWatcher struct {
 	mu     sync.Mutex
 	polls  map[string]prPoll
 	viewed map[string]time.Time
-	// merged holds the merge requests (ledger entry ids) GitHub merged, with their commission: a
+	// merged holds the merge requests (ledger entry ids) GitHub merged, with their pull request: a
 	// snapshot that still shows the pull request open must not merge it again. It is memory only, so
 	// after a restart a merge can be sent twice; mergeWorkPR reads the pull request again when GitHub
 	// refuses one, which is what keeps that from being taken for a failure.
-	merged map[int64]string
+	merged map[int64]sentMerge
 }
 
-func (p *prWatcher) poll(workID string) (prPoll, bool) {
+// poll is the latest poll of the pull request key names (see prKey).
+func (p *prWatcher) poll(key string) (prPoll, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	got, ok := p.polls[workID]
+	got, ok := p.polls[key]
 	return got, ok
 }
 
-// record keeps a poll; a failed one keeps the detail of the one before.
-func (p *prWatcher) record(workID string, got prPoll) prPoll {
+// record keeps a poll of the pull request key names; a failed one keeps the detail of the one before.
+func (p *prWatcher) record(key string, got prPoll) prPoll {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.polls == nil {
 		p.polls = map[string]prPoll{}
 	}
 	if got.err != "" {
-		got.detail = p.polls[workID].detail
+		got.detail = p.polls[key].detail
 	}
-	p.polls[workID] = got
+	p.polls[key] = got
 	return got
 }
 
@@ -110,13 +124,13 @@ func (p *prWatcher) onScreen(workID string, now time.Time) bool {
 	return now.Sub(p.viewed[workID]) < prViewedFor
 }
 
-func (p *prWatcher) markMerged(workID string, request int64) {
+func (p *prWatcher) markMerged(pr sentMerge, request int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.merged == nil {
-		p.merged = map[int64]string{}
+		p.merged = map[int64]sentMerge{}
 	}
-	p.merged[request] = workID
+	p.merged[request] = pr
 }
 
 func (p *prWatcher) wasMerged(request int64) bool {
@@ -128,13 +142,13 @@ func (p *prWatcher) wasMerged(request int64) bool {
 
 // pruneMerged forgets the merges whose request no longer waits: the pull request was seen merged (or
 // the commission closed), so no snapshot can ask for them again. pending says whether a request of a
-// commission still waits.
-func (p *prWatcher) pruneMerged(pending func(workID string, request int64) bool) {
+// pull request still waits.
+func (p *prWatcher) pruneMerged(pending func(pr sentMerge, request int64) bool) {
 	p.mu.Lock()
 	sent := maps.Clone(p.merged)
 	p.mu.Unlock()
-	for req, workID := range sent {
-		if !pending(workID, req) {
+	for req, pr := range sent {
+		if !pending(pr, req) {
 			p.mu.Lock()
 			delete(p.merged, req)
 			p.mu.Unlock()
@@ -156,10 +170,10 @@ func (s *Server) prWatchLoop() {
 	}
 }
 
-// pollDuePRs polls every watched pull request whose interval has passed at now.
+// pollDuePRs polls the open pull requests of every watched commission whose interval has passed at now.
 func (s *Server) pollDuePRs(now time.Time) {
-	s.prWatch.pruneMerged(func(workID string, request int64) bool {
-		req, waiting := s.workSvc().PendingMerge(workID)
+	s.prWatch.pruneMerged(func(pr sentMerge, request int64) bool {
+		req, waiting := s.workSvc().PendingMergeIn(pr.workID, pr.repo)
 		return waiting && req.EntryID == request
 	})
 	items, err := s.store.ListWork(false)
@@ -175,70 +189,118 @@ func (s *Server) pollDuePRs(now time.Time) {
 		if !watchesPR(wk) || !s.prDue(wk, now) {
 			continue
 		}
-		if _, err := s.pollWorkPR(wk); err != nil && !errors.Is(err, errNoWorkPR) {
-			slog.Debug("work: polling the pull request", "work", wk.ID, "err", err)
+		if err := s.pollWorkPRs(wk); err != nil && !errors.Is(err, errNoWorkPR) {
+			slog.Debug("work: polling the pull requests", "work", wk.ID, "err", err)
 		}
 	}
 }
 
-// watchesPR reports whether the commission's pull request is watched: it is open and complete (a
-// tweak round building on it included).
+// watchesPR reports whether the commission's pull requests are watched: it is open and complete (a
+// tweak round building on them included).
 func watchesPR(wk store.Work) bool { return !wk.Closed && work.PostDone(wk.Phase) }
 
-// prDue reports whether the commission's pull request is due a poll at now.
+// prDue reports whether the commission's open pull requests are due a poll at now: one of them was
+// never read, or not for the interval.
 func (s *Server) prDue(wk store.Work, now time.Time) bool {
 	every := prWatchSlow
 	_, waiting := s.workSvc().PendingMerge(wk.ID)
 	if wk.Phase == work.PhasePROpen || waiting || s.prWatch.onScreen(wk.ID, now) {
 		every = prWatchFast
 	}
-	last, ok := s.prWatch.poll(wk.ID)
-	return !ok || now.Sub(last.at) >= every
+	open := s.workSvc().OpenPRs(wk.ID)
+	if len(open) == 0 {
+		return true
+	}
+	for _, d := range open {
+		if last, ok := s.prWatch.poll(prKey(wk.ID, d.Repo)); !ok || now.Sub(last.at) >= every {
+			return true
+		}
+	}
+	return false
 }
 
-// workPRDeliverable is the commission's pull request as its ledger recorded it.
+// workPRDeliverable is the commission's first pull request as its ledger recorded it: the primary
+// project's, else (the primary project got none) the first one opened.
 func (s *Server) workPRDeliverable(workID string) (work.Deliverable, bool) {
-	for _, d := range s.workSvc().Deliverables(workID) {
-		if d.Kind == "pr" && d.Number > 0 {
-			return d, true
-		}
+	if ds := s.workSvc().PRDeliverables(workID); len(ds) > 0 {
+		return ds[0], true
 	}
 	return work.Deliverable{}, false
 }
 
-// pollWorkPR reads the commission's pull request on GitHub, keeps the read for the API and, while the
-// commission is watched, hands it to ObservePR and does what that asks. It also finishes the Mend runs
-// whose session ended. A merge GitHub accepted is read again at once, so the phase follows promptly.
-func (s *Server) pollWorkPR(wk store.Work) (prPoll, error) {
+// pollWorkPRs reads every open pull request of the commission on GitHub, as pollWorkPRIn does one.
+// It returns the failures of all the reads, or errNoWorkPR when none is open.
+func (s *Server) pollWorkPRs(wk store.Work) error {
 	s.prWatch.pollMu.Lock()
 	defer s.prWatch.pollMu.Unlock()
-	return s.pollWorkPRLocked(wk)
+	s.settleMendRuns(wk.ID)
+	open := s.workSvc().OpenPRs(wk.ID)
+	if len(open) == 0 {
+		return errNoWorkPR
+	}
+	var errs []error
+	for _, d := range open {
+		now, err := s.store.GetWork(wk.ID) // the read before may have moved or closed it
+		if err != nil {
+			return err
+		}
+		if _, err := s.pollPRLocked(now, d); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
-// pollWorkPRLocked is pollWorkPR for a caller that holds pollMu.
-func (s *Server) pollWorkPRLocked(wk store.Work) (prPoll, error) {
+// pollWorkPRIn reads the pull request of a project of the commission (repo as pieces name it, "" the
+// primary one) on GitHub, keeps the read for the API and, while the commission is watched, hands it
+// to ObservePR and does what that asks. It also finishes the Mend runs whose session ended. A merge
+// GitHub accepted is read again at once, so the phase follows promptly.
+func (s *Server) pollWorkPRIn(wk store.Work, repo string) (prPoll, error) {
+	s.prWatch.pollMu.Lock()
+	defer s.prWatch.pollMu.Unlock()
+	return s.pollWorkPRInLocked(wk, repo)
+}
+
+// pollWorkPRInLocked is pollWorkPRIn for a caller that holds pollMu.
+func (s *Server) pollWorkPRInLocked(wk store.Work, repo string) (prPoll, error) {
 	s.settleMendRuns(wk.ID)
-	d, ok := s.workPRDeliverable(wk.ID)
+	d, ok := s.workSvc().DeliverableIn(wk.ID, repo)
 	if !ok {
 		return prPoll{}, errNoWorkPR
 	}
-	dir, err := s.workRepoPath(wk)
+	return s.pollPRLocked(wk, d)
+}
+
+// pollPRLocked is one poll of the commission's pull request d, for a caller that holds pollMu.
+func (s *Server) pollPRLocked(wk store.Work, d work.Deliverable) (prPoll, error) {
+	dir, err := s.workProjectPath(wk, d.Repo)
 	if err != nil {
-		return s.prWatch.record(wk.ID, prPoll{at: time.Now(), err: err.Error()}), err
+		return s.prWatch.record(prKey(wk.ID, d.Repo), prPoll{at: time.Now(), err: err.Error()}), err
 	}
-	got, merged, err := s.observeWorkPR(wk, dir, d.Number)
+	got, merged, err := s.observeWorkPR(wk, d.Repo, dir, d.Number)
 	if err == nil && merged {
-		got, _, err = s.observeWorkPR(wk, dir, d.Number)
+		got, _, err = s.observeWorkPR(wk, d.Repo, dir, d.Number)
 	}
 	return got, err
 }
 
-// observeWorkPR is one read of pull request n and what follows from it; merged says GitHub accepted a
-// merge just now.
-func (s *Server) observeWorkPR(wk store.Work, dir string, n int) (prPoll, bool, error) {
+// workProjectPath is the checkout of a project of the work item (repo as pieces name it, "" the
+// primary one).
+func (s *Server) workProjectPath(wk store.Work, repo string) (string, error) {
+	proj, ok := wk.RepoNamed(repo)
+	if !ok {
+		return "", fmt.Errorf("the work item does not change project %q", repo)
+	}
+	return s.repoPath(proj.Repo)
+}
+
+// observeWorkPR is one read of pull request n of a project and what follows from it; merged says
+// GitHub accepted a merge just now.
+func (s *Server) observeWorkPR(wk store.Work, repo, dir string, n int) (prPoll, bool, error) {
+	key := prKey(wk.ID, repo)
 	detail, err := github.ViewDetailRef(dir, strconv.Itoa(n))
 	if err != nil {
-		return s.prWatch.record(wk.ID, prPoll{at: time.Now(), err: err.Error()}), false, fmt.Errorf("%w: %w", errGitHubRead, err)
+		return s.prWatch.record(key, prPoll{at: time.Now(), err: err.Error()}), false, fmt.Errorf("%w: %w", errGitHubRead, err)
 	}
 	if detail.HeadSHA != "" && (detail.CI == "passing" || detail.CI == "none") {
 		// Jobs that wait on others are not in the rollup yet, so green is only believed once no run is left.
@@ -250,11 +312,11 @@ func (s *Server) observeWorkPR(wk store.Work, dir string, n int) (prPoll, bool, 
 			detail.CI = "pending"
 		}
 	}
-	got := s.prWatch.record(wk.ID, prPoll{detail: detail, at: time.Now()})
+	got := s.prWatch.record(key, prPoll{detail: detail, at: time.Now()})
 	if !watchesPR(wk) {
 		return got, false, nil
 	}
-	obs, err := s.workSvc().ObservePR(wk.ID, prSnapshot(detail))
+	obs, err := s.workSvc().ObservePR(wk.ID, prSnapshot(repo, detail))
 	if err != nil {
 		return got, false, err
 	}
@@ -264,25 +326,25 @@ func (s *Server) observeWorkPR(wk store.Work, dir string, n int) (prPoll, bool, 
 			Fix:   work.MendFixCI,
 			Auto:  true,
 		}
-		if _, err := s.startWorkMend(wk, detail, auto); err != nil {
-			slog.Warn("work: starting an automatic Mend run", "work", wk.ID, "err", err)
+		if _, err := s.startWorkMend(wk, repo, detail, auto); err != nil {
+			slog.Warn("work: starting an automatic Mend run", "work", wk.ID, "repo", repo, "err", err)
 		}
 	}
-	// ObservePR closes the commission when the pull request ended and wakes the orchestrator, which
-	// closes the master.
-	if obs.Ended && strings.EqualFold(detail.State, work.PRStateMerged) {
+	// Analytics stays on the primary project: only its merged pull request's size is recorded.
+	if repo == "" && strings.EqualFold(detail.State, work.PRStateMerged) {
 		s.recordPRSize(wk.ID, detail)
 	}
 	merged := false
 	if obs.Merge {
-		merged = s.mergeWorkPR(wk.ID, dir, n)
+		merged = s.mergeWorkPR(wk.ID, repo, dir, n)
 	}
 	return got, merged, nil
 }
 
-// prSnapshot is what the work package reads of a pull request.
-func prSnapshot(d github.Detail) work.PRSnapshot {
+// prSnapshot is what the work package reads of a pull request of a project.
+func prSnapshot(repo string, d github.Detail) work.PRSnapshot {
 	snap := work.PRSnapshot{
+		Repo:       repo,
 		Number:     d.Number,
 		URL:        d.URL,
 		State:      d.State,
@@ -309,13 +371,13 @@ func prSnapshot(d github.Detail) work.PRSnapshot {
 	return snap
 }
 
-// mergeWorkPR merges pull request n for the owner's waiting merge, with the method the repository
-// prefers. It reports whether the pull request is merged now. A refusal is first checked against
+// mergeWorkPR merges pull request n of a project for the owner's waiting merge, with the method the
+// repository prefers. It reports whether the pull request is merged now. A refusal is first checked against
 // GitHub: a pull request that is merged already (a merge sent before a restart, or a read that lagged
 // behind) counts as merged, and the next read hands it to ObservePR. Only one still open is recorded
 // with MergeFailed.
-func (s *Server) mergeWorkPR(workID, dir string, n int) bool {
-	req, waiting := s.workSvc().PendingMerge(workID)
+func (s *Server) mergeWorkPR(workID, repo, dir string, n int) bool {
+	req, waiting := s.workSvc().PendingMergeIn(workID, repo)
 	if !waiting || s.prWatch.wasMerged(req.EntryID) {
 		return false
 	}
@@ -325,13 +387,13 @@ func (s *Server) mergeWorkPR(workID, dir string, n int) bool {
 	}
 	if err != nil {
 		if d, verr := github.ViewDetailRef(dir, strconv.Itoa(n)); verr != nil || !strings.EqualFold(d.State, work.PRStateMerged) {
-			if ferr := s.workSvc().MergeFailed(workID, err); ferr != nil {
+			if ferr := s.workSvc().MergeFailed(workID, repo, err); ferr != nil {
 				slog.Warn("work: recording a failed merge", "work", workID, "err", ferr)
 			}
 			return false
 		}
 	}
-	s.prWatch.markMerged(workID, req.EntryID)
+	s.prWatch.markMerged(sentMerge{workID, repo}, req.EntryID)
 	return true
 }
 
@@ -372,21 +434,26 @@ func mendTargetOf(d github.Detail) mendTarget {
 	}
 }
 
-// startWorkMend starts a Mend run on the commission's open pull request d and records it with the
-// commit it starts from. A run that cannot be recorded is closed again: an unrecorded run would work
-// unseen by the commission.
-func (s *Server) startWorkMend(wk store.Work, d github.Detail, req mendRequest) (sessions.Row, error) {
+// startWorkMend starts a Mend run on the commission's open pull request d of a project (repo as
+// pieces name it), in that project, and records it with the commit it starts from. A run that cannot
+// be recorded is closed again: an unrecorded run would work unseen by the commission.
+func (s *Server) startWorkMend(wk store.Work, repo string, d github.Detail, req mendRequest) (sessions.Row, error) {
 	if !strings.EqualFold(d.State, work.PRStateOpen) {
 		return sessions.Row{}, fmt.Errorf("%w: pull request #%d is %s", work.ErrConflict, d.Number, strings.ToLower(d.State))
 	}
 	if d.HeadSHA == "" || d.Head == "" {
 		return sessions.Row{}, fmt.Errorf("GitHub did not say which branch and commit pull request #%d is at; try again", d.Number)
 	}
-	row, err := s.startMendSession(wk.Repo, wk.ID, mendTargetOf(d), req)
+	proj, ok := wk.RepoNamed(repo)
+	if !ok {
+		return sessions.Row{}, fmt.Errorf("%w: the work item does not change project %q", work.ErrBadRequest, repo)
+	}
+	row, err := s.startMendSession(proj.Repo, wk.ID, mendTargetOf(d), req)
 	if err != nil {
 		return row, err
 	}
 	run := work.MendRun{
+		Repo:    repo,
 		Session: row.ID,
 		Auto:    req.Auto,
 		Fix:     req.Fix,
@@ -438,10 +505,12 @@ func (s *Server) settleAllMendRuns() {
 
 // --- endpoints ---
 
-// WorkPRReply is GET /v1/work/{id}/pr: the commission's pull request as last read from GitHub, with
-// the owner's waiting merge and the Mend runs.
+// WorkPRReply is GET /v1/work/{id}/pr: one pull request of the commission as last read from GitHub,
+// with the owner's waiting merge and the Mend runs on it.
 type WorkPRReply struct {
 	store.SessionPR
+	// Project is the project the pull request is in, by its name: what the repo query names.
+	Project string `json:"project"`
 	// Body is the description, as markdown.
 	Body string `json:"body"`
 	// HeadSHA is the commit the branch is at.
@@ -449,17 +518,26 @@ type WorkPRReply struct {
 	// MergeState is GitHub's mergeStateStatus: CLEAN, HAS_HOOKS, BLOCKED, BEHIND, UNSTABLE, DIRTY or
 	// UNKNOWN.
 	MergeState string `json:"merge_state,omitempty"`
-	// Phase is the commission's phase.
+	// Phase is the commission's phase: with several pull requests, the least advanced of the open ones.
 	Phase string `json:"phase"`
-	// Merge is the owner's waiting merge; absent when none waits.
+	// PRPhase is this pull request's own phase: pr_open, draft_ready or in_review while it is open,
+	// merged or not_merged once it ended, the commission's phase outside the pull request phases.
+	PRPhase string `json:"pr_phase"`
+	// Merge is the owner's waiting merge of this pull request; absent when none waits.
 	Merge *WorkPRMerge `json:"merge,omitempty"`
-	// MendRuns are the commission's Mend runs, oldest first.
+	// MendRuns are the Mend runs on this pull request, oldest first.
 	MendRuns []work.MendRun `json:"mend_runs"`
 	// PolledAt is when GitHub was last asked; absent before the first read.
 	PolledAt *time.Time `json:"polled_at,omitempty"`
 	// Error says why the last read failed; the fields are then from the read before, or from the
 	// ledger.
 	Error string `json:"error,omitempty"`
+}
+
+// WorkPRsReply is GET /v1/work/{id}/prs: every pull request of the commission, one per project with
+// merged pieces, the primary project's first.
+type WorkPRsReply struct {
+	PRs []WorkPRReply `json:"prs"`
 }
 
 // WorkPRMerge is the owner's waiting merge.
@@ -488,54 +566,112 @@ type MendRequest struct {
 	WorkMendRequest
 }
 
+// workPRProject is the project, as pieces name it, whose pull request a request on the commission is
+// about (the repo query; see work.Service.PRProject); it answers the request itself when the
+// commission does not change that project.
+func (s *Server) workPRProject(w http.ResponseWriter, r *http.Request, wk store.Work) (string, bool) {
+	repo, err := s.workSvc().PRProject(wk, r.URL.Query().Get("repo"))
+	if err != nil {
+		workErr(w, err)
+		return "", false
+	}
+	return repo, true
+}
+
 func (s *Server) workPR(w http.ResponseWriter, r *http.Request) {
 	wk, ok := s.getWorkOr404(w, r)
 	if !ok {
 		return
 	}
-	got, polled := s.prWatch.poll(wk.ID)
+	repo, ok := s.workPRProject(w, r, wk)
+	if !ok {
+		return
+	}
+	got, polled := s.prWatch.poll(prKey(wk.ID, repo))
 	if r.URL.Query().Get("refresh") == "1" || !polled {
 		var err error
-		if got, err = s.pollWorkPR(wk); errors.Is(err, errNoWorkPR) {
+		if got, err = s.pollWorkPRIn(wk, repo); errors.Is(err, errNoWorkPR) {
 			writeErr(w, http.StatusNotFound, err.Error())
 			return
 		}
 	}
-	s.replyWorkPR(w, wk.ID, got)
+	s.replyWorkPR(w, wk.ID, repo, got)
 }
 
-// replyWorkPR answers with the commission's pull request: got, filled in from the ledger where GitHub
-// was not read.
-func (s *Server) replyWorkPR(w http.ResponseWriter, workID string, got prPoll) {
-	wk, err := s.store.GetWork(workID)
+// workPRs answers with every pull request of the commission, each read from GitHub when it never was
+// (or on refresh=1).
+func (s *Server) workPRs(w http.ResponseWriter, r *http.Request) {
+	wk, ok := s.getWorkOr404(w, r)
+	if !ok {
+		return
+	}
+	refresh := r.URL.Query().Get("refresh") == "1"
+	reply := WorkPRsReply{PRs: []WorkPRReply{}}
+	for _, d := range s.workSvc().PRDeliverables(wk.ID) {
+		got, polled := s.prWatch.poll(prKey(wk.ID, d.Repo))
+		if refresh || !polled {
+			got, _ = s.pollWorkPRIn(wk, d.Repo) // a failed read is in got.err
+		}
+		pr, err := s.workPRReply(wk.ID, d.Repo, got)
+		if err != nil {
+			workErr(w, err)
+			return
+		}
+		reply.PRs = append(reply.PRs, pr)
+	}
+	writeJSON(w, http.StatusOK, reply)
+}
+
+// replyWorkPR answers with the commission's pull request of a project (see workPRReply).
+func (s *Server) replyWorkPR(w http.ResponseWriter, workID, repo string, got prPoll) {
+	reply, err := s.workPRReply(workID, repo, got)
 	if err != nil {
 		workErr(w, err)
 		return
+	}
+	writeJSON(w, http.StatusOK, reply)
+}
+
+// workPRReply is the commission's pull request of a project (repo as pieces name it): got, filled in
+// from the ledger where GitHub was not read.
+func (s *Server) workPRReply(workID, repo string, got prPoll) (WorkPRReply, error) {
+	wk, err := s.store.GetWork(workID)
+	if err != nil {
+		return WorkPRReply{}, err
 	}
 	svc := s.workSvc()
 	d := got.detail
 	reply := WorkPRReply{
 		SessionPR:  prRecord(d),
+		Project:    firstNonEmptyStr(repo, wk.Repo),
 		Body:       d.Body,
 		HeadSHA:    d.HeadSHA,
 		MergeState: d.MergeState,
 		Phase:      wk.Phase,
-		MendRuns:   svc.MendRuns(workID),
+		MendRuns:   []work.MendRun{},
 		Error:      got.err,
 	}
-	if del, ok := s.workPRDeliverable(workID); ok && reply.Number == 0 {
+	if reply.PRPhase, err = svc.PRPhaseIn(wk, repo); err != nil {
+		return WorkPRReply{}, err
+	}
+	for _, run := range svc.MendRuns(workID) {
+		if run.Repo == repo {
+			reply.MendRuns = append(reply.MendRuns, run)
+		}
+	}
+	if del, ok := svc.DeliverableIn(workID, repo); ok && reply.Number == 0 {
 		reply.Number, reply.URL, reply.Title, reply.State = del.Number, del.URL, del.Title, del.State
 	}
 	if !got.at.IsZero() {
 		reply.PolledAt = &got.at
 	}
-	if req, waiting := svc.PendingMerge(workID); waiting {
+	if req, waiting := svc.PendingMergeIn(workID, repo); waiting {
 		reply.Merge = &WorkPRMerge{MergeRequest: req}
 		if req.State != "" {
 			reply.Merge.Reason = work.MergeStateText(req.State)
 		}
 	}
-	writeJSON(w, http.StatusOK, reply)
+	return reply, nil
 }
 
 // prRecord is a read pull request in the shape sessions' pull requests are shown in.
@@ -583,10 +719,14 @@ func prRecord(d github.Detail) store.SessionPR {
 	return pr
 }
 
-// workPRReady marks the draft pull request ready for review on GitHub, records it, and reads the pull
-// request again so the phase follows.
+// workPRReady marks a draft pull request of the commission ready for review on GitHub, records it,
+// and reads the pull request again so the phase follows.
 func (s *Server) workPRReady(w http.ResponseWriter, r *http.Request) {
 	wk, ok := s.getWorkOr404(w, r)
+	if !ok {
+		return
+	}
+	repo, ok := s.workPRProject(w, r, wk)
 	if !ok {
 		return
 	}
@@ -594,11 +734,11 @@ func (s *Server) workPRReady(w http.ResponseWriter, r *http.Request) {
 	s.prWatch.pollMu.Lock()
 	defer s.prWatch.pollMu.Unlock()
 	svc := s.workSvc()
-	if err := svc.CheckReady(wk.ID); err != nil {
+	if err := svc.CheckReady(wk.ID, repo); err != nil {
 		workErr(w, err)
 		return
 	}
-	d, dir, ok := s.workPROn(w, wk)
+	d, dir, ok := s.workPROn(w, wk, repo)
 	if !ok {
 		return
 	}
@@ -606,23 +746,23 @@ func (s *Server) workPRReady(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, "GitHub did not mark the pull request ready: "+err.Error())
 		return
 	}
-	if err := svc.RecordReady(wk.ID); err != nil {
+	if err := svc.RecordReady(wk.ID, repo); err != nil {
 		workErr(w, err)
 		return
 	}
-	got, _ := s.pollWorkPRLocked(wk)
-	s.replyWorkPR(w, wk.ID, got)
+	got, _ := s.pollWorkPRInLocked(wk, repo)
+	s.replyWorkPR(w, wk.ID, repo, got)
 }
 
-// workPROn is the commission's pull request and the checkout gh runs in; it answers the request itself
-// when there is none.
-func (s *Server) workPROn(w http.ResponseWriter, wk store.Work) (work.Deliverable, string, bool) {
-	d, ok := s.workPRDeliverable(wk.ID)
+// workPROn is the commission's pull request of a project and the checkout gh runs in; it answers the
+// request itself when there is none.
+func (s *Server) workPROn(w http.ResponseWriter, wk store.Work, repo string) (work.Deliverable, string, bool) {
+	d, ok := s.workSvc().DeliverableIn(wk.ID, repo)
 	if !ok {
 		writeErr(w, http.StatusConflict, errNoWorkPR.Error())
 		return d, "", false
 	}
-	dir, err := s.workRepoPath(wk)
+	dir, err := s.workProjectPath(wk, repo)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return d, "", false
@@ -630,19 +770,23 @@ func (s *Server) workPROn(w http.ResponseWriter, wk store.Work) (work.Deliverabl
 	return d, dir, true
 }
 
-// workPRMerge records the owner's merge and reads the pull request at once: it merges now when GitHub
-// allows, else it waits for a later read.
+// workPRMerge records the owner's merge of a pull request of the commission and reads it at once: it
+// merges now when GitHub allows, else it waits for a later read.
 func (s *Server) workPRMerge(w http.ResponseWriter, r *http.Request) {
 	wk, ok := s.getWorkOr404(w, r)
 	if !ok {
 		return
 	}
-	if _, err := s.workSvc().RequestMerge(wk.ID); err != nil {
+	repo, ok := s.workPRProject(w, r, wk)
+	if !ok {
+		return
+	}
+	if _, err := s.workSvc().RequestMerge(wk.ID, repo); err != nil {
 		workErr(w, err)
 		return
 	}
-	got, _ := s.pollWorkPR(wk)
-	s.replyWorkPR(w, wk.ID, got)
+	got, _ := s.pollWorkPRIn(wk, repo)
+	s.replyWorkPR(w, wk.ID, repo, got)
 }
 
 func (s *Server) workPRMergeCancel(w http.ResponseWriter, r *http.Request) {
@@ -650,18 +794,26 @@ func (s *Server) workPRMergeCancel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.workSvc().CancelMerge(wk.ID); err != nil {
+	repo, ok := s.workPRProject(w, r, wk)
+	if !ok {
+		return
+	}
+	if err := s.workSvc().CancelMerge(wk.ID, repo); err != nil {
 		workErr(w, err)
 		return
 	}
-	got, _ := s.prWatch.poll(wk.ID)
-	s.replyWorkPR(w, wk.ID, got)
+	got, _ := s.prWatch.poll(prKey(wk.ID, repo))
+	s.replyWorkPR(w, wk.ID, repo, got)
 }
 
-// workMend starts the owner's Mend run on the commission's pull request, on its head as GitHub says
-// now.
+// workMend starts the owner's Mend run on a pull request of the commission, on its head as GitHub
+// says now.
 func (s *Server) workMend(w http.ResponseWriter, r *http.Request) {
 	wk, ok := s.getWorkOr404(w, r)
+	if !ok {
+		return
+	}
+	repo, ok := s.workPRProject(w, r, wk)
 	if !ok {
 		return
 	}
@@ -678,7 +830,7 @@ func (s *Server) workMend(w http.ResponseWriter, r *http.Request) {
 	if s.budgetHeld(w, req.ConfirmBudget) {
 		return
 	}
-	row, err := s.mendWorkPR(wk, mendRequest{
+	row, err := s.mendWorkPR(wk, repo, mendRequest{
 		Model: req.Model,
 		Fix:   fix,
 		Note:  req.Note,
@@ -694,9 +846,10 @@ func (s *Server) workMend(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, row)
 }
 
-// mendWorkPR starts the owner's Mend run on the commission's pull request, from its head as GitHub says
-// now; an empty model is the work_worker_model setting. Only one run works on the branch at a time.
-func (s *Server) mendWorkPR(wk store.Work, req mendRequest) (sessions.Row, error) {
+// mendWorkPR starts the owner's Mend run on the commission's pull request of a project (repo as
+// pieces name it), from its head as GitHub says now; an empty model is the work_worker_model setting.
+// Only one run works on a pull request's branch at a time.
+func (s *Server) mendWorkPR(wk store.Work, repo string, req mendRequest) (sessions.Row, error) {
 	if !watchesPR(wk) {
 		return sessions.Row{}, fmt.Errorf("%w: Mend runs work on an open pull request; the phase is %s", work.ErrConflict, wk.Phase)
 	}
@@ -705,7 +858,7 @@ func (s *Server) mendWorkPR(wk store.Work, req mendRequest) (sessions.Row, error
 	}
 	s.prWatch.pollMu.Lock()
 	defer s.prWatch.pollMu.Unlock()
-	got, err := s.pollWorkPRLocked(wk)
+	got, err := s.pollWorkPRInLocked(wk, repo)
 	if errors.Is(err, errNoWorkPR) {
 		return sessions.Row{}, fmt.Errorf("%w: %w", work.ErrConflict, err)
 	}
@@ -713,12 +866,12 @@ func (s *Server) mendWorkPR(wk store.Work, req mendRequest) (sessions.Row, error
 		return sessions.Row{}, err
 	}
 	for _, run := range s.workSvc().MendRuns(wk.ID) {
-		if run.FinishedAt == nil {
+		if run.Repo == repo && run.FinishedAt == nil {
 			return sessions.Row{}, fmt.Errorf("%w: a Mend run is already working on the pull request (session %s)", work.ErrConflict, run.Session)
 		}
 	}
 	req.Model = firstNonEmptyStr(req.Model, configOf(s.store).WorkWorkerModel)
-	return s.startWorkMend(wk, got.detail, req)
+	return s.startWorkMend(wk, repo, got.detail, req)
 }
 
 // mend starts a Mend run on an open pull request of a known repo, for the standalone panel.
@@ -791,8 +944,8 @@ func prQuestion(q store.WorkEntry) bool {
 	return false
 }
 
-// answerPRQuestion carries out the owner's answer to a question of the pull request flow, then records
-// the answer (which tells the master). "Start Mend" on a red CI offer or a conflict starts a Mend run;
+// answerPRQuestion carries out the owner's answer to a question of the pull request flow, on the pull
+// request of the question's project (data.repo), then records the answer (which tells the master). "Start Mend" on a red CI offer or a conflict starts a Mend run;
 // "retry" or "merge" after a refused merge asks for the merge again. Any other answer is only recorded.
 // When the action fails the question stays open.
 func (s *Server) answerPRQuestion(id string, q store.WorkEntry, req WorkAnswerRequest) error {
@@ -800,6 +953,7 @@ func (s *Server) answerPRQuestion(id string, q store.WorkEntry, req WorkAnswerRe
 		return fmt.Errorf("%w: question #%d is already answered", work.ErrConflict, q.ID)
 	}
 	choice := answerChoice(req)
+	repo, _ := q.Data["repo"].(string)
 	switch kind := q.Data["kind"]; {
 	case kind != "merge_failed" && strings.Contains(choice, "start mend"):
 		wk, err := s.store.GetWork(id)
@@ -810,11 +964,12 @@ func (s *Server) answerPRQuestion(id string, q store.WorkEntry, req WorkAnswerRe
 		if kind != "mend_offer" {
 			req.Fix, req.Note = work.MendFixBoth, "The pull request conflicts with its base branch. Merge the base branch into it, resolve the conflicts, and push."
 		}
-		if _, err := s.mendWorkPR(wk, req); err != nil {
+		if _, err := s.mendWorkPR(wk, repo, req); err != nil {
 			return err
 		}
 	case kind == "merge_failed" && (strings.Contains(choice, "retry") || strings.Contains(choice, "merge")):
-		if _, err := s.workSvc().RequestMerge(id); err != nil {
+		if _, err := s.workSvc().RequestMerge(id, repo); err != nil {
+
 			return err
 		}
 	}

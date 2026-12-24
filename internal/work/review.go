@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -71,7 +72,7 @@ func (s *Service) reviewRounds(w store.Work) int {
 func (s *Service) pieceReviewItems(w store.Work, gx *ExecGraph, row store.WorkPiece) []factory.ReviewItem {
 	var gr factory.Grade
 	_ = json.Unmarshal([]byte(row.GradeJSON), &gr)
-	rub := RubricsOf(w)
+	rub := rubricsIn(w, row.Repo)
 	items := qualityItems(w, append(factory.ReviewItemsFor(rub.Review, gr), rub.LibraryItems()...))
 	if p, ok := gx.Graph.Piece(row.ID); ok {
 		items = append(items, factory.RequirementItems(p.Review)...)
@@ -260,7 +261,7 @@ func (s *Service) requestPieceReview(w store.Work, gx *ExecGraph, row store.Work
 	if rs := s.Reviews(w.ID, row.ID); len(rs) > 0 {
 		prev = &rs[len(rs)-1]
 	}
-	body := ReviewRequestText(ReviewRequest{Round: round, Piece: s.BuilderPieceFor(w, gx, row), Branch: row.Branch, Items: s.pieceReviewItems(w, gx, row), Library: RubricsOf(w).Library, Checks: checks, Previous: prev,
+	body := ReviewRequestText(ReviewRequest{Round: round, Piece: s.BuilderPieceFor(w, gx, row), Branch: row.Branch, Items: s.pieceReviewItems(w, gx, row), Library: rubricsIn(w, row.Repo).Library, Checks: checks, Previous: prev,
 		DoneSummary: summary, DoneVerification: verification, QualityBar: policyOf(w).QualityBarText()})
 	s.note(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review %s, round %d", piece.Title, round), Body: body,
 		Data:    map[string]any{"piece": row.ID, "round": round, "branch": row.Branch},
@@ -277,7 +278,7 @@ func (s *Service) EnsureReviewRequest(w store.Work, gx *ExecGraph, row store.Wor
 	if _, ok, _ := s.Store.EntryByIdem(fmt.Sprintf("reviewreq:%s:%s:%d", w.ID, row.ID, row.ReviewRound)); ok {
 		return true
 	}
-	checks, ready := s.checksFor(w, s.pieceChecksKey(w.ID, row.ID, row.ReviewRound), ChecksTarget{Ref: row.Branch, Builder: row.SessionID},
+	checks, ready := s.checksFor(w, s.pieceChecksKey(w.ID, row.ID, row.ReviewRound), ChecksTarget{Repo: row.Repo, Ref: row.Branch, Builder: row.SessionID},
 		map[string]any{"piece": row.ID, "round": row.ReviewRound})
 	if !ready {
 		return false
@@ -298,15 +299,101 @@ func (s *Service) EnsureReviewRequest(w store.Work, gx *ExecGraph, row store.Wor
 
 // --- the whole-change review ---
 
-// IntegrationTip is the commit the integration branch is at: the newest merge commit of a piece.
-func (s *Service) IntegrationTip(workID string) string {
-	es, _ := s.Store.EntriesOfKind(workID, KindPieceMerged)
-	for i := len(es) - 1; i >= 0; i-- {
-		if sha, _ := es[i].Data["sha"].(string); sha != "" {
-			return sha
+// RepoTip is the commit one project's integration branch is at.
+type RepoTip struct {
+	// Repo is the project, as pieces name it: "" for the work item's primary one.
+	Repo string `json:"repo,omitempty"`
+	Tip  string `json:"tip"`
+}
+
+// IntegrationTips are the commits the projects' integration branches are at, each the newest merge
+// commit of one of the project's pieces, in the work item's order. A project with no merged piece is
+// left out. A merge recorded without a project is the primary one's.
+func (s *Service) IntegrationTips(w store.Work) []RepoTip {
+	es, _ := s.Store.EntriesOfKind(w.ID, KindPieceMerged)
+	newest := map[string]string{}
+	for _, e := range es {
+		if sha, _ := e.Data["sha"].(string); sha != "" {
+			repo, _ := e.Data["repo"].(string)
+			newest[repo] = sha
+		}
+	}
+	var out []RepoTip
+	for _, repo := range PieceRepoNames(w) {
+		if sha := newest[repo]; sha != "" {
+			out = append(out, RepoTip{Repo: repo, Tip: sha})
+		}
+	}
+	return out
+}
+
+// IntegrationTip is the commit a project's integration branch is at ("" before a piece of it is
+// merged).
+func (s *Service) IntegrationTip(w store.Work, repo string) string {
+	for _, t := range s.IntegrationTips(w) {
+		if t.Repo == repo {
+			return t.Tip
 		}
 	}
 	return ""
+}
+
+// IntegrationTarget is what the whole-change review is of: the one project's tip, or with several
+// projects every project's tip, so it changes when any of them moves. "" before anything is merged.
+func (s *Service) IntegrationTarget(w store.Work) string {
+	return integrationTarget(w, s.IntegrationTips(w))
+}
+
+func integrationTarget(w store.Work, tips []RepoTip) string {
+	if len(tips) == 1 {
+		return tips[0].Tip
+	}
+	parts := make([]string, len(tips))
+	for i, t := range tips {
+		parts[i] = orDefault(t.Repo, w.Repo) + "@" + t.Tip
+	}
+	return strings.Join(parts, " ")
+}
+
+// tipLines are the lines a review request lists the tips of several projects by; none for one.
+func tipLines(w store.Work, tips []RepoTip) []string {
+	if len(tips) < 2 {
+		return nil
+	}
+	out := make([]string, len(tips))
+	for i, t := range tips {
+		out[i] = orDefault(t.Repo, w.Repo) + ": " + t.Tip
+	}
+	return out
+}
+
+// tipRepos are the projects of tips.
+func tipRepos(tips []RepoTip) []string {
+	out := make([]string, len(tips))
+	for i, t := range tips {
+		out[i] = t.Repo
+	}
+	return out
+}
+
+// tipsOf reads the tips a whole-change review request recorded (typed, or decoded JSON). A request
+// from before projects had tips of their own is of target, the primary project's tip.
+func tipsOf(x any, target string) []RepoTip {
+	var out []RepoTip
+	if x != nil {
+		raw, err := json.Marshal(x)
+		if err == nil {
+			err = json.Unmarshal(raw, &out)
+		}
+		if err != nil {
+			slog.Warn("work: the tips of a whole-change review request cannot be read; its target is taken as the main project's tip", "target", target, "err", err)
+			out = nil
+		}
+	}
+	if len(out) == 0 && target != "" {
+		return []RepoTip{{Tip: target}}
+	}
+	return out
 }
 
 // needsIntegrationReview says whether the whole change gets a reviewer of its own: only when the
@@ -325,14 +412,15 @@ func (s *Service) integrationReviewOf(workID, tip string) (ReviewView, bool) {
 	return ReviewView{}, false
 }
 
-// RequestIntegrationReview writes the request for the review of the integration branch at tip
-// (once per tip) and returns it.
-func (s *Service) RequestIntegrationReview(w store.Work, gx *ExecGraph, tip string) (store.WorkEntry, error) {
+// RequestIntegrationReview writes the request for the review of the integration branches at tips
+// (once per target, see IntegrationTarget) and returns it.
+func (s *Service) RequestIntegrationReview(w store.Work, gx *ExecGraph, tips []RepoTip) (store.WorkEntry, error) {
+	tip := integrationTarget(w, tips)
 	key := fmt.Sprintf("intreview:%s:%s", w.ID, tip)
 	if e, ok, _ := s.Store.EntryByIdem(key); ok {
 		return e, nil
 	}
-	checks, ready := s.checksFor(w, s.integrationChecksKey(w.ID, tip), ChecksTarget{Ref: tip}, map[string]any{"integration": true, "tip": tip})
+	checks, ready := s.integrationChecks(w, tips)
 	if !ready {
 		return store.WorkEntry{}, errChecksRunning
 	}
@@ -358,9 +446,9 @@ func (s *Service) RequestIntegrationReview(w store.Work, gx *ExecGraph, tip stri
 		}
 	}
 	body := ReviewRequestText(ReviewRequest{Round: round, Integration: true, Piece: BuilderPiece{Title: w.Title, Acceptance: accept, Base: w.IntegrationBranch}, Branch: w.IntegrationBranch,
-		Items: integrationItems(w), Library: RubricsOf(w).Library, Checks: checks, Previous: prev, Tip: tip, QualityBar: policyOf(w).QualityBarText()})
+		Items: integrationItems(w), Library: RubricsOf(w).Library, Checks: checks, Previous: prev, Tip: tip, Tips: tipLines(w, tips), QualityBar: policyOf(w).QualityBarText()})
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review the whole change, round %d", round), Body: body,
-		Data: map[string]any{"piece": "", "integration": true, "round": round, "tip": tip, "branch": w.IntegrationBranch}, IdemKey: key})
+		Data: map[string]any{"piece": "", "integration": true, "round": round, "tip": tip, "tips": tips, "branch": w.IntegrationBranch}, IdemKey: key})
 	return e, err
 }
 
@@ -539,7 +627,7 @@ func (s *Service) submitIntegrationReview(w store.Work, session string, ra revie
 	if problems = append(problems, more...); len(problems) > 0 {
 		return nil, problemsError(problems)
 	}
-	checks, _ := s.recordedChecks(s.integrationChecksKey(w.ID, tip))
+	checks := s.recordedIntegrationChecks(w, tipsOf(req.Data["tips"], tip))
 	if len(failedChecks(checks)) > 0 {
 		verdict = factory.VerdictChangesRequested
 	}

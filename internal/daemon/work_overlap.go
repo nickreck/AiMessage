@@ -157,12 +157,42 @@ func (s *Server) scanOverlapPass(activityOf commissionActivityFunc) {
 // repoKey is how overlap detection tells repos apart: the configured name and the checkout path.
 type repoKey struct{ name, path string }
 
-func (s *Server) workRepoKey(w store.Work) repoKey {
-	k := repoKey{name: s.workRepoName(w)}
-	if p, err := s.workRepoPath(w); err == nil {
+// workRepoKey is the repo key of the work item's main project.
+func (s *Server) workRepoKey(w store.Work) repoKey { return s.repoKeyOf(w.Repo) }
+
+// repoKeyOf is the repo key of a repo named as a work item names it (its name or its path).
+func (s *Server) repoKeyOf(repo string) repoKey {
+	k := repoKey{name: s.workRepoName(store.Work{Repo: repo})}
+	if p, err := s.repoPath(repo); err == nil {
 		k.path = canonPath(p)
 	}
 	return k
+}
+
+// workProject is one project of a work item as overlap detection sees it: the repo as its pieces
+// name it ("" for the main one), the base its changes start from, and its repo key.
+type workProject struct {
+	repo, base string
+	key        repoKey
+}
+
+// workProjects are the projects of a work item, the main one first.
+func (s *Server) workProjects(w store.Work) []workProject {
+	out := []workProject{{base: w.Base, key: s.workRepoKey(w)}}
+	for _, r := range w.ExtraRepos {
+		out = append(out, workProject{repo: r.Repo, base: r.Base, key: s.repoKeyOf(r.Repo)})
+	}
+	return out
+}
+
+// projectNamed is the project of projects that pieces name repo ("" for the main one); ok is
+// false when there is none.
+func projectNamed(projects []workProject, repo string) (workProject, bool) {
+	i := slices.IndexFunc(projects, func(p workProject) bool { return p.repo == repo })
+	if i < 0 {
+		return workProject{}, false
+	}
+	return projects[i], true
 }
 
 func (k repoKey) matches(o repoKey) bool {
@@ -189,22 +219,28 @@ func (s *Server) workActivity(w store.Work) (work.Activity, []work.Activity, err
 
 // workActivityBy is workActivity with each commission's activity gathered by activityOf.
 func (s *Server) workActivityBy(w store.Work, activityOf commissionActivityFunc) (work.Activity, []work.Activity, error) {
-	key := s.workRepoKey(w)
+	projects := s.workProjects(w)
 	items, err := s.store.ListWork(false)
 	if err != nil {
-		return activityOf(w, key.path), nil, err
+		return activityOf(w, ""), nil, err
 	}
-	p := activityPass{commissions: s.commissionActivities(items, key.matches, activityOf)}
-	p.errands, err = s.errandActivities(key.matches)
+	inAny := func(k repoKey) bool {
+		return slices.ContainsFunc(projects, func(p workProject) bool { return p.key.matches(k) })
+	}
+	p := activityPass{commissions: s.commissionActivities(items, inAny, activityOf)}
+	p.errands, err = s.errandActivities(inAny)
 	return s.activityIn(p, err, w, activityOf)
 }
 
-// commissionActivityFunc gathers what a commission is doing in repo (see commissionActivity).
+// commissionActivityFunc gathers what a commission is doing in one of its projects, named as its
+// pieces name it ("" for the main one; see commissionActivity).
 type commissionActivityFunc func(w store.Work, repo string) work.Activity
 
-// repoActivity is an activity with the repo it is in.
+// repoActivity is an activity in one repo: its key, and for a commission the project as the
+// commission's pieces name it ("" for its main one).
 type repoActivity struct {
 	key      repoKey
+	project  string
 	activity work.Activity
 }
 
@@ -226,22 +262,24 @@ func (s *Server) gatherPass(items []store.Work, activityOf commissionActivityFun
 }
 
 // commissionActivities is the activity, by activityOf, of each commission in items that is not
-// cancelled and whose repo keep accepts.
+// cancelled, in each of its projects whose repo keep accepts.
 func (s *Server) commissionActivities(items []store.Work, keep func(repoKey) bool, activityOf commissionActivityFunc) []repoActivity {
 	var out []repoActivity
 	for _, o := range items {
 		if o.Phase == work.PhaseCancelled {
 			continue
 		}
-		if k := s.workRepoKey(o); keep(k) {
-			out = append(out, repoActivity{key: k, activity: activityOf(o, k.path)})
+		for _, p := range s.workProjects(o) {
+			if keep(p.key) {
+				out = append(out, repoActivity{key: p.key, project: p.repo, activity: activityOf(o, p.repo)})
+			}
 		}
 	}
 	return out
 }
 
-// errandActivities is the activity of each running errand whose worktree is there and whose repo
-// keep accepts.
+// errandActivities is the activity of each running errand, in each of its projects whose worktree
+// is there and whose repo keep accepts.
 func (s *Server) errandActivities(keep func(repoKey) bool) ([]repoActivity, error) {
 	recs, err := s.store.ListSessions(false)
 	if err != nil {
@@ -252,40 +290,56 @@ func (s *Server) errandActivities(keep func(repoKey) bool) ([]repoActivity, erro
 		if !isErrand(rec) {
 			continue
 		}
-		k := repoKey{name: rec.Repo, path: canonPath(rec.RepoPath)}
-		if !keep(k) {
-			continue
+		for _, tree := range sessions.Trees(rec) {
+			k := repoKey{name: tree.Repo, path: canonPath(tree.RepoPath)}
+			if !keep(k) {
+				continue
+			}
+			if _, err := os.Stat(tree.Worktree); err != nil {
+				continue // a worktree that is gone has nothing unmerged to compare
+			}
+			out = append(out, repoActivity{key: k, activity: errandActivity(rec, tree)})
 		}
-		if _, err := os.Stat(rec.Worktree); err != nil {
-			continue // a worktree that is gone has nothing unmerged to compare
-		}
-		out = append(out, repoActivity{key: k, activity: errandActivity(rec)})
 	}
 	return out, nil
 }
 
 // activityIn is what workActivity answers for w from the pass: its own activity (gathered now when
-// the pass lacks it), the others in its repo, commissions then errands, and passErr.
+// the pass lacks it), the others in its repos, commissions then errands, compared project by
+// project (see work.AcrossProjects), and passErr.
 func (s *Server) activityIn(p activityPass, passErr error, w store.Work, activityOf commissionActivityFunc) (work.Activity, []work.Activity, error) {
-	var self repoActivity
-	if i := slices.IndexFunc(p.commissions, func(c repoActivity) bool { return c.activity.ID == w.ID }); i >= 0 {
-		self = p.commissions[i]
-	} else {
-		self.key = s.workRepoKey(w)
-		self.activity = activityOf(w, self.key.path)
+	projects := s.workProjects(w)
+	compared := make([]work.ProjectActivity, len(projects))
+	for i, proj := range projects {
+		compared[i] = work.ProjectActivity{Repo: proj.key.name, Self: s.selfIn(p, w, proj, activityOf), Others: othersIn(p, w.ID, proj.key)}
 	}
+	self, others := work.AcrossProjects(compared)
+	return self, others, passErr
+}
+
+// selfIn is the activity of w in its project proj: the pass's, else gathered now.
+func (s *Server) selfIn(p activityPass, w store.Work, proj workProject, activityOf commissionActivityFunc) work.Activity {
+	if i := slices.IndexFunc(p.commissions, func(c repoActivity) bool { return c.activity.ID == w.ID && c.project == proj.repo }); i >= 0 {
+		return p.commissions[i].activity
+	}
+	return activityOf(w, proj.repo)
+}
+
+// othersIn is the activity in repo key of the pass's commissions other than self and its errands,
+// commissions first; never nil.
+func othersIn(p activityPass, self string, key repoKey) []work.Activity {
 	others := []work.Activity{}
 	for _, c := range p.commissions {
-		if c.activity.ID != w.ID && self.key.matches(c.key) {
+		if c.activity.ID != self && key.matches(c.key) {
 			others = append(others, c.activity)
 		}
 	}
 	for _, e := range p.errands {
-		if self.key.matches(e.key) {
+		if key.matches(e.key) {
 			others = append(others, e.activity)
 		}
 	}
-	return self.activity, others, passErr
+	return others
 }
 
 // isErrand reports whether the session is a live errand with a worktree of its own: not part of a
@@ -295,8 +349,9 @@ func isErrand(rec store.Session) bool {
 		(rec.Role == "" || rec.Role == sessions.RoleQuick)
 }
 
-// commissionActivity is what a commission is doing in repo (its checkout, "" when unknown): its
-// purpose, plan, declared scopes and the files its live branches and worktrees change.
+// commissionActivity is what a commission is doing in its project named repo, as its pieces name
+// it ("" for its main one): its purpose, plan, declared scopes and the files its live branches
+// and worktrees change there. A single worker works in the main project.
 func (s *Server) commissionActivity(w store.Work, repo string) work.Activity {
 	a := work.Activity{
 		Kind:      work.ActivityCommission,
@@ -304,8 +359,14 @@ func (s *Server) commissionActivity(w store.Work, repo string) work.Activity {
 		Title:     w.Title,
 		Phase:     w.Phase,
 		Objective: truncateText(w.Objective, overlapObjectiveMax),
-		Scopes:    s.workSvc().DeclaredScopes(w),
 	}
+	projects := s.workProjects(w)
+	project, ok := projectNamed(projects, repo)
+	if !ok {
+		slog.Warn("work: the overlap scan skips a project the commission does not change", "work", w.ID, "repo", repo)
+		return a
+	}
+	a.Scopes = s.workSvc().DeclaredScopes(w, project.repo)
 	if p, ok, _ := s.store.PlanInState(w.ID, store.PlanCurrent); ok {
 		a.PlanExcerpt = truncateText(p.Body, overlapPlanMax)
 	} else if p, ok, _ := s.store.PlanInState(w.ID, store.PlanProposed); ok {
@@ -320,7 +381,11 @@ func (s *Server) commissionActivity(w store.Work, repo string) work.Activity {
 		slog.Debug("work: reading pieces for the overlap scan", "work", w.ID, "err", err)
 	}
 	for _, p := range rows {
-		if p.Status == store.PieceStatusMerged || p.Status == store.PieceStatusSkipped {
+		if _, known := projectNamed(projects, p.Repo); !known {
+			slog.Warn("work: the overlap scan skips a piece of a project the commission does not change", "work", w.ID, "piece", p.ID, "repo", p.Repo)
+			continue
+		}
+		if p.Repo != project.repo || p.Status == store.PieceStatusMerged || p.Status == store.PieceStatusSkipped {
 			continue
 		}
 		if p.Branch != "" {
@@ -330,7 +395,7 @@ func (s *Server) commissionActivity(w store.Work, repo string) work.Activity {
 			worktrees = append(worktrees, p.Worktree)
 		}
 	}
-	if w.WorkerSession != "" {
+	if w.WorkerSession != "" && project.repo == "" {
 		if wk, err := s.store.GetSession(w.WorkerSession); err == nil {
 			if wk.Branch != "" {
 				branches = append(branches, wk.Branch)
@@ -341,17 +406,17 @@ func (s *Server) commissionActivity(w store.Work, repo string) work.Activity {
 		}
 	}
 	var changed []string
-	if repo != "" {
-		base := w.Base
+	if dir := project.key.path; dir != "" {
+		base := project.base
 		if base == "" {
-			base = gitx.DefaultBranch(repo)
+			base = gitx.DefaultBranch(dir)
 		}
 		for _, b := range uniqueSorted(branches) {
-			if strings.HasPrefix(b, "-") || gitx.BranchTip(repo, b) == "" {
+			if strings.HasPrefix(b, "-") || gitx.BranchTip(dir, b) == "" {
 				continue // not created yet, or not a branch name
 			}
 			a.Branches = append(a.Branches, b)
-			files, err := diffNames(repo, base, b)
+			files, err := diffNames(dir, base, b)
 			if err != nil {
 				slog.Debug("work: diffing a branch for the overlap scan", "work", w.ID, "branch", b, "err", err)
 			}
@@ -372,9 +437,9 @@ func (s *Server) commissionActivity(w store.Work, repo string) work.Activity {
 	return a
 }
 
-// errandActivity is what an errand is doing: its prompt and the files its worktree changes,
-// committed since its base or not. Errands declare no scopes.
-func errandActivity(rec store.Session) work.Activity {
+// errandActivity is what an errand is doing in one of its projects' folders: its prompt and the
+// files that worktree changes, committed since its base or not. Errands declare no scopes.
+func errandActivity(rec store.Session, tree store.SessionWorktree) work.Activity {
 	a := work.Activity{
 		Kind:      work.ActivityErrand,
 		ID:        rec.ID,
@@ -382,18 +447,18 @@ func errandActivity(rec store.Session) work.Activity {
 		Phase:     rec.Status,
 		Objective: truncateText(rec.Prompt, overlapObjectiveMax),
 	}
-	if rec.Branch != "" {
-		a.Branches = []string{rec.Branch}
+	if tree.Branch != "" {
+		a.Branches = []string{tree.Branch}
 	}
-	base := rec.BaseBranch
+	base := tree.BaseBranch
 	if base == "" || strings.HasPrefix(base, "-") {
-		base = gitx.DefaultBranch(rec.Worktree)
+		base = gitx.DefaultBranch(tree.Worktree)
 	}
-	changed, err := diffNames(rec.Worktree, base, "HEAD")
+	changed, err := diffNames(tree.Worktree, base, "HEAD")
 	if err != nil {
 		slog.Debug("work: diffing an errand for the overlap scan", "session", rec.ID, "err", err)
 	}
-	files, err := uncommittedNames(rec.Worktree)
+	files, err := uncommittedNames(tree.Worktree)
 	if err != nil {
 		slog.Debug("work: reading an errand's worktree for the overlap scan", "session", rec.ID, "err", err)
 	}

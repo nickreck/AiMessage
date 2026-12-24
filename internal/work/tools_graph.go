@@ -4,7 +4,7 @@ import (
 	"github.com/nickreck/guild/internal/factory"
 )
 
-const submitPlanGraphDescription = "Slice the stable plan into pieces and submit the plan graph. Code validates it (it returns every problem at once: fix them all and call again), grades every piece from the rubric facts you answer (code scores them, adds the facts it can see itself such as sensitive paths and how many pieces depend on one, and derives risk and context), routes every piece to a builder model and stores the graph against the current plan version; the owner then sees the estimated cost range and how long it should take when they approve. You never choose grades; you may name a preferred model per piece and a reviewer_model for its reviewer (code applies them only when they fit). Calling it again with a corrected or revised graph replaces the stored one for the same plan version (the same graph is a no-op). Independent pieces must have disjoint scopes and any two pieces that touch the same paths must be ordered by depends_on. A small change is ONE piece. submit_plan refuses until a graph exists for the plan version."
+const submitPlanGraphDescription = "Slice the stable plan into pieces and submit the plan graph. Code validates it (it returns every problem at once: fix them all and call again), grades every piece from the rubric facts you answer (code scores them, adds the facts it can see itself such as sensitive paths and how many pieces depend on one, and derives risk and context), routes every piece to a builder model and stores the graph against the current plan version; the owner then sees the estimated cost range and how long it should take when they approve. You never choose grades; you may name a preferred model per piece and a reviewer_model for its reviewer (code applies them only when they fit). Calling it again with a corrected or revised graph replaces the stored one for the same plan version (the same graph is a no-op). Independent pieces must have disjoint scopes and any two pieces that touch the same paths must be ordered by depends_on (in work that spans several projects, only pieces of the same project can overlap). A small change is ONE piece. submit_plan refuses until a graph exists for the plan version."
 
 func strList(desc string) props {
 	return props{"type": "array", "items": props{"type": "string"}, "description": desc}
@@ -40,7 +40,8 @@ func graphSchema(r factory.GradingRubric, skills []SkillInfo) props {
 		"id":             tStr("A short unique id (a-z, 0-9, dashes) other pieces use in depends_on."),
 		"title":          tStr("What the piece delivers, one line."),
 		"kind":           tEnum("What kind of work it is.", kindNames()...),
-		"scope":          strList("The paths the piece may touch: path prefixes or globs such as internal/store/** or apps/mac/Sources/Guild/Rail.swift. Pieces that are not ordered by depends_on must have disjoint scopes."),
+		"repo":           tStr("Optional: the project the piece changes, when the work spans several: the project's name as listed in get_work_state (under repos); empty means the main project. Its scope is relative to that project."),
+		"scope":          strList("The paths the piece may touch: path prefixes or globs such as internal/store/** or apps/mac/Sources/Guild/Rail.swift. Pieces of the same project that are not ordered by depends_on must have disjoint scopes."),
 		"acceptance":     strList("Criteria a builder can verify itself (a test passes, a command's output, a behaviour). At least one."),
 		"depends_on":     strList("Ids of pieces that must be merged before this one starts. Must form a DAG."),
 		"facts":          factsSchema(r),

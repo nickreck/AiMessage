@@ -28,6 +28,8 @@ The confirmation needs a terminal. Without one, `ship SESSION` without `-m` or `
 
 Look at the changes first with `guild diff SESSION`.
 
+An errand across [several projects](sessions.md#errands-across-projects) has a worktree and a branch in each. Ship, ship text, merge and attaching or detaching a pull request (`POST /v1/sessions/{id}/ship`, `ship/text`, `merge` and `pr`) take `repo` to act in an extra project; without it they act in the main one. The command line ships the main project only.
+
 ## In the Mac app
 
 Ship (`p`) opens a sheet with Commit, Push and Open PR switches, a title, a body, a Base branch field (empty uses the session's base branch, then the repository default) and a Draft with AI button. Merge appears once a pull request exists, with a method of merge, squash or rebase. The session row links to its pull request. Drafting only happens when you press the button. With `pr_summary` off the button fills the title and body from the branch's commits instead of asking the agent.

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -81,6 +82,8 @@ const (
 
 // PRSnapshot is what the daemon read of a work item's pull request.
 type PRSnapshot struct {
+	// Repo is the project the pull request is in, as pieces name it: "" for the primary one.
+	Repo   string
 	Number int
 	URL    string
 	// State is OPEN, MERGED or CLOSED.
@@ -110,7 +113,7 @@ type PRComment struct {
 	URL  string
 }
 
-// PRObservation is what ObservePR asks of the daemon.
+// PRObservation is what ObservePR asks of the daemon about the snapshot's pull request.
 type PRObservation struct {
 	// AutoMend: CI failed on the head commit, no Mend run worked on that commit or is open, and fewer
 	// than MaxAutoMends automatic runs happened: start one and record it with MendStarted (with the
@@ -120,13 +123,16 @@ type PRObservation struct {
 	// Merge: a merge is waiting and GitHub's merge state allows it now. Record a failure with
 	// MergeFailed; the next snapshot sees a success.
 	Merge bool
-	// Ended: the pull request was merged or closed, so the work item is closed now. The orchestrator
-	// closes the master; the pull request needs no more watching.
+	// Ended: the pull request was merged or closed and so was every other one of the work item, so
+	// the work item is closed now. The orchestrator closes the master; no pull request needs more
+	// watching.
 	Ended bool
 }
 
 // MergeRequest is the owner's waiting merge.
 type MergeRequest struct {
+	// Repo is the project of the pull request to merge, as pieces name it: absent for the primary one.
+	Repo    string    `json:"repo,omitempty"`
 	EntryID int64     `json:"entry_id"`
 	At      time.Time `json:"at"`
 	// State is the last merge state that held it ("" before the first snapshot).
@@ -135,6 +141,8 @@ type MergeRequest struct {
 
 // MendRun is one Mend run on the work item's pull request.
 type MendRun struct {
+	// Repo is the project of the pull request it works on, as pieces name it: absent for the primary one.
+	Repo    string `json:"repo,omitempty"`
 	Session string `json:"session"`
 	// Auto says red CI started it; else the owner did.
 	Auto bool `json:"auto"`
@@ -156,19 +164,27 @@ func (s *Service) PROpened(workID string) error {
 	if err != nil || w.Phase != PhaseDone {
 		return err
 	}
-	var d Deliverable
-	if ds := s.Deliverables(workID); len(ds) > 0 {
-		d = ds[0]
+	ds := s.PRDeliverables(workID)
+	if len(ds) == 0 {
+		ds = []Deliverable{{}}
 	}
-	title, body, idem, note := fmt.Sprintf("Draft pull request #%d is open", d.Number), fmt.Sprintf("The draft pull request #%d is open: %s. %s", d.Number, d.URL, afterDoneText),
-		"propened:"+workID, fmt.Sprintf("draft pull request #%d opened", d.Number)
+	d, refs, urls := ds[0], prRefs(w, ds), prURLs(ds)
+	pr := "pull request " + refs
+	if len(ds) > 1 {
+		pr = "pull requests " + refs
+	}
+	title, body, idem, note := "Draft "+pr+" is open", fmt.Sprintf("The draft %s is open: %s. %s", pr, urls, afterDoneText),
+		"propened:"+workID, "draft "+pr+" opened"
+	if len(ds) > 1 {
+		title, body = "Draft "+pr+" are open", fmt.Sprintf("The draft %s are open: %s. %s", pr, urls, afterDoneText)
+	}
 	round, err := s.tweakRounds(workID)
 	if err != nil {
 		return err
 	}
 	if round > 0 {
-		title, body = fmt.Sprintf("Tweak round %d is on pull request #%d", round, d.Number), fmt.Sprintf("The tweak was pushed to pull request #%d: %s. %s", d.Number, d.URL, afterDoneText)
-		idem, note = fmt.Sprintf("propened:%s:round:%d", workID, round), fmt.Sprintf("tweak round %d pushed to pull request #%d", round, d.Number)
+		title, body = fmt.Sprintf("Tweak round %d is on %s", round, pr), fmt.Sprintf("The tweak was pushed to %s: %s. %s", pr, urls, afterDoneText)
+		idem, note = fmt.Sprintf("propened:%s:round:%d", workID, round), fmt.Sprintf("tweak round %d pushed to %s", round, pr)
 	}
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager, Title: title, Body: body,
 		Data: map[string]any{"number": d.Number, "url": d.URL}, IdemKey: idem}); err != nil {
@@ -181,13 +197,14 @@ func (s *Service) PROpened(workID string) error {
 	return nil
 }
 
-// ObservePR takes one snapshot of the work item's pull request. It acts only while the pull request
-// is open (pr_open, draft_ready, in_review, tweaking): it records new head commits, CI results and
-// comments, moves the phase (in_review when not a draft; draft_ready when CI is green or there are no
-// checks NoChecksGrace after the last push; pr_open otherwise), decides about a waiting merge, and
-// closes the work item when the pull request was merged (merged) or closed (not_merged). During a
-// tweak round the phase stays and nothing is merged or mended (only noteSnapshot). The same snapshot
-// twice changes nothing the second time.
+// ObservePR takes one snapshot of one of the work item's pull requests (snap.Repo's). It acts only
+// while the pull requests are open (pr_open, draft_ready, in_review, tweaking): it records new head
+// commits, CI results and comments, moves the pull request's phase (in_review when not a draft;
+// draft_ready when CI is green or there are no checks NoChecksGrace after the last push; pr_open
+// otherwise) and the work item's (the least advanced of its open pull requests), decides about a
+// waiting merge, and closes the work item once every pull request was merged (merged) or closed, one
+// of them at least without merging (not_merged). During a tweak round the phase stays and nothing is
+// merged or mended (only noteSnapshot). The same snapshot twice changes nothing the second time.
 func (s *Service) ObservePR(workID string, snap PRSnapshot) (PRObservation, error) {
 	defer s.lock(workID)()
 	w, err := s.open(workID)
@@ -197,15 +214,16 @@ func (s *Service) ObservePR(workID string, snap PRSnapshot) (PRObservation, erro
 	if !PRWatched(w.Phase) {
 		return PRObservation{}, nil // done: the orchestrator is still opening it; before done there is none
 	}
+	if snap.Repo, err = PieceRepo(w, snap.Repo); err != nil {
+		return PRObservation{}, err
+	}
 	before := s.lastEntryID(workID)
 	var obs PRObservation
 	switch state := strings.ToUpper(snap.State); {
 	case state == PRStateMerged:
-		err = s.endPR(&w, snap, PhaseMerged)
-		obs.Ended = err == nil
+		obs.Ended, err = s.endPR(&w, snap, PhaseMerged)
 	case state == PRStateClosed:
-		err = s.endPR(&w, snap, PhaseNotMerged)
-		obs.Ended = err == nil
+		obs.Ended, err = s.endPR(&w, snap, PhaseNotMerged)
 	case w.Phase == PhaseTweaking:
 		err = s.noteSnapshot(w, snap)
 	default:
@@ -236,15 +254,19 @@ func (s *Service) observeOpenPR(w *store.Work, snap PRSnapshot) (PRObservation, 
 		return obs, err
 	}
 	obs.AutoMend = s.autoMendDue(w.ID, snap)
-	to := s.prPhaseFor(*w, snap)
+	own := s.prPhaseFor(*w, snap)
+	if err := s.notePRPhase(*w, snap.Repo, own, snap.Number); err != nil {
+		return obs, err
+	}
+	to := s.commissionPhase(*w, snap.Repo, own)
 	if err := s.setPhase(w, to, prPhaseNote(to)); err != nil {
 		return obs, err
 	}
-	req, waiting := s.pendingMerge(w.ID)
+	req, waiting := s.pendingMerge(w.ID, snap.Repo)
 	if !waiting {
 		return obs, nil
 	}
-	if to != PhaseInReview {
+	if own != PhaseInReview {
 		return obs, s.withdrawMerge(*w, req, "The pull request went back to draft, so the waiting merge was withdrawn.")
 	}
 	state := strings.ToUpper(snap.MergeState)
@@ -259,8 +281,8 @@ func (s *Service) observeOpenPR(w *store.Work, snap PRSnapshot) (PRObservation, 
 		}
 		_, _, err := s.appendEntry(*w, store.WorkEntry{Kind: KindMergeWaited, FromRole: RoleSystem, ToRole: RoleManager, ReplyTo: req.EntryID,
 			Title: "The merge is waiting: " + MergeStateText(state),
-			Body:  fmt.Sprintf("The owner's merge of pull request #%d waits: %s. It merges as soon as GitHub allows.", snap.Number, MergeStateText(state)),
-			Data:  map[string]any{"state": state, "request": req.EntryID, "number": snap.Number}, IdemKey: fmt.Sprintf("mergewait:%d:%s", req.EntryID, state)})
+			Body:  fmt.Sprintf("The owner's merge of pull request %s waits: %s. It merges as soon as GitHub allows.", prRef(*w, snap.Repo, snap.Number), MergeStateText(state)),
+			Data:  withRepo(map[string]any{"state": state, "request": req.EntryID, "number": snap.Number}, snap.Repo), IdemKey: fmt.Sprintf("mergewait:%d:%s", req.EntryID, state)})
 		return obs, err
 	}
 	return obs, nil
@@ -275,7 +297,7 @@ func (s *Service) prPhaseFor(w store.Work, snap PRSnapshot) string {
 	case CIPassing:
 		return PhaseDraftReady
 	case CINone, "":
-		if s.now().Sub(s.lastPush(w.ID)) >= NoChecksGrace {
+		if s.now().Sub(s.lastPush(w.ID, snap.Repo)) >= NoChecksGrace {
 			return PhaseDraftReady
 		}
 	}
@@ -292,15 +314,20 @@ func prPhaseNote(phase string) string {
 	return "the draft pull request waits for CI"
 }
 
-// lastPush is when the pull request was opened or last pushed: the grace for checks counts from it.
-func (s *Service) lastPush(workID string) time.Time {
+// lastPush is when the pull request of a project was opened or last pushed: the grace for checks
+// counts from it.
+func (s *Service) lastPush(workID, repo string) time.Time {
 	var at time.Time
-	if ds, _ := s.Store.EntriesOfKind(workID, KindDeliverable); len(ds) > 0 {
-		at = ds[0].At
+	ds, _ := s.Store.EntriesOfKind(workID, KindDeliverable)
+	for _, d := range ds {
+		if entryRepo(d) == repo {
+			at = d.At
+			break
+		}
 	}
 	pushes, _ := s.Store.EntriesOfKind(workID, KindPRPushed)
 	for _, p := range pushes {
-		if opening, _ := p.Data["opening"].(bool); !opening && p.At.After(at) {
+		if opening, _ := p.Data["opening"].(bool); !opening && entryRepo(p) == repo && p.At.After(at) {
 			at = p.At
 		}
 	}
@@ -328,14 +355,15 @@ func (s *Service) notePush(w store.Work, snap PRSnapshot) error {
 	if _, seen, _ := s.Store.EntryByIdem(k); seen {
 		return nil
 	}
-	earlier, _ := s.Store.EntriesOfKind(w.ID, KindPRPushed)
+	pushes, _ := s.Store.EntriesOfKind(w.ID, KindPRPushed)
+	first := !slices.ContainsFunc(pushes, func(e store.WorkEntry) bool { return entryRepo(e) == snap.Repo })
 	title := "New commits on the pull request"
-	if len(earlier) == 0 {
+	if first {
 		title = "The pull request's first commit"
 	}
 	_, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindPRPushed, FromRole: RoleSystem, ToRole: RoleOwner, Title: title,
-		Body: fmt.Sprintf("Pull request #%d is at %s.", snap.Number, shortSHA(snap.HeadSHA)),
-		Data: map[string]any{"sha": snap.HeadSHA, "number": snap.Number, "opening": len(earlier) == 0}, IdemKey: k})
+		Body: fmt.Sprintf("Pull request %s is at %s.", prRef(w, snap.Repo, snap.Number), shortSHA(snap.HeadSHA)),
+		Data: withRepo(map[string]any{"sha": snap.HeadSHA, "number": snap.Number, "opening": first}, snap.Repo), IdemKey: k})
 	return err
 }
 
@@ -355,13 +383,13 @@ func (s *Service) noteCI(w store.Work, snap PRSnapshot) error {
 		return nil
 	}
 	sha, k := shortSHA(snap.HeadSHA), fmt.Sprintf("ci:%s:%s:%s:%d", w.ID, snap.HeadSHA, snap.CI, len(prev))
-	data := map[string]any{"sha": snap.HeadSHA, "number": snap.Number}
+	data, ref := withRepo(map[string]any{"sha": snap.HeadSHA, "number": snap.Number}, snap.Repo), prRef(w, snap.Repo, snap.Number)
 	if kind == KindCIPassed {
 		_, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindCIPassed, FromRole: RoleSystem, ToRole: RoleManager, Title: "CI passed on " + sha,
-			Body: fmt.Sprintf("CI passed on commit %s of pull request #%d.", sha, snap.Number), Data: data, IdemKey: k})
+			Body: fmt.Sprintf("CI passed on commit %s of pull request %s.", sha, ref), Data: data, IdemKey: k})
 		return err
 	}
-	_, capped, next := s.mendCheck(w.ID, snap.HeadSHA)
+	_, capped, next := s.mendCheck(w.ID, snap.Repo, snap.HeadSHA)
 	if w.Phase == PhaseTweaking {
 		capped, next = false, "A tweak round is building on the pull request, so no Mend run starts; the round's push runs CI again."
 	}
@@ -371,14 +399,14 @@ func (s *Service) noteCI(w store.Work, snap PRSnapshot) error {
 	}
 	data["checks"] = snap.FailingChecks
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindCIFailed, FromRole: RoleSystem, ToRole: RoleManager, Title: "CI failed on " + sha,
-		Body: fmt.Sprintf("CI failed on commit %s of pull request #%d: %s. %s", sha, snap.Number, checks, next), Data: data, IdemKey: k}); err != nil {
+		Body: fmt.Sprintf("CI failed on commit %s of pull request %s: %s. %s", sha, ref, checks, next), Data: data, IdemKey: k}); err != nil {
 		return err
 	}
 	if !capped {
 		return nil
 	}
-	return s.pieceDecision(w, "mend_offer", "", "CI failed on the pull request. Start a Mend run?",
-		fmt.Sprintf("CI failed on commit %s of pull request #%d (%s). The %d automatic Mend runs are used up.", sha, snap.Number, checks, MaxAutoMends),
+	return s.prDecision(w, snap.Repo, "mend_offer", "CI failed on the pull request. Start a Mend run?",
+		fmt.Sprintf("CI failed on commit %s of pull request %s (%s). The %d automatic Mend runs are used up.", sha, ref, checks, MaxAutoMends),
 		[]any{map[string]any{"label": "Start Mend", "description": "Start a Mend run that fixes the failing checks on the pull request."}},
 		fmt.Sprintf("mendoffer:%s:%s", w.ID, snap.HeadSHA))
 }
@@ -408,16 +436,20 @@ func (s *Service) autoMendDue(workID string, snap PRSnapshot) bool {
 	if len(results) == 0 || results[len(results)-1].Kind != KindCIFailed {
 		return false
 	}
-	start, _, _ := s.mendCheck(workID, snap.HeadSHA)
+	start, _, _ := s.mendCheck(workID, snap.Repo, snap.HeadSHA)
 	return start
 }
 
-// mendCheck says whether red CI on sha may start an automatic Mend run: not when a run (automatic or
-// the owner's) already worked on that commit, not while a run is open, and not once MaxAutoMends
-// automatic runs happened (capped). next says what happens, for the master.
-func (s *Service) mendCheck(workID, sha string) (start, capped bool, next string) {
+// mendCheck says whether red CI on sha of a project's pull request may start an automatic Mend run:
+// not when a run (automatic or the owner's) already worked on that commit, not while a run is open
+// on that pull request, and not once MaxAutoMends automatic runs happened on it (capped). next says
+// what happens, for the master.
+func (s *Service) mendCheck(workID, repo, sha string) (start, capped bool, next string) {
 	auto, open, forSHA := 0, false, false
 	for _, r := range s.MendRuns(workID) {
+		if r.Repo != repo {
+			continue
+		}
 		if r.Auto {
 			auto++
 		}
@@ -470,8 +502,8 @@ func (s *Service) noteComments(w store.Work, snap PRSnapshot) error {
 		title = "A new comment on the pull request"
 	}
 	_, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindPRComments, FromRole: RoleSystem, ToRole: RoleManager, Title: title,
-		Body: fmt.Sprintf("New on pull request #%d:\n%s", snap.Number, strings.TrimRight(b.String(), "\n")),
-		Data: map[string]any{"ids": ids, "count": len(ids), "number": snap.Number}, IdemKey: "prcomments:" + w.ID + ":" + hex.EncodeToString(sum[:8])})
+		Body: fmt.Sprintf("New on pull request %s:\n%s", prRef(w, snap.Repo, snap.Number), strings.TrimRight(b.String(), "\n")),
+		Data: withRepo(map[string]any{"ids": ids, "count": len(ids), "number": snap.Number}, snap.Repo), IdemKey: "prcomments:" + w.ID + ":" + hex.EncodeToString(sum[:8])})
 	return err
 }
 
@@ -488,32 +520,47 @@ func commentID(c PRComment) string {
 	return "h:" + hex.EncodeToString(sum[:8])
 }
 
-// endPR closes the work item whose pull request was merged (phase merged) or closed without merging
-// (not_merged): the deliverable's final state is a new entry, a waiting merge is settled and what
-// still waited on the owner is withdrawn.
-func (s *Service) endPR(w *store.Work, snap PRSnapshot, phase string) error {
-	state, kind, note := PRStateMerged, KindPRMerged, fmt.Sprintf("pull request #%d was merged", snap.Number)
+// endPR records that a pull request was merged (phase merged) or closed without merging
+// (not_merged): the deliverable's final state is a new entry and its waiting merge is settled. Once
+// every pull request of the work item ended, it closes the work item (closed) in the phase they add
+// up to, and what still waited on the owner is withdrawn; until then the phase is the least advanced
+// of the open ones.
+func (s *Service) endPR(w *store.Work, snap PRSnapshot, phase string) (closed bool, err error) {
+	ref := prRef(*w, snap.Repo, snap.Number)
+	state, kind, note := PRStateMerged, KindPRMerged, "pull request "+ref+" was merged"
 	if phase == PhaseNotMerged {
-		state, kind, note = PRStateClosed, KindPRClosed, fmt.Sprintf("pull request #%d was closed without merging", snap.Number)
+		state, kind, note = PRStateClosed, KindPRClosed, "pull request "+ref+" was closed without merging"
+	}
+	to := s.commissionPhase(*w, snap.Repo, phase)
+	closed = to == PhaseMerged || to == PhaseNotMerged
+	body := fmt.Sprintf("The %s, so the work is closed and your session ends now. Thank you.", note)
+	if !closed {
+		body = fmt.Sprintf("The %s. The work stays open until the other pull requests end.", note)
 	}
 	if _, _, err := s.appendEntry(*w, store.WorkEntry{Kind: kind, FromRole: RoleSystem, ToRole: RoleManager, Title: "The " + note,
-		Body: fmt.Sprintf("The %s, so the work is closed and your session ends now. Thank you.", note), Data: map[string]any{"number": snap.Number, "state": state, "url": snap.URL},
-		IdemKey: fmt.Sprintf("prend:%s:%d:%s", w.ID, snap.Number, state)}); err != nil {
-		return err
+		Body: body, Data: withRepo(map[string]any{"number": snap.Number, "state": state, "url": snap.URL}, snap.Repo),
+		IdemKey: repoKey(fmt.Sprintf("prend:%s:%d:%s", w.ID, snap.Number, state), snap.Repo)}); err != nil {
+		return false, err
 	}
 	if _, _, err := s.appendEntry(*w, store.WorkEntry{Kind: KindDeliverableState, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Pull request " + strings.ToLower(state),
-		Body: snap.URL, Data: map[string]any{"kind": "pr", "number": snap.Number, "url": snap.URL, "state": state, "sha": snap.HeadSHA},
-		IdemKey: fmt.Sprintf("deliverablestate:%s:%d:%s", w.ID, snap.Number, state)}); err != nil {
-		return err
+		Body: snap.URL, Data: withRepo(map[string]any{"kind": "pr", "number": snap.Number, "url": snap.URL, "state": state, "sha": snap.HeadSHA}, snap.Repo),
+		IdemKey: repoKey(fmt.Sprintf("deliverablestate:%s:%d:%s", w.ID, snap.Number, state), snap.Repo)}); err != nil {
+		return false, err
 	}
-	if req, waiting := s.pendingMerge(w.ID); waiting {
+	if req, waiting := s.pendingMerge(w.ID, snap.Repo); waiting {
 		_, _ = s.Store.ResolveEntry(req.EntryID, s.now())
 	}
-	if err := s.setPhaseWith(w, phase, note, func(x *store.Work) { x.Closed = true }); err != nil {
-		return err
+	if !closed {
+		if !PRPhase(w.Phase) {
+			return false, nil // a tweak round keeps its phase
+		}
+		return false, s.setPhase(w, to, prPhaseNote(to))
+	}
+	if err := s.setPhaseWith(w, to, note, func(x *store.Work) { x.Closed = true }); err != nil {
+		return false, err
 	}
 	s.withdrawOwnerItems(w.ID)
-	return nil
+	return true, nil
 }
 
 // withdrawOwnerItems resolves everything that still waits on the owner: it is moot once the work closed.
@@ -543,39 +590,47 @@ func MergeStateText(state string) string {
 
 // --- the owner's merge ---
 
-// RequestMerge records the owner's merge of a pull request that is ready for review. The merge
-// happens when a snapshot shows GitHub allows it (ObservePR's Merge). Asking again while one waits
-// returns that one.
-func (s *Service) RequestMerge(workID string) (MergeRequest, error) {
+// RequestMerge records the owner's merge of the pull request of a project (named as the work item
+// names it; "" the primary one) that is ready for review. The merge happens when a snapshot shows
+// GitHub allows it (ObservePR's Merge). Asking again while one waits returns that one.
+func (s *Service) RequestMerge(workID, project string) (MergeRequest, error) {
 	defer s.lock(workID)()
 	w, err := s.open(workID)
 	if err != nil {
 		return MergeRequest{}, err
 	}
-	if w.Phase != PhaseInReview {
-		return MergeRequest{}, conflict("a pull request is merged once it is ready for review (phase in_review); the phase is %s", w.Phase)
+	repo, phase, err := s.prPhaseIn(w, project)
+	if err != nil {
+		return MergeRequest{}, err
 	}
-	if req, waiting := s.pendingMerge(workID); waiting {
+	if phase != PhaseInReview {
+		return MergeRequest{}, conflict("a pull request is merged once it is ready for review (phase in_review); the phase is %s", phase)
+	}
+	if req, waiting := s.pendingMerge(workID, repo); waiting {
 		return req, nil
 	}
-	n := s.prNumber(workID)
+	n := s.prNumber(workID, repo)
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindMergeRequested, FromRole: RoleOwner, ToRole: RoleManager, Title: "The owner asked to merge the pull request",
-		Body: fmt.Sprintf("The owner asked to merge pull request #%d. It merges as soon as GitHub allows.", n), Data: map[string]any{"number": n}})
+		Body: fmt.Sprintf("The owner asked to merge pull request %s. It merges as soon as GitHub allows.", prRef(w, repo, n)), Data: withRepo(map[string]any{"number": n}, repo)})
 	if err != nil {
 		return MergeRequest{}, err
 	}
 	s.changed(workID)
-	return MergeRequest{EntryID: e.ID, At: e.At}, nil
+	return MergeRequest{Repo: repo, EntryID: e.ID, At: e.At}, nil
 }
 
-// CancelMerge withdraws the owner's waiting merge.
-func (s *Service) CancelMerge(workID string) error {
+// CancelMerge withdraws the owner's waiting merge of a project's pull request.
+func (s *Service) CancelMerge(workID, project string) error {
 	defer s.lock(workID)()
 	w, err := s.open(workID)
 	if err != nil {
 		return err
 	}
-	req, waiting := s.pendingMerge(workID)
+	repo, err := PieceRepo(w, project)
+	if err != nil {
+		return err
+	}
+	req, waiting := s.pendingMerge(workID, repo)
 	if !waiting {
 		return conflict("no merge is waiting")
 	}
@@ -586,29 +641,43 @@ func (s *Service) CancelMerge(workID string) error {
 	return nil
 }
 
-// PendingMerge is the owner's waiting merge, if any.
+// PendingMerge is a waiting merge of the owner's, if any: the primary project's first.
 func (s *Service) PendingMerge(workID string) (MergeRequest, bool) {
-	return s.pendingMerge(workID)
+	reqs := s.pendingMerges(workID)
+	if req, ok := reqs[""]; ok {
+		return req, true
+	}
+	for _, req := range reqs {
+		return req, true
+	}
+	return MergeRequest{}, false
 }
 
-// MergeFailed records that GitHub refused the merge: the waiting merge is withdrawn, the master is
-// told and the owner is asked. Once per merge request.
-func (s *Service) MergeFailed(workID string, cause error) error {
+// PendingMergeIn is the owner's waiting merge of the pull request of a project (as pieces name it:
+// "" the primary one), if any.
+func (s *Service) PendingMergeIn(workID, repo string) (MergeRequest, bool) {
+	return s.pendingMerge(workID, repo)
+}
+
+// MergeFailed records that GitHub refused the merge of a project's pull request: the waiting merge
+// is withdrawn, the master is told and the owner is asked. Once per merge request.
+func (s *Service) MergeFailed(workID, repo string, cause error) error {
 	defer s.lock(workID)()
 	w, err := s.open(workID)
 	if err != nil {
 		return err
 	}
-	req, waiting := s.pendingMerge(workID)
+	req, waiting := s.pendingMerge(workID, repo)
 	if !waiting {
 		return nil // settled already
 	}
-	n, why := s.prNumber(workID), "GitHub gave no reason"
+	n, why := s.prNumber(workID, repo), "GitHub gave no reason"
 	if cause != nil {
 		why = store.Excerpt(cause.Error(), 400)
 	}
+	ref := prRef(w, repo, n)
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindMergeFailed, FromRole: RoleSystem, ToRole: RoleManager, ReplyTo: req.EntryID, Title: "The merge failed",
-		Body: fmt.Sprintf("Merging pull request #%d failed: %s", n, why), Data: map[string]any{"request": req.EntryID, "number": n, "error": why},
+		Body: fmt.Sprintf("Merging pull request %s failed: %s", ref, why), Data: withRepo(map[string]any{"request": req.EntryID, "number": n, "error": why}, repo),
 		IdemKey: fmt.Sprintf("mergefailed:%d", req.EntryID)}); err != nil {
 		return err
 	}
@@ -616,7 +685,7 @@ func (s *Service) MergeFailed(workID string, cause error) error {
 		return err
 	}
 	q := "The pull request could not be merged. What now?"
-	if err := s.pieceDecision(w, "merge_failed", "", q, fmt.Sprintf("GitHub refused to merge pull request #%d: %s\nFix the cause on GitHub, then merge again.", n, why), nil,
+	if err := s.prDecision(w, repo, "merge_failed", q, fmt.Sprintf("GitHub refused to merge pull request %s: %s\nFix the cause on GitHub, then merge again.", ref, why), nil,
 		fmt.Sprintf("mergefailedq:%d", req.EntryID)); err != nil {
 		return err
 	}
@@ -624,27 +693,40 @@ func (s *Service) MergeFailed(workID string, cause error) error {
 	return nil
 }
 
-// pendingMerge is the newest merge request that is still open.
-func (s *Service) pendingMerge(workID string) (MergeRequest, bool) {
+// pendingMerges are the owner's waiting merges, by project: the newest request of each that is
+// still open.
+func (s *Service) pendingMerges(workID string) map[string]MergeRequest {
 	reqs, _ := s.Store.EntriesOfKind(workID, KindMergeRequested)
-	if len(reqs) == 0 || reqs[len(reqs)-1].ResolvedAt != nil {
-		return MergeRequest{}, false
+	newest := map[string]store.WorkEntry{}
+	for _, e := range reqs {
+		newest[entryRepo(e)] = e
 	}
-	e := reqs[len(reqs)-1]
-	req := MergeRequest{EntryID: e.ID, At: e.At}
 	waits, _ := s.Store.EntriesOfKind(workID, KindMergeWaited)
+	state := map[int64]string{}
 	for _, x := range waits {
-		if r, _ := x.Data["request"].(float64); int64(r) == e.ID {
-			req.State, _ = x.Data["state"].(string)
+		if r, _ := x.Data["request"].(float64); r > 0 {
+			state[int64(r)], _ = x.Data["state"].(string)
 		}
 	}
-	return req, true
+	out := map[string]MergeRequest{}
+	for repo, e := range newest {
+		if e.ResolvedAt == nil {
+			out[repo] = MergeRequest{Repo: repo, EntryID: e.ID, At: e.At, State: state[e.ID]}
+		}
+	}
+	return out
+}
+
+// pendingMerge is the newest merge request of a project's pull request when it is still open.
+func (s *Service) pendingMerge(workID, repo string) (MergeRequest, bool) {
+	req, ok := s.pendingMerges(workID)[repo]
+	return req, ok
 }
 
 // withdrawMerge settles a waiting merge without merging, telling the master why.
 func (s *Service) withdrawMerge(w store.Work, req MergeRequest, why string) error {
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindMergeCancelled, FromRole: RoleSystem, ToRole: RoleManager, ReplyTo: req.EntryID, Title: "The merge was withdrawn",
-		Body: why, Data: map[string]any{"request": req.EntryID}, IdemKey: fmt.Sprintf("mergecancel:%d", req.EntryID)}); err != nil {
+		Body: why, Data: withRepo(map[string]any{"request": req.EntryID}, req.Repo), IdemKey: fmt.Sprintf("mergecancel:%d", req.EntryID)}); err != nil {
 		return err
 	}
 	_, err := s.Store.ResolveEntry(req.EntryID, s.now())
@@ -653,61 +735,70 @@ func (s *Service) withdrawMerge(w store.Work, req MergeRequest, why string) erro
 
 // mergeBlocked settles a waiting merge whose branch conflicts: the master is told and the owner asked.
 func (s *Service) mergeBlocked(w store.Work, req MergeRequest, snap PRSnapshot) error {
-	body := fmt.Sprintf("Pull request #%d conflicts with its base branch, so it cannot be merged. The waiting merge was withdrawn. Resolve the conflicts (a Mend run can), then merge again.", snap.Number)
+	body := fmt.Sprintf("Pull request %s conflicts with its base branch, so it cannot be merged. The waiting merge was withdrawn. Resolve the conflicts (a Mend run can), then merge again.", prRef(w, snap.Repo, snap.Number))
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindMergeBlocked, FromRole: RoleSystem, ToRole: RoleManager, ReplyTo: req.EntryID, Title: "The merge is blocked by conflicts",
-		Body: body, Data: map[string]any{"request": req.EntryID, "number": snap.Number, "state": "DIRTY"}, IdemKey: fmt.Sprintf("mergeblocked:%d", req.EntryID)}); err != nil {
+		Body: body, Data: withRepo(map[string]any{"request": req.EntryID, "number": snap.Number, "state": "DIRTY"}, snap.Repo), IdemKey: fmt.Sprintf("mergeblocked:%d", req.EntryID)}); err != nil {
 		return err
 	}
 	if _, err := s.Store.ResolveEntry(req.EntryID, s.now()); err != nil {
 		return err
 	}
-	return s.pieceDecision(w, "merge_conflict", "", "The pull request conflicts with its base branch. What now?", body,
+	return s.prDecision(w, snap.Repo, "merge_conflict", "The pull request conflicts with its base branch. What now?", body,
 		[]any{map[string]any{"label": "Start Mend", "description": "Start a Mend run that resolves the conflicts."}}, fmt.Sprintf("mergeconflict:%d", req.EntryID))
 }
 
-// prNumber is the number of the work item's pull request (0 when none is recorded).
-func (s *Service) prNumber(workID string) int {
-	for _, d := range s.Deliverables(workID) {
-		if d.Kind == "pr" && d.Number > 0 {
-			return d.Number
-		}
+// prNumber is the number of a project's pull request (0 when none is recorded).
+func (s *Service) prNumber(workID, repo string) int {
+	d, _ := s.DeliverableIn(workID, repo)
+	return d.Number
+}
+
+// prURLs are the links of pull requests, joined for a message.
+func prURLs(ds []Deliverable) string {
+	urls := make([]string, len(ds))
+	for i, d := range ds {
+		urls[i] = d.URL
 	}
-	return 0
+	return strings.Join(urls, ", ")
 }
 
 // --- ready for review ---
 
-// CheckReady says whether the owner may mark the pull request ready for review now: only while it
-// is a draft (pr_open or draft_ready).
-func (s *Service) CheckReady(workID string) error {
-	_, err := s.readyable(workID)
+// CheckReady says whether the owner may mark the pull request of a project (named as the work item
+// names it; "" the primary one) ready for review now: only while it is a draft (pr_open or
+// draft_ready).
+func (s *Service) CheckReady(workID, project string) error {
+	_, _, _, err := s.readyable(workID, project)
 	return err
 }
 
-// readyable is the work item when its pull request is a draft the owner may mark ready.
-func (s *Service) readyable(workID string) (store.Work, error) {
-	w, err := s.open(workID)
-	if err != nil {
-		return w, err
+// readyable is the work item, the project as pieces name it and its pull request's phase, when that
+// pull request is a draft the owner may mark ready.
+func (s *Service) readyable(workID, project string) (w store.Work, repo, phase string, err error) {
+	if w, err = s.open(workID); err != nil {
+		return w, "", "", err
 	}
-	if w.Phase != PhasePROpen && w.Phase != PhaseDraftReady {
-		return w, conflict("only a draft pull request can be marked ready for review (phase pr_open or draft_ready); the phase is %s", w.Phase)
+	if repo, phase, err = s.prPhaseIn(w, project); err != nil {
+		return w, "", "", err
 	}
-	return w, nil
+	if phase != PhasePROpen && phase != PhaseDraftReady {
+		return w, "", "", conflict("only a draft pull request can be marked ready for review (phase pr_open or draft_ready); the phase is %s", phase)
+	}
+	return w, repo, phase, nil
 }
 
-// RecordReady records that the owner marked the pull request ready for review, once GitHub accepted
-// it. The phase follows on the next snapshot. Like CheckReady it is refused unless the pull request
-// is a draft: the phase is checked again, under the work item's lock.
-func (s *Service) RecordReady(workID string) error {
+// RecordReady records that the owner marked a project's pull request ready for review, once GitHub
+// accepted it. The phase follows on the next snapshot. Like CheckReady it is refused unless the pull
+// request is a draft: the phase is checked again, under the work item's lock.
+func (s *Service) RecordReady(workID, project string) error {
 	defer s.lock(workID)()
-	w, err := s.readyable(workID)
+	w, repo, phase, err := s.readyable(workID, project)
 	if err != nil {
 		return err
 	}
-	n := s.prNumber(workID)
+	n := s.prNumber(workID, repo)
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindPRReady, FromRole: RoleOwner, ToRole: RoleManager, Title: "The owner marked the pull request ready for review",
-		Body: fmt.Sprintf("The owner marked pull request #%d ready for review.", n), Data: map[string]any{"number": n, "from_phase": w.Phase}}); err != nil {
+		Body: fmt.Sprintf("The owner marked pull request %s ready for review.", prRef(w, repo, n)), Data: withRepo(map[string]any{"number": n, "from_phase": phase}, repo)}); err != nil {
 		return err
 	}
 	s.changed(workID)
@@ -716,8 +807,8 @@ func (s *Service) RecordReady(workID string) error {
 
 // --- Mend runs ---
 
-// MendStarted records a Mend run the daemon started on the work item's pull request (automatic, or
-// the owner's) and tells the master. Recording the same session again changes nothing.
+// MendStarted records a Mend run the daemon started on a pull request of the work item (run.Repo's;
+// automatic, or the owner's) and tells the master. Recording the same session again changes nothing.
 func (s *Service) MendStarted(workID string, run MendRun) error {
 	defer s.lock(workID)()
 	w, err := s.open(workID)
@@ -726,6 +817,9 @@ func (s *Service) MendStarted(workID string, run MendRun) error {
 	}
 	if !PRPhase(w.Phase) {
 		return conflict("Mend runs work on an open pull request; the phase is %s", w.Phase)
+	}
+	if run.Repo, err = PieceRepo(w, run.Repo); err != nil {
+		return err
 	}
 	run.Session, run.Fix = strings.TrimSpace(run.Session), orDefault(strings.TrimSpace(run.Fix), MendFixBoth)
 	if run.Session == "" {
@@ -738,10 +832,10 @@ func (s *Service) MendStarted(workID string, run MendRun) error {
 	if run.Auto {
 		title, by = "Guild started a Mend run because CI failed", "Guild, because CI failed"
 	}
-	n := s.prNumber(workID)
+	n := s.prNumber(workID, run.Repo)
 	_, created, err := s.appendEntry(w, store.WorkEntry{Kind: KindMendStarted, FromRole: RoleSystem, ToRole: RoleManager, Title: title,
-		Body:    fmt.Sprintf("A Mend run started by %s works on pull request #%d to fix %s (session %s).", by, n, mendFixText(run.Fix), run.Session),
-		Data:    map[string]any{"session": run.Session, "auto": run.Auto, "fix": run.Fix, "model": run.Model, "note": run.Note, "sha": run.HeadSHA, "number": n},
+		Body:    fmt.Sprintf("A Mend run started by %s works on pull request %s to fix %s (session %s).", by, prRef(w, run.Repo, n), mendFixText(run.Fix), run.Session),
+		Data:    withRepo(map[string]any{"session": run.Session, "auto": run.Auto, "fix": run.Fix, "model": run.Model, "note": run.Note, "sha": run.HeadSHA, "number": n}, run.Repo),
 		IdemKey: "mendstarted:" + run.Session})
 	if err == nil && created {
 		s.changed(workID)
@@ -775,7 +869,8 @@ func (s *Service) MendFinished(workID, session string) error {
 }
 
 // MendRuns are the work item's Mend runs, oldest first. A run without FinishedAt is open until the
-// caller records MendFinished (see there); while one is open no automatic run starts.
+// caller records MendFinished (see there); while one is open no automatic run starts on its pull
+// request.
 func (s *Service) MendRuns(workID string) []MendRun {
 	started, _ := s.Store.EntriesOfKind(workID, KindMendStarted)
 	finished, _ := s.Store.EntriesOfKind(workID, KindMendFinished)
@@ -787,7 +882,7 @@ func (s *Service) MendRuns(workID string) []MendRun {
 	}
 	out := []MendRun{}
 	for _, e := range started {
-		r := MendRun{StartedAt: e.At}
+		r := MendRun{Repo: entryRepo(e), StartedAt: e.At}
 		r.Session, _ = e.Data["session"].(string)
 		r.Auto, _ = e.Data["auto"].(bool)
 		r.Fix, _ = e.Data["fix"].(string)

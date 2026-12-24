@@ -35,9 +35,11 @@ type RoutingEnv struct {
 
 // PieceView is a piece of the stored graph with its grade and routing, as the API shows it.
 type PieceView struct {
-	ID         string   `json:"id"`
-	Title      string   `json:"title"`
-	Kind       string   `json:"kind"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Kind  string `json:"kind"`
+	// Repo is the project the piece changes: "" for the work item's main one.
+	Repo       string   `json:"repo,omitempty"`
 	Scope      []string `json:"scope"`
 	Acceptance []string `json:"acceptance"`
 	DependsOn  []string `json:"depends_on"`
@@ -244,7 +246,7 @@ func (s *Service) viewOf(w store.Work, g store.WorkGraph, graph factory.Graph, r
 	reviewers := s.reviewerChoices(w.ID)
 	for _, p := range graph.Pieces {
 		row := byID[p.ID]
-		pv := PieceView{ID: p.ID, Title: p.Title, Kind: string(p.Kind), Scope: nonNil(p.Scope), Acceptance: nonNil(p.Acceptance), DependsOn: nonNil(p.DependsOn), Skills: nonNil(p.Skills),
+		pv := PieceView{ID: p.ID, Title: p.Title, Kind: string(p.Kind), Repo: p.Repo, Scope: nonNil(p.Scope), Acceptance: nonNil(p.Acceptance), DependsOn: nonNil(p.DependsOn), Skills: nonNil(p.Skills),
 			Risk: string(p.Risk), EstContext: string(p.EstContext), Facts: p.Facts, ReviewRequirements: nonNil(p.Review), LegacyScores: p.LegacyScores, PlannerGrade: p.Grade, Rationale: p.Rationale,
 			Grade: row.Grade, Tier: row.Tier, Status: row.Status, BlockedReason: row.BlockedReason, Model: row.Model, Effort: row.Effort,
 			EstLowMicros: row.EstLowMicros, EstHighMicros: row.EstHighMicros, EstLowUSD: usdOf(row.EstLowMicros), EstHighUSD: usdOf(row.EstHighMicros),
@@ -422,7 +424,7 @@ func (s *Service) routePieces(w store.Work, g *factory.Graph, env RoutingEnv) ([
 		}
 	}
 	warnIgnoredRisk(w.ID, skills, used, rub.Grading)
-	grades, plan := factory.GradeGraphWith(*g, rub.Grading, rub.Sensitive, skillRiskOf(skills))
+	grades, plan := factory.GradeGraphWith(*g, rub.Grading, sensitiveByRepo(w), skillRiskOf(skills))
 	// Risk and context are derived from the graded facts; they are stored with the graph, with the
 	// version and hash of the rubrics they were graded with.
 	g.RubricVersion, g.RubricHash = factory.RubricVersion, RubricHashOf(w)
@@ -454,7 +456,7 @@ func pieceRow(workID string, version int, p factory.Piece, gr factory.Grade, a f
 	if err != nil {
 		return store.WorkPiece{}, err
 	}
-	row := store.WorkPiece{WorkID: workID, ID: p.ID, Version: version, Kind: string(p.Kind), Grade: gr.Final, Tier: a.Tier, Model: a.Model, Effort: a.Effort,
+	row := store.WorkPiece{WorkID: workID, ID: p.ID, Version: version, Repo: p.Repo, Kind: string(p.Kind), Grade: gr.Final, Tier: a.Tier, Model: a.Model, Effort: a.Effort,
 		EstLowMicros: a.EstLowMicros, EstHighMicros: a.EstHighMicros, Status: store.PieceStatusPlanned, Overridden: a.Overridden,
 		AssignmentJSON: string(aj), GradeJSON: string(gj)}
 	if a.Blocked() {
@@ -540,13 +542,40 @@ func (s *Service) parseGraphArgs(workID string, args map[string]any) (factory.Gr
 	}
 	graph, errs := factory.ParseGraph(rawJSON)
 	if len(errs) == 0 {
+		mainRepoAsEmpty(&graph, w)
 		errs = factory.Validate(graph, RubricsOf(w).Grading)
+		errs = append(errs, factory.ValidateRepos(graph, w.Repo, extraRepoNames(w))...)
 		errs = append(errs, factory.ValidateSkills(graph, skillIDs(s.allowedSkills(w)))...)
 	}
 	if len(errs) > 0 {
 		return factory.Graph{}, w, fmt.Errorf("the graph was not stored; fix these %d problem(s) and submit it again:\n- %s", len(errs), strings.Join(errs, "\n- "))
 	}
 	return graph, w, nil
+}
+
+// mainRepoAsEmpty clears the repo of every piece that names the work item's main project, so a
+// piece of the main project always reads "" as the store records it.
+func mainRepoAsEmpty(g *factory.Graph, w store.Work) {
+	for i := range g.Pieces {
+		if g.Pieces[i].Repo == w.Repo {
+			g.Pieces[i].Repo = ""
+		}
+	}
+}
+
+// extraRepoNames are the work item's projects other than its main one, as pieces name them.
+// PieceRepoNames are every project of a work item as pieces name them: "" for the primary one, then
+// each extra project's name, in the work item's order.
+func PieceRepoNames(w store.Work) []string {
+	return append([]string{""}, extraRepoNames(w)...)
+}
+
+func extraRepoNames(w store.Work) []string {
+	names := make([]string, len(w.ExtraRepos))
+	for i, r := range w.ExtraRepos {
+		names[i] = r.Repo
+	}
+	return names
 }
 
 // storePlanGraph grades, routes and stores a valid graph whose scripts ran (failed are those that
@@ -604,18 +633,28 @@ func (s *Service) storePlanGraph(workID string, graph factory.Graph, failed []sc
 	// it (see activateGraphLocked), so the new graph must still contain them: a revision cannot make
 	// started work disappear.
 	if gx, _ := s.ExecGraph(w); gx != nil && version > gx.Version {
-		ids := map[string]bool{}
+		repoOf := map[string]string{}
 		for _, p := range graph.Pieces {
-			ids[p.ID] = true
+			repoOf[p.ID] = p.Repo
 		}
-		var dropped []string
+		var dropped, moved []string
 		for _, r := range gx.Rows {
-			if store.HasLifecycle(r) && !ids[r.ID] {
+			if !store.HasLifecycle(r) {
+				continue
+			}
+			repo, kept := repoOf[r.ID]
+			switch {
+			case !kept:
 				dropped = append(dropped, fmt.Sprintf("%s (%s)", r.ID, r.Status))
+			case repo != r.Repo:
+				moved = append(moved, r.ID)
 			}
 		}
 		if len(dropped) > 0 {
 			return nil, conflict("the graph leaves out pieces that already started: %s. Keep them in the graph under the same id; only pieces that have not started can be removed", strings.Join(dropped, ", "))
+		}
+		if len(moved) > 0 {
+			return nil, conflict("the graph moves pieces that already started to another project: %s. A started piece keeps its repo; add a new piece for the other project", strings.Join(moved, ", "))
 		}
 	}
 	routed, _ := json.Marshal(rows)

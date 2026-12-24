@@ -42,10 +42,17 @@ func gitRun(t *testing.T, dir string, args ...string) {
 
 func repoWithScratch(t *testing.T) (repo, scratch string) {
 	t.Helper()
+	return namedRepoWithScratch(t, "proj", "abc")
+}
+
+// namedRepoWithScratch makes a repository called name with one commit, and a scratch worktree of
+// it for session id.
+func namedRepoWithScratch(t *testing.T, name, id string) (repo, scratch string) {
+	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
-	repo = filepath.Join(t.TempDir(), "proj")
+	repo = filepath.Join(t.TempDir(), name)
 	if err := os.MkdirAll(repo, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +62,7 @@ func repoWithScratch(t *testing.T) (repo, scratch string) {
 	}
 	gitRun(t, repo, "add", ".")
 	gitRun(t, repo, "commit", "-q", "-m", "init")
-	scratch = ScratchPath("proj", "abc")
+	scratch = ScratchPath(name, id)
 	if err := CreateScratch(repo, scratch, "main"); err != nil {
 		t.Fatal(err)
 	}

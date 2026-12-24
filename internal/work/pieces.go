@@ -345,12 +345,24 @@ func (s *Service) ReleasePiece(workID, pieceID, sessionID string) error {
 
 // pieceDecision raises an open question for the owner about one piece.
 func (s *Service) pieceDecision(w store.Work, kind, piece, title, body string, options []any, idem string) error {
+	return s.decision(w, map[string]any{"kind": kind, "piece": piece}, title, body, options, idem)
+}
+
+// prDecision is a decision about the pull request of a project (repo as pieces name it, "" the
+// primary one), which the daemon acts on in that project when the owner answers.
+func (s *Service) prDecision(w store.Work, repo, kind, title, body string, options []any, idem string) error {
+	return s.decision(w, withRepo(map[string]any{"kind": kind, "piece": ""}, repo), title, body, options, idem)
+}
+
+// decision asks the owner one question; data says what it is about.
+func (s *Service) decision(w store.Work, data map[string]any, title, body string, options []any, idem string) error {
 	q := map[string]any{"question": title, "header": "Decision"}
 	if len(options) > 0 {
 		q["options"] = options
 	}
+	data["context"], data["questions"] = body, []any{q}
 	_, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindOwnerQuestion, FromRole: RoleSystem, ToRole: RoleOwner, Title: store.Excerpt(title, 140), Body: body,
-		Data: map[string]any{"kind": kind, "piece": piece, "context": body, "questions": []any{q}}, IdemKey: idem})
+		Data: data, IdemKey: idem})
 	return err
 }
 
@@ -459,7 +471,7 @@ func (s *Service) DependencySummaries(w store.Work, gx *ExecGraph, pieceID strin
 	var out []DepSummary
 	for _, d := range p.DependsOn {
 		dp, _ := gx.Graph.Piece(d)
-		out = append(out, DepSummary{ID: d, Title: dp.Title, Summary: store.Excerpt(last[d], 1200)})
+		out = append(out, DepSummary{ID: d, Title: dp.Title, Summary: store.Excerpt(last[d], 1200), Repo: dp.Repo})
 	}
 	return out
 }
@@ -603,7 +615,7 @@ func (s *Service) reportDonePiece(w store.Work, pieceID string, args map[string]
 	}
 	if !resolved {
 		row.ReviewRound = round
-		if len(RubricsOf(w).Checks()) == 0 {
+		if len(rubricsIn(w, row.Repo).Checks()) == 0 {
 			s.requestPieceReview(w, gx, row, round, summary, verification, nil)
 		} // else the orchestrator's EnsureReviewRequest runs the checks, then writes the request
 	}
@@ -800,7 +812,7 @@ func (s *Service) PieceMerged(workID, pieceID, sha string) error {
 	piece, _ := gx.Graph.Piece(pieceID)
 	s.note(w, store.WorkEntry{Kind: KindPieceMerged, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Piece merged: " + piece.Title,
 		Body:    fmt.Sprintf("Piece %s was merged into %s (%s).", pieceID, w.IntegrationBranch, shortSHA(sha)),
-		Data:    map[string]any{"piece": pieceID, "sha": sha, "session": row.SessionID, "branch": row.Branch, "integration_branch": w.IntegrationBranch},
+		Data:    map[string]any{"piece": pieceID, "repo": row.Repo, "sha": sha, "session": row.SessionID, "branch": row.Branch, "integration_branch": w.IntegrationBranch},
 		IdemKey: fmt.Sprintf("piecemerged:%s:%s", w.ID, pieceID)})
 	s.changed(workID)
 	s.wake(workID)
@@ -1052,26 +1064,34 @@ func (s *Service) SkipPiece(workID, pieceID string, confirm bool) (store.WorkPie
 
 // Deliverable is something the work delivered.
 type Deliverable struct {
-	Kind   string `json:"kind"`
+	Kind string `json:"kind"`
+	// Repo is the project the pull request is in, as pieces name it: absent for the primary one.
+	Repo   string `json:"repo,omitempty"`
 	URL    string `json:"url"`
 	Number int    `json:"number,omitempty"`
 	Title  string `json:"title,omitempty"`
 	State  string `json:"state,omitempty"`
 }
 
+// prID tells a work item's pull requests apart: two projects may each have a #5.
+type prID struct {
+	repo   string
+	number int
+}
+
 // Deliverables lists what the work delivered, from its ledger, each in its latest state.
 func (s *Service) Deliverables(workID string) []Deliverable {
 	es, _ := s.Store.EntriesOfKind(workID, KindDeliverable)
 	states, _ := s.Store.EntriesOfKind(workID, KindDeliverableState)
-	latest := map[int]string{}
+	latest := map[prID]string{}
 	for _, e := range states {
 		if n, ok := e.Data["number"].(float64); ok {
-			latest[int(n)], _ = e.Data["state"].(string)
+			latest[prID{entryRepo(e), int(n)}], _ = e.Data["state"].(string)
 		}
 	}
 	out := []Deliverable{}
 	for _, e := range es {
-		d := Deliverable{Kind: "pr"}
+		d := Deliverable{Kind: "pr", Repo: entryRepo(e)}
 		if k, _ := e.Data["kind"].(string); k != "" {
 			d.Kind = k
 		}
@@ -1081,7 +1101,7 @@ func (s *Service) Deliverables(workID string) []Deliverable {
 		}
 		d.Title, _ = e.Data["title"].(string)
 		d.State, _ = e.Data["state"].(string)
-		if st, ok := latest[d.Number]; ok && d.Number > 0 {
+		if st, ok := latest[prID{d.Repo, d.Number}]; ok && d.Number > 0 {
 			d.State = st
 		}
 		out = append(out, d)
@@ -1105,13 +1125,13 @@ func (s *Service) openPRDecision(workID string) (store.WorkEntry, bool) {
 	return store.WorkEntry{}, false
 }
 
-// PRPending reports whether the pull request is still to be opened: the work is done, has no
-// deliverable and no open decision about a failure.
+// PRPending reports whether a pull request is still to be opened: the work is done, a project
+// that gets one (PRRepos) has none yet, and no decision about a failure is open.
 func (s *Service) PRPending(w store.Work) bool {
 	if w.Phase != PhaseDone {
 		return false
 	}
-	if len(s.Deliverables(w.ID)) > 0 {
+	if len(s.missingPRs(w.ID, s.PRRepos(w))) == 0 {
 		return false
 	}
 	_, open := s.openPRDecision(w.ID)
@@ -1154,7 +1174,7 @@ func (s *Service) RetryPR(workID string) (store.Work, error) {
 	if w.Phase != PhaseDone {
 		return w, conflict("the pull request is opened once the work is complete (phase done); the phase is %s", w.Phase)
 	}
-	if len(s.Deliverables(workID)) > 0 {
+	if len(s.missingPRs(workID, s.PRRepos(w))) == 0 {
 		return w, conflict("the pull request was opened already")
 	}
 	if it, ok := s.openPRDecision(workID); ok {
@@ -1165,34 +1185,36 @@ func (s *Service) RetryPR(workID string) (store.Work, error) {
 	return w, nil
 }
 
-// RecordDeliverable records the opened pull request of branch, with the labels asked for. Labels
-// that could not be added (pr.LabelError) are a note for the owner: the pull request stays.
-func (s *Service) RecordDeliverable(workID, branch string, pr PR, labels []string) error {
+// RecordDeliverable records the opened pull request of branch in a project (repo as pieces name
+// it, "" the primary one), with the labels asked for. Labels that could not be added
+// (pr.LabelError) are a note for the owner: the pull request stays.
+func (s *Service) RecordDeliverable(workID, repo, branch string, pr PR, labels []string) error {
 	defer s.lock(workID)()
 	w, err := s.Store.GetWork(workID)
 	if err != nil {
 		return err
 	}
-	data := map[string]any{"kind": "pr", "url": pr.URL, "pr_url": pr.URL, "number": pr.Number, "title": pr.Title, "state": pr.State, "branch": branch, "notify": true}
+	data := withRepo(map[string]any{"kind": "pr", "url": pr.URL, "pr_url": pr.URL, "number": pr.Number, "title": pr.Title, "state": pr.State, "branch": branch, "notify": true}, repo)
 	if len(labels) > 0 {
 		data["labels"] = labels
 	}
 	if _, _, err = s.appendEntry(w, store.WorkEntry{Kind: KindDeliverable, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Pull request opened: " + pr.Title,
-		Body: pr.URL, Data: data, IdemKey: "deliverable:pr:" + workID}); err != nil {
+		Body: pr.URL, Data: data, IdemKey: repoKey("deliverable:pr:"+workID, repo)}); err != nil {
 		return err
 	}
 	if pr.LabelError != "" {
 		s.note(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Labels could not be added to the pull request",
-			Body: fmt.Sprintf("Adding %s to pull request #%d failed: %s. The pull request is open; add them on GitHub if they matter.", strings.Join(labels, ", "), pr.Number, store.Excerpt(pr.LabelError, 300)),
-			Data: map[string]any{"pr_labels_failed": true, "labels": labels, "number": pr.Number, "error": store.Excerpt(pr.LabelError, 300)}, IdemKey: "prlabels:" + workID})
+			Body: fmt.Sprintf("Adding %s to pull request %s failed: %s. The pull request is open; add them on GitHub if they matter.", strings.Join(labels, ", "), prRef(w, repo, pr.Number), store.Excerpt(pr.LabelError, 300)),
+			Data: withRepo(map[string]any{"pr_labels_failed": true, "labels": labels, "number": pr.Number, "error": store.Excerpt(pr.LabelError, 300)}, repo), IdemKey: repoKey("prlabels:"+workID, repo)})
 	}
 	s.changed(workID)
 	return nil
 }
 
-// PRText is the title and body of the pull request: the objective, the pieces with their builders
-// and costs, the acceptance checklist and the planner's report.
-func PRText(w store.Work, plan *store.WorkPlan, gx *ExecGraph, costs map[string]int64, report string) (title, body string) {
+// PRText is the title and body of the pull request of a project (repo as pieces name it, "" the
+// primary one): the objective, that project's pieces with their builders and costs, their
+// acceptance checklist and the planner's report.
+func PRText(w store.Work, plan *store.WorkPlan, gx *ExecGraph, costs map[string]int64, report, repo string) (title, body string) {
 	title = strings.TrimSpace(w.Title)
 	if title == "" {
 		title = "Work " + w.ID
@@ -1204,6 +1226,9 @@ func PRText(w store.Work, plan *store.WorkPlan, gx *ExecGraph, costs map[string]
 		var total int64
 		for _, r := range gx.Rows {
 			p, _ := gx.Graph.Piece(r.ID)
+			if p.Repo != repo {
+				continue
+			}
 			cost := "n/a"
 			if c, ok := costs[r.ID]; ok {
 				cost = USDText(c)
@@ -1223,6 +1248,9 @@ func PRText(w store.Work, plan *store.WorkPlan, gx *ExecGraph, costs map[string]
 		}
 		b.WriteString("\n## Acceptance checklist\n\n")
 		for _, p := range gx.Graph.Pieces {
+			if p.Repo != repo {
+				continue
+			}
 			fmt.Fprintf(&b, "**%s: %s**\n\n", p.ID, p.Title)
 			for _, a := range p.Acceptance {
 				fmt.Fprintf(&b, "- [x] %s\n", a)

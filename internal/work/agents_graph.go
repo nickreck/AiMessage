@@ -4,7 +4,9 @@ import "github.com/nickreck/guild/internal/store"
 
 // BuilderSpec is what the daemon needs to create the builder session of a piece.
 type BuilderSpec struct {
-	Piece     string
+	Piece string
+	// Repo is the project the piece changes, as the piece names it: "" for the work item's primary one.
+	Repo      string
 	SessionID string
 	Name      string
 	Model     string
@@ -35,6 +37,10 @@ type ReviewerSpec struct {
 	// Ref is the branch whose tip the scratch checkout starts at: the piece branch, or the
 	// integration branch.
 	Ref string
+	// Repos are the projects the reviewer gets a scratch checkout of Ref in, as pieces name them
+	// ("" for the primary one); the first is the session's own. A piece's reviewer has the piece's
+	// project; the whole change's has every project with a merged piece.
+	Repos []string
 	// Skills are the read-only skills among the piece's own; none for the whole-change reviewer.
 	Skills []string
 }
@@ -64,8 +70,9 @@ type PRRequest struct {
 	Labels []string
 }
 
-// PRUpdate is a tweak round to push to the work item's open pull request: the branch to push, from
-// the worktree that holds it, and what the pull request says now.
+// PRUpdate is a tweak round to push to one of the work item's open pull requests (or a body to
+// rewrite there): the branch to push, from the worktree that holds it, and what the pull request
+// says now.
 type PRUpdate struct {
 	// Dir is the worktree the branch is checked out in.
 	Dir    string
@@ -87,47 +94,54 @@ type PR struct {
 }
 
 // GraphAgents is what the orchestrator does for work items with a plan graph. The daemon
-// implements it with git and the session manager; tests use a fake.
+// implements it with git and the session manager; tests use a fake. Every project of a work item has
+// its own integration branch, all of one name (w.IntegrationBranch); a repo argument names the
+// project as pieces do: "" for the primary one.
 type GraphAgents interface {
-	// PrepareIntegration makes the integration branch and its worktree, and is idempotent. It
-	// returns the worktree.
-	PrepareIntegration(w store.Work, branch string) (worktree string, err error)
-	// StartBuilder creates a builder session for a piece in its own worktree.
+	// PrepareIntegration makes the integration branch of a project and its worktree, and is
+	// idempotent. It returns the worktree.
+	PrepareIntegration(w store.Work, repo string) (worktree string, err error)
+	// StartBuilder creates a builder session for a piece in its own worktree, in the piece's project.
 	StartBuilder(w store.Work, spec BuilderSpec) (worktree, branch string, err error)
 	// SessionPlace is where a builder session actually lives (its worktree and branch), read from the
 	// session's own record; ok is false when the session has none. It lets the orchestrator record a
 	// builder that was created but whose record the daemon did not get to write.
 	SessionPlace(sessionID string) (worktree, branch string, ok bool)
-	// IsAncestor reports whether a merge commit is part of the integration branch. An error means it
-	// could not be told (git failed), which is not an answer.
-	IsAncestor(w store.Work, sha string) (bool, error)
-	// StartReviewer creates a reviewer session: read-only, in a scratch checkout at spec.Ref, with the
-	// work server for the reviewer role. It returns the checkout.
+	// IsAncestor reports whether a merge commit is part of a project's integration branch. An error
+	// means it could not be told (git failed), which is not an answer.
+	IsAncestor(w store.Work, repo, sha string) (bool, error)
+	// StartReviewer creates a reviewer session: read-only, in a scratch checkout at spec.Ref in each
+	// of spec.Repos, with the work server for the reviewer role. It returns its own checkout.
 	StartReviewer(w store.Work, spec ReviewerSpec) (worktree string, err error)
-	// RefreshReviewer checks ref (a branch or commit) out into the reviewer's scratch checkout,
-	// detached and clean, and returns the commit.
+	// RefreshReviewer checks ref (a branch or commit) out into every scratch checkout of the
+	// reviewer, detached and clean, and returns the commit of its own.
 	RefreshReviewer(sessionID, ref string) (sha string, err error)
-	// MergePiece merges the piece's branch into the integration branch, in the integration
-	// worktree. It never leaves that worktree dirty.
+	// MergePiece merges the piece's branch into the integration branch of the piece's project, in
+	// that project's integration worktree. It never leaves that worktree dirty.
 	MergePiece(w store.Work, p store.WorkPiece, message string) (MergeOutcome, error)
-	// BranchSummary describes what a piece branch holds (log and diff stat against the integration
-	// branch), for a bootstrap.
-	BranchSummary(w store.Work, branch string) string
+	// BranchSummary describes what a piece branch of a project holds (log and diff stat against
+	// the integration branch), for a bootstrap.
+	BranchSummary(w store.Work, repo, branch string) string
 	// Salvage commits what a builder left uncommitted, so its worktree can be removed and the
 	// branch continued by another builder. It returns a note ("" when there was nothing).
 	Salvage(sessionID string) (string, error)
 	// OpenPR pushes req.Branch from req.Dir and opens one draft pull request for it, or adopts the
 	// open one an earlier attempt made, then adds req.Labels. It never rewrites or force-pushes.
 	OpenPR(w store.Work, req PRRequest) (PR, error)
-	// SyncIntegration fetches origin and fast-forwards the integration branch, in its worktree, to
-	// origin's copy when that is ahead (a Mend run or the owner pushed to the pull request). It returns
-	// the branch's commit. A branch that diverged from origin is an error: nothing is reset or forced.
-	SyncIntegration(w store.Work) (sha string, err error)
+	// SyncIntegration fetches origin and fast-forwards a project's integration branch, in its
+	// worktree, to origin's copy when that is ahead (a Mend run or the owner pushed to the pull
+	// request). It returns the branch's commit. A branch that diverged from origin is an error:
+	// nothing is reset or forced.
+	SyncIntegration(w store.Work, repo string) (sha string, err error)
 	// UpdatePR pushes req.Branch from req.Dir to its open pull request without force, rewrites the
 	// pull request's body and adds req.Labels.
 	UpdatePR(w store.Work, req PRUpdate) error
-	// RemoveIntegration removes the integration worktree (never the branch).
-	RemoveIntegration(w store.Work) error
+	// RemoveIntegration removes a project's integration worktree (never the branch). A project
+	// whose worktree was never made has nothing to remove.
+	RemoveIntegration(w store.Work, repo string) error
+	// DropIntegration removes a project's integration worktree, and its branch too when that holds
+	// no commits the project's base lacks: a project that gets no pull request.
+	DropIntegration(w store.Work, repo string) error
 	// PieceCosts is what each piece's builder sessions cost, in micro-dollars by piece id.
 	PieceCosts(w store.Work) map[string]int64
 }

@@ -126,9 +126,10 @@ type Service struct {
 	ConsultWait time.Duration
 	// Quit, when closed, ends every waiting consult.
 	Quit <-chan struct{}
-	// Refresh checks the worker's branch tip (or ref) out into the manager's scratch tree; the
-	// daemon runs the git commands. Nil makes refresh_workspace unavailable.
-	Refresh func(w store.Work, ref string) (RefreshResult, error)
+	// Refresh checks the worker's branch tip (or ref) out into the manager's scratch tree of the
+	// work item's project number project (its place in w.Repos(), 0 the main one); the daemon runs
+	// the git commands. Nil makes refresh_workspace unavailable.
+	Refresh func(w store.Work, project int, ref string) (RefreshResult, error)
 	// Routing supplies what routing needs for a work item: the configuration, what is installed
 	// and rate limited, prices and the remaining budget. Nil makes submit_plan_graph unavailable.
 	Routing func(w store.Work) RoutingEnv
@@ -521,6 +522,9 @@ func (s *Service) getWorkState(workID string) (any, error) {
 		},
 		"policy": pol, "policy_text": pol.Render(),
 	}
+	if len(w.ExtraRepos) > 0 {
+		out["repos"] = s.stateRepos(w)
+	}
 	if p, ok, _ := s.Store.PlanInState(workID, store.PlanCurrent); ok {
 		out["plan"] = planBrief(p)
 	}
@@ -571,6 +575,29 @@ func (s *Service) getWorkState(workID string) (any, error) {
 		out["cost_cap_usd"] = float64(limit) / 1e6
 	}
 	return out, nil
+}
+
+// stateRepos is every project of the work item as get_work_state shows it: the repository, its
+// base and the manager's read-only scratch folder in it ("" while the manager has none there). The
+// manager's folders are in the order the item lists its projects, because it is created so.
+func (s *Service) stateRepos(w store.Work) []map[string]any {
+	var folders []string
+	if mgr, err := s.Store.GetSession(w.ManagerSession); err == nil {
+		folders = append(folders, mgr.Worktree)
+		for _, t := range mgr.ExtraWorktrees {
+			folders = append(folders, t.Worktree)
+		}
+	}
+	repos := w.Repos()
+	out := make([]map[string]any, len(repos))
+	for i, r := range repos {
+		entry := map[string]any{"repo": r.Repo, "base": r.Base, "main": i == 0, "scratch": ""}
+		if i < len(folders) {
+			entry["scratch"] = folders[i]
+		}
+		out[i] = entry
+	}
+	return out
 }
 
 // Checkpoint kinds the manager may post.

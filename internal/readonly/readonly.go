@@ -60,9 +60,12 @@ type Options struct {
 	// Workdir is the session's working folder; the git directories of its repository are
 	// found from it.
 	Workdir string
+	// ExtraWorkdirs are the session's folders in its other projects. Like Workdir, the sandbox may
+	// write them but never their repositories' git directories.
+	ExtraWorkdirs []string
 	// WritePaths are the extra folders the sandbox may write (readonly_write_paths, unexpanded).
 	WritePaths []string
-	// RequireGit makes missing git directories an error. A session in a repository checkout
+	// RequireGit makes missing git directories of any working folder an error. A session in a repository checkout
 	// sets it: without git's directories listed as unwritable the sandbox would let a commit through.
 	RequireGit bool
 	// AllowCommands are extra command prefixes the guard allows (readonly_allow_commands).
@@ -119,17 +122,20 @@ func Settings(o Options) (map[string]any, error) {
 		return nil, errors.New("no working folder")
 	}
 	deny := []any{}
-	if o.RequireGit || gitx.IsRepo(o.Workdir) {
-		common, gitDir, err := gitx.GitDirs(o.Workdir)
+	for _, dir := range append([]string{o.Workdir}, o.ExtraWorkdirs...) {
+		if !o.RequireGit && !gitx.IsRepo(dir) {
+			continue
+		}
+		common, gitDir, err := gitx.GitDirs(dir)
 		if err != nil {
-			return nil, fmt.Errorf("finding the git directories of %s: %w", o.Workdir, err)
+			return nil, fmt.Errorf("finding the git directories of %s: %w", dir, err)
 		}
 		for _, p := range append(common, gitDir...) {
 			deny = appendUnique(deny, p)
 		}
 	}
 	allow := []any{}
-	for _, p := range config.ExpandPaths(o.WritePaths) {
+	for _, p := range append(config.ExpandPaths(o.WritePaths), o.ExtraWorkdirs...) {
 		allow = appendUnique(allow, p)
 	}
 	tools := make([]any, len(WriteTools))

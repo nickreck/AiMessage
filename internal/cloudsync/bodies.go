@@ -97,9 +97,11 @@ type PullRequestBody struct {
 }
 
 // PullRequestState is what the Mac's pull request page shows of a commission's pull request beyond
-// the ledger: its CI and draft flag as the watcher last read them, the owner's waiting merge and an
-// open Mend run.
+// the ledger: its project, its CI and draft flag as the watcher last read them, the owner's waiting
+// merge and an open Mend run.
 type PullRequestState struct {
+	// Repo is the project of the pull request, as the commission's pieces name it ("" the main one).
+	Repo         string
 	CI           string
 	Draft        bool
 	MergeWaiting bool
@@ -329,8 +331,8 @@ type WorkWith struct {
 	Pieces      []work.PieceView
 	PiecesDone  int
 	PiecesTotal int
-	// Deliverables are the commission's pull requests, its own first; PR is the state of the
-	// first.
+	// Deliverables are the commission's pull requests, its own first; PR is the state of the one
+	// published, its own in PR.Repo.
 	Deliverables []work.Deliverable
 	PR           PullRequestState
 	Overlaps     []work.Overlap
@@ -412,11 +414,11 @@ func (b *WorkBody) notePendingApproval(e store.WorkEntry) {
 	b.BudgetWaiting = budget
 }
 
-// pullRequestOf is the first pull request of the deliverables, in the state of the commission's
-// own; nil when there is none.
+// pullRequestOf is the first pull request of the deliverables in project st.Repo, in the state st;
+// nil when there is none.
 func pullRequestOf(deliverables []work.Deliverable, st PullRequestState) *PullRequestBody {
 	for _, d := range deliverables {
-		if d.Kind == "pr" {
+		if d.Kind == "pr" && d.Repo == st.Repo {
 			return &PullRequestBody{URL: d.URL, Number: d.Number, State: d.State, Checks: st.CI, Draft: st.Draft,
 				MergeWaiting: st.MergeWaiting, MendRunning: st.MendRunning}
 		}

@@ -194,6 +194,9 @@ type runState struct {
 	intReady, intGaveUp bool
 	intFails            int
 	intNext             time.Time
+	// extraReady are the extra projects whose integration worktrees were verified since the daemon
+	// started, by the name pieces give them.
+	extraReady map[string]bool
 	// syncFails and syncNext are the retries of bringing the branch up to date before a tweak round;
 	// pushFails and pushNext those of pushing a finished round to the pull request.
 	syncFails, pushFails int
@@ -222,6 +225,15 @@ type pieceRun struct {
 	mergeStall  bool
 	// mergeChecked says the merged commit was confirmed to be in the integration branch.
 	mergeChecked bool
+}
+
+// integrationReady says the integration worktree of a project (as pieces name it) was verified
+// since the daemon started.
+func (st *runState) integrationReady(repo string) bool {
+	if repo == "" {
+		return st.intReady
+	}
+	return st.extraReady[repo]
 }
 
 func (st *runState) piece(id string) *pieceRun {
@@ -876,6 +888,27 @@ func (o *Orchestrator) sessionClosed(w store.Work, role, session string) {
 	}
 }
 
+// removeIntegrations removes the integration worktree of every project of the work item. The
+// branch of a project with a pull request stays; another project's branch is deleted when it holds
+// no commits (a project with no merged piece gets no pull request).
+func (o *Orchestrator) removeIntegrations(w store.Work) {
+	prs := map[string]bool{}
+	if o.o.Service != nil {
+		for _, d := range o.o.Service.PRDeliverables(w.ID) {
+			prs[d.Repo] = true
+		}
+	}
+	for _, repo := range PieceRepoNames(w) {
+		remove := o.o.Agents.DropIntegration
+		if prs[repo] {
+			remove = o.o.Agents.RemoveIntegration
+		}
+		if err := remove(w, repo); err != nil {
+			slog.Debug("work: removing an integration worktree", "work", w.ID, "repo", repo, "err", err)
+		}
+	}
+}
+
 // finish takes a completed work item to its open pull request: once the draft pull request is
 // recorded (and a finished tweak round pushed to it), the builders, the reviewers and the single
 // worker are closed by the normal close path (their branches stay), the integration worktree is
@@ -893,10 +926,8 @@ func (o *Orchestrator) finish(w store.Work, st *runState) {
 		}
 	}
 	if w.IntegrationBranch != "" {
-		if err := o.o.Agents.RemoveIntegration(w); err != nil {
-			slog.Debug("work: removing the integration worktree", "work", w.ID, "err", err)
-		}
-		st.intReady = false // a tweak round attaches it again
+		o.removeIntegrations(w)
+		st.intReady, st.extraReady = false, nil // a tweak round attaches them again
 	}
 	if o.o.Service != nil {
 		if err := o.o.Service.PROpened(w.ID); err != nil {

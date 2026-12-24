@@ -10,12 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/cloudsync"
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/github"
 	"github.com/nickreck/guild/internal/gitx"
@@ -344,7 +346,12 @@ func (s *Server) shipText(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "session not found")
 		return
 	}
-	dir := sessions.Workdir(row.Session)
+	tree, _, err := projectTree(row.Session, r.URL.Query().Get("repo"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	dir := tree.Worktree
 	cfg, _ := s.store.LoadConfig()
 	var ask func(prompt string) (string, error)
 	if cfg.PrSummary && s.bin(row.Tool) != "" {
@@ -352,7 +359,7 @@ func (s *Server) shipText(w http.ResponseWriter, r *http.Request) {
 			return grokaccess.AskTool(r.Context(), s.sess.GrokAccess, cfg, row.Tool, prompt, 0)
 		}
 	}
-	text, err := ship.DraftText(ask, dir, ship.ResolveBase(dir, "", row.BaseBranch))
+	text, err := ship.DraftText(ask, dir, ship.ResolveBase(dir, "", tree.BaseBranch))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -366,24 +373,29 @@ func (s *Server) ship(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "session not found")
 		return
 	}
-	var req ship.Request
+	var req ShipRequest
 	if err := readJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	dir := sessions.Workdir(row.Session)
-	req.Base = ship.ResolveBase(dir, req.Base, row.BaseBranch)
-	if req.OpenPR {
+	tree, primary, err := projectTree(row.Session, req.Repo)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	dir := tree.Worktree
+	req.Base = ship.ResolveBase(dir, req.Base, tree.BaseBranch)
+	if req.OpenPR && primary {
+		// The to-do's issues live in the primary project's repository.
 		req.Body = withIssueRefs(req.Body, s.linkedIssues(func(td store.Todo) bool { return td.SessionID == row.ID }))
 	}
-	res, err := ship.Run(dir, row.Branch, req)
+	res, err := ship.Run(dir, tree.Branch, req.Request)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if res.PR.Number != 0 {
-		_ = s.sess.SetPR(row.ID, res.PR)
-		_ = recap.RecordPR(s.store, row.ID, res.PR)
+		s.notePR(row.Session, primary, res.PR)
 	}
 	writeJSON(w, http.StatusOK, res)
 }
@@ -394,29 +406,39 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "session not found")
 		return
 	}
-	var body struct {
-		Method string `json:"method"`
-		Number int    `json:"number"`
-	}
+	var body SessionMergeRequest
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	n := body.Number
-	if n == 0 {
-		n = row.PRNumber
-	}
-	if err := github.Merge(sessions.Workdir(row.Session), n, body.Method); err != nil {
+	tree, primary, err := projectTree(row.Session, body.Repo)
+	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	pr, err := github.View(sessions.Workdir(row.Session), n)
+	n := body.Number
+	if n == 0 && primary {
+		n = row.PRNumber
+	}
+	if n == 0 && !primary {
+		open, ok := s.recordedPR(row.Session, tree, primary, func(p store.SessionPR) bool { return p.State == "OPEN" })
+		if !ok {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("there is no open pull request in %s to merge", tree.Repo))
+			return
+		}
+		n = open.Number
+	}
+	if err := github.Merge(tree.Worktree, n, body.Method); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	pr, err := github.View(tree.Worktree, n)
 	if err != nil {
-		pr = github.PR{Number: n}
+		known, _ := s.recordedPR(row.Session, tree, primary, func(p store.SessionPR) bool { return p.Number == n })
+		pr = github.PR{Number: n, URL: known.URL}
 	}
 	pr.State = "MERGED" // gh pr merge succeeded, whatever a lagging view says
-	_ = s.sess.SetPR(row.ID, pr)
-	_ = recap.RecordPR(s.store, row.ID, pr)
+	s.notePR(row.Session, primary, pr)
 	// The merge was seen here, so a later refresh finds the PR already merged
 	// and would not notice the change: close the session now.
 	if a, err := recap.Load(s.store, row.ID); err == nil {
@@ -432,27 +454,81 @@ func (s *Server) pr(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "session not found")
 		return
 	}
-	var body struct {
-		Number int  `json:"number"`
-		Detach bool `json:"detach"`
-	}
+	var body SessionPRRequest
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if body.Detach {
-		_ = s.sess.SetPR(row.ID, github.PR{})
-		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-		return
-	}
-	pr, err := github.View(sessions.Workdir(row.Session), body.Number)
+	tree, primary, err := projectTree(row.Session, body.Repo)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	_ = s.sess.SetPR(row.ID, pr)
-	_ = recap.RecordPR(s.store, row.ID, pr)
+	if body.Detach {
+		if !primary {
+			writeErr(w, http.StatusBadRequest, "only the main project's pull request can be detached")
+			return
+		}
+		_ = s.sess.SetPR(row.ID, github.PR{})
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+	pr, err := github.View(tree.Worktree, body.Number)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.notePR(row.Session, primary, pr)
 	writeJSON(w, http.StatusOK, pr)
+}
+
+// projectTree is the folder of the session's project named repo, the primary project when repo
+// is empty, and whether that is the primary one. Its Worktree is where git and gh run for it. An
+// unknown project is an error.
+func projectTree(sess store.Session, repo string) (store.SessionWorktree, bool, error) {
+	trees := sessions.Trees(sess)
+	if repo == "" || repo == sess.Repo {
+		primary := trees[0]
+		primary.Worktree = sessions.Workdir(sess)
+		return primary, true, nil
+	}
+	for _, t := range trees[1:] {
+		if t.Repo == repo {
+			return t, false, nil
+		}
+	}
+	return store.SessionWorktree{}, false, fmt.Errorf("the session does not work in project %q", repo)
+}
+
+// recordedPR is the first pull request recorded for the session in tree's project that keep accepts.
+func (s *Server) recordedPR(sess store.Session, tree store.SessionWorktree, primary bool, keep func(store.SessionPR) bool) (store.SessionPR, bool) {
+	prs, err := s.store.ListPRs(sess.ID)
+	if err != nil {
+		slog.Warn("reading a session's pull requests", "session", sess.ID, "err", err)
+		return store.SessionPR{}, false
+	}
+	if len(sess.ExtraWorktrees) > 0 {
+		prs = prsInRepo(prs, tree, primary)
+	}
+	i := slices.IndexFunc(prs, keep)
+	if i < 0 {
+		return store.SessionPR{}, false
+	}
+	return prs[i], true
+}
+
+// notePR records a pull request the session just opened, attached or merged. The session row
+// carries its primary project's pull request; one in another project is recorded only with the
+// session's pull requests.
+func (s *Server) notePR(sess store.Session, primary bool, pr github.PR) {
+	if primary {
+		if err := s.sess.SetPR(sess.ID, pr); err != nil {
+			slog.Warn("setting the session's pull request; the next sync records it", "session", sess.ID, "pr", pr.Number, "err", err)
+		}
+	}
+	if err := recap.RecordPR(s.store, sess.ID, pr); err != nil {
+		slog.Warn("recording a pull request; the next sync records it", "session", sess.ID, "pr", pr.Number, "err", err)
+	}
 }
 
 func (s *Server) changeModel(w http.ResponseWriter, r *http.Request) {
@@ -948,7 +1024,7 @@ func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
 		}
 		return
 	}
-	if !recap.ShouldClose(a) {
+	if !recap.ShouldClose(a) || unshippedProject(sess, a.PRs) {
 		return
 	}
 	if sess.Closed {
@@ -972,6 +1048,24 @@ func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
 	}
 	s.endMendRun(sess)
 	slog.Info("closed session: its pull request was closed or merged", "session", sess.ID, "pr", a.NewlyClosed)
+}
+
+// unshippedProject reports whether a session in several projects has commits in one of them that
+// no pull request carries yet, so the session is not finished when its other pull requests end.
+// A session in one project is never held back this way.
+func unshippedProject(sess store.Session, prs []store.SessionPR) bool {
+	if len(sess.ExtraWorktrees) == 0 {
+		return false
+	}
+	for i, tree := range sessions.Trees(sess) {
+		if i == 0 {
+			tree.Worktree = sessions.Workdir(sess)
+		}
+		if tree.Branch != "" && len(recap.Commits(tree.Worktree, tree.BaseBranch)) > 0 && len(prsInRepo(prs, tree, i == 0)) == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // recordFinalPR writes the ended pull request's final state (MERGED or CLOSED) onto the session
@@ -1322,72 +1416,118 @@ func (s *Server) sessionListStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// cleanupClosed removes the worktree of a closed session, and its local branch
-// too when every PR it made merged. It only touches worktrees under
-// guild's own folder and never forces: a worktree with uncommitted changes
-// stays. The branch stays when it is not merged or holds commits that were
-// never pushed. Reopening the session recreates the worktree from the branch.
+// cleanupClosed removes the worktrees of a closed session, one per project, and the local branch
+// in a project too when every PR the session made there merged. It only touches worktrees under
+// guild's own folder and never forces: a worktree with uncommitted changes stays. The branch stays
+// when it is not merged or holds commits that were never pushed. Reopening the session recreates
+// the worktrees from the branch.
 func (s *Server) cleanupClosed(sess store.Session) {
-	if sess.Worktree == "" || sess.RepoPath == "" {
-		return
-	}
-	if sessions.IsScratch(sess) {
-		// A scratch tree holds build output and has no branch: remove it whole, even when it is
-		// dirty. Reopening makes a fresh one. It is never treated as a branch worktree.
-		if err := readonly.RemoveScratch(sess.RepoPath, sess.Worktree); err != nil {
-			slog.Warn("removing scratch worktree of closed session", "session", sess.ID, "err", err)
-			return
+	trees := sessions.Trees(sess)
+	scratchesGone := true
+	for i, tree := range trees {
+		if tree.Worktree == "" || tree.RepoPath == "" {
+			continue
 		}
+		if sessions.ScratchTree(sess, tree) {
+			scratchesGone = s.removeClosedScratch(sess, tree) && scratchesGone
+			continue
+		}
+		s.cleanupClosedTree(sess, i)
+	}
+	if sessions.IsScratch(sess) && scratchesGone {
 		readonly.RemoveBaseline(sess.ID)
-		slog.Info("removed scratch worktree of closed session", "session", sess.ID)
-		return
 	}
+}
+
+// removeClosedScratch removes a scratch tree of a closed session whole, even when it is dirty: it
+// holds build output and has no branch. Reopening makes a fresh one. It is never treated as a
+// branch worktree. It reports whether the tree is gone.
+func (s *Server) removeClosedScratch(sess store.Session, tree store.SessionWorktree) bool {
+	if err := readonly.RemoveScratch(tree.RepoPath, tree.Worktree); err != nil {
+		slog.Warn("removing scratch worktree of closed session", "session", sess.ID, "worktree", tree.Worktree, "err", err)
+		return false
+	}
+	slog.Info("removed scratch worktree of closed session", "session", sess.ID, "worktree", tree.Worktree)
+	return true
+}
+
+// cleanupClosedTree removes the branch worktree of a closed session's folder number i (of
+// sessions.Trees), and its branch when every PR the session made in that project merged. A
+// session in one project counts all its PRs, as before there could be more.
+func (s *Server) cleanupClosedTree(sess store.Session, i int) {
+	trees := sessions.Trees(sess)
+	tree := trees[i]
 	root := realPath(paths.Worktrees()) + string(filepath.Separator)
-	if !strings.HasPrefix(realPath(sess.Worktree)+string(filepath.Separator), root) {
+	if !strings.HasPrefix(realPath(tree.Worktree)+string(filepath.Separator), root) {
 		return
 	}
-	if _, err := os.Stat(sess.Worktree); err == nil {
-		if err := gitx.RemoveWorktree(sess.RepoPath, sess.Worktree, false); err != nil {
-			slog.Info("kept worktree of closed session", "session", sess.ID, "err", err)
+	if _, err := os.Stat(tree.Worktree); err == nil {
+		if err := gitx.RemoveWorktree(tree.RepoPath, tree.Worktree, false); err != nil {
+			slog.Info("kept worktree of closed session", "session", sess.ID, "worktree", tree.Worktree, "err", err)
 			return
 		}
-		slog.Info("removed worktree of closed session", "session", sess.ID)
+		slog.Info("removed worktree of closed session", "session", sess.ID, "worktree", tree.Worktree)
 	} else {
-		_ = gitx.PruneWorktrees(sess.RepoPath)
+		_ = gitx.PruneWorktrees(tree.RepoPath)
 	}
-	if sess.Branch == "" || sess.Branch == sess.BaseBranch {
+	if tree.Branch == "" || tree.Branch == tree.BaseBranch {
 		return
 	}
 	prs, err := s.store.ListPRs(sess.ID)
 	if err != nil {
 		return
 	}
+	if len(trees) > 1 {
+		prs = prsInRepo(prs, tree, i == 0)
+	}
+	if !allEndedOneMerged(prs) {
+		return
+	}
+	tip := gitx.BranchTip(tree.RepoPath, tree.Branch)
+	if tip == "" {
+		return
+	}
+	// If the remote still has the branch, it must match: a newer local commit was never pushed.
+	if remote, err := gitx.Run(tree.RepoPath, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+tree.Branch); err == nil && remote != tip {
+		slog.Info("kept branch of merged session: it has unpushed commits", "session", sess.ID, "branch", tree.Branch)
+		return
+	}
+	if err := gitx.DeleteBranch(tree.RepoPath, tree.Branch); err != nil {
+		slog.Warn("deleting branch of merged session", "session", sess.ID, "err", err)
+		return
+	}
+	slog.Info("removed branch of merged session", "session", sess.ID, "branch", tree.Branch)
+}
+
+// prsInRepo keeps the PRs made in tree's GitHub repository, read from its origin. primary also
+// keeps PRs whose repository could not be read from their URL, as a session in one project did.
+func prsInRepo(prs []store.SessionPR, tree store.SessionWorktree, primary bool) []store.SessionPR {
+	slug, err := cloudsync.RepoSlug(tree.RepoPath)
+	if err != nil {
+		slug = ""
+	}
+	var out []store.SessionPR
+	for _, p := range prs {
+		if (slug != "" && p.Repo == slug) || (primary && p.Repo == "") {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// allEndedOneMerged reports whether none of prs is open and at least one merged: the rule for
+// deleting a closed session's branch.
+func allEndedOneMerged(prs []store.SessionPR) bool {
 	merged := false
 	for _, p := range prs {
 		switch p.State {
 		case "MERGED":
 			merged = true
 		case "OPEN":
-			return
+			return false
 		}
 	}
-	if !merged {
-		return
-	}
-	tip := gitx.BranchTip(sess.RepoPath, sess.Branch)
-	if tip == "" {
-		return
-	}
-	// If the remote still has the branch, it must match: a newer local commit was never pushed.
-	if remote, err := gitx.Run(sess.RepoPath, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+sess.Branch); err == nil && remote != tip {
-		slog.Info("kept branch of merged session: it has unpushed commits", "session", sess.ID, "branch", sess.Branch)
-		return
-	}
-	if err := gitx.DeleteBranch(sess.RepoPath, sess.Branch); err != nil {
-		slog.Warn("deleting branch of merged session", "session", sess.ID, "err", err)
-		return
-	}
-	slog.Info("removed branch of merged session", "session", sess.ID, "branch", sess.Branch)
+	return merged
 }
 
 // sweepClosed cleans up sessions that were closed before this ran.

@@ -29,9 +29,12 @@ type WorkCreateRequest struct {
 	Repo  string `json:"repo"`
 	// Base is the start point of the manager's read-only scratch checkout (a branch or ref);
 	// Branch is accepted as an alias, for a branch or pull request head to look at.
-	Base      string `json:"base,omitempty"`
-	Branch    string `json:"branch,omitempty"`
-	Objective string `json:"objective"`
+	Base   string `json:"base,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	// ExtraRepos are more projects the commission changes besides Repo, each with its base (empty
+	// for that project's default branch). Each must be a known project, named once, and not Repo.
+	ExtraRepos []sessions.RepoRef `json:"extra_repos,omitempty"`
+	Objective  string             `json:"objective"`
 	// Autonomy is 1 to 9; 0 uses the work_autonomy setting.
 	Autonomy int `json:"autonomy,omitempty"`
 	// Dials fine-tune the autonomy preset: each 1 to 5, and a dial that is 0 or left out takes the
@@ -139,9 +142,12 @@ type WorkDetail struct {
 	// the branch the merged pieces accumulate on; absent until the work starts building.
 	PieceCounts work.PieceCounts  `json:"piece_counts"`
 	Integration *work.Integration `json:"integration,omitempty"`
-	// Deliverables are the pull requests of the request: the integration pull request, the pull
-	// requests of builder or single-worker sessions.
+	// Deliverables are the pull requests of the request: the integration pull request of each
+	// project, the pull requests of builder or single-worker sessions.
 	Deliverables []work.Deliverable `json:"deliverables"`
+	// Repos are the projects the request changes, the primary one first, each with its integration
+	// branch and pull request.
+	Repos []work.ProjectPR `json:"repos"`
 	// Rubrics says which rubrics the request uses: the ones recorded when it was created.
 	Rubrics WorkRubrics `json:"rubrics"`
 	// Overlaps are where other open commissions and running errands in the same repo meet this
@@ -446,6 +452,7 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 		d.Graph, d.PlanGrade = ov.Graph, ov.Graph.PlanGrade
 	}
 	d.PlanningEstimate = s.workSvc().PlanningEstimateOf(wk.ID)
+	d.Repos = s.workSvc().ProjectPRs(wk, ov.Graph)
 	if wk.IntegrationBranch != "" {
 		in := &work.Integration{Branch: wk.IntegrationBranch, Worktree: wk.IntegrationWorktree}
 		if repo, err := s.repoPathIn(cfg, wk.Repo); err == nil {
@@ -573,23 +580,24 @@ func fillPieceCosts(g *work.GraphView, costs map[string]int64) {
 }
 
 // workDeliverables is the single source of a request's pull request links: the integration pull
-// request (the ledger's deliverable entry), then the pull requests that any session of the work
-// item opened (builders, the single worker of a work item without a graph, a session started from
-// the plan), from the recorded session pull requests. A pull request is listed once, by its number:
-// Mend runs work on the commission's pull request's branch, so their sessions record it too.
+// request of each project (the ledger's deliverable entries), then the pull requests that any
+// session of the work item opened (builders, the single worker of a work item without a graph, a
+// session started from the plan), from the recorded session pull requests. A pull request is listed
+// once, by its repository and number: Mend runs work on the commission's pull request's branch, so
+// their sessions record it too.
 // prs holds the sessions' recorded pull requests by session (see prsOf).
 func (s *Server) workDeliverables(wk store.Work, rows []sessions.Row, prs map[string][]store.SessionPR) []work.Deliverable {
 	out := s.workSvc().Deliverables(wk.ID)
 	seen := map[string]bool{}
 	for _, d := range out {
-		seen[deliverableKey(d.Number, d.URL)] = true
+		seen[deliverableKey(d.URL, d.Number)] = true
 	}
 	for _, row := range rows {
 		if row.Role == sessions.RoleManager {
 			continue
 		}
 		for _, pr := range prs[row.ID] {
-			k := deliverableKey(pr.Number, pr.URL)
+			k := deliverableKey(pr.URL, pr.Number)
 			if seen[k] {
 				continue
 			}
@@ -611,10 +619,11 @@ func (s *Server) prsOf(ids []string) map[string][]store.SessionPR {
 	return prs
 }
 
-// deliverableKey tells pull requests apart: by number, else (none recorded) by link.
-func deliverableKey(number int, url string) string {
+// deliverableKey tells pull requests apart: by repository (read from the link) and number, else
+// (no number recorded) by link.
+func deliverableKey(url string, number int) string {
 	if number > 0 {
-		return "#" + strconv.Itoa(number)
+		return store.PRRepo(url) + "#" + strconv.Itoa(number)
 	}
 	return url
 }
@@ -735,6 +744,9 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 	if untitled {
 		title = firstWordsOf(objective, 8)
 	}
+	if err := s.checkExtraRepos(req); err != nil {
+		return store.Work{}, badWork("extra_repos: %s", err)
+	}
 	base := firstNonEmptyStr(req.Base, req.Branch)
 	pol := work.PolicyFor(level, req.Dials)
 	workID, mgrID := id.New(), id.New()
@@ -747,6 +759,11 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 		PolicyJSON: pol.Marshal(), Phase: work.PhasePlanning, ManagerSession: mgrID, CostCapMicros: work.MicrosOfUSD(req.CostCapUSD), ClientKey: key,
 		ReviewRounds: req.ReviewRounds, ConsultLimit: req.ConsultLimit}
 	work.RecordRubrics(&wk, s.workRubrics(cfg, req.Repo)) // the request keeps these whatever the settings become
+	for _, ref := range req.ExtraRepos {
+		repo := store.WorkRepo{Repo: ref.Repo, Base: ref.Base}
+		work.RecordRepoRubrics(&repo, s.workRubrics(cfg, ref.Repo))
+		wk.ExtraRepos = append(wk.ExtraRepos, repo)
+	}
 	if err := s.store.SaveWork(wk); err != nil {
 		removeAttachments(workID)
 		if winner, werr := s.store.WorkByClientKey(key); werr == nil { // a twin of this request saved first
@@ -785,12 +802,34 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 	return out, err
 }
 
-// startManager creates the read-only planner session recorded on a work item, and records in the
-// ledger which model and effort it runs on (once per session, so the orchestrator's repair of a
-// manager that was never created does not write a second).
+// checkExtraRepos refuses the extra projects of a commission request that its planner could not
+// get a scratch checkout of: an unknown project, one named twice, or the main project again. It
+// asks the sessions manager, which checks the planner session the same way when it is created.
+func (s *Server) checkExtraRepos(req WorkCreateRequest) error {
+	if len(req.ExtraRepos) == 0 {
+		return nil
+	}
+	_, err := s.sess.Preflight(sessions.CreateRequest{Repo: req.Repo, ExtraRepos: req.ExtraRepos, Tool: agents.Claude,
+		Role: sessions.RoleManager, Policy: sessions.PolicyReadOnly, Mode: sessions.ModeChat})
+	return err
+}
+
+// extraRepoRefs are the work item's extra projects as a session asks for them.
+func extraRepoRefs(wk store.Work) []sessions.RepoRef {
+	var refs []sessions.RepoRef
+	for _, r := range wk.ExtraRepos {
+		refs = append(refs, sessions.RepoRef{Repo: r.Repo, Base: r.Base})
+	}
+	return refs
+}
+
+// startManager creates the read-only planner session recorded on a work item, with a scratch
+// checkout in each of its projects, and records in the ledger which model and effort it runs on
+// (once per session, so the orchestrator's repair of a manager that was never created does not
+// write a second).
 func (s *Server) startManager(wk store.Work, model, effort string) error {
-	row, err := s.sess.Create(sessions.CreateRequest{ID: wk.ManagerSession, Name: "Plan: " + wk.Title, Repo: wk.Repo, Base: wk.Base, Tool: agents.Claude, Model: model,
-		Effort: effort, Role: sessions.RoleManager, WorkID: wk.ID, Policy: sessions.PolicyReadOnly, Mode: sessions.ModeChat,
+	row, err := s.sess.Create(sessions.CreateRequest{ID: wk.ManagerSession, Name: "Plan: " + wk.Title, Repo: wk.Repo, Base: wk.Base, ExtraRepos: extraRepoRefs(wk),
+		Tool: agents.Claude, Model: model, Effort: effort, Role: sessions.RoleManager, WorkID: wk.ID, Policy: sessions.PolicyReadOnly, Mode: sessions.ModeChat,
 		Skills: s.plannerSkills(wk)})
 	if err != nil {
 		return err
@@ -1145,7 +1184,7 @@ func (s *Server) workHandoffSession(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	row, err := s.startSession(sessions.CreateRequest{Name: "Implement: " + wk.Title, Repo: wk.Repo, Base: wk.Base, Tool: agents.Claude,
+	row, err := s.startSession(sessions.CreateRequest{Name: "Implement: " + wk.Title, Repo: wk.Repo, Base: wk.Base, ExtraRepos: extraRepoRefs(wk), Tool: agents.Claude,
 		Model: firstNonEmptyStr(req.Model, cfg.WorkWorkerModel), Effort: effort, Role: sessions.RoleQuick, WorkID: wk.ID, Mode: sessions.ModeChat,
 		Prompt: work.HandoffPrompt(wk, plan)})
 	if err != nil {

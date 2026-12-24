@@ -12,10 +12,20 @@ import (
 
 // multiGraphArgs is a submit_plan_graph argument for pieces with scopes of their own and every fact answered.
 func multiGraphArgs(specs ...pieceSpec) map[string]any {
+	return multiGraphArgsIn(nil, specs...)
+}
+
+// multiGraphArgsIn is multiGraphArgs with the project each piece changes, by piece id (none: the
+// primary one).
+func multiGraphArgsIn(repoOf map[string]string, specs ...pieceSpec) map[string]any {
 	var ps []any
 	for _, s := range specs {
-		ps = append(ps, map[string]any{"id": s.id, "title": "Piece " + s.id, "kind": "backend", "model": "sonnet", "scope": []any{"pkg/" + s.id + "/**"},
-			"acceptance": []any{"tests for " + s.id + " pass"}, "depends_on": toAny(s.deps), "facts": answers(factory.DefaultGrading().FactIDs())})
+		p := map[string]any{"id": s.id, "title": "Piece " + s.id, "kind": "backend", "model": "sonnet", "scope": []any{"pkg/" + s.id + "/**"},
+			"acceptance": []any{"tests for " + s.id + " pass"}, "depends_on": toAny(s.deps), "facts": answers(factory.DefaultGrading().FactIDs())}
+		if repo := repoOf[s.id]; repo != "" {
+			p["repo"] = repo
+		}
+		ps = append(ps, p)
 	}
 	return map[string]any{"graph": map[string]any{"pieces": ps}}
 }

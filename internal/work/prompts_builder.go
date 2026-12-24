@@ -12,6 +12,8 @@ import (
 // builder reported when it finished. Builders are told nothing else about each other.
 type DepSummary struct {
 	ID, Title, Summary string
+	// Repo is the project the dependency changed: "" for the work item's primary one.
+	Repo string
 }
 
 // BuilderPiece is the piece a builder serves, as its prompt and kickoff describe it.
@@ -27,11 +29,13 @@ type BuilderPiece struct {
 	Skills []string
 	// Branch is the builder's own branch and Base the integration branch it was cut from.
 	Branch, Base string
+	// Repo is the project the piece changes: "" for the work item's primary one.
+	Repo string
 }
 
 // BuilderPieceOf makes the prompt view of a graph piece.
 func BuilderPieceOf(p factory.Piece, deps []DepSummary, branch, base string) BuilderPiece {
-	return BuilderPiece{ID: p.ID, Title: p.Title, Kind: string(p.Kind), Scope: p.Scope, Acceptance: p.Acceptance, DependsOn: p.DependsOn, Deps: deps, Branch: branch, Base: base}
+	return BuilderPiece{ID: p.ID, Title: p.Title, Kind: string(p.Kind), Scope: p.Scope, Acceptance: p.Acceptance, DependsOn: p.DependsOn, Deps: deps, Branch: branch, Base: base, Repo: p.Repo}
 }
 
 func bullets(list []string) string {
@@ -47,17 +51,33 @@ func bullets(list []string) string {
 
 func (p BuilderPiece) block() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Piece %q: %s (kind %s)\n\nScope: you may touch only these paths:\n%s\nAcceptance criteria (what the planner will check):\n%s", p.ID, p.Title, p.Kind, bullets(p.Scope), bullets(p.Acceptance))
+	fmt.Fprintf(&b, "Piece %q: %s (kind %s)\n\n", p.ID, p.Title, p.Kind)
+	if p.Repo != "" {
+		fmt.Fprintf(&b, "Project: %s. The scope's paths are in it.\n\n", p.Repo)
+	}
+	fmt.Fprintf(&b, "Scope: you may touch only these paths:\n%s\nAcceptance criteria (what the planner will check):\n%s", bullets(p.Scope), bullets(p.Acceptance))
 	if len(p.Skills) > 0 {
 		b.WriteString("\nSkills you were given for this piece (their tools and instructions are available to you; use them only for this piece):\n" + bullets(p.Skills))
 	}
 	if len(p.Deps) > 0 {
 		b.WriteString("\nPieces this one builds on. They are already merged into your branch's starting point; here is what their builders reported:\n")
 		for _, d := range p.Deps {
-			fmt.Fprintf(&b, "- %s (%s): %s\n", d.ID, d.Title, firstNonEmpty(strings.TrimSpace(d.Summary), "(no summary)"))
+			where := ""
+			if d.Repo != p.Repo {
+				where = fmt.Sprintf(", in %s: merged into that project's %s, not into your branch", projectLabel(d.Repo), orDefault(p.Base, "integration branch"))
+			}
+			fmt.Fprintf(&b, "- %s (%s%s): %s\n", d.ID, d.Title, where, firstNonEmpty(strings.TrimSpace(d.Summary), "(no summary)"))
 		}
 	}
 	return b.String()
+}
+
+// projectLabel names a project, as pieces name it, in a prompt.
+func projectLabel(repo string) string {
+	if repo == "" {
+		return "the primary project"
+	}
+	return "project " + repo
 }
 
 // BuilderPrompt is the system prompt appended for the builder of one piece. It is WorkerPrompt
@@ -94,7 +114,7 @@ Objective (from the owner):
 
 ` + plan.Body + `
 
-` + libraryBuilderText(RubricsOf(w)) + policyOf(w).QualityBarText() + `
+` + libraryBuilderText(rubricsIn(w, p.Repo)) + policyOf(w).QualityBarText() + `
 # YOUR PIECE
 
 ` + p.block())
