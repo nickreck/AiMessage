@@ -66,80 +66,6 @@ func (f *svcFixture) entry(t *testing.T, workID, kind, piece string, at time.Tim
 	}
 }
 
-func durations(h []forecast.PieceSample) map[string][]time.Duration {
-	out := map[string][]time.Duration{}
-	for _, p := range h {
-		k := fmt.Sprint(p.Grade)
-		out[k] = append(out[k], p.Duration)
-	}
-	return out
-}
-
-func TestForecastHistoryIsTheTimeFromBuilderStartToMergeWithTheFinalGrade(t *testing.T) {
-	f := newSvc(t, 5)
-	at := func(m int) time.Time { return historyBase.Add(time.Duration(m) * time.Minute) }
-	f.addPast(t, "p1", true,
-		pastPiece{id: "a", grade: 2, started: at(0), merged: at(30)},
-		pastPiece{id: "b", grade: 3, started: at(5), merged: at(65)},
-		pastPiece{id: "open", grade: 1, started: at(5)},                       // never merged: not history
-		pastPiece{id: "nostart", grade: 1, merged: at(50)},                    // no piece_started: duration unknown
-		pastPiece{id: "backwards", grade: 1, started: at(90), merged: at(80)}, // a clock gone backwards
-		pastPiece{id: "nograde", grade: 0, started: at(0), merged: at(10)},
-	)
-	// A piece sent back and started again counts from its first start.
-	f.addPast(t, "p2", false, pastPiece{id: "c", grade: 2, started: at(100), merged: at(160)})
-	f.entry(t, "p2", KindPieceStarted, "c", at(140), "s-c-2")
-
-	got := durations(f.history().pieces)
-	want := map[string][]time.Duration{"2": {time.Hour, 30 * time.Minute}, "3": {time.Hour}}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("got %v, want %v", got, want)
-	}
-}
-
-func TestForecastHistoryWithoutWorkIsEmpty(t *testing.T) {
-	f := newSvc(t, 5)
-	if h := f.history().pieces; len(h) != 0 {
-		t.Fatalf("%v", h)
-	}
-}
-
-func TestForecastHistoryKeepsTheNewest200MergedPieces(t *testing.T) {
-	f := newSvc(t, 5)
-	const n = maxDurationHistory + 5
-	// Piece i takes i+1 minutes and is merged i hours after the base, so the newest are the longest.
-	var old []pastPiece
-	for i := 0; i < n; i++ {
-		start := historyBase.Add(time.Duration(i) * time.Hour)
-		old = append(old, pastPiece{id: fmt.Sprintf("p%03d", i), grade: 2, started: start, merged: start.Add(time.Duration(i+1) * time.Minute)})
-	}
-	f.addPast(t, "big", true, old...)
-	h := f.history().pieces
-	if len(h) != maxDurationHistory {
-		t.Fatalf("%d pieces, want %d", len(h), maxDurationHistory)
-	}
-	shortest := h[0].Duration
-	for _, p := range h {
-		shortest = min(shortest, p.Duration)
-	}
-	if shortest != 6*time.Minute {
-		t.Fatalf("the oldest five were kept: shortest %v", shortest)
-	}
-}
-
-func TestForecastHistoryReadsEveryWorkItemOpenOrClosed(t *testing.T) {
-	f := newSvc(t, 5)
-	one := func(workID string, minutes int) {
-		f.addPast(t, workID, false, pastPiece{id: "x", grade: 1, started: historyBase, merged: historyBase.Add(time.Duration(minutes) * time.Minute)})
-	}
-	one("p1", 10)
-	one("p2", 20)
-	h := f.history().pieces
-	if len(h) != 2 {
-		t.Fatalf("%v", h)
-	}
-}
-
 // The reply of submit_plan_graph, the graph view, the plan_graded entry and the approval request
 // all carry the same time estimate, from the grades of the stored graph.
 func TestTheTimeEstimateReachesTheReplyTheViewTheLedgerAndTheApproval(t *testing.T) {
@@ -178,20 +104,26 @@ func TestTheTimeEstimateReachesTheReplyTheViewTheLedgerAndTheApproval(t *testing
 	check("the approval request", func(k string) any { return req.Data[k] })
 }
 
-// With forecast.MinForecastPieces merged pieces on this Mac the estimate is fitted on them and
-// says so.
-func TestTheTimeEstimateLearnsFromThisMacsHistory(t *testing.T) {
-	f := newSvc(t, 5)
-	f.Routing = func(store.Work) RoutingEnv { return newTestEnv(factory.Budget{}) }
-	f.pastHistory(t, "past") // every past piece took two hours
-	f.call(t, "update_plan", map[string]any{"body": "Plan.", "change_note": "first", "change_class": "plan_revision"}, "")
-	reply := f.call(t, "submit_plan_graph", multiGraphArgs(pieceSpec{"a", 1, nil}), "")
-	p50, _ := reply["estimate_p50_sec"].(int64)
-	p85, _ := reply["estimate_p85_sec"].(int64)
-	two := int64(2 * time.Hour / time.Second)
-	// The history all took two hours, so the fit says two hours whatever the piece, with almost no spread.
-	if reply["estimate_time_basis"] != "history" || p50 < two-60 || p50 > two+60 || p85 < p50 || p85 > two*6/5 {
-		t.Fatalf("%v", reply)
+// With a model from the Guild cloud the estimate comes from it and says it was fitted on history;
+// nothing is fitted on this Mac.
+func TestTheTimeEstimateUsesTheCloudsModel(t *testing.T) {
+	estimate := func(cloud func() (forecast.Models, bool)) map[string]any {
+		f := newSvc(t, 5)
+		f.Forecast = cloud
+		f.Routing = func(store.Work) RoutingEnv { return newTestEnv(factory.Budget{}) }
+		f.call(t, "update_plan", map[string]any{"body": "Plan.", "change_note": "first", "change_class": "plan_revision"}, "")
+		return f.call(t, "submit_plan_graph", multiGraphArgs(pieceSpec{"a", 1, nil}), "")
+	}
+	slower := forecast.DefaultModels()
+	slower.Duration.Coef = append([]float64(nil), slower.Duration.Coef...)
+	slower.Duration.Coef[0]++ // every piece takes e times as long
+	slower.Duration.Basis = forecast.BasisHistory
+	defaults := estimate(nil)
+	cloud := estimate(func() (forecast.Models, bool) { return slower, true })
+	d, _ := defaults["estimate_p50_sec"].(int64)
+	c, _ := cloud["estimate_p50_sec"].(int64)
+	if defaults["estimate_time_basis"] != "defaults" || cloud["estimate_time_basis"] != "history" || float64(c) < 2.5*float64(d) {
+		t.Fatalf("defaults %v, cloud %v", defaults, cloud)
 	}
 }
 
@@ -262,42 +194,6 @@ func TestTheTimeEstimateOfAPartBuiltGraphCountsOnlyWhatIsLeft(t *testing.T) {
 	}
 }
 
-func TestHistoryCacheReadsTheLedgerOncePerWindow(t *testing.T) {
-	var c historyCache
-	loads := 0
-	load := func() forecastHistory {
-		loads++
-		return forecastHistory{pieces: []forecast.PieceSample{{Traits: forecast.Traits{Grade: loads}, Duration: time.Minute}}}
-	}
-	want := func(now time.Time, loadsAfter int) {
-		t.Helper()
-		got := c.get(now, load)
-		if loads != loadsAfter || got.pieces[0].Grade != loadsAfter {
-			t.Fatalf("at %v: %d loads (want %d), history %v", now, loads, loadsAfter, got)
-		}
-	}
-	want(historyBase, 1)
-	want(historyBase, 1)
-	want(historyBase.Add(historyTTL-time.Second), 1)
-	want(historyBase.Add(historyTTL), 2) // the window is over
-	want(historyBase.Add(historyTTL+time.Minute), 2)
-	c.invalidate()
-	want(historyBase.Add(historyTTL+time.Minute), 3) // a merge invalidates it
-	want(historyBase, 4)                             // a clock that went back does not keep it
-}
-
-// pastHistory adds forecast.MinForecastPieces merged pieces of grade 1 that took two hours each:
-// enough to turn the time estimate from the defaults to history.
-func (f *svcFixture) pastHistory(t *testing.T, workID string) {
-	t.Helper()
-	var past []pastPiece
-	for i := 0; i < forecast.MinForecastPieces; i++ {
-		start := historyBase.Add(time.Duration(i) * 3 * time.Hour)
-		past = append(past, pastPiece{id: fmt.Sprintf("h%d", i), grade: 1, started: start, merged: start.Add(2 * time.Hour)})
-	}
-	f.addPast(t, workID, true, past...)
-}
-
 // planned stores a plan with a one-piece graph for the work item.
 func (f *svcFixture) planned(t *testing.T) {
 	t.Helper()
@@ -313,57 +209,4 @@ func (f *svcFixture) basis(t *testing.T) string {
 		t.Fatalf("%v %v", gv, err)
 	}
 	return gv.EstTimeBasis
-}
-
-// Viewing a graph over and over reads the ledger once; the history is read again when the window
-// is over and when a piece merges.
-func TestViewingAGraphReadsTheHistoryOncePerWindowAndAfterAMerge(t *testing.T) {
-	f := newSvc(t, 5)
-	now := historyBase
-	f.Now = func() time.Time { return now }
-	f.planned(t)
-	if got := f.basis(t); got != "defaults" {
-		t.Fatalf("no history yet: %q", got)
-	}
-	// History written behind the service's back is not seen while the window lasts.
-	f.pastHistory(t, "past")
-	now = now.Add(historyTTL - time.Second)
-	if got := f.basis(t); got != "defaults" {
-		t.Fatalf("inside the window the history is not read again: %q", got)
-	}
-	now = now.Add(time.Second)
-	if got := f.basis(t); got != "history" {
-		t.Fatalf("after the window it is: %q", got)
-	}
-
-	// A merge through the service shows at once.
-	g := newSvc(t, 5)
-	g.Now = func() time.Time { return now }
-	g.planned(t)
-	if got := g.basis(t); got != "defaults" {
-		t.Fatalf("%q", got)
-	}
-	g.pastHistory(t, "past")
-	if got := g.basis(t); got != "defaults" {
-		t.Fatalf("cached: %q", got)
-	}
-	g.note(g.work(t), store.WorkEntry{Kind: KindPieceMerged, FromRole: RoleSystem, ToRole: RoleOwner, Data: map[string]any{"piece": "zzz"}, IdemKey: "merged:zzz"})
-	if got := g.basis(t); got != "history" {
-		t.Fatalf("a merge makes the history be read again: %q", got)
-	}
-}
-
-func TestACachedHistoryEqualsTheOneReadFromTheLedger(t *testing.T) {
-	f := newSvc(t, 5)
-	f.pastHistory(t, "past")
-	f.addPast(t, "other", false, pastPiece{id: "x", grade: 4, started: historyBase, merged: historyBase.Add(90 * time.Minute)})
-	fresh := f.historyUncached().pieces
-	if len(fresh) != forecast.MinForecastPieces+1 {
-		t.Fatalf("%v", fresh)
-	}
-	for i := 0; i < 2; i++ { // the first read fills the cache, the second is served from it
-		if got := f.history().pieces; fmt.Sprint(got) != fmt.Sprint(fresh) {
-			t.Fatalf("read %d: %v, want %v", i, got, fresh)
-		}
-	}
 }

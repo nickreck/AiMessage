@@ -9,7 +9,8 @@ import (
 )
 
 // PlanningEstimate is what a commission's planning phase is expected to cost and take, from the
-// sizing model's guess of how many pieces its plan will have and this Mac's history.
+// sizing model's guess of how many pieces its plan will have and the forecast models (see
+// forecastModels).
 type PlanningEstimate struct {
 	forecast.PlanningForecast
 	// SizedBy is the model that guessed the pieces; empty when it could not guess, so the

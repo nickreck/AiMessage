@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/forecast"
 	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/store"
 )
@@ -162,8 +163,9 @@ type Service struct {
 	// when zero.
 	ScriptTimeout time.Duration
 
-	// hist is the history the forecast learns from (see history).
-	hist historyCache
+	// Forecast is the forecast model the Guild cloud last served; ok is false when there is none.
+	// Nil, or not ok, makes the forecasts use the shipped first cut (forecast.DefaultModels).
+	Forecast func() (forecast.Models, bool)
 
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
@@ -263,9 +265,6 @@ func (s *Service) appendEntry(w store.Work, e store.WorkEntry) (store.WorkEntry,
 	got, created, err := s.Store.AppendEntry(e)
 	if err != nil {
 		return got, created, err
-	}
-	if created && got.Kind == KindPieceMerged {
-		s.hist.invalidate()
 	}
 	completion, _ := got.Data["completion"].(bool)
 	notify, _ := got.Data["notify"].(bool)
