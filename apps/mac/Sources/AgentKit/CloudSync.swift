@@ -17,7 +17,6 @@ public enum CloudSyncPaths {
     public static let share = "/v1/cloud/share"
     public static let commands = "/v1/cloud/commands"
     public static let presence = "/v1/cloud/presence"
-    public static let settings = "/v1/settings"
 
     /// The mirrored records, of one repo and kind when given.
     public static func records(repo: CloudRepo? = nil, kind: String? = nil) -> String {
