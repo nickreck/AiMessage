@@ -325,8 +325,8 @@ func (s *Server) listWork(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, WorkList{Work: out})
 }
 
-// sessionOf is session id as the session manager has it (live, else as stored): its row among
-// rows, so it is not read again, else asked for. No id is an error.
+// sessionOf returns session id as the session manager sees it: from rows when it is there, else
+// from the manager. An empty id is an error.
 func (s *Server) sessionOf(rows []sessions.Row, id string) (store.Session, error) {
 	if id == "" {
 		return store.Session{}, errors.New("no session")
