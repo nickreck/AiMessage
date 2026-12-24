@@ -42,7 +42,7 @@ extension AppModel {
     var navSnapshot: NavSnapshot {
         let inputs = navInputs
         if let cached = navCache, cached.inputs == inputs { return cached.snapshot }
-        let fresh = buildNavSnapshot(inputs)
+        let fresh = Self.buildNavSnapshot(inputs, fast: SnapshotFixture.shellFast)
         navCache = (inputs, fresh)
         return fresh
     }
@@ -73,8 +73,9 @@ extension AppModel {
         return (item, NavEntry(request: item, projectTitle: title, seen: seen))
     }
 
-    /// Builds the list from `inputs` alone, so the cache keyed on them can never go stale.
-    private func buildNavSnapshot(_ inputs: NavInputs<Session>) -> NavSnapshot {
+    /// Builds the list from its arguments alone, so the cache keyed on `inputs` can never go stale. `fast` is the snapshot
+    /// fixture's quick requests, listed instead of the errands when set.
+    private static func buildNavSnapshot(_ inputs: NavInputs<Session>, fast: [FastLaneItem]?) -> NavSnapshot {
         let seen = inputs.seenResults, titles = inputs.projectTitles, query = inputs.query
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let state = inputs.stateFilter, project = inputs.projectFilter, kind = inputs.kindFilter
@@ -86,18 +87,18 @@ extension AppModel {
         var all: [NavEntry] = []
         var searched: [NavEntry] = []
         for work in inputs.works {
-            let (item, entry) = Self.jobEntry(work, seen: seen, titles: titles)
+            let (item, entry) = jobEntry(work, seen: seen, titles: titles)
             all.append(entry)
             if q.isEmpty || RequestList.matches(item, project: "", query: query, projectTitle: titles[item.project] ?? "") { searched.append(entry) }
         }
-        if let fixed = SnapshotFixture.shellFast {
+        if let fixed = fast {
             for f in fixed {
                 let entry = NavEntry(request: RequestList.item(fast: f), projectTitle: f.project.isEmpty ? "" : projectTitle(f.project), seen: seen)
                 all.append(entry)
                 searched.append(entry)
             }
         } else {
-            for s in inputs.sessions.filter(Self.isTask) + inputs.closedTasks {
+            for s in inputs.sessions.filter(isTask) + inputs.closedTasks {
                 let entry = NavEntry(session: s)
                 all.append(entry)
                 if q.isEmpty || s.searchText.contains(q) { searched.append(entry) }
