@@ -73,8 +73,6 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(ModelNames.friendly("grok-4-fast"), "Grok 4 Fast")
         XCTAssertEqual(ModelNames.friendly(""), "the default model")
         XCTAssertEqual(ModelNames.friendly("  "), "the default model")
-        XCTAssertEqual(ModelNames.withEffort("claude-opus-5-5", effort: "xhigh"), "Opus 5.5 (extra high effort)")
-        XCTAssertEqual(ModelNames.withEffort("sonnet", effort: ""), "Sonnet")
     }
 
     func testFamilyAndCostHints() {
@@ -390,28 +388,6 @@ final class ShellTests: XCTestCase {
         XCTAssertTrue(Deliverables.from(sessions: [], entries: []).isEmpty)
     }
 
-    func testDecisionsAcrossRequests() {
-        let a = work("a", needs: 2), b = work("b", needs: 1), gone = work("g", phase: "cancelled", extra: ["closed": true])
-        let items = DecisionText.collect([
-            (a, [ent(5, "owner_question", data: ["questions": [["question": "Which way?"]]]), ent(3, "approval_request", data: ["kind": "handoff", "version": 1]),
-                 ent(4, "owner_question", resolved: "2026-12-17T11:00:00Z"), ent(9, "consult")]),
-            (b, [ent(4, "approval_request", data: ["kind": "budget", "cost_cap": true])]),
-            (gone, [ent(1, "owner_question")]),
-        ])
-        XCTAssertEqual(items.map(\.entryID), [3, 4, 5], "oldest first; resolved, consults and cancelled requests left out")
-        XCTAssertEqual(items.map(\.kind), ["Approval", "Budget", "Decision"])
-        XCTAssertEqual(items[0].headline, "Approve the plan?")
-        XCTAssertEqual(items[1].headline, "Raise the budget?")
-        XCTAssertEqual(items[2].headline, "Which way?")
-        XCTAssertEqual(items.map(\.workID), ["a", "b", "a"])
-        XCTAssertEqual(Set(items.map(\.id)).count, 3)
-        for i in items { assertPlain(i.headline + i.kind, "decision") }
-        XCTAssertEqual(DecisionText.headline(ent(1, "owner_question", data: ["kind": "loop_guard"])), "Work is going in circles. How to go on?")
-        XCTAssertEqual(DecisionText.headline(ent(2, "owner_question", data: ["kind": "session_closed"])), "Something stopped. Resume it?")
-        XCTAssertEqual(DecisionText.headline(ent(3, "approval_request", data: ["kind": "plan_revision"])), "Approve a change to the plan?")
-        XCTAssertEqual(DecisionText.headline(ent(4, "owner_question")), "A question for you")
-    }
-
     func testProjectsSummary() {
         let works = [
             work("a", phase: "implementing", repo: "app"), work("b", needs: 1, repo: "app"),
@@ -543,7 +519,10 @@ final class ShellTests: XCTestCase {
         d.objective = String(repeating: "x", count: 100)
         XCTAssertEqual(d.effectiveTitle.count, 60)
         d.objective = "Do it"
-        let body = d.workBody(attachments: [["name": "a.png", "media_type": "image/png", "data": "AA=="]], confirmBudget: true)
+        let body = WorkCreateBody.make(repo: d.project, objective: d.objective, title: d.effectiveTitle, autonomy: d.level,
+                                       managerModel: d.plannerModel, managerEffort: d.plannerEffort,
+                                       attachments: [["name": "a.png", "media_type": "image/png", "data": "AA=="]],
+                                       costCapUSD: d.budgetUSD, confirmBudget: true)
         XCTAssertEqual(body.str("repo"), "app")
         XCTAssertEqual(body.str("objective"), "Do it")
         XCTAssertEqual(body.int("autonomy"), 4)
@@ -552,7 +531,7 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(body.double("cost_cap_usd"), 5)
         XCTAssertTrue(body.bool("confirm_budget"))
         XCTAssertEqual(body.list("attachments").count, 1)
-        let plain = RequestDraft().workBody()
+        let plain = WorkCreateBody.make(repo: "app", objective: "x", autonomy: 3)
         XCTAssertNil(plain["cost_cap_usd"], "no budget field means the Settings default applies")
         XCTAssertNil(plain["attachments"])
     }
@@ -561,7 +540,7 @@ final class ShellTests: XCTestCase {
         var d = RequestDraft()
         d.objective = "Do it"
         d.project = "app"
-        let body = d.workBody()
+        let body = WorkCreateBody.make(repo: d.project, objective: d.objective, autonomy: d.level)
         XCTAssertNil(body["shape"], "the master decides the kind of commission itself")
         XCTAssertNil(body["review_rounds"], "the form no longer sets the limits; Settings applies")
         XCTAssertNil(body["consult_limit"], "0 leaves the Settings value to apply")

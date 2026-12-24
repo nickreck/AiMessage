@@ -31,7 +31,6 @@ public enum SkillRefs {
     public static let keychain = "keychain:"
     public static let environment = "env:"
 
-    public static func isReference(_ value: String) -> Bool { value.hasPrefix(keychain) || value.hasPrefix(environment) }
     public static func keychainRef(_ name: String) -> String { keychain + name }
 
     /// Variables the daemon refuses as a skill's env (docs/skills.md).

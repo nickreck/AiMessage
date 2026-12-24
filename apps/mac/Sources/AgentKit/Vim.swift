@@ -53,8 +53,6 @@ public struct VimEngine {
         count = ""; pendingOp = nil; pendingPrefix = nil
     }
 
-    public mutating func enterInsert() { mode = .insert; clearPending() }
-
     private mutating func clearPending() {
         count = ""; pendingOp = nil; pendingPrefix = nil; pendingOpCount = 1
     }

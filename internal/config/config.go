@@ -205,8 +205,7 @@ type Config struct {
 const DefaultCloudGitHubClientID = ghauth.GuildClientID
 
 // DefaultCloudURL is the address of the Guild cloud service that ships with Guild, so nobody has to
-// enter it. It is public. It is the address the first deploy printed in its job summary; set the same
-// address in AgentKit's CloudDefaults.address (a test keeps the two equal). cloud_url overrides it.
+// enter it. It is public. It is the address the first deploy printed in its job summary. cloud_url overrides it.
 const DefaultCloudURL = "https://dfqo02a99dqm8.cloudfront.net"
 
 // CloudAddress is the cloud service to use: cloud_url when it is set, else DefaultCloudURL. Empty

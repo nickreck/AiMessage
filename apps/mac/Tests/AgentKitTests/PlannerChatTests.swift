@@ -70,11 +70,6 @@ final class PlannerChatTests: XCTestCase {
         XCTAssertTrue(rows[0].last)
     }
 
-    func testPlannerLabelUsesTheFriendlyModel() {
-        XCTAssertEqual(PlannerChat.plannerLabel(model: "opusplan"), "Master · Opus Plan")
-        XCTAssertEqual(PlannerChat.plannerLabel(model: ""), "Master")
-    }
-
     func testPlannerReplyReadsInTheFeed() {
         let e = WorkEntry(["id": 3, "kind": "planner_reply", "from_role": "manager", "title": "", "body": "I added the lockout.", "data": [:] as JSON] as JSON)!
         let row = ActivityText.row(e)

@@ -122,11 +122,6 @@ public struct PlannerChat: Equatable, Sendable {
     private static func sameRun(_ a: PlannerChatItem, _ b: PlannerChatItem) -> Bool {
         a.isBubble && b.isBubble && a.from == b.from
     }
-
-    /// The header line of the drawer: the planner and its model, friendly.
-    public static func plannerLabel(model: String) -> String {
-        model.trimmingCharacters(in: .whitespaces).isEmpty ? "Master" : "Master · " + ModelNames.friendly(model)
-    }
 }
 
 // MARK: - The live box

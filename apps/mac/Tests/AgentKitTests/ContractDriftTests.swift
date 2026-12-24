@@ -148,8 +148,7 @@ final class ContractDriftTests: XCTestCase {
     static let cloudCalls: [(String, String)] = [
         ("GET", "/v1/me"), ("GET", "/v1/machines"), ("GET", "/v1/repos/{o}/{r}/records"), ("GET", "/v1/repos/{o}/{r}/feed"),
         ("POST", "/v1/repos/{o}/{r}/commands"), ("GET", "/v1/repos/{o}/{r}/commands/{cid}"),
-        ("PUT", "/v1/repos/{o}/{r}/presence"), ("PUT", "/v1/repos/{o}/{r}/push/{device}"),
-        ("DELETE", "/v1/repos/{o}/{r}/push/{device}"), ("GET", "/v1/me/records/reply/{cid}"),
+        ("GET", "/v1/me/records/reply/{cid}"),
     ]
 
     func testEveryCloudCallIsARouteOfTheCloudService() throws {
@@ -201,9 +200,6 @@ final class ContractDriftTests: XCTestCase {
         ("cloudapi/wire/wire.go", "Presence", keys(CloudPresenceAnswer.CodingKeys.self)),
         // The daemon's viewers (GET /v1/cloud/presence) add the repo, which the cloud's leave to the call.
         ("cloudapi/wire/wire.go", "Viewer", keys(CloudViewer.CodingKeys.self).filter { $0 != "repo" }),
-        ("cloudapi/wire/wire.go", "PresencePut", keys(PresencePut.CodingKeys.self)),
-        ("cloudapi/wire/wire.go", "PresenceItem", keys(CloudPresenceItem.CodingKeys.self)),
-        ("cloudapi/wire/wire.go", "PushDevice", keys(CloudPushDevice.CodingKeys.self)),
         // A stored reply is the Mac's reply with who wrote it and when.
         ("cloudapi/wire/wire.go", "Reply", keys(CloudReply.CodingKeys.self).filter { !storedReplyKeys.contains($0) }),
         ("cloudapi/wire/wire.go", "StoredReply", storedReplyKeys),

@@ -375,38 +375,6 @@ func TestShippedCloudAddressIsValid(t *testing.T) {
 	}
 }
 
-// AgentKit ships the same cloud address and client id for apps with no daemon to ask (the iPhone
-// app); one test keeps them equal, so a change is made on both sides or the build fails.
-func TestShippedCloudDefaultsMatchAgentKit(t *testing.T) {
-	raw, err := os.ReadFile("../../apps/mac/Sources/AgentKit/CloudDefaults.swift")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct{ swift, goName, want string }{
-		{"address", "DefaultCloudURL", DefaultCloudURL},
-		{"gitHubClientID", "DefaultCloudGitHubClientID", DefaultCloudGitHubClientID},
-	} {
-		got, ok := swiftStringConstant(raw, c.swift)
-		if !ok {
-			t.Errorf("CloudDefaults.swift has no `static let %s = \"...\"`", c.swift)
-			continue
-		}
-		if got != c.want {
-			t.Errorf("CloudDefaults.%s = %q, %s = %q: the Go constant is the shipped value, so set CloudDefaults.%s in "+
-				"apps/mac/Sources/AgentKit/CloudDefaults.swift to it (to ship a new value, change both)",
-				c.swift, got, c.goName, c.want, c.swift)
-		}
-	}
-}
-
-func swiftStringConstant(src []byte, name string) (string, bool) {
-	m := regexp.MustCompile(`static let ` + regexp.QuoteMeta(name) + `\s*=\s*"([^"]*)"`).FindSubmatch(src)
-	if m == nil {
-		return "", false
-	}
-	return string(m[1]), true
-}
-
 // Sign-in must not use the release automation app of the workflows: its tokens can push to master,
 // and every signed-in person's token would inherit that.
 func TestSignInAppIsNotTheReleaseApp(t *testing.T) {

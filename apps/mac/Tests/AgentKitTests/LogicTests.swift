@@ -107,7 +107,7 @@ final class LogicTests: XCTestCase {
     func testBudgetLine() {
         let none = BudgetLine(["tool": "claude", "spend": "unavailable", "total_tokens": 5, "level": "ok"])
         XCTAssertEqual(none.name, "Claude")
-        XCTAssertFalse(none.hasBudget)
+        XCTAssertNil(none.ratio)
         XCTAssertEqual(none.spendLabel, "unavailable")
         XCTAssertFalse(none.spendDisplay.contains("$0.00"))
         let warn = BudgetLine(["tool": "grok", "spend": "$8.50", "spend_ratio": 0.85, "level": "warn"])

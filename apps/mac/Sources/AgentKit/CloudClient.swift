@@ -136,25 +136,6 @@ public final class CloudClient: Sendable {
         }
     }
 
-    /// Says what of the repo the device shows now, replacing what it said before (no items: nothing), and returns
-    /// everyone looking. A phone names its own device id; past the cloud's phones per person it is tooManyDevices.
-    public func putPresence(_ repo: CloudRepo, deviceID: String, device: CloudDevice, items: [CloudPresenceItem]) async throws -> [CloudViewer] {
-        let body = try JSONEncoder().encode(PresencePut(machineID: deviceID, device: device, items: items))
-        let answer: CloudPresenceAnswer = try await call("PUT", "/v1/repos/\(repo.slug)/presence", body: body)
-        return answer.viewers.map { $0.of(repo) }
-    }
-
-    /// Registers the phone's push token for the repo; teammates asks for notifications about other people's items too.
-    /// The cloud forgets a registration 30 days after its last one, so the phone registers again each time it opens.
-    public func registerPush(_ repo: CloudRepo, _ device: CloudPushDevice) async throws {
-        try await perform("PUT", "/v1/repos/\(repo.slug)/push/\(Self.segment(device.deviceID))", body: try JSONEncoder().encode(device))
-    }
-
-    /// Stops push notifications about the repo to the device.
-    public func unregisterPush(_ repo: CloudRepo, deviceID: String) async throws {
-        try await perform("DELETE", "/v1/repos/\(repo.slug)/push/\(Self.segment(deviceID))")
-    }
-
     // MARK: Feed
 
     /// The repo's changes as they happen: the records written after the record seq lastEventID
@@ -333,58 +314,7 @@ public final class CloudClient: Sendable {
     }
 }
 
-/// One item on a device's screen; active while its viewer types or sends in it.
-public struct CloudPresenceItem: Encodable, Equatable, Sendable {
-    /// work for a commission, session for an errand.
-    public let kind: String
-    public let id: String
-    public let active: Bool
-
-    enum CodingKeys: String, CodingKey, CaseIterable { case kind, id, active }
-
-    public init(kind: String, id: String, active: Bool = false) {
-        self.kind = kind
-        self.id = id
-        self.active = active
-    }
-}
-
-/// A phone's push registration for a repo: its device id, its APNs token in hex, the APNs server the token belongs to,
-/// and whether it asks about teammates' items too.
-public struct CloudPushDevice: Encodable, Equatable, Sendable {
-    public enum Environment: String, Encodable, Sendable { case sandbox, production }
-
-    public let deviceID: String
-    public let token: String
-    public let environment: Environment
-    public let teammates: Bool
-
-    enum CodingKeys: String, CodingKey, CaseIterable {
-        case token, environment, teammates
-        case deviceID = "device_id"
-    }
-
-    public init(deviceID: String, token: String, environment: Environment, teammates: Bool) {
-        self.deviceID = deviceID
-        self.token = token
-        self.environment = environment
-        self.teammates = teammates
-    }
-}
-
-/// The body of a presence PUT.
-struct PresencePut: Encodable {
-    let machineID: String
-    let device: CloudDevice
-    let items: [CloudPresenceItem]
-
-    enum CodingKeys: String, CodingKey, CaseIterable {
-        case device, items
-        case machineID = "machine_id"
-    }
-}
-
-/// The cloud's presence: a feed event, and the answer to a presence PUT.
+/// The cloud's presence, as a feed event carries it.
 struct CloudPresenceAnswer: Decodable {
     let viewers: [CloudViewer]
 

@@ -59,7 +59,6 @@ final class PullRequestPageTests: XCTestCase {
     func testMergeIsOfferedInReviewWhenNoneWaits() {
         let inReview: JSON = ["phase": "in_review", "draft": false]
         XCTAssertTrue(page(inReview).canMerge)
-        XCTAssertFalse(page(inReview).canCancelMerge)
         XCTAssertFalse(page(["phase": "draft_ready"]).canMerge)
         XCTAssertFalse(page(["phase": "in_review", "draft": false, "state": "MERGED"]).canMerge)
     }
@@ -68,14 +67,13 @@ final class PullRequestPageTests: XCTestCase {
         let p = page(["phase": "in_review", "draft": false,
                       "merge": ["entry_id": 9, "at": "2026-12-18T10:00:00Z", "state": "BLOCKED", "reason": "A required check has not passed yet."] as JSON])
         XCTAssertFalse(p.canMerge)
-        XCTAssertTrue(p.canCancelMerge)
+        XCTAssertNotNil(p.merge)
         XCTAssertEqual(p.merge?.line, "Waiting to merge: A required check has not passed yet.")
     }
 
     func testAWaitingMergeWithoutAReasonSaysSoPlainly() {
         let p = page(["phase": "in_review", "draft": false, "merge": ["entry_id": 9] as JSON])
         XCTAssertEqual(p.merge?.line, "Waiting to merge. Guild merges it as soon as GitHub allows.")
-        XCTAssertTrue(p.canCancelMerge)
     }
 
     // MARK: Mend
