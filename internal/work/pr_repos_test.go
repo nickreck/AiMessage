@@ -101,3 +101,20 @@ func TestRepoKeysKeepThePrimaryProjects(t *testing.T) {
 		t.Fatal("entryRepo")
 	}
 }
+
+func TestPRPhaseOf(t *testing.T) {
+	recorded := map[string]string{"mobile": PhaseInReview}
+	for _, c := range []struct {
+		d    Deliverable
+		want string
+	}{
+		{Deliverable{Repo: "mobile", State: "MERGED"}, PhaseMerged},
+		{Deliverable{Repo: "mobile", State: "CLOSED"}, PhaseNotMerged},
+		{Deliverable{Repo: "mobile", State: "OPEN"}, PhaseInReview},
+		{Deliverable{State: "OPEN"}, PhasePROpen},
+	} {
+		if got := prPhaseOf(c.d, recorded); got != c.want {
+			t.Errorf("prPhaseOf(%+v) = %s, want %s", c.d, got, c.want)
+		}
+	}
+}

@@ -183,6 +183,15 @@ func (s *Service) notePRPhase(w store.Work, repo, phase string, n int) error {
 	return err
 }
 
+// prPhaseOf is the phase of the pull request d: the one its final state puts it in once it ended,
+// else the newest recorded of its project's (recorded, by project), else pr_open.
+func prPhaseOf(d Deliverable, recorded map[string]string) string {
+	if p := endedPhase(d.State); p != "" {
+		return p
+	}
+	return orDefault(recorded[d.Repo], PhasePROpen)
+}
+
 // commissionPhase is the work item's phase when the pull request of repo is in phase: the least
 // advanced of its pull requests while any is open (see aggregatePRPhase).
 func (s *Service) commissionPhase(w store.Work, repo, phase string) string {
@@ -192,11 +201,7 @@ func (s *Service) commissionPhase(w store.Work, repo, phase string) string {
 		if d.Repo == repo {
 			continue
 		}
-		p := endedPhase(d.State)
-		if p == "" {
-			p = orDefault(recorded[d.Repo], PhasePROpen)
-		}
-		phases = append(phases, p)
+		phases = append(phases, prPhaseOf(d, recorded))
 	}
 	return aggregatePRPhase(phases)
 }
@@ -214,10 +219,7 @@ func (s *Service) prPhaseIn(w store.Work, name string) (repo, phase string, err 
 	if !ok {
 		return repo, "", conflict("project %s has no pull request", orDefault(repo, w.Repo))
 	}
-	if p := endedPhase(d.State); p != "" {
-		return repo, p, nil
-	}
-	return repo, orDefault(s.recordedPRPhases(w.ID)[repo], PhasePROpen), nil
+	return repo, prPhaseOf(d, s.recordedPRPhases(w.ID)), nil
 }
 
 // PRProject is the project, as pieces name it, whose pull request an owner's action names by name:
@@ -227,13 +229,20 @@ func (s *Service) PRProject(w store.Work, name string) (string, error) {
 	if name != "" {
 		return PieceRepo(w, name)
 	}
-	if _, ok := s.DeliverableIn(w.ID, ""); ok {
-		return "", nil
+	return s.DefaultPRRepo(w.ID), nil
+}
+
+// DefaultPRRepo is the project, as pieces name it, of the pull request that stands for the work
+// item where only one can: the primary project's, else (the primary project got none) the first
+// one opened, else the primary project.
+func (s *Service) DefaultPRRepo(workID string) string {
+	if _, ok := s.DeliverableIn(workID, ""); ok {
+		return ""
 	}
-	if ds := s.PRDeliverables(w.ID); len(ds) > 0 {
-		return ds[0].Repo, nil
+	if ds := s.PRDeliverables(workID); len(ds) > 0 {
+		return ds[0].Repo
 	}
-	return "", nil
+	return ""
 }
 
 // PRPhaseIn is the phase of the pull request of a project (named as the work item names it; ""

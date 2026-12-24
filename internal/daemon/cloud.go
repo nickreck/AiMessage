@@ -168,15 +168,17 @@ func (l cloudLocal) workSnapshot(r cloudsync.Repo, wk store.Work, p workPricing,
 	return cloudsync.Snapshot{Kind: wire.KindWork, ID: wk.ID, Body: cloudsync.NewWorkBody(r.Slug, in)}, nil
 }
 
-// prState is the commission's pull request as GET /v1/work/{id}/pr shows it: CI and draft as the
-// watcher last read them from GitHub (empty and false before the first read), the owner's waiting
-// merge and an open Mend run. The cloud never makes the Mac ask GitHub.
+// prState is the pull request the cloud publishes for the commission (the main project's, else
+// the first opened) as GET /v1/work/{id}/pr shows it: its project, CI and draft as the watcher last
+// read them from GitHub (empty and false before the first read), the owner's waiting merge and an
+// open Mend run, all of that pull request. The cloud never makes the Mac ask GitHub.
 func (s *Server) prState(workID string) cloudsync.PullRequestState {
-	got, _ := s.prWatch.poll(workID)
 	svc := s.workSvc()
-	_, waiting := svc.PendingMerge(workID)
-	return cloudsync.PullRequestState{CI: got.detail.CI, Draft: got.detail.Draft, MergeWaiting: waiting,
-		MendRunning: slices.ContainsFunc(svc.MendRuns(workID), func(r work.MendRun) bool { return r.FinishedAt == nil })}
+	repo := svc.DefaultPRRepo(workID)
+	got, _ := s.prWatch.poll(prKey(workID, repo))
+	_, waiting := svc.PendingMergeIn(workID, repo)
+	return cloudsync.PullRequestState{Repo: repo, CI: got.detail.CI, Draft: got.detail.Draft, MergeWaiting: waiting,
+		MendRunning: slices.ContainsFunc(svc.MendRuns(workID), func(r work.MendRun) bool { return r.Repo == repo && r.FinishedAt == nil })}
 }
 
 // syncsSession reports whether the session is one of the repo's that sync: a private one never is.
