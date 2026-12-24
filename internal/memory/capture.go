@@ -152,7 +152,7 @@ func (s *Service) RunCapture(summarize func(prompt string) (string, error)) int 
 		id  int64
 		raw string
 	}
-	jobs, err := queryAll(&s.db, "capture jobs", func(rows *sql.Rows) (j job, err error) {
+	jobs, err := queryKept(&s.db, "capture jobs", func(rows *sql.Rows) (j job, err error) {
 		err = rows.Scan(&j.id, &j.raw)
 		return j, err
 	}, `SELECT id, payload FROM jobs WHERE status=? ORDER BY id LIMIT 3`, captureQueued)

@@ -1051,7 +1051,7 @@ func (s *Service) drain() {
 		id        int64
 		kind, raw string
 	}
-	batch, err := queryAll(&s.db, "pending jobs", func(rows *sql.Rows) (j job, err error) {
+	batch, err := queryKept(&s.db, "pending jobs", func(rows *sql.Rows) (j job, err error) {
 		err = rows.Scan(&j.id, &j.kind, &j.raw)
 		return j, err
 	}, `SELECT id, kind, payload FROM jobs WHERE status='pending' AND (kind!='reembed' OR payload=?) ORDER BY id LIMIT 20`, reembedPayload(s.liveModel()))

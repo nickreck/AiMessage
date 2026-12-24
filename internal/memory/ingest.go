@@ -540,8 +540,8 @@ func (s *Service) ReadSourcePage(id int64, startSeq, maxChars int) (map[string]a
 	for rows.Next() {
 		var seq int
 		var text, sp, st, en string
-		if rows.Scan(&seq, &text, &sp, &st, &en) != nil {
-			continue
+		if err := rows.Scan(&seq, &text, &sp, &st, &en); err != nil {
+			return nil, fmt.Errorf("reading the source's text: %w", err)
 		}
 		if b.Len() > 0 && b.Len()+len(text) > maxChars {
 			next = seq + 1

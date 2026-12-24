@@ -46,7 +46,7 @@ func scanEntityRow(rows *sql.Rows) (entityRow, error) {
 
 func (s *Service) resolveEntities(name string, limit int) []entityRow {
 	scan := func(query string, args ...any) []entityRow {
-		out, err := queryAll(&s.db, "entities", scanEntityRow, query, args...)
+		out, err := queryKept(&s.db, "entities", scanEntityRow, query, args...)
 		if err != nil {
 			slog.Warn("memory: an entity lookup found nothing because it failed", "name", name, "err", err)
 		}
@@ -127,7 +127,8 @@ func (s *Service) relations(id int64, edge, direction string, history bool, limi
 		var eid int64
 		var sn, sl, typ, on, ol, props string
 		var active, ev int
-		if rows.Scan(&eid, &sn, &sl, &typ, &on, &ol, &props, &active, &ev) != nil {
+		if err := rows.Scan(&eid, &sn, &sl, &typ, &on, &ol, &props, &active, &ev); err != nil {
+			warnSkippedRow("relations", err)
 			continue
 		}
 		var p map[string]any
@@ -183,13 +184,15 @@ func (s *Service) sourceTitles(groups [][]int64) map[int64]map[string]any {
 	for rows.Next() {
 		var id int64
 		var title, path string
-		if rows.Scan(&id, &title, &path) == nil {
-			m := map[string]any{"id": id, "title": title}
-			if path != "" {
-				m["path"] = path
-			}
-			out[id] = m
+		if err := rows.Scan(&id, &title, &path); err != nil {
+			warnSkippedRow("source titles", err)
+			continue
 		}
+		m := map[string]any{"id": id, "title": title}
+		if path != "" {
+			m["path"] = path
+		}
+		out[id] = m
 	}
 	if err := rowsDone(rows, "source titles"); err != nil {
 		slog.Warn("memory: some sources are shown without titles", "err", err)
@@ -218,7 +221,8 @@ func (s *Service) factsAbout(id int64, limit int) []map[string]any {
 	for rows.Next() {
 		var nid int64
 		var label, name, summary, props string
-		if rows.Scan(&nid, &label, &name, &summary, &props) != nil {
+		if err := rows.Scan(&nid, &label, &name, &summary, &props); err != nil {
+			warnSkippedRow("facts", err)
 			continue
 		}
 		var p map[string]any
@@ -257,7 +261,11 @@ func (s *Service) lineage(start int64, edge, direction string, depth int) []map[
 			for rows.Next() {
 				var nid int64
 				var name, label, props string
-				if rows.Scan(&nid, &name, &label, &props) != nil || seen[nid] {
+				if err := rows.Scan(&nid, &name, &label, &props); err != nil {
+					warnSkippedRow("lineage", err)
+					continue
+				}
+				if seen[nid] {
 					continue
 				}
 				seen[nid] = true
@@ -338,7 +346,7 @@ func (s *Service) entitiesInQuery(query string, limit int) []map[string]any {
 	if expr == "" {
 		return out
 	}
-	cands, err := queryAll(&s.db, "entities in the query", scanEntityRow, `SELECT n.id, n.label, n.name, n.props FROM nodes_fts f JOIN nodes n ON n.id=f.rowid
+	cands, err := queryKept(&s.db, "entities in the query", scanEntityRow, `SELECT n.id, n.label, n.name, n.props FROM nodes_fts f JOIN nodes n ON n.id=f.rowid
 		WHERE nodes_fts MATCH ? AND n.status!='merged' AND n.label IN ('System','Technology','Entity','Team','Person') ORDER BY bm25(nodes_fts) LIMIT 25`, expr)
 	if err != nil {
 		slog.Warn("memory: no entities are matched in the query because the lookup failed", "err", err)
@@ -346,7 +354,7 @@ func (s *Service) entitiesInQuery(query string, limit int) []map[string]any {
 	}
 	qn := " " + normKey(query) + " "
 	for _, c := range cands {
-		aliases, err := queryAll(&s.db, "aliases", scanString, `SELECT alias_norm FROM aliases WHERE node_id=?`, c.id)
+		aliases, err := queryKept(&s.db, "aliases", scanString, `SELECT alias_norm FROM aliases WHERE node_id=?`, c.id)
 		if err != nil {
 			slog.Warn("memory: an entity is matched by its name only because its aliases failed to load", "node", c.id, "err", err)
 		}
@@ -449,7 +457,7 @@ func (s *Service) recent(labels []string, global bool, project string, limit int
 		scope, cond = "project", ` AND project_key=?`
 		args = append(args, project)
 	}
-	out, err := queryAll(&s.db, "recent records", func(rows *sql.Rows) (h hit, err error) {
+	out, err := queryKept(&s.db, "recent records", func(rows *sql.Rows) (h hit, err error) {
 		err = rows.Scan(&h.ID, &h.Label, &h.Name, &h.Summary)
 		return h, err
 	}, `SELECT id,label,name,summary FROM nodes WHERE label IN (`+placeholders(len(labels))+`) AND scope='`+scope+`'`+cond+

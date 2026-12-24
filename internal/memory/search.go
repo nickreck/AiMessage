@@ -306,7 +306,9 @@ func (s *Service) relatedProjects(project string) map[string]bool {
 		defer rows.Close()
 		for rows.Next() {
 			var k string
-			if rows.Scan(&k) == nil && k != project {
+			if err := rows.Scan(&k); err != nil {
+				warnSkippedRow("related projects", err)
+			} else if k != project {
 				out[k] = true
 			}
 		}
@@ -429,7 +431,7 @@ func (s *Service) ftsIDs(table, expr string, limit int) []int64 {
 	if expr == "" {
 		return nil
 	}
-	ids, err := queryAll(&s.db, "full-text hits", scanID, `SELECT rowid FROM `+table+` WHERE `+table+` MATCH ? ORDER BY bm25(`+table+`) LIMIT ?`, expr, limit)
+	ids, err := queryKept(&s.db, "full-text hits", scanID, `SELECT rowid FROM `+table+` WHERE `+table+` MATCH ? ORDER BY bm25(`+table+`) LIMIT ?`, expr, limit)
 	if err != nil {
 		slog.Warn("memory: the search goes on without full-text hits", "table", table, "err", err)
 	}
@@ -732,7 +734,8 @@ func (s *Service) neighbors(ids []int64, per int) map[int64][]related {
 	for rows.Next() {
 		var src, dst int64
 		var r related
-		if rows.Scan(&src, &dst, &r.Type, &r.ID, &r.Label, &r.Name) != nil {
+		if err := rows.Scan(&src, &dst, &r.Type, &r.ID, &r.Label, &r.Name); err != nil {
+			warnSkippedRow("neighbours", err)
 			continue
 		}
 		owner, dir := src, "out"

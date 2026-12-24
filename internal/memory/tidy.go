@@ -307,7 +307,8 @@ func (s *Service) vagueRelationsTx(q dbq) []vagueEdge {
 	for rows.Next() {
 		var v vagueEdge
 		var props string
-		if rows.Scan(&v.id, &v.src, &v.dst, &props) != nil {
+		if err := rows.Scan(&v.id, &v.src, &v.dst, &props); err != nil {
+			warnSkippedRow("vague relations", err)
 			continue
 		}
 		if said, _ := jsonMap(props)["predicate_text"].(string); said != "" {

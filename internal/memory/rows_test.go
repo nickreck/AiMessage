@@ -51,3 +51,15 @@ func TestQueryAllReturnsTheQueryError(t *testing.T) {
 		t.Fatalf("got %v, %v; want the query error", got, err)
 	}
 }
+
+// A reader that degrades quietly leaves out a row that fails to scan and keeps the others.
+func TestQueryKeptSkipsABadRow(t *testing.T) {
+	db := rowsTestDB(t)
+	got, err := queryKept(db, "names", scanString, `SELECT name FROM t ORDER BY id`)
+	if err != nil || !slices.Equal(got, []string{"a", "b"}) {
+		t.Fatalf("got %v, %v; want [a b] without the NULL name", got, err)
+	}
+	if _, err := queryKept(db, "ids", scanID, `SELECT id FROM no_such_table`); err == nil || !strings.Contains(err.Error(), "reading ids: ") {
+		t.Fatalf("a query error must still end the read: %v", err)
+	}
+}

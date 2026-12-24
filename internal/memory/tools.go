@@ -254,10 +254,12 @@ func (s *Service) Status() (any, error) {
 		for rows.Next() {
 			var l string
 			var n int
-			if rows.Scan(&l, &n) == nil {
-				byLabel[l] = n
-				nodes += n
+			if err := rows.Scan(&l, &n); err != nil {
+				warnSkippedRow("record counts", err)
+				continue
 			}
+			byLabel[l] = n
+			nodes += n
 		}
 		if err := rowsDone(rows, "record counts"); err != nil {
 			slog.Warn("memory: status shows too few records", "err", err)
@@ -272,9 +274,11 @@ func (s *Service) Status() (any, error) {
 		for rows.Next() {
 			var st string
 			var n int
-			if rows.Scan(&st, &n) == nil {
-				jobs[st] = n
+			if err := rows.Scan(&st, &n); err != nil {
+				warnSkippedRow("job counts", err)
+				continue
 			}
+			jobs[st] = n
 		}
 		if err := rowsDone(rows, "job counts"); err != nil {
 			slog.Warn("memory: status shows too few jobs", "err", err)

@@ -486,7 +486,7 @@ func (s *Service) project(input string) ProjectRef {
 	}
 	s.nameMu.Unlock()
 	resolved := ref.Key
-	found, err := queryAll(&s.db, "project keys", scanString, `SELECT DISTINCT project_key FROM nodes WHERE project_key = ? OR project_key LIKE ? LIMIT 3`, ref.Key, "%/"+ref.Key)
+	found, err := queryKept(&s.db, "project keys", scanString, `SELECT DISTINCT project_key FROM nodes WHERE project_key = ? OR project_key LIKE ? LIMIT 3`, ref.Key, "%/"+ref.Key)
 	if err != nil {
 		slog.Warn("memory: the project is taken as named because the stored keys failed to load", "project", ref.Key, "err", err)
 	}
@@ -575,8 +575,9 @@ func (s *Service) migrateProjectKeys(extra ...string) (moved int, err error) {
 	}
 	for rows.Next() {
 		var k string
-		if rows.Scan(&k) != nil {
-			continue
+		if err := rows.Scan(&k); err != nil {
+			rows.Close()
+			return 0, fmt.Errorf("reading project keys: %w", err)
 		}
 		if strings.Contains(k, "/") {
 			add(k)
@@ -673,7 +674,8 @@ func KnownProjects(dbPath string) []ProjectInfo {
 				for rows.Next() {
 					var k string
 					var n int
-					if rows.Scan(&k, &n) != nil {
+					if err := rows.Scan(&k, &n); err != nil {
+						warnSkippedRow("project record counts", err)
 						continue
 					}
 					p := byKey[k]
