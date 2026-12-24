@@ -98,15 +98,21 @@ struct TitleBudgetBar: View {
     }
 
     private func windowReset(_ w: BudgetWindow) -> String {
-        guard let d = ISO8601DateFormatter().date(from: w.resetsAt) ?? fractionalISO.date(from: w.resetsAt) else { return "" }
-        let f = DateFormatter()
-        f.dateFormat = w.id == "5h" ? "h:mm a" : w.id == "month" ? "MMM d" : "EEE h:mm a"
+        guard let d = SessionOrder.date(w.resetsAt) else { return "" }
+        let f = w.id == "5h" ? Self.clockFormat : w.id == "month" ? Self.dayFormat : Self.weekdayClockFormat
         return "resets \(f.string(from: d))"
     }
 
-    private var fractionalISO: ISO8601DateFormatter {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    private static let clockFormat = resetFormat("h:mm a")
+    private static let dayFormat = resetFormat("MMM d")
+    private static let weekdayClockFormat = resetFormat("EEE h:mm a")
+
+    private static func resetFormat(_ pattern: String) -> DateFormatter {
+        let f = DateFormatter()
+        // Kept for the app's life, so it follows a time zone or locale change as one built per call did.
+        f.locale = .autoupdatingCurrent
+        f.timeZone = .autoupdatingCurrent
+        f.dateFormat = pattern
         return f
     }
 
