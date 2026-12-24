@@ -769,8 +769,8 @@ func (r *recorder) Write(p []byte) (int, error) {
 }
 
 // newCloudAgent makes the cloud sync agent of a daemon: tokens in the Keychain, records and
-// commands from this server. The caller sets o.DefaultURL: the daemon ships config.DefaultCloudURL,
-// and a test leaves it empty so it never connects to the real service.
+// commands from this server. The caller sets o.URL: the daemon passes config.CloudURL(), and a test
+// passes its fake cloud so it never connects to the real service.
 func (s *Server) newCloudAgent(o cloudsync.Options) *cloudsync.Agent {
 	o.Store, o.Bus, o.Local = s.store, s.bus, cloudLocal{s: s}
 	if s.mem != nil {
@@ -803,7 +803,7 @@ type CloudCommandRequest struct {
 }
 
 // setSettingKickingCloud is POST /v1/settings: setSetting, and a pass of cloud sync at once when
-// the key is a cloud setting, so a new cloud_url or cloud_repos takes effect even while a failing
+// the key is a cloud setting, so new cloud_repos or cloud_github_client_id take effect even while a failing
 // cloud is backed off from.
 func (s *Server) setSettingKickingCloud(w http.ResponseWriter, r *http.Request) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBody+1))

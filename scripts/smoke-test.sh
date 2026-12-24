@@ -6,6 +6,7 @@
 #
 # Environment:
 #   EXPECT_VERSION   fail unless the daemon reports exactly this version
+#   EXPECT_CLOUD_URL fail unless the daemon reports exactly this cloud address
 #   SMOKE_GUI=0      skip the GUI launch check (no window server)
 #   SMOKE_GUI_SECONDS  how long the GUI must stay alive (default 10)
 set -euo pipefail
@@ -105,6 +106,10 @@ version=$(printf '%s' "$health" | jq -r .version)
 echo "     version $version"
 if [ -n "${EXPECT_VERSION:-}" ]; then
   [ "$version" = "$EXPECT_VERSION" ] && echo "ok   version is $EXPECT_VERSION" || { echo "FAIL version $version, expected $EXPECT_VERSION" >&2; fail=1; }
+fi
+if [ -n "${EXPECT_CLOUD_URL:-}" ]; then
+  cloud_address=$(api GET /v1/cloud | jq -r .url) || cloud_address="(no answer)"
+  [ "$cloud_address" = "$EXPECT_CLOUD_URL" ] && echo "ok   cloud address is $EXPECT_CLOUD_URL" || { echo "FAIL cloud address $cloud_address, expected $EXPECT_CLOUD_URL" >&2; fail=1; }
 fi
 check "GET /v1/models" api GET /v1/models
 check "GET /v1/repos" api GET /v1/repos

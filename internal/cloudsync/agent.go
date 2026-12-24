@@ -1,7 +1,8 @@
 // Package cloudsync is the daemon's side of Guild cloud sync. For each repo the owner turns sync
 // on for, it pushes this Mac's records (commissions, sessions, todos) to the cloud service, mirrors
 // every machine's records of the repo, and runs the commands teammates send to this Mac's items.
-// It only ever calls cloud_url and GitHub; with no cloud_url it connects to nothing.
+// It only ever calls the Guild cloud built into Guild and GitHub; with no cloud address it
+// connects to nothing.
 //
 // The event bus loses events, so pushing never depends on them: each pass rebuilds the records'
 // bodies from the store and pushes the ones whose hash differs from what was last pushed. Bus
@@ -97,9 +98,8 @@ type Options struct {
 	HTTP *http.Client
 	// GitHubURL is where the device flow goes; empty means GitHubURL.
 	GitHubURL string
-	// DefaultURL is the cloud address that ships with Guild, used when cloud_url is empty; the
-	// daemon passes config.DefaultCloudURL. Empty means none ships.
-	DefaultURL string
+	// URL is the cloud service this agent talks to; empty means nothing connects (tests).
+	URL string
 	// MachineName is how this Mac is listed; empty means its host name.
 	MachineName string
 	// GuildHome and Home are folders no body may name; empty means paths.Home() and the user's
@@ -323,9 +323,9 @@ func (a *Agent) wait(d time.Duration) bool {
 	}
 }
 
-// Sync runs one pass: with a cloud_url and a sign-in, it binds this Mac to the repos it syncs,
+// Sync runs one pass: with a cloud address and a sign-in, it binds this Mac to the repos it syncs,
 // keeps a feed open for each, imports teammates' memory, pushes what changed and retires the repos
-// turned off. Without a cloud_url or a sign-in it connects to nothing; it only keeps the shared
+// turned off. Without a cloud address or a sign-in it connects to nothing; it only keeps the shared
 // memory rules to the repos that sync.
 func (a *Agent) Sync(ctx context.Context) error {
 	a.passMu.Lock()
@@ -334,12 +334,12 @@ func (a *Agent) Sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, signedIn, err := a.o.Tokens.Load(); a.address(cfg) == "" || !signedIn || err != nil {
+	if _, signedIn, err := a.o.Tokens.Load(); a.o.URL == "" || !signedIn || err != nil {
 		a.stopFeeds(func(string) bool { return true })
 		// The shared memory rules follow cloud_repos, as every shared setting does (SharedFor).
 		return errors.Join(err, a.applyMemoryRules(a.syncedRepos(cfg)))
 	}
-	c := a.client(a.address(cfg))
+	c := a.client(a.o.URL)
 	machine, err := a.machineID()
 	if err != nil {
 		return err
@@ -351,7 +351,7 @@ func (a *Agent) Sync(ctx context.Context) error {
 	}
 	a.setErr(nil)
 	a.sendTelemetry(ctx, c, cfg, machine, len(repos))
-	a.runFeeds(a.address(cfg), c, machine, repos)
+	a.runFeeds(a.o.URL, c, machine, repos)
 	errs := []error{a.applyMemoryRules(repos)}
 	for _, r := range repos {
 		err := errors.Join(a.importMemory(r), a.push(ctx, c, machine, r))
@@ -551,10 +551,8 @@ func (a *Agent) publish(data map[string]string) {
 	}
 }
 
-// address is the cloud to use: cloud_url, else the address shipped with Guild. Empty means none.
-func (a *Agent) address(cfg config.Config) string { return cfg.CloudAddressWith(a.o.DefaultURL) }
-
-// syncs reports whether the repo named name is synced with the cloud.
+// syncs reports whether the repo named name is synced with the cloud: there is a cloud to talk to
+// and the repo is switched on.
 func (a *Agent) syncs(cfg config.Config, name string) bool {
-	return cfg.CloudSyncsWith(a.o.DefaultURL, name)
+	return a.o.URL != "" && cfg.CloudSyncs(name)
 }

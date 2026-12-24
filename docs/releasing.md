@@ -15,7 +15,7 @@ Two spots hold the version; `scripts/check-versions.sh` fails when they disagree
 | `internal/version/version.go` | `var Version` |
 | `cmd/guild/main.go` | `var version` |
 
-The Info.plist has no version of its own: `scripts/build-mac-app.sh` stamps it, and the Go binary (`-ldflags -X main.version`), from the `VERSION` environment variable (default: `version.go`). That is what lets CI build the bundle for the next version before the bump commit exists.
+The Info.plist has no version of its own: `scripts/build-mac-app.sh` stamps it, and the Go binary (`-ldflags -X main.version`), from the `VERSION` environment variable (default: `version.go`). That is what lets CI build the bundle for the next version before the bump commit exists. The same way, CI stamps the cloud address (`-X github.com/nickreck/guild/internal/config.cloudURL`) from the repo variable `GUILD_CLOUD_DOMAIN`, which holds a host; an empty variable keeps the default in `internal/config`.
 
 You normally do not edit them: the release workflow bumps the version itself (below). Never edit `version` or `sha256` in `Casks/guild.rb`. The release workflow writes them in the release commit, after the cask is validated. The cask may trail the code; CI fails if it is ahead of `internal/version/version.go`.
 

@@ -400,8 +400,7 @@ func TestSharedMemoryRuleExcludesOnlyItsOwnRepo(t *testing.T) {
 		raw, _ := json.Marshal(SettingsBody{Rubrics: []SharedRubric{}, Skills: []SharedSkill{},
 			MemoryRules: &MemoryRules{Exclude: exclude}})
 		cloud, _ := w.cloudRecord(a, wire.KindRepoSettings, SettingsID)
-		cfg, _ := a.st.LoadConfig()
-		if _, err := a.client(cfg.CloudURL).putRecord(context.Background(), appSlug, wire.KindRepoSettings, SettingsID,
+		if _, err := a.client(w.cloud.URL).putRecord(context.Background(), appSlug, wire.KindRepoSettings, SettingsID,
 			wire.RecordPut{MachineID: a.machine(t), Version: cloud.Version + 1, Body: raw}); err != nil {
 			t.Fatal(err)
 		}
@@ -505,8 +504,7 @@ func TestBrokenSharedItemsAreRefused(t *testing.T) {
 		},
 		Skills: []SharedSkill{{SHA256: skillSHA(sk), Skill: sk}},
 	})
-	cfg, _ := a.st.LoadConfig()
-	if _, err := a.client(cfg.CloudURL).putRecord(context.Background(), appSlug, wire.KindRepoSettings, SettingsID,
+	if _, err := a.client(w.cloud.URL).putRecord(context.Background(), appSlug, wire.KindRepoSettings, SettingsID,
 		wire.RecordPut{MachineID: a.machine(t), Version: time.Now().UnixNano(), Body: raw}); err != nil {
 		t.Fatal(err)
 	}

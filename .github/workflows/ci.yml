@@ -232,6 +232,8 @@ jobs:
         run: swift test --package-path apps/mac
 
       - name: Build app bundle
+        env:
+          GUILD_CLOUD_DOMAIN: ${{ vars.GUILD_CLOUD_DOMAIN }}
         run: scripts/build-mac-app.sh
 
       - name: Verify bundle
@@ -248,6 +250,7 @@ jobs:
         env:
           APP: ${{ steps.params.outputs.app }}
           EXPECT_VERSION: ${{ steps.params.outputs.version }}
+          EXPECT_CLOUD_URL: https://${{ vars.GUILD_CLOUD_DOMAIN || 'gpcloud.dev' }}
         run: scripts/smoke-test.sh "$APP"
 
       - name: Package

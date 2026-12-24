@@ -248,7 +248,7 @@ func TestNoUsageReportWhenSignedOutOrWithoutACloud(t *testing.T) {
 	wantReports(t, signedOutTap, 0, "never signed in")
 
 	noCloud := w.newMac("alice")
-	noCloud.config(func(c *config.Config) { c.CloudURL = "" })
+	noCloud.o.URL = ""
 	noCloudTap := noCloud.tapUsage()
 	noCloud.sync()
 	wantReports(t, noCloudTap, 0, "no cloud address")
