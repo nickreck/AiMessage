@@ -35,10 +35,10 @@ Please give us a reasonable amount of time to release a fix before you tell anyo
 In scope:
 
 - the Mac app, the `guild` CLI and the local daemon (including its API);
-- the cloud sync service (`internal/cloud`) and its deployment (`deploy/cloud`);
+- Guild's cloud sync (`internal/cloudsync`) and the cloud contract it shares (`cloudapi`);
 - the Homebrew cask and the release pipeline.
 
-Examples: a way around the read-only or sandbox limits Guild puts on agents, a daemon API route anyone can call without the right access, a cloud route that lets an account read or change a repo it can't access on GitHub, leaked tokens or Keychain secrets, or a shared rubric or skill that runs without its owner's approval.
+Examples: a way around the read-only or sandbox limits Guild puts on agents, a daemon API route anyone can call without the right access, cloud sync that lets an account read or change a repo it can't access on GitHub, leaked tokens or Keychain secrets, or a shared rubric or skill that runs without its owner's approval.
 
 Out of scope:
 
