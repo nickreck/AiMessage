@@ -85,10 +85,10 @@ final class UsageStatisticsTests: XCTestCase {
 
     func testLastSentShowsOnlyWhileSignedInAndTheExactReportOnlyToEngineers() throws {
         let signedIn = try preview(Self.signedIn), signedOut = try preview(Self.signedOut)
-        XCTAssertEqual(signedIn.sections(audience: .engineer), UsageReportSections(showsLastSent: true, showsExactReport: true))
-        XCTAssertEqual(signedIn.sections(audience: .domainExpert), UsageReportSections(showsLastSent: true, showsExactReport: false))
-        XCTAssertEqual(signedOut.sections(audience: .engineer), UsageReportSections(showsLastSent: false, showsExactReport: true))
-        XCTAssertEqual(signedOut.sections(audience: .domainExpert), UsageReportSections(showsLastSent: false, showsExactReport: false))
+        XCTAssertEqual(signedIn.sections(audience: .engineer), UsageReportSections(showsLastSent: true, showsExactReport: true, showsExampleCostRecord: false))
+        XCTAssertEqual(signedIn.sections(audience: .domainExpert), UsageReportSections(showsLastSent: true, showsExactReport: false, showsExampleCostRecord: false))
+        XCTAssertEqual(signedOut.sections(audience: .engineer), UsageReportSections(showsLastSent: false, showsExactReport: true, showsExampleCostRecord: false))
+        XCTAssertEqual(signedOut.sections(audience: .domainExpert), UsageReportSections(showsLastSent: false, showsExactReport: false, showsExampleCostRecord: false))
     }
 
     func testAnAnswerWithoutAReportFails() {

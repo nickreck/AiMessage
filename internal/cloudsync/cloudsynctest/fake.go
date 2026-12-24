@@ -32,16 +32,17 @@ type fakeCloud struct {
 	ending chan struct{} // closed by endFeeds
 	end    sync.Once
 
-	mu       sync.Mutex
-	changed  chan struct{} // closed, and replaced, by every change a feed may stream
-	machines map[string]*wire.Machine
-	owners   map[string]int64 // machine id → the GitHub account it is bound to
-	repos    map[string]*fakeRepo
-	commands map[string]*fakeCommand // by id, across repos
-	sent     map[idemKey]string      // → command id
-	replies  map[replyKey]wire.StoredReply
-	phones   map[phoneKey]bool
-	lastID   int
+	mu        sync.Mutex
+	changed   chan struct{} // closed, and replaced, by every change a feed may stream
+	machines  map[string]*wire.Machine
+	owners    map[string]int64 // machine id → the GitHub account it is bound to
+	repos     map[string]*fakeRepo
+	commands  map[string]*fakeCommand // by id, across repos
+	sent      map[idemKey]string      // → command id
+	replies   map[replyKey]wire.StoredReply
+	phones    map[phoneKey]bool
+	estimates fakeEstimates
+	lastID    int
 }
 
 // fakeRepo is what the fake keeps of one repo. The record (command) written with seq (change) n
@@ -88,7 +89,7 @@ func newFakeCloud(githubAPI string, ping time.Duration, now func() time.Time) *f
 		gh: ghauth.NewChecker(githubAPI, now), now: now, ping: ping, mux: http.NewServeMux(), ending: make(chan struct{}),
 		changed: make(chan struct{}), machines: map[string]*wire.Machine{}, owners: map[string]int64{},
 		repos: map[string]*fakeRepo{}, commands: map[string]*fakeCommand{}, sent: map[idemKey]string{},
-		replies: map[replyKey]wire.StoredReply{}, phones: map[phoneKey]bool{},
+		replies: map[replyKey]wire.StoredReply{}, phones: map[phoneKey]bool{}, estimates: newFakeEstimates(),
 	}
 	f.mux.HandleFunc("GET /v1/me", f.signedIn(f.me))
 	f.mux.HandleFunc("POST /v1/machines", f.signedIn(f.bindMachine))
@@ -105,6 +106,8 @@ func newFakeCloud(githubAPI string, ping time.Duration, now func() time.Time) *f
 	f.mux.HandleFunc("PUT /v1/me/records/reply/{id}", f.signedIn(f.putReply))
 	f.mux.HandleFunc("GET /v1/me/records/reply/{id}", f.signedIn(f.reply))
 	f.mux.HandleFunc("PUT /v1/telemetry", f.signedIn(f.putTelemetry))
+	f.mux.HandleFunc("PUT /v1/estimates/records", f.signedIn(f.putEstimates))
+	f.mux.HandleFunc("GET /v1/estimates/model", f.signedIn(f.estimateModel))
 	return f
 }
 

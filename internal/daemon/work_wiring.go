@@ -129,6 +129,7 @@ func (s *Server) workSvc() *work.Service {
 			StartErrand:     s.startWorkErrand,
 			OverlapScanSoon: s.overlapScanSoon,
 			RepoPath:        s.workRepoPath,
+			Forecast:        s.cloudForecast,
 		}
 	})
 	return s.workService

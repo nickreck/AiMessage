@@ -126,6 +126,8 @@ type Options struct {
 	TelemetryEvery time.Duration
 	// OSVersion reads the macOS version for the usage report; nil means sw_vers, run once.
 	OSVersion func() string
+	// Estimates builds the cost records sent with the usage report; nil sends none.
+	Estimates EstimateSource
 }
 
 // Agent keeps this Mac's synced repos in step with the cloud. Start it once; Stop it before the
@@ -149,6 +151,7 @@ type Agent struct {
 	presence map[string][]wire.Viewer // slug → who else is looking at its items
 
 	telemetry telemetryState // under stateMu
+	estimates estimatesState // under stateMu
 
 	wake      chan struct{} // Wake: a local change
 	kick      chan struct{} // Kick: the owner's change
@@ -351,6 +354,7 @@ func (a *Agent) Sync(ctx context.Context) error {
 	}
 	a.setErr(nil)
 	a.sendTelemetry(ctx, c, cfg, machine, len(repos))
+	a.sendEstimates(ctx, c, machine)
 	a.runFeeds(a.o.URL, c, machine, repos)
 	errs := []error{a.applyMemoryRules(repos)}
 	for _, r := range repos {

@@ -135,6 +135,7 @@ type API interface {
 	SaveSession(sess Session) error
 	SaveTodo(td Todo) error
 	SaveWork(w Work) error
+	SessionTotals(ids []string) (map[string]SessionTotals, error)
 	SessionsCostMicros(ids []string, before time.Time) (int64, error)
 	SessionsOfWork(workID string) ([]Session, error)
 	SetCloudImported(repo string, seq int64) error

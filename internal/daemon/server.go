@@ -116,6 +116,9 @@ type Server struct {
 	// cloud syncs the repos turned on for it with the Guild cloud (internal/daemon/cloud.go); nil
 	// until Run starts it, and in tests that do not.
 	cloud *cloudsync.Agent
+	// forecastAgent is the cloud agent the work service's estimates read the cloud's model from;
+	// unset until one is made (see cloudForecast).
+	forecastAgent atomic.Pointer[cloudsync.Agent]
 	// cloudViews is what this Mac shows of other machines' synced items, for cloud presence.
 	cloudViews cloudViews
 }

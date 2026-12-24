@@ -143,6 +143,15 @@ func (c *client) putTelemetry(ctx context.Context, t wire.Telemetry) error {
 	return c.do(ctx, http.MethodPut, "/v1/telemetry", t, nil)
 }
 
+func (c *client) putEstimates(ctx context.Context, r wire.EstimateRecords) error {
+	return c.do(ctx, http.MethodPut, "/v1/estimates/records", r, nil)
+}
+
+func (c *client) estimateModel(ctx context.Context) (wire.EstimateModel, error) {
+	var m wire.EstimateModel
+	return m, c.do(ctx, http.MethodGet, "/v1/estimates/model", nil, &m)
+}
+
 func (c *client) machines(ctx context.Context) ([]wire.Machine, error) {
 	var ms []wire.Machine
 	return ms, c.do(ctx, http.MethodGet, "/v1/machines", nil, &ms)

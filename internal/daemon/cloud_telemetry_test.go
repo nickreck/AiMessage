@@ -48,7 +48,7 @@ func TestCloudTelemetryPreviewWhileSignedOut(t *testing.T) {
 	d.addUsage(store.Usage{SessionID: "s-open", Tool: "claude", Model: "sonnet", At: monthStart.Add(-time.Second), CostMicros: i64(9_000_000), DedupeKey: "c"})
 	var raw map[string]json.RawMessage
 	d.want(http.StatusOK, http.MethodGet, "/v1/cloud/telemetry", nil, &raw)
-	if keys := slices.Sorted(maps.Keys(raw)); !slices.Equal(keys, []string{"report", "signed_in"}) {
+	if keys := slices.Sorted(maps.Keys(raw)); !slices.Equal(keys, []string{"estimates", "report", "signed_in"}) {
 		t.Errorf("keys %v: last_sent_at must be absent before a report was sent", keys)
 	}
 	var p cloudsync.TelemetryPreview
