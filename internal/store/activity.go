@@ -43,6 +43,9 @@ type PRComment struct {
 // SessionPR is a pull request recorded against a session, with its CI state
 // and comments.
 type SessionPR struct {
+	// Repo is the lower-cased owner/name of the pull request's repository, read from its URL by
+	// PRRepo; '' for a URL it cannot read. A session keeps one pull request per Repo and Number.
+	Repo      string      `json:"repo,omitempty"`
 	Number    int         `json:"number"`
 	URL       string      `json:"url"`
 	Title     string      `json:"title"`
@@ -79,9 +82,28 @@ type SessionCommit struct {
 	Files     int `json:"files,omitempty"`
 }
 
-// SavePR inserts or replaces a pull request and its comments for a session.
-// Comments replace the stored set; pass nil to keep the stored comments.
+// PRRepo is the lower-cased owner/name of a pull request URL such as
+// https://github.com/Owner/Name/pull/5, or "" when the URL has no owner/name before "/pull/".
+// The migration that keyed session_prs by repository reads old URLs the same way.
+func PRRepo(url string) string {
+	if _, rest, ok := strings.Cut(url, "://"); ok {
+		url = rest
+	}
+	_, path, _ := strings.Cut(url, "/")
+	repo, _, ok := strings.Cut(path, "/pull/")
+	if !ok || !strings.Contains(repo, "/") {
+		return ""
+	}
+	return strings.ToLower(repo)
+}
+
+// SavePR inserts or replaces a pull request and its comments for a session, keyed by its
+// repository and number. An empty Repo is filled from the URL by PRRepo. Comments replace the
+// stored set; pass nil to keep the stored comments.
 func (s *Store) SavePR(sessionID string, pr SessionPR, comments []PRComment) error {
+	if pr.Repo == "" {
+		pr.Repo = PRRepo(pr.URL)
+	}
 	checks, err := json.Marshal(pr.Checks)
 	if err != nil {
 		return err
@@ -98,27 +120,27 @@ func (s *Store) SavePR(sessionID string, pr SessionPR, comments []PRComment) err
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`INSERT INTO session_prs(session_id, number, url, title, state, base, head, draft, review, ci_state, checks, updated_at,
+	if _, err := tx.Exec(`INSERT INTO session_prs(session_id, repo, number, url, title, state, base, head, draft, review, ci_state, checks, updated_at,
 		 created_at, merged_at, closed_at, additions, deletions, changed_files, commit_count, author, labels)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(session_id, number) DO UPDATE SET url=excluded.url, title=excluded.title, state=excluded.state,
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(session_id, repo, number) DO UPDATE SET url=excluded.url, title=excluded.title, state=excluded.state,
 		 base=excluded.base, head=excluded.head, draft=excluded.draft, review=excluded.review,
 		 ci_state=excluded.ci_state, checks=excluded.checks, updated_at=excluded.updated_at,
 		 created_at=excluded.created_at, merged_at=excluded.merged_at, closed_at=excluded.closed_at,
 		 additions=excluded.additions, deletions=excluded.deletions, changed_files=excluded.changed_files,
 		 commit_count=excluded.commit_count, author=excluded.author, labels=excluded.labels`,
-		sessionID, pr.Number, pr.URL, pr.Title, pr.State, pr.Base, pr.Head, draft, pr.Review, pr.CI, string(checks), time.Now().Unix(),
+		sessionID, pr.Repo, pr.Number, pr.URL, pr.Title, pr.State, pr.Base, pr.Head, draft, pr.Review, pr.CI, string(checks), time.Now().Unix(),
 		unixOrZero(pr.CreatedAt), unixOrZero(pr.MergedAt), unixOrZero(pr.ClosedAt), pr.Additions, pr.Deletions, pr.ChangedFiles,
 		pr.CommitCount, pr.Author, strings.Join(pr.Labels, ",")); err != nil {
 		return err
 	}
 	if comments != nil {
-		if _, err := tx.Exec(`DELETE FROM pr_comments WHERE session_id = ? AND pr_number = ?`, sessionID, pr.Number); err != nil {
+		if _, err := tx.Exec(`DELETE FROM pr_comments WHERE session_id = ? AND repo = ? AND pr_number = ?`, sessionID, pr.Repo, pr.Number); err != nil {
 			return err
 		}
 		for _, c := range comments {
-			if _, err := tx.Exec(`INSERT OR REPLACE INTO pr_comments(session_id, pr_number, id, author, kind, body, path, url, at)
-				VALUES(?,?,?,?,?,?,?,?,?)`, sessionID, pr.Number, c.ID, c.Author, c.Kind, c.Body, c.Path, c.URL, c.At.Unix()); err != nil {
+			if _, err := tx.Exec(`INSERT OR REPLACE INTO pr_comments(session_id, repo, pr_number, id, author, kind, body, path, url, at)
+				VALUES(?,?,?,?,?,?,?,?,?,?)`, sessionID, pr.Repo, pr.Number, c.ID, c.Author, c.Kind, c.Body, c.Path, c.URL, c.At.Unix()); err != nil {
 				return err
 			}
 		}
@@ -127,7 +149,7 @@ func (s *Store) SavePR(sessionID string, pr SessionPR, comments []PRComment) err
 }
 
 // prCols are the columns of a recorded pull request, in the order scanPR reads them.
-const prCols = `number, url, title, state, base, head, draft, review, ci_state, checks, updated_at,
+const prCols = `repo, number, url, title, state, base, head, draft, review, ci_state, checks, updated_at,
 	created_at, merged_at, closed_at, additions, deletions, changed_files, commit_count, author, labels`
 
 // scanPR reads one pull request of prCols, after the columns lead are scanned into. Its comments
@@ -138,7 +160,7 @@ func scanPR(rows *sql.Rows, lead ...any) (SessionPR, error) {
 	var checks string
 	var at, created, merged, closed int64
 	var labels string
-	dest := append(lead, &pr.Number, &pr.URL, &pr.Title, &pr.State, &pr.Base, &pr.Head, &draft, &pr.Review, &pr.CI, &checks, &at,
+	dest := append(lead, &pr.Repo, &pr.Number, &pr.URL, &pr.Title, &pr.State, &pr.Base, &pr.Head, &draft, &pr.Review, &pr.CI, &checks, &at,
 		&created, &merged, &closed, &pr.Additions, &pr.Deletions, &pr.ChangedFiles, &pr.CommitCount, &pr.Author, &labels)
 	if err := rows.Scan(dest...); err != nil {
 		return SessionPR{}, err
@@ -157,7 +179,7 @@ func scanPR(rows *sql.Rows, lead ...any) (SessionPR, error) {
 }
 
 // PRsOfSessions returns the pull requests of the named sessions in one query, by session, each
-// session's newest number first, without their comments (Comments is empty). A session with none
+// session's newest number first (then by repository), without their comments (Comments is empty). A session with none
 // is absent. The ids travel as one JSON array, so SQLite's cap on bound parameters does not apply.
 func (s *Store) PRsOfSessions(ids []string) (map[string][]SessionPR, error) {
 	out := map[string][]SessionPR{}
@@ -169,7 +191,7 @@ func (s *Store) PRsOfSessions(ids []string) (map[string][]SessionPR, error) {
 		return nil, err
 	}
 	rows, err := s.DB.Query(`SELECT session_id, `+prCols+` FROM session_prs
-		WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY session_id, number DESC`, list)
+		WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY session_id, number DESC, repo`, list)
 	if err != nil {
 		return nil, fmt.Errorf("reading the sessions' pull requests: %w", err)
 	}
@@ -188,10 +210,10 @@ func (s *Store) PRsOfSessions(ids []string) (map[string][]SessionPR, error) {
 	return out, nil
 }
 
-// ListPRs returns a session's pull requests, newest number first, each with
-// its comments oldest first.
+// ListPRs returns a session's pull requests, newest number first (then by
+// repository), each with its comments oldest first.
 func (s *Store) ListPRs(sessionID string) ([]SessionPR, error) {
-	rows, err := s.DB.Query(`SELECT `+prCols+` FROM session_prs WHERE session_id = ? ORDER BY number DESC`, sessionID)
+	rows, err := s.DB.Query(`SELECT `+prCols+` FROM session_prs WHERE session_id = ? ORDER BY number DESC, repo`, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +233,7 @@ func (s *Store) ListPRs(sessionID string) ([]SessionPR, error) {
 	_ = rows.Close()
 	for i := range out {
 		crows, err := s.DB.Query(`SELECT id, author, kind, body, path, url, at FROM pr_comments
-			WHERE session_id = ? AND pr_number = ? ORDER BY at, id`, sessionID, out[i].Number)
+			WHERE session_id = ? AND repo = ? AND pr_number = ? ORDER BY at, id`, sessionID, out[i].Repo, out[i].Number)
 		if err != nil {
 			return nil, err
 		}

@@ -74,9 +74,11 @@ type WorkPiece struct {
 	// ReviewerSession is the piece's reviewer, kept for every round.
 	ReviewRound     int    `json:"review_round"`
 	ReviewerSession string `json:"reviewer_session,omitempty"`
+	// Repo is the project the piece changes: "" for the work item's primary one.
+	Repo string `json:"repo,omitempty"`
 }
 
-const pieceBaseCols = `work_id, id, version, kind, grade, tier, model, effort, est_low_micros, est_high_micros, status, blocked_reason, overridden, assignment_json, grade_json`
+const pieceBaseCols = `work_id, id, version, kind, grade, tier, model, effort, est_low_micros, est_high_micros, status, blocked_reason, overridden, assignment_json, grade_json, repo`
 const pieceCols = pieceBaseCols + `, session_id, branch, worktree, attempts, escalations, rejections, merge_attempts, accepted, merged_sha, started_at, finished_at, fail_reason, review_round, reviewer_session`
 
 func scanPiece(sc rowScanner) (WorkPiece, error) {
@@ -84,7 +86,7 @@ func scanPiece(sc rowScanner) (WorkPiece, error) {
 	var over, acc int
 	var started, finished int64
 	err := sc.Scan(&p.WorkID, &p.ID, &p.Version, &p.Kind, &p.Grade, &p.Tier, &p.Model, &p.Effort, &p.EstLowMicros, &p.EstHighMicros,
-		&p.Status, &p.BlockedReason, &over, &p.AssignmentJSON, &p.GradeJSON,
+		&p.Status, &p.BlockedReason, &over, &p.AssignmentJSON, &p.GradeJSON, &p.Repo,
 		&p.SessionID, &p.Branch, &p.Worktree, &p.Attempts, &p.Escalations, &p.Rejections, &p.MergeAttempts, &acc, &p.MergedSHA, &started, &finished, &p.FailReason, &p.ReviewRound, &p.ReviewerSession)
 	p.Overridden, p.Accepted = over != 0, acc != 0
 	if started > 0 {
@@ -118,9 +120,9 @@ func (s *Store) SaveGraph(g WorkGraph, pieces []WorkPiece) error {
 		return err
 	}
 	for _, p := range pieces {
-		if _, err := tx.Exec(`INSERT INTO work_pieces(`+pieceBaseCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		if _, err := tx.Exec(`INSERT INTO work_pieces(`+pieceBaseCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			g.WorkID, p.ID, g.Version, p.Kind, p.Grade, p.Tier, p.Model, p.Effort, p.EstLowMicros, p.EstHighMicros, p.Status,
-			p.BlockedReason, b2i(p.Overridden), p.AssignmentJSON, p.GradeJSON); err != nil {
+			p.BlockedReason, b2i(p.Overridden), p.AssignmentJSON, p.GradeJSON, p.Repo); err != nil {
 			return err
 		}
 	}

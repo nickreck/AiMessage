@@ -247,9 +247,9 @@ func (s *Store) CarryPieces(workID string, toVersion int) ([]WorkPiece, error) {
 			}
 		} else {
 			row.Version = toVersion
-			if _, err := tx.Exec(`INSERT INTO work_pieces(`+pieceCols+`) VALUES(`+strings.TrimSuffix(strings.Repeat("?,", 29), ",")+`)`,
+			if _, err := tx.Exec(`INSERT INTO work_pieces(`+pieceCols+`) VALUES(`+strings.TrimSuffix(strings.Repeat("?,", 30), ",")+`)`,
 				row.WorkID, row.ID, row.Version, row.Kind, row.Grade, row.Tier, row.Model, row.Effort, row.EstLowMicros, row.EstHighMicros, row.Status, row.BlockedReason,
-				b2i(row.Overridden), row.AssignmentJSON, row.GradeJSON, row.SessionID, row.Branch, row.Worktree, row.Attempts, row.Escalations, row.Rejections,
+				b2i(row.Overridden), row.AssignmentJSON, row.GradeJSON, row.Repo, row.SessionID, row.Branch, row.Worktree, row.Attempts, row.Escalations, row.Rejections,
 				row.MergeAttempts, b2i(row.Accepted), row.MergedSHA, unixMilli(row.StartedAt), unixMilli(row.FinishedAt), row.FailReason, row.ReviewRound, row.ReviewerSession); err != nil {
 				return nil, err
 			}
