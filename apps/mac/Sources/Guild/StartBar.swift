@@ -112,7 +112,7 @@ struct StartBar: View {
     private var errandTool: String { models.first { $0.str("id") == modelID }?.str("tool") ?? Compare.modelTool(modelID) }
 
     private var extraUnavailable: String? {
-        ErrandBody.supportsExtraProjects(tool: errandTool) ? nil : "Several projects need Claude. Pick a Claude model to change more than one project."
+        ErrandBody.extraProjectsUnavailable(tool: errandTool)
     }
 
     private var promptPanel: some View {
@@ -136,6 +136,7 @@ struct StartBar: View {
                 if extracting { ProgressView().controlSize(.small) }
             }
             ProjectModelPickers(repo: $repo, modelID: $modelID, repos: repos, models: models, purpose: "the quick errand")
+                .onChange(of: repo) { _, main in extraRepos.removeAll { $0 == main } }
             ExtraProjectsMenu(picked: $extraRepos, main: repo, names: repos, titles: model.projectTitles, unavailable: extraUnavailable)
             Text("Runs in the background")
                 .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)

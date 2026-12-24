@@ -11,10 +11,10 @@ struct ExtraProjectsMenu: View {
     /// Why more projects cannot be picked now (an errand's model that is not Claude); nil when they can.
     var unavailable: String?
 
-    private var choices: [String] { names.filter { $0 != main } }
+    private var choices: [String] { ProjectNames.addable(names, main: main, picked: []) }
 
     private var label: String {
-        picked.isEmpty ? "Also change" : "Also " + ProjectNames.joined(picked, titles: titles)
+        picked.isEmpty ? "Also change" : "Also change: " + ProjectNames.joined(picked, titles: titles)
     }
 
     var body: some View {

@@ -165,6 +165,9 @@ public struct SessionWorktree: Identifiable, Equatable, Hashable, Sendable {
     public let worktree: String
     public var id: String { repo }
 
+    /// The `extra_worktrees` of a session row; empty from an older daemon or a one-project session.
+    public static func list(from row: JSON) -> [SessionWorktree] { row.list("extra_worktrees").compactMap(SessionWorktree.init) }
+
     public init?(_ j: JSON) {
         repo = j.str("repo")
         guard !repo.isEmpty else { return nil }
@@ -189,6 +192,11 @@ public enum ProjectNames {
     /// Every project of a request, titles joined with " + " ("Guild + Guild mobile"); the main project comes first.
     public static func joined(_ names: [String], titles: [String: String]) -> String {
         names.filter { !$0.isEmpty }.map { title($0, titles: titles) }.joined(separator: " + ")
+    }
+
+    /// A session's projects as "A + B": its main project, then each extra folder's.
+    public static func joined(main: String, extras: [SessionWorktree], titles: [String: String]) -> String {
+        joined([main] + extras.map(\.repo), titles: titles)
     }
 
     /// The projects that can still be added as extras: not the main project, not already picked.

@@ -58,7 +58,7 @@ struct Session: Identifiable, Hashable {
         status = row.str("status")
         activity = row.str("activity")
         worktree = row.str("worktree")
-        extraWorktrees = row.list("extra_worktrees").compactMap(SessionWorktree.init)
+        extraWorktrees = SessionWorktree.list(from: row)
         prompt = row.str("prompt")
         prNumber = row.int("pr_number") ?? 0
         prURL = row.str("pr_url")

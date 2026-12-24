@@ -185,6 +185,11 @@ public enum ErrandBody {
 
     /// Only Claude can work in several project folders; "auto" and an empty tool resolve to Claude.
     public static func supportsExtraProjects(tool: String) -> Bool { ["claude", "auto", ""].contains(tool) }
+
+    /// Why more projects cannot be picked for `tool`; nil when they can.
+    public static func extraProjectsUnavailable(tool: String) -> String? {
+        supportsExtraProjects(tool: tool) ? nil : "Several projects need Claude. Pick a Claude model to change more than one project."
+    }
 }
 
 public enum WorkCreateBody {

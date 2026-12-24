@@ -34,7 +34,7 @@ struct HomeComposer: View {
     private var extraUnavailable: String? {
         guard mode == .quick else { return nil }
         let tool = choices.first { $0.str("id") == builderID }?.str("tool") ?? ""
-        return ErrandBody.supportsExtraProjects(tool: tool) ? nil : "Several projects need Claude. Pick a Claude model to change more than one project."
+        return ErrandBody.extraProjectsUnavailable(tool: tool)
     }
 
     var body: some View {

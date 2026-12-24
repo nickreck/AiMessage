@@ -117,4 +117,31 @@ final class CrossProjectTests: XCTestCase {
         XCTAssertEqual(PullRequestPage.repoQuery("mobile"), "?repo=mobile")
         XCTAssertEqual(PullRequestPage.repoQuery("a b&c"), "?repo=a%20b%26c")
     }
+
+    func testSessionWorktreeListWithAndWithoutTheField() {
+        XCTAssertEqual(SessionWorktree.list(from: ["id": "s1", "repo": "app"]), [], "an older daemon sends no extra_worktrees")
+        let row: JSON = ["extra_worktrees": [["repo": "mobile", "branch": "b"], ["branch": "no repo"]] as [JSON]]
+        XCTAssertEqual(SessionWorktree.list(from: row).map(\.repo), ["mobile"])
+    }
+
+    func testSessionProjectsJoinMainThenExtras() throws {
+        let extras = SessionWorktree.list(from: ["extra_worktrees": [["repo": "mobile"]] as [JSON]])
+        XCTAssertEqual(ProjectNames.joined(main: "app", extras: extras, titles: titles), "Mac app + iPhone app")
+        XCTAssertEqual(ProjectNames.joined(main: "app", extras: [], titles: titles), "Mac app")
+    }
+
+    func testReplacingKeepsOneEntryPerProject() throws {
+        let a = try XCTUnwrap(PullRequestPage(pr("app", number: 1)))
+        let m = try XCTUnwrap(PullRequestPage(pr("mobile", number: 2)))
+        let a2 = try XCTUnwrap(PullRequestPage(pr("app", number: 1, phase: "in_review")))
+        XCTAssertEqual(PullRequestPage.replacing(m, in: [a]).map(\.project), ["app", "mobile"], "a new project is added")
+        let replaced = PullRequestPage.replacing(a2, in: [a, m])
+        XCTAssertEqual(replaced.map(\.project), ["app", "mobile"])
+        XCTAssertEqual(replaced[0].phase, "in_review")
+    }
+
+    func testExtraProjectsUnavailableNamesClaude() {
+        XCTAssertNil(ErrandBody.extraProjectsUnavailable(tool: "claude"))
+        XCTAssertEqual(ErrandBody.extraProjectsUnavailable(tool: "grok")?.hasPrefix("Several projects need Claude"), true)
+    }
 }

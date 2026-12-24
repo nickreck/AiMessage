@@ -157,7 +157,7 @@ final class WorkController: ObservableObject {
     /// Shows the pull request an action answered with, in place of the same project's.
     func show(pullRequest obj: JSON) {
         guard let next = PullRequestPage(obj) else { return }
-        if let i = pullRequests.firstIndex(where: { $0.project == next.project }) { pullRequests[i] = next } else { pullRequests.append(next) }
+        pullRequests = PullRequestPage.replacing(next, in: pullRequests)
     }
 
     /// Reads the commission's bugs. A failed read keeps what is shown and says why. Called on a refresh while the bugs page

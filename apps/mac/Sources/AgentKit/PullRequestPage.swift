@@ -92,6 +92,13 @@ public struct PullRequestPage: @unchecked Sendable {
     /// The pull requests of GET /v1/work/{id}/prs, in the order sent; those without a number are left out.
     public static func list(_ j: JSON) -> [PullRequestPage] { j.list("prs").compactMap(PullRequestPage.init) }
 
+    /// `list` with `next` in place of the entry of the same project, or added after them when the project has none.
+    public static func replacing(_ next: PullRequestPage, in list: [PullRequestPage]) -> [PullRequestPage] {
+        var out = list
+        if let i = out.firstIndex(where: { $0.project == next.project }) { out[i] = next } else { out.append(next) }
+        return out
+    }
+
     /// "?repo=<project>" for the routes that act on one project's pull request; empty for the main one.
     public static func repoQuery(_ project: String) -> String {
         project.isEmpty ? "" : "?repo=" + (project.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+#/?"))) ?? project)

@@ -9,7 +9,7 @@ extension NavEntry {
     /// A task: a session sent straight to an agent. Open, it is working or needs you (a question, or a result to review); closed
     /// (its pull request merged, or closed by hand) it is Done.
     init(session s: Session, titles: [String: String] = [:]) {
-        self.init(taskID: s.id, title: s.name, subtitle: [ProjectNames.joined(s.repos, titles: titles), s.model].filter { !$0.isEmpty }.joined(separator: " · "),
+        self.init(taskID: s.id, title: s.name, subtitle: [ProjectNames.joined(main: s.repo, extras: s.extraWorktrees, titles: titles), s.model].filter { !$0.isEmpty }.joined(separator: " · "),
                   status: s.status, exited: s.exited, closed: s.closed, prState: s.prState, repo: s.repo, workAgent: s.isWorkAgent,
                   updated: s.lastPromptAt ?? SessionOrder.date(s.startedAt))
     }
