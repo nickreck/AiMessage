@@ -120,11 +120,14 @@ public enum RequestList {
     static let deliveredSymbol = "flag.checkered"
     static let cancelledSymbol = "xmark.octagon"
     static let unknownSymbol = "circle.dotted"
+    static let masterSymbol = "brain.head.profile"
+    static let builderSymbol = "hammer"
+    static let pullRequestSymbol = "arrow.triangle.pull"
 
-    /// The circle for a commission: the icon of the step it is in (the commission page's tab icons) and a ring that tells
+    /// The circle for a commission: the icon of the step it is in and a ring that tells
     /// the states sharing an icon apart. `closed` separates a legacy delivery from a commission opening its pull request.
     public static func mark(phase: String, closed: Bool) -> RingMark {
-        let master = WorkPage.master.symbol, builder = WorkPage.worker.symbol, pull = WorkPage.pullRequest.symbol
+        let master = masterSymbol, builder = builderSymbol, pull = pullRequestSymbol
         if WorkPhase.isLegacyDelivery(phase, closed: closed) { return RingMark(symbol: deliveredSymbol, ring: .full(.muted), dimmed: true) }
         switch WorkPhase(rawValue: phase) {
         case .planning: return RingMark(symbol: master, ring: .progress)

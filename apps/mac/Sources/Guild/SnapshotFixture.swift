@@ -19,12 +19,8 @@ enum SnapshotFixture {
     static var openAll = false
     /// True while the snapshot hook wants the planner chat drawer open ("fixture:chat").
     static var openChat = false
-    /// The page of the request the snapshot hook wants shown ("fixture:request:master", "fixture:request:login", "fixture:request:pr").
-    static var page = WorkPage.overview
     /// True while the snapshot hook draws the Quality tab for a period with nothing in it ("fixture:analytics:quality:empty").
     static var qualityEmpty = false
-    /// The pieces of the fixture request, for "fixture:request:<piece>".
-    static let pieceIDs = ["login", "ui", "docs", "old"]
 
     /// Preview snapshots of the whole window (GUILD_SNAPSHOT_LIST=1): requests, quick fixes and projects that stand in for the
     /// daemon's lists, so the request list has something to show. nil otherwise.
@@ -66,13 +62,6 @@ enum SnapshotFixture {
             w("fx-9", "Update the privacy page text", "done", at: 9 * day),
         ]
         return list.compactMap(WorkItem.init)
-    }
-
-    /// What the live box shows: a planner thinking, and the tool it is running.
-    static var live: LiveSnapshot {
-        LiveSnapshot(thinking: "The review says the token is compared with ==, which leaks timing. I should send the same builder back with the exact fix, "
-                     + "then check that the login screen posts to the new endpoint before I accept the task. Let me look at how the session code compares tokens first.",
-                     doing: "Reading internal/auth/session.go", last: "Searching for ConstantTimeCompare", working: true)
     }
 
     /// The planner conversation: your message, its reply, an open question, a decision and a plan update.

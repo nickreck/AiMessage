@@ -163,8 +163,8 @@ The keymap maps an action to a list of bindings. A binding is a single key (`n`,
 | `top` | `gg`, `home` | `gg`, `home` |
 | `up` | `k`, `up` | `k`, `up` |
 | `usage` | `gu` | `u` |
-| `work_page_next` (Next work page) | `alt+cmd+]` | `alt+cmd+]` |
-| `work_page_prev` (Previous work page) | `alt+cmd+[` | `alt+cmd+[` |
+| `work_page_next` (Next section of a commission) | `alt+cmd+]` | `alt+cmd+]` |
+| `work_page_prev` (Previous section of a commission) | `alt+cmd+[` | `alt+cmd+[` |
 
 The command line reads one binding: `guild attach` detaches with the first `ctrl+KEY` binding of `back` (Ctrl-\ by default). The rest of the keymap is for the Mac app.
 

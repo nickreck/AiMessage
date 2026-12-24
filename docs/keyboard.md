@@ -62,6 +62,7 @@ The work page has three start buttons: **New commission** (a commission), **Quic
 | `gb` / `gu` | Budget / usage |
 | `shift+cmd+o` | Doctor |
 | `\` or `cmd+\` | Go to the work page, with every commission and errand |
+| `alt+cmd+]` / `alt+cmd+[` | On a commission, jump to the next / previous section of its page (the Go menu has Next Section and Previous Section) |
 | `r` | Refresh from the daemon |
 | `!` | Report an issue |
 

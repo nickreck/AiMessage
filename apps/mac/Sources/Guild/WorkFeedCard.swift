@@ -4,44 +4,26 @@ import SwiftUI
 
 // MARK: - Activity
 
-/// What happened, newest first, in plain sentences, narrowed by kind. Decisions the planner made alone are hidden unless asked for.
+/// What happened across the whole commission, newest first, in plain sentences, narrowed by kind. Decisions the planner made alone are hidden unless asked for.
 struct FeedCard: View {
     @ObservedObject var controller: WorkController
-    /// The heading, and which of the ledger's entries this card lists (all of them by default).
-    var title = "Activity"
-    var include: ([WorkEntry]) -> [WorkEntry] = { $0 }
-    var emptyText = "Nothing yet. Findings, questions and plan versions appear here as the master looks into your commission."
     @State private var filters = WorkFeedFilter.all
     @State private var showQuiet = SnapshotFixture.openAll
-    @State private var limit = 40
 
     var body: some View {
-        let included = include(controller.feed.entries)
+        let included = controller.feed.entries
         let rows = WorkFeedView.visible(included, filters: filters, showQuiet: showQuiet)
-        let answers = WorkConsult.answers(in: controller.feed.entries)
-        WorkSection(title: title, trailing: { filterMenu }) {
+        WorkSection(title: "Activity", trailing: { filterMenu }) {
             VStack(alignment: .leading, spacing: 0) {
                 if !controller.loaded {
                     ProgressView().frame(maxWidth: .infinity).padding(AppSpacing.xl)
                 } else if included.isEmpty {
-                    Text(emptyText)
+                    Text("Nothing yet. Findings, questions and plan versions appear here as the master looks into your commission.")
                         .font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
                 } else if rows.isEmpty {
                     Text("Nothing matches the filters.").font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
                 } else {
-                    // Relative times tick over without any change from the daemon.
-                    TimelineView(.periodic(from: .now, by: 30)) { context in
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(rows.prefix(limit).enumerated()), id: \.element.id) { i, e in
-                                if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
-                                FeedRow(entry: e, answer: answers[e.id], now: context.date)
-                            }
-                        }
-                    }
-                    if rows.count > limit {
-                        Button("Show \(min(40, rows.count - limit)) more") { limit += 40 }
-                            .buttonStyle(.borderless).padding(AppSpacing.xl)
-                    }
+                    FeedRows(rows: rows, answers: WorkConsult.answers(in: controller.feed.entries))
                 }
             }
         }
@@ -61,6 +43,30 @@ struct FeedCard: View {
         }
         .menuStyle(.borderlessButton).fixedSize()
         .font(AppFont.meta)
+    }
+}
+
+/// Ledger entries as rows, forty at a time.
+struct FeedRows: View {
+    let rows: [WorkEntry]
+    /// The master's replies to consults, by the consult's entry id.
+    let answers: [Int64: WorkEntry]
+    @State private var limit = 40
+
+    var body: some View {
+        // Relative times tick over without any change from the daemon.
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(rows.prefix(limit).enumerated()), id: \.element.id) { i, e in
+                    if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
+                    FeedRow(entry: e, answer: answers[e.id], now: context.date)
+                }
+            }
+        }
+        if rows.count > limit {
+            Button("Show \(min(40, rows.count - limit)) more") { limit += 40 }
+                .buttonStyle(.borderless).padding(AppSpacing.xl)
+        }
     }
 }
 
