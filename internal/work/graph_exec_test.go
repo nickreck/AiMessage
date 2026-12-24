@@ -19,9 +19,10 @@ type fakeGraph struct {
 	gmu      sync.Mutex
 	prepared int
 	// preparedIn are the projects PrepareIntegration was called for, one per call ("" the primary);
-	// removedIn those RemoveIntegration was.
+	// removedIn those RemoveIntegration was, droppedIn those DropIntegration was.
 	preparedIn []string
 	removedIn  []string
+	droppedIn  []string
 	prepErr    error
 	specs      []BuilderSpec
 	startErr   error
@@ -59,9 +60,10 @@ type fakeGraph struct {
 	startRevErr   error
 	revStartCalls int
 	// syncErr makes SyncIntegration fail; buildersAtSync are how many builders had started at each
-	// sync. updates are the UpdatePR calls; updateErr makes them fail.
+	// sync, syncedIn the project of each. updates are the UpdatePR calls; updateErr makes them fail.
 	syncErr        error
 	buildersAtSync []int
+	syncedIn       []string
 	updates        []PRUpdate
 	updateErr      error
 }
@@ -213,6 +215,13 @@ func (f *fakeAgents) RemoveIntegration(w store.Work, repo string) error {
 	defer f.gmu.Unlock()
 	f.removed++
 	f.removedIn = append(f.removedIn, repo)
+	return nil
+}
+
+func (f *fakeAgents) DropIntegration(w store.Work, repo string) error {
+	f.gmu.Lock()
+	defer f.gmu.Unlock()
+	f.droppedIn = append(f.droppedIn, repo)
 	return nil
 }
 

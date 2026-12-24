@@ -176,6 +176,11 @@
     "skipped": 0
   },
   "deliverables": [],
+  "repos": [
+    {
+      "repo": "app"
+    }
+  ],
   "rubrics": {
     "hash": "20d904913126",
     "current_hash": "20d904913126",

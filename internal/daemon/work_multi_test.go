@@ -236,6 +236,18 @@ func TestWorkHandoffSessionWorksInEveryProject(t *testing.T) {
 // the work item, its master and the three repositories.
 func commissionInProjects(t *testing.T, repoOf map[string]string) (w *buildersHarness, id, mgr string, app, mobile, cloud string) {
 	t.Helper()
+	var pieces []factory.Piece
+	for _, pid := range slices.Sorted(maps.Keys(repoOf)) {
+		p := testPiece(pid, 1, "pkg/"+pid+"/**")
+		p.Repo = repoOf[pid]
+		pieces = append(pieces, p)
+	}
+	return commissionWithPieces(t, pieces...)
+}
+
+// commissionWithPieces is commissionInProjects with the pieces given.
+func commissionWithPieces(t *testing.T, pieces ...factory.Piece) (w *buildersHarness, id, mgr string, app, mobile, cloud string) {
+	t.Helper()
 	w = newBuildersHarness(t)
 	app, mobile = twoProjects(t, w.harness)
 	cloud = gitRepo(t)
@@ -253,12 +265,6 @@ func commissionInProjects(t *testing.T, repoOf map[string]string) (w *buildersHa
 	})
 	id, mgr = d.Work.ID, d.Work.ManagerSession
 	w.mustTool(mgr, "update_plan", map[string]any{"body": handoffPlan, "change_note": "draft"}, "")
-	var pieces []factory.Piece
-	for _, pid := range slices.Sorted(maps.Keys(repoOf)) {
-		p := testPiece(pid, 1, "pkg/"+pid+"/**")
-		p.Repo = repoOf[pid]
-		pieces = append(pieces, p)
-	}
 	w.mustTool(mgr, "submit_plan_graph", graphArg(t, pieces...), "")
 	w.mustTool(mgr, "submit_plan", nil, "")
 	return w, id, mgr, app, mobile, cloud
@@ -437,5 +443,320 @@ func TestAProjectTheWorkDoesNotHaveIsRefused(t *testing.T) {
 	res := h.srv.runRubricChecks(wk, work.ChecksTarget{Repo: "elsewhere", Ref: "main"}, []factory.RubricCheck{{Name: "house/ok", Script: "print('ok')"}})
 	if len(res) != 1 || res[0].Passed || !strings.Contains(res[0].Output, "does not change project elsewhere") {
 		t.Fatalf("checks in an unknown project: %+v", res)
+	}
+}
+
+// projectsGH gives each project a bare origin to push to and names it in its git settings
+// (test.name), and puts a gh on the PATH that answers for the project it runs in: pull request #7 at
+// https://github.com/o/<project>/pull/7, `pr view` from <project>.json in the state folder when the
+// test wrote one, `pr merge` replacing that with <project>.merged.json. The bodies of `pr create` and
+// `pr edit` are kept in <project>.create and <project>.edit; every call is logged as "<project>: args".
+func projectsGH(t *testing.T, w *buildersHarness, projects map[string]string) (state string) {
+	t.Helper()
+	state = t.TempDir()
+	for name, dir := range projects {
+		origin := filepath.Join(t.TempDir(), name+".git")
+		gitIn(t, "", "init", "-q", "--bare", "-b", "main", origin)
+		gitIn(t, dir, "remote", "add", "origin", origin)
+		gitIn(t, dir, "push", "-q", "-u", "origin", "main")
+		gitIn(t, dir, "config", "test.name", name)
+	}
+	script := "#!/bin/sh\nR=$(git config --get test.name)\necho \"$R: $@\" >> '" + w.ghLog + "'\nS='" + state + "'\n" +
+		"case \"$1 $2\" in\n" +
+		"\"pr create\") printf '%s' \"$8\" > \"$S/$R.create\"; echo https://github.com/o/$R/pull/7;;\n" +
+		"\"pr list\") echo '[]';;\n" +
+		"\"pr view\") if [ -f \"$S/$R.json\" ]; then cat \"$S/$R.json\"; else echo '{\"number\":7,\"url\":\"https://github.com/o/'$R'/pull/7\",\"state\":\"OPEN\",\"title\":\"T\",\"baseRefName\":\"main\",\"headRefName\":\"x\"}'; fi;;\n" +
+		"\"pr edit\") printf '%s' \"$5\" > \"$S/$R.edit\";;\n" +
+		"\"pr merge\") if [ -f \"$S/$R.merged.json\" ]; then cp \"$S/$R.merged.json\" \"$S/$R.json\"; fi;;\n" +
+		"\"repo view\") echo '{\"squashMergeAllowed\":true,\"mergeCommitAllowed\":true,\"rebaseMergeAllowed\":true}';;\n" +
+		"\"run list\"|\"issue list\") echo '[]';;\n" +
+		"api*) echo '[]';;\n" +
+		"esac\n"
+	if err := os.WriteFile(filepath.Join(w.home, "bin", "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+// setProjectPR makes gh's `pr view` in project answer p (`pr merge` answers merged, when given).
+func setProjectPR(t *testing.T, w *buildersHarness, state, project string, p fakePR, merged *fakePR) {
+	t.Helper()
+	h := &prHarness{buildersHarness: w, head: w.work(w.workID()).IntegrationBranch}
+	write := func(name string, p fakePR) {
+		raw := strings.ReplaceAll(h.prJSON(p), "https://github.com/o/r/pull/7", "https://github.com/o/"+project+"/pull/7")
+		if err := os.WriteFile(filepath.Join(state, name), []byte(raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(project+".json", p)
+	if merged != nil {
+		write(project+".merged.json", *merged)
+	}
+}
+
+// workID is the harness's one commission.
+func (w *buildersHarness) workID() string {
+	w.t.Helper()
+	items, err := w.srv.store.ListWork(true)
+	if err != nil || len(items) != 1 {
+		w.t.Fatalf("want one commission: %d, %v", len(items), err)
+	}
+	return items[0].ID
+}
+
+// ghLogOf are the gh calls made in a project.
+func (w *buildersHarness) ghLogOf(project string) []string {
+	var out []string
+	for _, l := range w.logLines("gh.log") {
+		if rest, ok := strings.CutPrefix(l, project+": "); ok {
+			out = append(out, rest)
+		}
+	}
+	return out
+}
+
+// buildPiece builds, reviews, accepts and merges a piece that is building.
+func (w *buildersHarness) buildPiece(t *testing.T, id, mgr, piece string) {
+	t.Helper()
+	p := w.waitPiece(id, piece, "building")
+	w.commitBuilder(t, p, "pkg/"+piece+"/"+piece+".txt", piece+"\n")
+	w.mustTool(p.Session, "report_done", map[string]any{"summary": "built " + piece}, "")
+	w.reviewPiece(id, piece, true)
+	w.mustTool(mgr, "accept_piece", map[string]any{"piece": piece}, "")
+	w.waitPiece(id, piece, "merged")
+}
+
+// completeWork has the whole change reviewed (with more than one piece) and the master complete it,
+// then waits until the commission's pull requests are open.
+func (w *buildersHarness) completeWork(t *testing.T, id, mgr string, prs int) {
+	t.Helper()
+	if pieces := w.detail(id).PieceCounts.Merged; pieces > 1 {
+		var rv string
+		w.pump("the whole-change reviewer", func() bool {
+			wk := w.work(id)
+			rec, err := w.srv.store.GetSession(wk.IntegrationReviewer)
+			rv = wk.IntegrationReviewer
+			return rv != "" && err == nil && rec.Worktree != ""
+		})
+		plan := w.mustTool(rv, "get_plan", nil, "")
+		w.submitReviewWith(rv, plan["items"].([]any), true)
+	}
+	w.mustTool(mgr, "complete_work", map[string]any{"type": "feature", "report": "Both projects verified."}, "")
+	w.pump("the pull requests are open", func() bool {
+		d := w.detail(id)
+		return d.Work.Phase == work.PhasePROpen && len(d.Deliverables) == prs
+	})
+}
+
+// prsOf is GET /v1/work/{id}/prs.
+func (w *buildersHarness) prsOf(id string) map[string]WorkPRReply {
+	w.t.Helper()
+	var got WorkPRsReply
+	w.want(http.StatusOK, "GET", "/v1/work/"+id+"/prs", nil, &got)
+	out := map[string]WorkPRReply{}
+	for _, pr := range got.PRs {
+		out[pr.Project] = pr
+	}
+	return out
+}
+
+// A commission in app and mobile, whose mobile piece depends on the app piece, opens one draft pull
+// request in each project (cloud, with no piece, gets none). The primary project's deliverable keeps
+// the key it had before projects. Each body lists its own piece, links the other pull request and
+// says app's merges first. Both are listed by the detail and by /prs, though both are #7.
+func TestACommissionInTwoProjectsOpensAPullRequestInEach(t *testing.T) {
+	a, m := testPiece("a", 1, "pkg/a/**"), testPiece("m", 1, "pkg/m/**", "a")
+	m.Repo = "mobile"
+	w, id, mgr, app, mobile, cloud := commissionWithPieces(t, a, m)
+	state := projectsGH(t, w, map[string]string{"app": app, "mobile": mobile, "cloud": cloud})
+	w.buildPiece(t, id, mgr, "a")
+	w.buildPiece(t, id, mgr, "m")
+	w.completeWork(t, id, mgr, 2)
+
+	for _, project := range []string{"app", "mobile"} {
+		creates := 0
+		for _, l := range w.ghLogOf(project) {
+			if strings.HasPrefix(l, "pr create") {
+				creates++
+			}
+		}
+		if creates != 1 {
+			t.Fatalf("%s: %d pull requests opened, want 1: %q", project, creates, w.ghLogOf(project))
+		}
+	}
+	if slices.ContainsFunc(w.ghLogOf("cloud"), func(l string) bool { return strings.HasPrefix(l, "pr ") }) {
+		t.Fatalf("cloud has no piece, so no pull request: %q", w.ghLogOf("cloud"))
+	}
+	primary, ok, _ := w.srv.store.EntryByIdem("deliverable:pr:" + id)
+	extra, ok2, _ := w.srv.store.EntryByIdem("deliverable:pr:" + id + ":mobile")
+	if !ok || !ok2 || primary.Data["repo"] != nil || extra.Data["repo"] != "mobile" || extra.Data["url"] != "https://github.com/o/mobile/pull/7" {
+		t.Fatalf("the deliverables: %+v %+v", primary.Data, extra.Data)
+	}
+	for project, want := range map[string]struct{ own, other, link string }{
+		"app":    {"**a: ", "**m: ", "- mobile: #7 https://github.com/o/mobile/pull/7\n"},
+		"mobile": {"**m: ", "**a: ", "- app: #7 https://github.com/o/app/pull/7\n"},
+	} {
+		raw, err := os.ReadFile(filepath.Join(state, project+".edit"))
+		body := string(raw)
+		if err != nil || !strings.Contains(body, want.own) || strings.Contains(body, want.other) || !strings.Contains(body, want.link) ||
+			!strings.Contains(body, "Merge app's #7 before mobile's #7: pieces of mobile build on pieces of app.") {
+			t.Fatalf("%s's body lists its own piece, links the other and says which merges first (%v):\n%s", project, err, body)
+		}
+	}
+
+	d := w.detail(id)
+	if len(d.Deliverables) != 2 || d.Deliverables[0].Repo != "" || d.Deliverables[1].Repo != "mobile" {
+		t.Fatalf("the deliverables, told apart by repository though both are #7: %+v", d.Deliverables)
+	}
+	integ := w.work(id).IntegrationBranch
+	if len(d.Repos) != 3 || d.Repos[0].Repo != "app" || d.Repos[0].PR == nil || d.Repos[0].IntegrationBranch != integ ||
+		d.Repos[1].Repo != "mobile" || d.Repos[1].PR == nil || d.Repos[1].PR.URL != "https://github.com/o/mobile/pull/7" ||
+		d.Repos[2].Repo != "cloud" || d.Repos[2].PR != nil || d.Repos[2].IntegrationBranch != "" {
+		t.Fatalf("repos: %+v", d.Repos)
+	}
+	prs := w.prsOf(id)
+	if len(prs) != 2 || prs["app"].URL != "https://github.com/o/app/pull/7" || prs["mobile"].URL != "https://github.com/o/mobile/pull/7" {
+		t.Fatalf("/prs: %+v", prs)
+	}
+	var one WorkPRReply
+	w.want(http.StatusOK, "GET", "/v1/work/"+id+"/pr", nil, &one)
+	if one.Project != "app" || one.URL != "https://github.com/o/app/pull/7" {
+		t.Fatalf("/pr is the primary project's: %+v", one)
+	}
+	w.want(http.StatusOK, "GET", "/v1/work/"+id+"/pr?repo=mobile", nil, &one)
+	if one.Project != "mobile" {
+		t.Fatalf("/pr?repo=mobile: %+v", one)
+	}
+	if code := w.call("GET", "/v1/work/"+id+"/pr?repo=elsewhere", nil, nil); code != http.StatusBadRequest {
+		t.Fatalf("a project the commission does not change: %d %s", code, w.lastBody)
+	}
+}
+
+// The watcher polls both pull requests. The commission's phase is the least advanced open one's;
+// ready and merge act on the pull request repo names and are refused for an unknown project or a
+// pull request that is not in review. Merging one leaves the commission open; it ends merged with
+// the other.
+func TestTheWatcherDrivesEachPullRequestOfACommissionAcrossProjects(t *testing.T) {
+	w, id, mgr, app, mobile, _ := commissionInProjects(t, map[string]string{"a": "", "m": "mobile"})
+	state := projectsGH(t, w, map[string]string{"app": app, "mobile": mobile})
+	w.buildPiece(t, id, mgr, "a")
+	w.buildPiece(t, id, mgr, "m")
+	w.completeWork(t, id, mgr, 2)
+	poll := func() { w.srv.pollDuePRs(time.Now().Add(time.Hour)) }
+	views := func(project string) int {
+		n := 0
+		for _, l := range w.ghLogOf(project) {
+			if strings.HasPrefix(l, "pr view 7") {
+				n++
+			}
+		}
+		return n
+	}
+
+	setProjectPR(t, w, state, "app", fakePR{State: "OPEN", Draft: true, SHA: "a1", CI: "passing"}, nil)
+	setProjectPR(t, w, state, "mobile", fakePR{State: "OPEN", Draft: true, SHA: "m1", CI: "pending"}, nil)
+	appViews, mobileViews := views("app"), views("mobile")
+	poll()
+	if views("app") <= appViews || views("mobile") <= mobileViews {
+		t.Fatal("the watcher reads both pull requests")
+	}
+	prs := w.prsOf(id)
+	if p := w.work(id).Phase; p != work.PhasePROpen || prs["app"].PRPhase != work.PhaseDraftReady || prs["mobile"].PRPhase != work.PhasePROpen {
+		t.Fatalf("phase %s, app %s, mobile %s: the least advanced sets it", p, prs["app"].PRPhase, prs["mobile"].PRPhase)
+	}
+	setProjectPR(t, w, state, "mobile", fakePR{State: "OPEN", Draft: true, SHA: "m1", CI: "passing"}, nil)
+	poll()
+	if p := w.work(id).Phase; p != work.PhaseDraftReady {
+		t.Fatalf("both green drafts: %s", p)
+	}
+
+	if code := w.call("POST", "/v1/work/"+id+"/pr/ready?repo=elsewhere", nil, nil); code != http.StatusBadRequest {
+		t.Fatalf("ready in an unknown project: %d %s", code, w.lastBody)
+	}
+	var reply WorkPRReply
+	w.want(http.StatusOK, "POST", "/v1/work/"+id+"/pr/ready?repo=mobile", nil, &reply)
+	if !slices.Contains(w.ghLogOf("mobile"), "pr ready 7") || slices.Contains(w.ghLogOf("app"), "pr ready 7") || reply.Project != "mobile" {
+		t.Fatalf("ready marks mobile's pull request only: app %q, mobile %q", w.ghLogOf("app"), w.ghLogOf("mobile"))
+	}
+	setProjectPR(t, w, state, "mobile", fakePR{State: "OPEN", SHA: "m1", CI: "passing", MergeState: "CLEAN"},
+		&fakePR{State: "MERGED", SHA: "m1", CI: "passing"})
+	poll()
+	if p := w.work(id).Phase; p != work.PhaseDraftReady || w.prsOf(id)["mobile"].PRPhase != work.PhaseInReview {
+		t.Fatalf("app's draft holds the phase at draft_ready while mobile is in review: %s", p)
+	}
+	if code := w.call("POST", "/v1/work/"+id+"/pr/merge", nil, nil); code != http.StatusConflict {
+		t.Fatalf("app's pull request is a draft, so it is not merged: %d %s", code, w.lastBody)
+	}
+	if code := w.call("POST", "/v1/work/"+id+"/pr/merge?repo=elsewhere", nil, nil); code != http.StatusBadRequest {
+		t.Fatalf("a merge in an unknown project: %d %s", code, w.lastBody)
+	}
+	w.want(http.StatusOK, "POST", "/v1/work/"+id+"/pr/merge?repo=mobile", nil, &reply)
+	if !slices.ContainsFunc(w.ghLogOf("mobile"), func(l string) bool { return strings.HasPrefix(l, "pr merge 7") }) ||
+		slices.ContainsFunc(w.ghLogOf("app"), func(l string) bool { return strings.HasPrefix(l, "pr merge") }) {
+		t.Fatalf("only mobile's pull request is merged: app %q", w.ghLogOf("app"))
+	}
+	if wk := w.work(id); wk.Closed || wk.Phase != work.PhaseDraftReady || reply.PRPhase != work.PhaseMerged {
+		t.Fatalf("with app's pull request open the commission stays open: %s closed=%v, mobile %s", wk.Phase, wk.Closed, reply.PRPhase)
+	}
+
+	setProjectPR(t, w, state, "app", fakePR{State: "MERGED", SHA: "a1", CI: "passing"}, nil)
+	poll()
+	if wk := w.work(id); !wk.Closed || wk.Phase != work.PhaseMerged {
+		t.Fatalf("both merged: %s closed=%v", wk.Phase, wk.Closed)
+	}
+}
+
+// A commission whose pieces all change the extra project opens one pull request, in that project;
+// the primary project's integration branch, which got no piece, is removed with its worktree. The
+// commission ends when that pull request does.
+func TestACommissionInTheExtraProjectOnlyOpensOnePullRequestThere(t *testing.T) {
+	w, id, mgr, app, mobile, _ := commissionInProjects(t, map[string]string{"m": "mobile"})
+	state := projectsGH(t, w, map[string]string{"app": app, "mobile": mobile})
+	w.buildPiece(t, id, mgr, "m")
+	integ := w.work(id).IntegrationBranch
+	if gitx.BranchTip(app, integ) == "" {
+		t.Fatal("setup: the primary project has its integration branch while building")
+	}
+	appInteg := w.work(id).IntegrationWorktree
+	w.completeWork(t, id, mgr, 1)
+
+	if slices.ContainsFunc(w.ghLogOf("app"), func(l string) bool { return strings.HasPrefix(l, "pr ") }) {
+		t.Fatalf("app got no piece, so no pull request: %q", w.ghLogOf("app"))
+	}
+	d := w.detail(id)
+	if len(d.Deliverables) != 1 || d.Deliverables[0].Repo != "mobile" || d.Deliverables[0].URL != "https://github.com/o/mobile/pull/7" {
+		t.Fatalf("one pull request, in mobile: %+v", d.Deliverables)
+	}
+	if gitx.BranchTip(app, integ) != "" {
+		t.Fatal("the primary project's empty integration branch is deleted")
+	}
+	if _, err := os.Stat(appInteg); err == nil {
+		t.Fatal("the primary project's integration worktree is removed")
+	}
+	if gitx.BranchTip(mobile, integ) == "" {
+		t.Fatal("mobile's integration branch, which its pull request is from, stays")
+	}
+	var one WorkPRReply
+	w.want(http.StatusOK, "GET", "/v1/work/"+id+"/pr", nil, &one)
+	if one.Project != "mobile" {
+		t.Fatalf("/pr without a repo is the one pull request there is: %+v", one)
+	}
+
+	setProjectPR(t, w, state, "mobile", fakePR{State: "MERGED", SHA: "m1", CI: "passing"}, nil)
+	w.srv.pollDuePRs(time.Now().Add(time.Hour))
+	if wk := w.work(id); !wk.Closed || wk.Phase != work.PhaseMerged {
+		t.Fatalf("the commission ends with its one pull request: %s closed=%v", wk.Phase, wk.Closed)
+	}
+}
+
+// Deliverables are told apart by repository and number: #5 of two repositories is two pull
+// requests, #5 twice of one is one.
+func TestDeliverableKeyIsTheRepositoryAndNumber(t *testing.T) {
+	app, mobile := deliverableKey("https://github.com/o/app/pull/5", 5), deliverableKey("https://github.com/o/mobile/pull/5", 5)
+	if app == mobile || app != deliverableKey("https://github.com/O/App/pull/5", 5) {
+		t.Fatalf("keys %q %q", app, mobile)
+	}
+	if deliverableKey("https://example.test/x", 0) != "https://example.test/x" {
+		t.Fatal("without a number the link tells it apart")
 	}
 }

@@ -441,6 +441,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/pieces/{piece}/skip", s.workPieceSkip},
 		{"POST /v1/work/{id}/pr/retry", s.workPRRetry},
 		{"GET /v1/work/{id}/pr", s.workPR},
+		{"GET /v1/work/{id}/prs", s.workPRs},
 		{"POST /v1/work/{id}/pr/ready", s.workPRReady},
 		{"POST /v1/work/{id}/pr/merge", s.workPRMerge},
 		{"POST /v1/work/{id}/pr/merge/cancel", s.workPRMergeCancel},
