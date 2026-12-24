@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -312,8 +313,7 @@ func TestEstimateRecordsSkipAnUnreadableWorkItem(t *testing.T) {
 	}
 }
 
-// Every builder, reviewer and master session is priced, and its usage read, once per work item;
-// costs and usage that cannot be read count nothing and the records are kept.
+// Every builder, reviewer and master session is priced, and its usage read, once per work item.
 func TestEstimateRecordsReadCostsOncePerWorkItem(t *testing.T) {
 	m := recordsMock(t, recordCosts, recordTotals, mergedCommission())
 	if _, _, err := (&Service{Store: m}).EstimateRecords(); err != nil {
@@ -324,14 +324,57 @@ func TestEstimateRecordsReadCostsOncePerWorkItem(t *testing.T) {
 			t.Errorf("%s called %d times, want once", method, len(calls))
 		}
 	}
-	m.CostBySessionFunc = func([]string) (map[string]int64, error) { return nil, errors.New("disk gone") }
-	m.SessionTotalsFunc = func([]string) (map[string]store.SessionTotals, error) { return nil, errors.New("disk gone") }
-	pieces, comms, err := (&Service{Store: m}).EstimateRecords()
-	if err != nil || len(pieces) != 3 || len(comms) != 1 {
-		t.Fatalf("%d pieces, %d commissions, %v", len(pieces), len(comms), err)
-	}
-	if p := pieces[0]; p.BuilderMicros != 0 || p.BuilderUsage != (wire.SessionUsage{}) || comms[0].TotalMicros != 0 {
-		t.Errorf("%+v %+v", p, comms[0])
+}
+
+// A work item whose costs or usage cannot be read sends nothing this time, rather than records
+// that read as free; the other work items' records still come through. One whose planning cost
+// cannot be read keeps its pieces and leaves its commission out.
+func TestAWorkItemWhoseCostsCannotBeReadIsLeftOut(t *testing.T) {
+	gone := errors.New("disk gone")
+	ofMerged := func(ids []string) bool { return slices.Contains(ids, "m1") }
+	for name, tc := range map[string]struct {
+		breaks func(m *storetest.Mock, next *storetest.Mock)
+		pieces int
+	}{
+		"costs": {func(m, next *storetest.Mock) {
+			m.CostBySessionFunc = func(ids []string) (map[string]int64, error) {
+				if ofMerged(ids) {
+					return nil, gone
+				}
+				return next.CostBySession(ids)
+			}
+		}, 1},
+		"usage": {func(m, next *storetest.Mock) {
+			m.SessionTotalsFunc = func(ids []string) (map[string]store.SessionTotals, error) {
+				if ofMerged(ids) {
+					return nil, gone
+				}
+				return next.SessionTotals(ids)
+			}
+		}, 1},
+		"planning cost": {func(m, next *storetest.Mock) {
+			m.SessionsCostMicrosFunc = func(ids []string, before time.Time) (int64, error) {
+				if ofMerged(ids) {
+					return 0, gone
+				}
+				return next.SessionsCostMicros(ids, before)
+			}
+		}, 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := recordsMock(t, recordCosts, recordTotals, buildingCommission(), mergedCommission())
+			tc.breaks(m, recordsMock(t, recordCosts, recordTotals, buildingCommission(), mergedCommission()))
+			pieces, comms, err := (&Service{Store: m}).EstimateRecords()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(pieces) != tc.pieces || pieces[0].WorkID != "w-building" || pieces[0].BuilderMicros != 9_999 {
+				t.Errorf("%d pieces: %+v", len(pieces), pieces)
+			}
+			if len(comms) != 1 || comms[0].WorkID != "w-building" || comms[0].TotalMicros != 59_999 {
+				t.Errorf("commissions %+v", comms)
+			}
+		})
 	}
 }
 
