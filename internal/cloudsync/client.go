@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // APIError is an error answer of the cloud service.

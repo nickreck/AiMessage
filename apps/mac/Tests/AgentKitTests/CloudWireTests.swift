@@ -481,7 +481,7 @@ final class CloudWireTests: XCTestCase {
         XCTAssertThrowsError(try decode(CloudCommand.self, #"{"id":"c4","kind":"work","action":"work.answer","status":"maybe"}"#))
     }
 
-    /// Every action, its wire name and kind, and its arguments as internal/cloud/wire checks them.
+    /// Every action, its wire name and kind, and its arguments as cloudapi/wire checks them.
     static let actions: [(CloudAction, String, String, String)] = [
         (.workAnswer(entry: 3, answers: ["Which?": "A"]), "work.answer", "work", #"{"answers":{"Which?":"A"},"entry":3}"#),
         (.workAnswer(entry: 3, text: "yes"), "work.answer", "work", #"{"entry":3,"text":"yes"}"#),

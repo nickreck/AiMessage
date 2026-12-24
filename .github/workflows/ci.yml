@@ -148,7 +148,7 @@ jobs:
           GOOS=darwin GOARCH=arm64 go vet ./...
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./...
 
-  # The one macOS job. Runs the Swift tests (when `changes` says so), builds the app bundle once and smoke tests it.
+  # The macOS app job. Runs the Swift tests (when `changes` says so), builds the app bundle once and smoke tests it.
   #   push to master: the bundle is the release (version from the dry-run decision); release.yml reuses it
   #   pull request:   the bundle is an installable preview, "Guild Preview"
   bundle:

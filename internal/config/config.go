@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/nickreck/guild/cloudapi/ghauth"
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/factory"
 )
@@ -200,14 +201,12 @@ type Config struct {
 	CloudRepos []string `json:"cloud_repos"`
 }
 
-// DefaultCloudGitHubClientID is the client id of Guild's GitHub OAuth app. It is public: the device flow
-// needs no client secret. It asks for no scopes, so only public repos can sync. It is not the release
-// automation app of the workflows.
-const DefaultCloudGitHubClientID = "Ov23liOfjQH7D9QrL8J9"
+// DefaultCloudGitHubClientID is the client id of Guild's GitHub OAuth app, ghauth.GuildClientID.
+const DefaultCloudGitHubClientID = ghauth.GuildClientID
 
 // DefaultCloudURL is the address of the Guild cloud service that ships with Guild, so nobody has to
 // enter it. It is public. It is the address the first deploy printed in its job summary; set the same
-// address in GuildMobile's Info.plist (a test keeps the two equal). cloud_url overrides it.
+// address in AgentKit's CloudDefaults.address (a test keeps the two equal). cloud_url overrides it.
 const DefaultCloudURL = "https://dfqo02a99dqm8.cloudfront.net"
 
 // CloudAddress is the cloud service to use: cloud_url when it is set, else DefaultCloudURL. Empty

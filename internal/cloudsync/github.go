@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/ghauth"
+	"github.com/nickreck/guild/cloudapi/ghauth"
 	"github.com/nickreck/guild/internal/config"
 )
 

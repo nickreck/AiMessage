@@ -9,8 +9,8 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/nickreck/guild/cloudapi/wire"
 	"github.com/nickreck/guild/internal/chat"
-	"github.com/nickreck/guild/internal/cloud/wire"
 	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/work"
 )

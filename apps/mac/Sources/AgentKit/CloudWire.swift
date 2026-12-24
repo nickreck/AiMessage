@@ -1,7 +1,7 @@
 import Foundation
 
 // Version 1 of the Guild cloud contract as the apps read it: the Swift side of the Go package
-// internal/cloud/wire. Decoding is lenient where Go leaves fields out (omitempty, nil slices) and
+// cloudapi/wire. Decoding is lenient where Go leaves fields out (omitempty, nil slices) and
 // strict about types: a field of the wrong type fails.
 
 /// A GitHub repo as the cloud keys it: "owner/repo", lowercased.
@@ -1177,7 +1177,7 @@ public enum CloudAction: Equatable, Sendable {
         }
     }
 
-    // The argument shapes of internal/cloud/wire; nil fields are left out.
+    // The argument shapes of cloudapi/wire; nil fields are left out.
     private struct AnswerArgs: Codable {
         var entry: Int64
         var answers: [String: String]?

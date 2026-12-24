@@ -44,12 +44,11 @@ Two related routes:
 
 ## The cloud service API
 
-The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](cloud-sync.md#running-the-service-on-aws)) is a separate HTTP API that the Mac and iPhone call. Its wire types live in `internal/cloud/wire`.
+The cloud service is a separate HTTP API that the Mac and iPhone call. Its wire types are `cloudapi/wire`, its client routes `wire.Routes`, and `cloudapi/conformance` is the contract a service must pass.
 
-- Routes are under `/v1`, plus an unauthenticated `GET /healthz` that answers `ok` and the admin dashboard's routes under `/admin`.
-- `GET /admin` (with `/admin/app.js`, `/admin/app.css` and `/admin/htmx.min.js`, the vendored htmx 2.0.11) serves the admin dashboard page, which needs no sign-in to load; see [The admin dashboard](cloud-sync.md#the-admin-dashboard). The page's htmx calls three more routes that answer HTML, listed below; each needs the `HX-Request: true` header htmx sends, else `400` with code `bad_request`.
-- Every `/v1` request carries `Authorization: Bearer <GitHub user token>`. Bodies are at most 1 MiB. Errors are `{"error", "code"}`, on the HTML routes too.
-- Access is checked with GitHub and cached for 5 minutes. It fails closed: `401` with code `github` when the token is rejected, `403` with code `repo` when the user lacks access to the repo, `403` with code `admin` on an admin route when the user is not an admin of the admin repo (`--admin-repo`, `nickreck/guild` by default), `503` with code `github_unreachable` when GitHub cannot be reached.
+- Routes are under `/v1`.
+- Every `/v1` request carries `Authorization: Bearer <GitHub user token>`. Bodies are at most 1 MiB. Errors are `{"error", "code"}`.
+- Access is checked with GitHub and cached for 5 minutes. It fails closed: `401` with code `github` when the token is rejected, `403` with code `repo` when the user lacks access to the repo, `503` with code `github_unreachable` when GitHub cannot be reached.
 
 | Route | What it does |
 | --- | --- |
@@ -67,13 +66,6 @@ The cloud service (`cmd/guild-cloud`, deployed as described in [Cloud sync](clou
 | `PUT /v1/me/records/reply/{id}` | Write the reply to a command (`id` is the command's): a JSON body with `machine_id` and the `body` (`command_id`, `kind`, `status` `ok` or `error`, and the answer or `error`). Only the Mac that runs the command writes it, while the command is pending; a later write is `409` (already answered). A reply is at most 1 MiB, kept 7 days after its last write, and an account keeps at most 200 |
 | `GET /v1/me/records/reply/{id}` | Read the reply to a command you sent: the reply's fields (`command_id`, `kind`, `status`, `error`, `body`) with `machine_id` and `updated_at` beside them. Only the sender can read it; anyone else, or an expired reply, is `404` |
 | `PUT /v1/telemetry` | A signed-in Mac's [usage statistics](cloud-sync.md#usage-statistics) for one of the account's own machines (`403` with code `machine` otherwise). The body has exactly the documented fields; an unknown field, a string over 64 bytes, more than 16 agents or tools, a negative number or a `month` that is not `YYYY-MM` is a `400`. It replaces that machine's last report and answers `204` |
-| `GET /v1/admin/summary` | Admin only. The reports totalled, as of `as_of` (when the totals were computed): `users` and `machines` (all that ever reported), `live_users` and `live_machines` (reported in the last 10 minutes), `active_7d` and `active_30d` (accounts that reported on one of the last 7 or 30 UTC days), `versions`, `agents` and `audiences` (`[{version or agent or audience, machines}]`, most machines first) and `projects` and `synced_projects` over the machines seen in 30 days, `cost_month` (`{month, micros, by_tool}` for the current UTC month), and `daily_active` (`[{day, users}]` for the last 30 days, oldest first, zero-filled) |
-| `GET /v1/admin/users` | Admin only. One row per account, the latest first, at most 500: `login`, `machines`, `app_version` and `last_seen` of its latest report, `projects` and `cost_month_micros` |
-| `GET /admin/dashboard` | Admin only, like the two above, and needs `HX-Request: true`. The dashboard as an HTML fragment for the page: the same summary and users, with times in UTC. Errors are JSON |
-| `POST /admin/signin` | No sign-in; needs `HX-Request: true`. Starts GitHub's device flow for the admin dashboard with the service's OAuth app (`--github-client-id`), because a browser cannot call GitHub's OAuth endpoints. Answers the code card as HTML: the user code, the GitHub link (only when it is `https`), and a form that polls after GitHub's interval. A start GitHub refuses is a `400`, GitHub unreachable a `503` |
-| `POST /admin/signin/poll` | No sign-in; needs `HX-Request: true`. A form with `device_code` (and the page's current `interval` in seconds), at most 1 KiB, else `413`; no `device_code` is a `400`. Asks GitHub once, always with the service's OAuth app. Pending or `slow_down`: the polling form again, with the interval to wait (5 to 60 seconds). Expired or refused on GitHub: a message and **Start again**, with `HX-Retarget` set to replace the code card. Signed in: an empty `200` with `HX-Trigger: {"guild:signed-in":{"token":"…"}}`, the only place the token appears. A device code GitHub refuses is a `400`. Nothing is stored or logged |
-
-The JSON sign-in relays `POST /v1/admin/signin` and `POST /v1/admin/signin/poll` were removed when the dashboard moved to htmx; nothing else called them.
 
 **Record kinds.** `work` (commissions), `session` (sessions and errands; `pending_permissions` lists the waiting permission requests that can be answered with Allow or Deny), `chat` (one record per message, keyed `<session>/<index>`), `todo`, `memory` (keyed by a hash of label and key) and `repo_settings` (rubrics, skills and memory rules).
 

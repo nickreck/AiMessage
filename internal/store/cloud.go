@@ -6,7 +6,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/nickreck/guild/internal/cloud/wire"
+	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // CloudRecord is a record of a synced repo as the cloud holds it.
