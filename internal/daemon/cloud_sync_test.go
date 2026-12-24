@@ -234,7 +234,7 @@ func TestCloudWorkRecordFollowsThePullRequestPage(t *testing.T) {
 	saveWork(t, h, wk)
 	h.srv.prWatch.record(wk.ID, prPoll{detail: github.Detail{PR: github.PR{Number: 7, State: "OPEN"}}, at: time.Now()})
 	svc := h.srv.workSvc()
-	if _, err := svc.RequestMerge(wk.ID); err != nil {
+	if _, err := svc.RequestMerge(wk.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := prFlagsOf(t, h, wk.ID); got.Draft || !got.MergeWaiting || got.MendRunning {
@@ -251,7 +251,7 @@ func TestCloudWorkRecordFollowsThePullRequestPage(t *testing.T) {
 	if err := svc.MendFinished(wk.ID, "q1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.CancelMerge(wk.ID); err != nil {
+	if err := svc.CancelMerge(wk.ID, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := prFlagsOf(t, h, wk.ID); got.Draft || got.MergeWaiting || got.MendRunning {

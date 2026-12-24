@@ -319,6 +319,31 @@ func (a workAgents) RemoveIntegration(w store.Work, repo string) error {
 	return integrate.Remove(path, dir)
 }
 
+// DropIntegration removes a project's integration worktree, and its branch when that holds no
+// commits the project's base lacks: a project that gets no pull request.
+func (a workAgents) DropIntegration(w store.Work, repo string) error {
+	return a.srv.dropIntegration(w, repo)
+}
+
+// dropIntegration removes a project's integration worktree and deletes, of its integration branch
+// and branches, those that hold no commits the project's base lacks.
+func (s *Server) dropIntegration(w store.Work, repo string, branches ...string) error {
+	proj, path, dir, err := s.integrationPlace(w, repo)
+	if err != nil {
+		return err
+	}
+	if err := integrate.Remove(path, dir); err != nil {
+		return err
+	}
+	_ = gitx.PruneWorktrees(path)
+	base := proj.Base
+	if base == "" {
+		base = gitx.DefaultBranch(path)
+	}
+	deleteEmptyBranches(path, base, append(branches, w.IntegrationBranch))
+	return nil
+}
+
 // PieceCosts is what each piece's builder sessions cost, by piece id.
 func (a workAgents) PieceCosts(w store.Work) map[string]int64 {
 	return a.srv.pieceCosts(w.ID)
@@ -485,18 +510,9 @@ func (s *Server) teardownWork(w store.Work, cancel bool) {
 		return
 	}
 	for _, project := range work.PieceRepoNames(w) {
-		proj, repo, dir, err := s.integrationPlace(w, project)
-		if err != nil {
-			slog.Warn("work: a project of a cancelled work item cannot be found; its integration worktree and branches stay", "work", w.ID, "repo", project, "err", err)
-			continue
+		if err := s.dropIntegration(w, project, branches[project]...); err != nil {
+			slog.Warn("work: a project of a cancelled work item cannot be found, or its integration worktree removed; its branches stay", "work", w.ID, "repo", project, "err", err)
 		}
-		_ = integrate.Remove(repo, dir)
-		_ = gitx.PruneWorktrees(repo)
-		base := proj.Base
-		if base == "" {
-			base = gitx.DefaultBranch(repo)
-		}
-		deleteEmptyBranches(repo, base, append(branches[project], w.IntegrationBranch))
 	}
 }
 

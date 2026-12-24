@@ -888,11 +888,22 @@ func (o *Orchestrator) sessionClosed(w store.Work, role, session string) {
 	}
 }
 
-// removeIntegrations removes the integration worktree of every project of the work item; the
-// branches stay.
+// removeIntegrations removes the integration worktree of every project of the work item. The
+// branch of a project with a pull request stays; another project's branch is deleted when it holds
+// no commits (a project with no merged piece gets no pull request).
 func (o *Orchestrator) removeIntegrations(w store.Work) {
+	prs := map[string]bool{}
+	if o.o.Service != nil {
+		for _, d := range o.o.Service.PRDeliverables(w.ID) {
+			prs[d.Repo] = true
+		}
+	}
 	for _, repo := range PieceRepoNames(w) {
-		if err := o.o.Agents.RemoveIntegration(w, repo); err != nil {
+		remove := o.o.Agents.DropIntegration
+		if prs[repo] {
+			remove = o.o.Agents.RemoveIntegration
+		}
+		if err := remove(w, repo); err != nil {
 			slog.Debug("work: removing an integration worktree", "work", w.ID, "repo", repo, "err", err)
 		}
 	}

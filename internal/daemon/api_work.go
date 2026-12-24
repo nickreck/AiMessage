@@ -142,9 +142,12 @@ type WorkDetail struct {
 	// the branch the merged pieces accumulate on; absent until the work starts building.
 	PieceCounts work.PieceCounts  `json:"piece_counts"`
 	Integration *work.Integration `json:"integration,omitempty"`
-	// Deliverables are the pull requests of the request: the integration pull request, the pull
-	// requests of builder or single-worker sessions.
+	// Deliverables are the pull requests of the request: the integration pull request of each
+	// project, the pull requests of builder or single-worker sessions.
 	Deliverables []work.Deliverable `json:"deliverables"`
+	// Repos are the projects the request changes, the primary one first, each with its integration
+	// branch and pull request.
+	Repos []work.ProjectPR `json:"repos"`
 	// Rubrics says which rubrics the request uses: the ones recorded when it was created.
 	Rubrics WorkRubrics `json:"rubrics"`
 	// Overlaps are where other open commissions and running errands in the same repo meet this
@@ -449,6 +452,7 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 		d.Graph, d.PlanGrade = ov.Graph, ov.Graph.PlanGrade
 	}
 	d.PlanningEstimate = s.workSvc().PlanningEstimateOf(wk.ID)
+	d.Repos = s.workSvc().ProjectPRs(wk, ov.Graph)
 	if wk.IntegrationBranch != "" {
 		in := &work.Integration{Branch: wk.IntegrationBranch, Worktree: wk.IntegrationWorktree}
 		if repo, err := s.repoPathIn(cfg, wk.Repo); err == nil {
@@ -576,23 +580,24 @@ func fillPieceCosts(g *work.GraphView, costs map[string]int64) {
 }
 
 // workDeliverables is the single source of a request's pull request links: the integration pull
-// request (the ledger's deliverable entry), then the pull requests that any session of the work
-// item opened (builders, the single worker of a work item without a graph, a session started from
-// the plan), from the recorded session pull requests. A pull request is listed once, by its number:
-// Mend runs work on the commission's pull request's branch, so their sessions record it too.
+// request of each project (the ledger's deliverable entries), then the pull requests that any
+// session of the work item opened (builders, the single worker of a work item without a graph, a
+// session started from the plan), from the recorded session pull requests. A pull request is listed
+// once, by its repository and number: Mend runs work on the commission's pull request's branch, so
+// their sessions record it too.
 // prs holds the sessions' recorded pull requests by session (see prsOf).
 func (s *Server) workDeliverables(wk store.Work, rows []sessions.Row, prs map[string][]store.SessionPR) []work.Deliverable {
 	out := s.workSvc().Deliverables(wk.ID)
 	seen := map[string]bool{}
 	for _, d := range out {
-		seen[deliverableKey(d.Number, d.URL)] = true
+		seen[deliverableKey(d.URL, d.Number)] = true
 	}
 	for _, row := range rows {
 		if row.Role == sessions.RoleManager {
 			continue
 		}
 		for _, pr := range prs[row.ID] {
-			k := deliverableKey(pr.Number, pr.URL)
+			k := deliverableKey(pr.URL, pr.Number)
 			if seen[k] {
 				continue
 			}
@@ -614,10 +619,11 @@ func (s *Server) prsOf(ids []string) map[string][]store.SessionPR {
 	return prs
 }
 
-// deliverableKey tells pull requests apart: by number, else (none recorded) by link.
-func deliverableKey(number int, url string) string {
+// deliverableKey tells pull requests apart: by repository (read from the link) and number, else
+// (no number recorded) by link.
+func deliverableKey(url string, number int) string {
 	if number > 0 {
-		return "#" + strconv.Itoa(number)
+		return store.PRRepo(url) + "#" + strconv.Itoa(number)
 	}
 	return url
 }

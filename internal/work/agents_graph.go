@@ -70,8 +70,9 @@ type PRRequest struct {
 	Labels []string
 }
 
-// PRUpdate is a tweak round to push to the work item's open pull request: the branch to push, from
-// the worktree that holds it, and what the pull request says now.
+// PRUpdate is a tweak round to push to one of the work item's open pull requests (or a body to
+// rewrite there): the branch to push, from the worktree that holds it, and what the pull request
+// says now.
 type PRUpdate struct {
 	// Dir is the worktree the branch is checked out in.
 	Dir    string
@@ -138,6 +139,9 @@ type GraphAgents interface {
 	// RemoveIntegration removes a project's integration worktree (never the branch). A project
 	// whose worktree was never made has nothing to remove.
 	RemoveIntegration(w store.Work, repo string) error
+	// DropIntegration removes a project's integration worktree, and its branch too when that holds
+	// no commits the project's base lacks: a project that gets no pull request.
+	DropIntegration(w store.Work, repo string) error
 	// PieceCosts is what each piece's builder sessions cost, in micro-dollars by piece id.
 	PieceCosts(w store.Work) map[string]int64
 }

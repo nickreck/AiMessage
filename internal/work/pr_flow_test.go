@@ -547,17 +547,17 @@ func TestObservePRMergedAndClosedEndTheWork(t *testing.T) {
 func TestMergeWaitsForGitHub(t *testing.T) {
 	inReview := func(t *testing.T) (*orchFixture, PRSnapshot) {
 		f := openPR(t)
-		if _, err := f.svc.RequestMerge("w1"); !errors.Is(err, ErrConflict) {
+		if _, err := f.svc.RequestMerge("w1", ""); !errors.Is(err, ErrConflict) {
 			t.Fatalf("a draft is not merged: %v", err)
 		}
 		s := snap("sha1", CIPassing)
 		s.Draft = false
 		f.observe(t, s)
-		req, err := f.svc.RequestMerge("w1")
+		req, err := f.svc.RequestMerge("w1", "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if again, err := f.svc.RequestMerge("w1"); err != nil || again.EntryID != req.EntryID {
+		if again, err := f.svc.RequestMerge("w1", ""); err != nil || again.EntryID != req.EntryID {
 			t.Fatalf("asking again returns the waiting one: %+v %v", again, err)
 		}
 		return f, s
@@ -599,10 +599,10 @@ func TestMergeWaitsForGitHub(t *testing.T) {
 	})
 	t.Run("the owner cancels it", func(t *testing.T) {
 		f, s := inReview(t)
-		if err := f.svc.CancelMerge("w1"); err != nil {
+		if err := f.svc.CancelMerge("w1", ""); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.svc.CancelMerge("w1"); !errors.Is(err, ErrConflict) {
+		if err := f.svc.CancelMerge("w1", ""); !errors.Is(err, ErrConflict) {
 			t.Fatalf("nothing waits: %v", err)
 		}
 		s.MergeState = "CLEAN"
@@ -623,10 +623,10 @@ func TestMergeWaitsForGitHub(t *testing.T) {
 	})
 	t.Run("a refused merge asks the owner once", func(t *testing.T) {
 		f, _ := inReview(t)
-		if err := f.svc.MergeFailed("w1", errors.New("base branch policy")); err != nil {
+		if err := f.svc.MergeFailed("w1", "", errors.New("base branch policy")); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.svc.MergeFailed("w1", errors.New("again")); err != nil {
+		if err := f.svc.MergeFailed("w1", "", errors.New("again")); err != nil {
 			t.Fatal(err)
 		}
 		if _, ok := f.svc.PendingMerge("w1"); ok || len(f.entriesOfKind(KindMergeFailed)) != 1 || len(f.ownerItemsOfKind("merge_failed")) != 1 {
@@ -635,7 +635,7 @@ func TestMergeWaitsForGitHub(t *testing.T) {
 	})
 	t.Run("a refusal without a reason", func(t *testing.T) {
 		f, _ := inReview(t)
-		if err := f.svc.MergeFailed("w1", nil); err != nil {
+		if err := f.svc.MergeFailed("w1", "", nil); err != nil {
 			t.Fatal(err)
 		}
 		if es := f.entriesOfKind(KindMergeFailed); len(es) != 1 || !strings.Contains(es[0].Body, "GitHub gave no reason") {
@@ -654,14 +654,14 @@ func TestMergeWaitsForGitHub(t *testing.T) {
 
 func TestReadyForReview(t *testing.T) {
 	f := openPR(t)
-	if err := f.svc.CheckReady("w1"); err != nil {
+	if err := f.svc.CheckReady("w1", ""); err != nil {
 		t.Fatalf("pr_open: %v", err)
 	}
 	f.observe(t, snap("sha1", CIPassing))
-	if err := f.svc.CheckReady("w1"); err != nil {
+	if err := f.svc.CheckReady("w1", ""); err != nil {
 		t.Fatalf("draft_ready: %v", err)
 	}
-	if err := f.svc.RecordReady("w1"); err != nil {
+	if err := f.svc.RecordReady("w1", ""); err != nil {
 		t.Fatal(err)
 	}
 	if es := f.entriesOfKind(KindPRReady); len(es) != 1 || es[0].Data["from_phase"] != PhaseDraftReady || es[0].Data["number"] != 1.0 {
@@ -670,21 +670,21 @@ func TestReadyForReview(t *testing.T) {
 	s := snap("sha1", CIPassing)
 	s.Draft = false
 	f.observe(t, s)
-	if err := f.svc.CheckReady("w1"); !errors.Is(err, ErrConflict) {
+	if err := f.svc.CheckReady("w1", ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("in_review: %v", err)
 	}
-	if err := f.svc.RecordReady("w1"); !errors.Is(err, ErrConflict) || len(f.entriesOfKind(KindPRReady)) != 1 {
+	if err := f.svc.RecordReady("w1", ""); !errors.Is(err, ErrConflict) || len(f.entriesOfKind(KindPRReady)) != 1 {
 		t.Fatalf("RecordReady checks the phase again: %v", err)
 	}
 	if _, err := f.svc.Finish("w1", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.RecordReady("w1"); !errors.Is(err, ErrClosed) {
+	if err := f.svc.RecordReady("w1", ""); !errors.Is(err, ErrClosed) {
 		t.Fatalf("closed: %v", err)
 	}
 	g := newOrch(t)
 	g.startedWork(t)
-	if err := g.svc.CheckReady("w1"); !errors.Is(err, ErrConflict) {
+	if err := g.svc.CheckReady("w1", ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("implementing: %v", err)
 	}
 }

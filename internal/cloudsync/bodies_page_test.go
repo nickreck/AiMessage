@@ -283,3 +283,26 @@ func TestSessionBodyStatus(t *testing.T) {
 		t.Errorf("a chat that did not say its window: %s", raw)
 	}
 }
+
+// A commission across projects publishes the pull request of the project its state is of, the
+// main one's even when another project's was opened first.
+func TestWorkBodyPublishesThePullRequestOfTheStatesProject(t *testing.T) {
+	mobile := work.Deliverable{Kind: "pr", Repo: "mobile", URL: "https://github.com/acme/mobile/pull/3", Number: 3, State: "OPEN"}
+	app := work.Deliverable{Kind: "pr", URL: "https://github.com/acme/app/pull/7", Number: 7, State: "OPEN"}
+	for name, c := range map[string]struct {
+		deliverables []work.Deliverable
+		st           PullRequestState
+		want         PullRequestBody
+	}{
+		"the main project's": {[]work.Deliverable{mobile, app}, PullRequestState{CI: work.CIPassing},
+			PullRequestBody{URL: app.URL, Number: 7, State: "OPEN", Checks: "passing"}},
+		"only an extra project's": {[]work.Deliverable{mobile}, PullRequestState{Repo: "mobile", CI: work.CIFailing, Draft: true},
+			PullRequestBody{URL: mobile.URL, Number: 3, State: "OPEN", Checks: "failing", Draft: true}},
+	} {
+		in := samplePage()
+		in.Deliverables, in.PR = c.deliverables, c.st
+		if got := NewWorkBody("acme/app", in).PullRequest; got == nil || *got != c.want {
+			t.Errorf("%s: pull request %+v, want %+v", name, got, c.want)
+		}
+	}
+}
