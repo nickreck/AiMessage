@@ -267,27 +267,75 @@ func TestCostWithoutUsageIsEmpty(t *testing.T) {
 	}
 }
 
+// publishedCost is what a published commission record says it and its pieces cost.
+type publishedCost struct {
+	SpendUSD float64 `json:"spend_usd"`
+	Pieces   []struct {
+		ID      string  `json:"id"`
+		CostUSD float64 `json:"cost_usd"`
+	} `json:"pieces"`
+}
+
 // A cloud pass reads the usage of every published commission in one query, then the published
-// sessions' in another.
+// sessions' in another, and publishes each commission at its own cost, as summing every usage row
+// gave it.
 func TestCloudSnapshotsReadTheCommissionsUsageOnce(t *testing.T) {
 	f := newUsageFixture(t)
 	w2 := f.wk
 	w2.ID = "w2"
 	f.m.ListWorkFunc = func(bool) ([]store.Work, error) { return []store.Work{f.wk, w2}, nil }
+	sessionsOf, piecesOf := f.m.SessionsOfWorkFunc, f.m.PieceSessionMapFunc
+	f.m.SessionsOfWorkFunc = func(id string) ([]store.Session, error) {
+		if id == w2.ID {
+			return []store.Session{{ID: "x1", WorkID: w2.ID, Status: "idle"}}, nil
+		}
+		return sessionsOf(id)
+	}
+	f.m.PieceSessionMapFunc = func(id string) (map[string][]string, error) {
+		if id == w2.ID {
+			return map[string][]string{}, nil
+		}
+		return piecesOf(id)
+	}
 	l := cloudLocal{s: f.server(), conversation: func(string) chat.Snapshot { return chat.Snapshot{} }}
 	snaps, err := l.Snapshots(cloudsync.Repo{Name: "app", Slug: "acme/app"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var works int
+	got := map[string]publishedCost{}
 	for _, s := range snaps {
-		if s.Kind == wire.KindWork {
-			works++
+		if s.Kind != wire.KindWork {
+			continue
 		}
+		raw, err := json.Marshal(s.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var c publishedCost
+		if err := json.Unmarshal(raw, &c); err != nil {
+			t.Fatal(err)
+		}
+		got[s.ID] = c
 	}
 	calls := f.m.Calls("UsageOfSessions")
-	if works != 2 || len(calls) != 2 {
-		t.Fatalf("%d commissions published with %d usage reads, want 2 with 2 (commissions, then sessions)", works, len(calls))
+	if len(got) != 2 || len(calls) != 2 {
+		t.Fatalf("%d commissions published with %d usage reads, want 2 with 2 (commissions, then sessions)", len(got), len(calls))
+	}
+	w2Cost := workCostFrom(f.spent(), []sessions.Row{{Session: store.Session{ID: "x1"}}})
+	p1 := pieceCostsFrom(map[string][]string{"p1": {"gone", "b1", "r1"}}, f.spent())["p1"]
+	want := map[string]publishedCost{f.wk.ID: {SpendUSD: float64(*f.workCostBefore().CostMicros) / 1e6}, w2.ID: {SpendUSD: float64(*w2Cost.CostMicros) / 1e6}}
+	if want[f.wk.ID].SpendUSD == want[w2.ID].SpendUSD {
+		t.Fatalf("the two commissions cost the same, %v: the test cannot tell them apart", want)
+	}
+	for id, w := range want {
+		if got[id].SpendUSD != w.SpendUSD {
+			t.Errorf("commission %s published at $%v, want $%v", id, got[id].SpendUSD, w.SpendUSD)
+		}
+	}
+	for id, pieceCost := range map[string]float64{f.wk.ID: float64(p1) / 1e6, w2.ID: 0} {
+		if pcs := got[id].Pieces; len(pcs) != 1 || pcs[0].CostUSD != pieceCost {
+			t.Errorf("commission %s published pieces %+v, want p1 at $%v", id, pcs, pieceCost)
+		}
 	}
 	if ids := calls[0][0].([]string); !slices.Contains(ids, "m1") || !slices.Contains(ids, "gone") || !slices.Contains(ids, "r1") {
 		t.Errorf("the commissions' usage read %v leaves out their sessions or their pieces'", ids)
