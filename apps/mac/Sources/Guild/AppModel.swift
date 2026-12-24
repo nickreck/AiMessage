@@ -1,6 +1,5 @@
 import AgentKit
 import AppKit
-import Combine
 import SwiftUI
 import UserNotifications
 
@@ -211,9 +210,8 @@ final class AppModel: ObservableObject {
     @Published var groupLimits: [String: Int] = [:]
     func resetPaging() { if !groupLimits.isEmpty { groupLimits = [:] } }
     func showMore(_ group: NavGroup, all: Bool = false) { groupLimits[group.id, default: 0] += all ? group.hidden : NavList.pageSize }
-    /// The list, its counts and its first pages, built once per change (the cache is dropped whenever the model publishes).
-    var navCache: NavSnapshot?
-    private var navCacheWatch: AnyCancellable?
+    /// The list, its counts and its first pages, with the inputs they were built from: built again only when those change.
+    var navCache: (inputs: NavInputs<Session>, snapshot: NavSnapshot)?
     /// The skill library, for naming the skills a task uses. Empty until a request page asks for it.
     @Published private(set) var skillLibrary: [SkillItem] = []
     /// The projects, by name, in the order the daemon lists them.
@@ -233,11 +231,7 @@ final class AppModel: ObservableObject {
     private var booted = false
     private var reloadTask: Task<Void, Never>?
 
-    private init() {
-        navCacheWatch = objectWillChange.sink { [weak self] _ in
-            MainActor.assumeIsolated { self?.navCache = nil }
-        }
-    }
+    private init() {}
 
     // MARK: Chat sessions
 
@@ -287,12 +281,12 @@ final class AppModel: ObservableObject {
     // MARK: Derived state
 
     /// Closed tasks (merged or closed), newest first: listed as Done. Loaded apart from the open sessions.
-    @Published var closedTasks: [Session] = [] { didSet { navCache = nil } }
+    @Published var closedTasks: [Session] = []
     private var closedTasksLoaded = false
     private var openSessionIDs: Set<String> = []
 
-    /// The tasks: sessions sent straight to an agent, that belong to no job (a job's manager, builder and reviewer are part of it).
-    var taskSessions: [Session] { sessions.filter { $0.workID.isEmpty && !$0.isWorkAgent } }
+    /// A task: a session sent straight to an agent, that belongs to no job (a job's manager, builder and reviewer are part of it).
+    static func isTask(_ s: Session) -> Bool { s.workID.isEmpty && !s.isWorkAgent }
 
     /// Fast lane requests: quick sessions that belong to no job, as the request list (and the Dock badge) counts them.
     var fastLane: [FastLaneItem] {

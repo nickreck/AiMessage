@@ -40,10 +40,19 @@ struct NavSnapshot {
 
 extension AppModel {
     var navSnapshot: NavSnapshot {
-        if let cached = navCache { return cached }
-        let fresh = buildNavSnapshot()
-        navCache = fresh
+        let inputs = navInputs
+        if let cached = navCache, cached.inputs == inputs { return cached.snapshot }
+        let fresh = buildNavSnapshot(inputs)
+        navCache = (inputs, fresh)
         return fresh
+    }
+
+    /// What the list is built from, read off the model.
+    private var navInputs: NavInputs<Session> {
+        NavInputs(works: works, sessions: sessions, closedTasks: closedTasks, teammates: teammates, query: query,
+                  stateFilter: stateFilter, kindFilter: kindFilter, projectFilter: projectFilter, ownerFilter: ownerFilter,
+                  personFilter: personFilter, myLogin: myLogin, grouping: grouping, barSort: barSort, groupLimits: groupLimits,
+                  seenResults: seenResults, projectTitles: projectTitles, current: navCurrentID)
     }
 
     /// What the page lists, narrowed by the search and filters, in groups (Needs me, then repos, status or one list), cut to the
@@ -58,24 +67,28 @@ extension AppModel {
     var unfilteredCount: Int { navSnapshot.unfilteredCount }
 
     /// A job as an entry.
-    private func jobEntry(_ work: WorkItem, seen: Set<String>) -> (item: RequestItem, entry: NavEntry) {
+    private static func jobEntry(_ work: WorkItem, seen: Set<String>, titles: [String: String]) -> (item: RequestItem, entry: NavEntry) {
         let item = RequestList.item(work: work)
-        return (item, NavEntry(request: item, projectTitle: item.project.isEmpty ? "" : projectTitle(item.project), seen: seen))
+        let title = item.project.isEmpty ? "" : ProjectNames.title(item.project, titles: titles)
+        return (item, NavEntry(request: item, projectTitle: title, seen: seen))
     }
 
-    private func buildNavSnapshot() -> NavSnapshot {
-        let seen = seenResults
+    /// Builds the list from `inputs` alone, so the cache keyed on them can never go stale.
+    private func buildNavSnapshot(_ inputs: NavInputs<Session>) -> NavSnapshot {
+        let seen = inputs.seenResults, titles = inputs.projectTitles, query = inputs.query
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let state = stateFilter, project = projectFilter, kind = kindFilter, owner = ownerFilter, person = personFilter, me = myLogin
+        let state = inputs.stateFilter, project = inputs.projectFilter, kind = inputs.kindFilter
+        let owner = inputs.ownerFilter, person = inputs.personFilter, me = inputs.myLogin
+        func projectTitle(_ name: String) -> String { ProjectNames.title(name, titles: titles) }
         func inProject(_ e: NavEntry) -> Bool { project.isEmpty || e.repo == project }
         func ownedBy(_ e: NavEntry) -> Bool { NavList.matchesOwner(e, owner: owner, person: person, me: me) }
 
         var all: [NavEntry] = []
         var searched: [NavEntry] = []
-        for work in works {
-            let (item, entry) = jobEntry(work, seen: seen)
+        for work in inputs.works {
+            let (item, entry) = Self.jobEntry(work, seen: seen, titles: titles)
             all.append(entry)
-            if q.isEmpty || RequestList.matches(item, project: "", query: query, projectTitle: projectTitles[item.project] ?? "") { searched.append(entry) }
+            if q.isEmpty || RequestList.matches(item, project: "", query: query, projectTitle: titles[item.project] ?? "") { searched.append(entry) }
         }
         if let fixed = SnapshotFixture.shellFast {
             for f in fixed {
@@ -84,13 +97,13 @@ extension AppModel {
                 searched.append(entry)
             }
         } else {
-            for s in taskSessions + closedTasks {
+            for s in inputs.sessions.filter(Self.isTask) + inputs.closedTasks {
                 let entry = NavEntry(session: s)
                 all.append(entry)
                 if q.isEmpty || s.searchText.contains(q) { searched.append(entry) }
             }
         }
-        for t in teammates {
+        for t in inputs.teammates {
             let title = projectTitle(t.project)
             let entry = CloudTeammates.entry(t, projectTitle: title)
             all.append(entry)
@@ -102,10 +115,10 @@ extension AppModel {
         // Needs me first and the newest first; finished work is "Earlier", and the paging below cuts it like any other group.
         let ordered = NavList.sorted(shown, by: .attention, repoTitle: projectTitle)
         let raw = NavList.layout(active: ordered.filter { $0.state != .finished }, earlier: ordered.filter { $0.state == .finished },
-                                 grouping: grouping, repoTitle: projectTitle)
-        return NavSnapshot(layout: NavList.page(raw, extra: groupLimits),
-                           matches: NavList.sorted(shown, by: barSort, repoTitle: projectTitle),
-                           bar: NavList.barEntries(shown, sort: barSort, includeFinished: state == .finished, current: navCurrentID,
+                                 grouping: inputs.grouping, repoTitle: projectTitle)
+        return NavSnapshot(layout: NavList.page(raw, extra: inputs.groupLimits),
+                           matches: NavList.sorted(shown, by: inputs.barSort, repoTitle: projectTitle),
+                           bar: NavList.barEntries(shown, sort: inputs.barSort, includeFinished: state == .finished, current: inputs.current,
                                                    repoTitle: projectTitle),
                            stateCounts: NavList.counts(searched.filter { inProject($0) && kind.matches($0) && ownedBy($0) }),
                            kindCounts: NavList.kindCounts(searched.filter { inProject($0) && state.matches($0) && ownedBy($0) }),
@@ -127,7 +140,7 @@ extension AppModel {
     /// The open (or selected) item, whatever the search says.
     var navCurrent: NavEntry? {
         guard let id = navCurrentID else { return nil }
-        if let workID = SidebarID.workID(id) { return workItem(workID).map { jobEntry($0, seen: seenResults).entry } }
+        if let workID = SidebarID.workID(id) { return workItem(workID).map { Self.jobEntry($0, seen: seenResults, titles: projectTitles).entry } }
         return (session(id) ?? closedTask(id)).map { NavEntry(session: $0) }
     }
 
