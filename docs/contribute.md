@@ -41,7 +41,7 @@ Run a development daemon with `GUILD_HOME=/tmp/ac` so it never touches your real
 ## How review works here
 
 1. Work on a branch, never on `master`.
-2. Open a **draft** pull request with a body that says what changed and why, how you checked it, and what you did not check.
+2. Open a **draft** pull request with a body that says what changed and why, how you checked it, and what you did not check. The pull request template sets out these sections, and the issue forms ask for the same kind of detail.
 3. Give it exactly one release label: `major`, `minor`, `patch` or `no-release`. The label decides the version bump when it merges.
 4. Every pull request gets a preview build. Trying it is recommended; [Releasing](releasing.md) explains how. Say in the body what to check there, as an engineer and, for screens, as a domain expert.
 5. Every change must pass all unit tests. Run the tests of the packages you changed before you commit (`swift build && swift test` in `apps/mac` when you change the Mac app); CI runs the full suites.
