@@ -18,9 +18,7 @@ import (
 // client secret. The app has read-only permissions and sees only the repos it is installed on, so
 // private repos sync once it is installed on them. It is not the release automation app of the
 // workflows.
-//
-// TODO: replace this placeholder with the client id of the registered GitHub App before release.
-const GuildClientID = "Iv23liPLACEHOLDER0000"
+const GuildClientID = "Iv23liLHEmEV0AdzfbmA"
 
 // LegacyOAuthClientID is the client id of the earlier OAuth app, which asked for no scopes and so
 // could not see private repos. A settings document that still names it signs in with GuildClientID.
