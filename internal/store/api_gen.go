@@ -102,6 +102,7 @@ type API interface {
 	MergeEntryData(id int64, patch map[string]any) error
 	OpenConsults(workID string) ([]WorkEntry, error)
 	OwnerItems(workID string) ([]WorkEntry, error)
+	PRsOfSessions(ids []string) (map[string][]SessionPR, error)
 	PendingDelivery(workID string, toRole string) ([]WorkEntry, error)
 	PieceByReviewer(workID string, session string) (WorkPiece, bool, error)
 	PieceBySession(workID string, session string) (WorkPiece, bool, error)

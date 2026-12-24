@@ -19,6 +19,7 @@ import (
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/cloudsync"
+	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/ship"
 	"github.com/nickreck/guild/internal/store"
@@ -60,9 +61,10 @@ func (l cloudLocal) Snapshots(r cloudsync.Repo) ([]cloudsync.Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	cfg := configOf(st)
 	var out []cloudsync.Snapshot
 	for i, wk := range published {
-		snap, err := l.workSnapshot(r, wk, pricing[i], workSpent)
+		snap, err := l.workSnapshot(r, wk, pricing[i], workSpent, cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -131,10 +133,11 @@ func newestKept[T any](items []T, at func(T) time.Time) []T {
 }
 
 // workSnapshot is the record of a commission: what its page on the Mac shows, read from the same
-// overview as GET /v1/work/{id}, its costs summed over p from usage that is already loaded.
-func (l cloudLocal) workSnapshot(r cloudsync.Repo, wk store.Work, p workPricing, spent usageBySession) (cloudsync.Snapshot, error) {
+// overview as GET /v1/work/{id}, its costs summed over p from usage that is already loaded and
+// capped by the settings cfg.
+func (l cloudLocal) workSnapshot(r cloudsync.Repo, wk store.Work, p workPricing, spent usageBySession, cfg config.Config) (cloudsync.Snapshot, error) {
 	st, svc := l.s.store, l.s.workSvc()
-	ov := l.s.workOverview(wk, p, spent)
+	ov := l.s.workOverview(wk, p, spent, cfg)
 	in := cloudsync.WorkWith{Work: wk, CapUSD: float64(ov.Cost.CapMicros) / 1e6, PiecesDone: ov.PiecesDone, PiecesTotal: ov.PiecesTotal,
 		Deliverables: ov.Deliverables, PR: l.s.prState(wk.ID), Overlaps: ov.Overlaps, Consults: ov.OpenConsults, Health: ov.Health,
 		Report: svc.CompletionReport(wk.ID)}

@@ -1015,19 +1015,41 @@ func (m *Manager) Busy() int {
 
 // Get returns one session.
 func (m *Manager) Get(id string) (Row, error) {
-	m.mu.Lock()
-	if lv := m.live[id]; lv != nil {
-		row := Row{Session: lv.rec, Git: lv.git, Actions: actionsFor(lv.rec)}
-		row.Exited, _ = lv.proc.Exited()
-		m.mu.Unlock()
+	if row, ok := m.liveRow(id); ok {
 		return row, nil
 	}
-	m.mu.Unlock()
 	rec, err := m.store.GetSession(id)
 	if err != nil {
 		return Row{}, err
 	}
-	return Row{Session: rec, Actions: actionsFor(rec)}, nil
+	return storedRow(rec), nil
+}
+
+// RowOf is what Get returns for a session whose record the caller has just read: the live session
+// when it runs, else that record, which is not read again.
+func (m *Manager) RowOf(rec store.Session) Row {
+	if row, ok := m.liveRow(rec.ID); ok {
+		return row
+	}
+	return storedRow(rec)
+}
+
+// liveRow is the row of a running session; ok is false when it does not run.
+func (m *Manager) liveRow(id string) (Row, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	lv := m.live[id]
+	if lv == nil {
+		return Row{}, false
+	}
+	row := Row{Session: lv.rec, Git: lv.git, Actions: actionsFor(lv.rec)}
+	row.Exited, _ = lv.proc.Exited()
+	return row, true
+}
+
+// storedRow is the row of a session that does not run, from its record.
+func storedRow(rec store.Session) Row {
+	return Row{Session: rec, Actions: actionsFor(rec)}
 }
 
 // Rename changes the display name.
