@@ -21,17 +21,14 @@ Some answers are not shared with the repo. A command that asks for an answer (An
 
 ## Setup
 
-1. **The address ships with Guild.** Guild and the iPhone app already know the service's address, so nobody enters one. Guild's code holds it in two places, the daemon's settings defaults and the app code the Mac and iPhone apps share, and a test keeps the two equal.
+1. **The address is built into Guild.** Guild's cloud address is fixed when Guild is built, so nobody enters one and nobody can change it. Nothing connects before you sign in, and no project syncs before you switch it on.
 2. On your Mac, open **Settings > Cloud sync**, choose **Sign in with GitHub** (Guild shows a short code and opens GitHub, where you enter it; it asks GitHub for no more than it needs, see [The Guild GitHub App](#the-guild-github-app)), and switch on each project you want to sync. Once signed in, your Mac also sends a few [usage statistics](#usage-statistics).
 3. On your iPhone, sign in with GitHub.
-
-To use another cloud, such as one you run yourself, enter its address under **Settings > Cloud sync > Use a different cloud** on the Mac. On the iPhone, a build with no shipped address asks for it on the sign-in screen.
 
 These settings live in the settings document (see [Settings](settings.md)):
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `cloud_url` | empty | Another cloud to use instead of the one shipped with Guild. Empty means the shipped one. Nothing connects before you sign in, and no project syncs before you switch it on |
 | `cloud_github_client_id` | the Guild GitHub App | The client id of Guild's GitHub App. Public, not a secret. Empty uses the default. The id of the older OAuth app also uses the default |
 | `cloud_repos` | empty | The names of the local projects that sync. Sync is off for every other project |
 

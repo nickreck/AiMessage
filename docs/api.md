@@ -17,18 +17,18 @@ The socket path must fit in 103 bytes on macOS, see [Troubleshooting](troublesho
 
 ## Cloud sync
 
-Off until `cloud_url` is set (see [Cloud sync](cloud-sync.md)). These routes are local socket only; nothing listens on the network.
+Off until you sign in and switch a project on (see [Cloud sync](cloud-sync.md)). These routes are local socket only; nothing listens on the network.
 
 | Route | What it does |
 | --- | --- |
-| `GET /v1/cloud` | Status: `cloud_url`, whether this Mac is signed in and as whom, its machine id and name, a sign-in in progress, and each repo with whether it can sync and whether sync is on. Reads nothing remote |
+| `GET /v1/cloud` | Status: `url` (the Guild cloud this build uses), whether this Mac is signed in and as whom, its machine id and name, a sign-in in progress, and each repo with whether it can sync and whether sync is on. Reads nothing remote |
 | `GET /v1/cloud/telemetry` | The [usage report](cloud-sync.md#usage-statistics) as this Mac would send it now, made even when signed out, so you can read exactly what is sent: `report` (the fields of `PUT /v1/telemetry`), `signed_in` (it is sent every 5 minutes only while signed in) and `last_sent_at` (when the cloud last took it since the daemon started; absent before). Reads nothing remote |
-| `POST /v1/cloud/signin` | Start GitHub's device flow: enter `user_code` at `verification_uri`, then poll. 409 without a `cloud_url`; 502 when GitHub cannot be reached |
+| `POST /v1/cloud/signin` | Start GitHub's device flow: enter `user_code` at `verification_uri`, then poll. 409 when this build has no cloud address; 502 when GitHub cannot be reached |
 | `POST /v1/cloud/signin/poll` | Ask once whether the code was entered. `status` is `pending`, `signed_in`, `expired` or `denied`. 409 when no sign-in is in progress |
 | `POST /v1/cloud/signout` | Remove the tokens from the Keychain, close the feeds and forget the mirror. Returns the status |
 | `POST /v1/cloud/repos` | Turn sync on or off for a repo by name. 400 for a repo without a github.com origin; 404 for an unknown repo. Turning it off deletes its records from the cloud |
 | `GET /v1/cloud/records` | The mirrored records of the synced repos that are not deleted, every machine's. Filter with `repo` (`owner/repo`) and `kind` (`work`, `session`, `chat`, `todo`, `memory`, `repo_settings`). `mine` marks this Mac's own |
-| `POST /v1/cloud/commands` | Send a command to the machine that owns its target (`kind` `machine` for one of your own machines). Returns the command; poll it for its result. 409 when this Mac does not sync the repo or `cloud_url` is empty |
+| `POST /v1/cloud/commands` | Send a command to the machine that owns its target (`kind` `machine` for one of your own machines). Returns the command; poll it for its result. 409 when this Mac does not sync the repo or this build has no cloud address |
 | `GET /v1/cloud/presence` | Who else is looking at the synced repos' commissions and sessions now: `viewers`, each with `repo` (`owner/repo`), `login`, `machine_id`, `kind`, `id`, `device` (`mac` or `phone`), `active` (typed or sent in it within the last minute) and `since`. This Mac is left out; your other Macs are listed under your own login. 503 when cloud sync is not running |
 | `GET /v1/cloud/commands/{owner}/{name}/{cid}` | A sent command and its status: `pending`, `done`, `rejected` or `failed`, with a message once the owning Mac has run it |
 | `GET /v1/cloud/approvals` | Every rubric, skill and memory rule the synced repos share, with its state on this Mac (`ready`, `needs_secret`, `needs_approval`, `local_wins` or `invalid`) and the `content` to read before approving |

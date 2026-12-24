@@ -180,7 +180,7 @@ func Run() error {
 	go srv.overlapLoop(overlapTick, overlapSettle)
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
 	srv.startWork(nil) // after Restore: it relaunches or re-kicks what Restore could not
-	srv.cloud = srv.newCloudAgent(cloudsync.Options{DefaultURL: config.DefaultCloudURL})
+	srv.cloud = srv.newCloudAgent(cloudsync.Options{URL: config.CloudURL()})
 	srv.cloud.Start()
 	mux := http.NewServeMux()
 	srv.routes(mux)

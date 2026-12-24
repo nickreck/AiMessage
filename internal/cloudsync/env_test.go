@@ -148,7 +148,6 @@ func (w *world) newMac(login string) *mac {
 	m := &mac{t: t, st: st, local: &fakeLocal{snaps: map[string][]Snapshot{}}, tokens: &MemTokens{}, bus: events.New()}
 	m.app = gitInit(t, "https://github.com/Acme/App.git")
 	cfg := config.Default()
-	cfg.CloudURL = w.cloud.URL
 	cfg.Repos = []config.Repo{{Name: "app", Path: m.app}, {Name: "site", Path: gitInit(t, "git@github.com:acme/site.git")}}
 	cfg.CloudRepos = []string{"app"}
 	if err := st.SaveConfig(cfg); err != nil {
@@ -161,7 +160,7 @@ func (w *world) newMac(login string) *mac {
 			t.Fatal(err)
 		}
 	}
-	m.Agent = New(Options{Store: st, Bus: m.bus, Tokens: m.tokens, Local: m.local, GitHubURL: w.oauth.URL, MachineName: login + "-mac",
+	m.Agent = New(Options{Store: st, Bus: m.bus, Tokens: m.tokens, Local: m.local, URL: w.cloud.URL, GitHubURL: w.oauth.URL, MachineName: login + "-mac",
 		GuildHome: filepath.Join(t.TempDir(), ".guild"), Home: t.TempDir(),
 		Now:            func() time.Time { return time.Now().Add(time.Duration(m.clock.Load())) },
 		ReconcileEvery: 100 * time.Millisecond, RetryEvery: 20 * time.Millisecond, FeedIdle: 5 * time.Second,

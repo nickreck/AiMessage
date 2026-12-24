@@ -77,10 +77,17 @@ The script builds the Swift app in release mode, builds the Go binary, and assem
 | `VERSION` | Version stamped into the CLI (`-ldflags -X main.version`) and the plist; default: `internal/version/version.go`. A suffix (`1.2.3-pr7.45`) stays in the CLI; the plist short version drops it |
 | `BUNDLE_VERSION`, `BUILD_NUMBER` | Override `CFBundleShortVersionString` and `CFBundleVersion` |
 | `GUILD_PREVIEW=1` | Build `dist/Guild Preview.app`: bundle id `.preview`, data in `~/.guild-preview` |
+| `GUILD_CLOUD_DOMAIN` | Host of the Guild cloud (optional `:port`) stamped into the CLI as `https://<host>`; default: the address in `internal/config`. A malformed value stops the build (exit 2) |
 | `GUILD_CLI_BIN` | Use this prebuilt CLI binary instead of running `go build` |
 | `GUILD_NO_ONNX=1` | Skip bundling ONNX Runtime; memory uses hash embeddings unless a runtime is installed |
 | `GUILD_REQUIRE_ONNX=1` | Make a failed ONNX fetch fatal (use for releases) |
 | `GUILD_CACHE` | Cache folder for the downloaded runtime, default `~/.cache/guild` |
+
+A build talks to the cloud stamped into it, and the cloud sign-in lives in the login Keychain, which every build shares. A test build that must not reach the real cloud is built with a host that answers nothing:
+
+```bash
+GUILD_CLOUD_DOMAIN=127.0.0.1:9 scripts/build-mac-app.sh
+```
 
 ## Smoke test
 
@@ -89,6 +96,8 @@ scripts/smoke-test.sh                          # dist/Guild.app
 scripts/smoke-test.sh "dist/Guild Preview.app"
 EXPECT_VERSION=1.2.3 SMOKE_GUI=0 scripts/smoke-test.sh dist/Guild.app
 ```
+
+`EXPECT_VERSION` and `EXPECT_CLOUD_URL` make it fail unless the daemon reports exactly that version and cloud address (`GET /v1/cloud`); CI sets both.
 
 It runs the bundle's own `guild-cli daemon` against a throwaway short-path `GUILD_HOME` (a stub `claude`, hash embeddings, as in `DaemonFixture`), waits for health, calls `/v1/health`, `/v1/models`, `/v1/repos`, `/v1/sessions`, `/v1/settings` and `/v1/sessions/preflight` (no repo), runs `guild-cli doctor`, stops the daemon, then launches the GUI binary for 10 seconds (`SMOKE_GUI_SECONDS`), checks it is still running and started its daemon, and kills it. `SMOKE_GUI=0` skips the GUI (no window server). Your real `~/.guild` is never used.
 
