@@ -116,25 +116,12 @@ final class CloudSyncModelTests: XCTestCase {
         XCTAssertFalse(model.busy)
     }
 
-    func testSavingTheAddressPostsTheSettingAndReloads() async {
-        daemon.answer("POST", "/v1/settings", "{}")
-        daemon.answer("GET", "/v1/cloud", Self.status)
-        await model.saveURL("  https://d1.cloudfront.net \n")
-        let body = daemon.calls.first?.body as? JSON
-        XCTAssertEqual(body?.str("key"), "cloud_url")
-        XCTAssertEqual(body?.str("value"), settingText("https://d1.cloudfront.net"), "trimmed, as the settings take text")
-        XCTAssertEqual(model.status?.url, "https://d1.cloudfront.net")
-    }
-
-    func testStatusSaysWhetherTheAddressIsYourOwn() async {
-        daemon.answer("GET", "/v1/cloud", Self.status)
-        await model.load()
-        XCTAssertFalse(model.status?.custom ?? true, "an older daemon, or the shipped cloud: not custom")
+    func testAStatusFromAnOlderDaemonWithACustomFlagStillDecodes() async {
         daemon.answer("GET", "/v1/cloud", Self.status.replacingOccurrences(of: #""url":"https://d1.cloudfront.net","#,
-                                                                           with: #""url":"http://localhost:8080","custom":true,"#))
+                                                                           with: #""url":"https://d1.cloudfront.net","custom":true,"#))
         await model.load()
-        XCTAssertEqual(model.status?.url, "http://localhost:8080")
-        XCTAssertTrue(model.status?.custom ?? false)
+        XCTAssertEqual(model.status?.url, "https://d1.cloudfront.net")
+        XCTAssertEqual(model.status?.login, "octo")
     }
 
     // MARK: Sign-in
@@ -181,10 +168,10 @@ final class CloudSyncModelTests: XCTestCase {
     }
 
     func testASignInWithoutAnAddressSaysSoAndDoesNotPoll() async {
-        daemon.fail("POST", "/v1/cloud/signin", status: 409, error: "set the cloud address (cloud_url) first")
+        daemon.fail("POST", "/v1/cloud/signin", status: 409, error: "this build of Guild has no cloud address")
         await model.startSignIn()
         XCTAssertNil(model.signIn)
-        XCTAssertEqual(model.error, "set the cloud address (cloud_url) first")
+        XCTAssertEqual(model.error, "this build of Guild has no cloud address")
         XCTAssertEqual(daemon.calls.map(\.path), ["/v1/cloud/signin"])
     }
 

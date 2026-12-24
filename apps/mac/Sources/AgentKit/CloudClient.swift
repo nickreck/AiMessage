@@ -26,7 +26,7 @@ public enum CloudFeedEvent: Equatable, Sendable {
 /// App token. The token is sent to that address only: requests are built from it alone, and
 /// redirects are never followed.
 public final class CloudClient: Sendable {
-    /// The cloud's address, such as https://d111111abcdef8.cloudfront.net, without a trailing slash.
+    /// The cloud's address without a trailing slash.
     public let baseURL: URL
 
     private let token: String
