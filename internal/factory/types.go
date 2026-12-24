@@ -82,6 +82,9 @@ type Piece struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Kind  Kind   `json:"kind"`
+	// Repo is the project the piece changes, for work that spans several: "" for the main one.
+	// Scope is relative to it.
+	Repo string `json:"repo,omitempty"`
 	// Scope is the paths the piece may touch: path prefixes and globs.
 	Scope      []string `json:"scope"`
 	Acceptance []string `json:"acceptance"`

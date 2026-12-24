@@ -3,6 +3,7 @@ package work
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/nickreck/guild/internal/store"
 )
@@ -58,7 +59,7 @@ func (s *Service) refreshWorkspace(workID string, args map[string]any, idem stri
 	if s.Refresh == nil {
 		return nil, errors.New("refreshing the workspace is not available")
 	}
-	ref := str(args, "ref")
+	ref, repo := str(args, "ref"), str(args, "repo")
 	if id := str(args, "piece"); id != "" && ref == "" {
 		_, row, err := s.pieceOf(w, id)
 		if err != nil {
@@ -67,12 +68,16 @@ func (s *Service) refreshWorkspace(workID string, args map[string]any, idem stri
 		if row.Branch == "" {
 			return nil, fmt.Errorf("piece %q has no branch yet", id)
 		}
-		ref = row.Branch
+		ref, repo = row.Branch, row.Repo
+	}
+	project, err := ProjectIndex(w, repo)
+	if err != nil {
+		return nil, err
 	}
 	if ref == "" && w.WorkerSession == "" && w.IntegrationBranch == "" {
 		return nil, errors.New("there is no worker branch yet: pass ref")
 	}
-	res, err := s.Refresh(w, ref)
+	res, err := s.Refresh(w, project, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -82,4 +87,21 @@ func (s *Service) refreshWorkspace(workID string, args map[string]any, idem stri
 	s.changed(workID)
 	return map[string]any{"status": "refreshed", "sha": res.SHA, "ref": res.Ref, "path": res.Path,
 		"note": "Your working folder is now a detached checkout of that commit. Run tests and builds here; nothing you create survives the next refresh."}, nil
+}
+
+// ProjectIndex is the place in w.Repos() of the work item's project repo: 0 for its main one,
+// also named by "". A repo the item does not change is an error that lists the ones it does.
+func ProjectIndex(w store.Work, repo string) (int, error) {
+	if repo == "" {
+		return 0, nil
+	}
+	repos := w.Repos()
+	names := make([]string, len(repos))
+	for i, r := range repos {
+		if r.Repo == repo {
+			return i, nil
+		}
+		names[i] = r.Repo
+	}
+	return 0, fmt.Errorf("repo %q is not a project of this work: it changes %s", repo, strings.Join(names, ", "))
 }

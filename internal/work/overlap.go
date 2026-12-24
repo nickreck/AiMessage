@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -161,9 +162,10 @@ func FindOverlaps(self Activity, others []Activity) []Overlap {
 	return out
 }
 
-// DeclaredScopes is the union of the scopes of the pieces of the work item's newest graph, except
-// pieces that were skipped: deduplicated and sorted, empty without a graph. It takes no lock.
-func (s *Service) DeclaredScopes(w store.Work) []string {
+// DeclaredScopes is the union of the scopes of the pieces of the work item's newest graph that
+// change the project repo ("" for its main one), except pieces that were skipped: deduplicated and
+// sorted, empty without a graph. It takes no lock.
+func (s *Service) DeclaredScopes(w store.Work, repo string) []string {
 	g, ok, err := s.Store.LatestGraph(w.ID, 0)
 	if err != nil || !ok {
 		return []string{}
@@ -182,11 +184,77 @@ func (s *Service) DeclaredScopes(w store.Work) []string {
 	}
 	var all []string
 	for _, p := range graph.Pieces {
-		if !skipped[p.ID] {
+		if !skipped[p.ID] && p.Repo == repo {
 			all = append(all, p.Scope...)
 		}
 	}
 	return cleanPaths(all)
+}
+
+// ProjectActivity is the activity of a work item in one of its projects, and the other live work
+// in that project. Repo names the project in the paths AcrossProjects gives.
+type ProjectActivity struct {
+	Repo   string
+	Self   Activity
+	Others []Activity
+}
+
+// AcrossProjects is the activity of a work item and of the other live work, compared over every
+// project of the item, of which there is at least one. With one project it is that project's,
+// unchanged. With several, each path is named "<repo>:/<path>", so that the same path in two
+// projects never overlaps, and an item met in several projects is one activity: its paths in
+// each, joined in project order.
+func AcrossProjects(projects []ProjectActivity) (Activity, []Activity) {
+	if len(projects) == 1 {
+		return projects[0].Self, projects[0].Others
+	}
+	self := inProject(projects[0].Self, projects[0].Repo)
+	others := []Activity{}
+	at := map[string]int{}
+	for i, p := range projects {
+		if i > 0 {
+			self = joinActivity(self, inProject(p.Self, p.Repo))
+		}
+		for _, o := range p.Others {
+			key := o.Kind + " " + o.ID
+			j, seen := at[key]
+			if !seen {
+				at[key] = len(others)
+				others = append(others, inProject(o, p.Repo))
+				continue
+			}
+			others[j] = joinActivity(others[j], inProject(o, p.Repo))
+		}
+	}
+	return self, others
+}
+
+// inProject is a copy of a with its scopes and changed files named as paths of the project repo.
+func inProject(a Activity, repo string) Activity {
+	a.Scopes, a.Changed = projectPaths(repo, a.Scopes), projectPaths(repo, a.Changed)
+	return a
+}
+
+func projectPaths(repo string, paths []string) []string {
+	if paths == nil {
+		return nil
+	}
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		if p = strings.Trim(strings.TrimSpace(p), "/"); p == "" || p == "." {
+			p = "**" // the whole project
+		}
+		out[i] = repo + ":/" + p
+	}
+	return out
+}
+
+// joinActivity is a with b's scopes, changed files and branches added; a's other fields stay.
+func joinActivity(a, b Activity) Activity {
+	a.Scopes = append(a.Scopes, b.Scopes...)
+	a.Changed = append(a.Changed, b.Changed...)
+	a.Branches = cleanPaths(slices.Concat(a.Branches, b.Branches))
+	return a
 }
 
 // errNoActivity is the error of related_work when the daemon supplies no activity.
