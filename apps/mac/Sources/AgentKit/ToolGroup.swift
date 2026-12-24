@@ -44,10 +44,41 @@ public enum MessageBlock: Identifiable, Equatable, Sendable {
 }
 
 extension MessageBlock {
+    /// Every message's blocks, with the tool calls the agent made across several messages in a row joined into one
+    /// group. The agent sends each step as a message of its own, so a run of calls between two replies would
+    /// otherwise be a stack of one-call groups. A group joins the run before it when no visible message, text,
+    /// picture or file sits between them; the run keeps its first call's id, so it is one group however it grows.
+    /// The result has one entry per message: a message whose calls all joined an earlier group has none left.
+    public static func thread(_ messages: [ChatMessage]) -> [[MessageBlock]] {
+        var out = messages.map { blocks(in: $0.parts) }
+        /// Where the group a following call would join sits: its message and its position in that message.
+        var open: (message: Int, block: Int)?
+        for (i, m) in messages.enumerated() {
+            guard m.role == .assistant else {
+                // A message from you, or a notice, ends the run. One that draws nothing is no message at all.
+                if !out[i].isEmpty || m.role != .assistant { open = nil }
+                continue
+            }
+            if out[i].isEmpty { continue }
+            if let o = open, case .group(let joining) = out[i][0], case .group(let run) = out[o.message][o.block] {
+                out[o.message][o.block] = .group(run.joined(by: joining))
+                out[i].removeFirst()
+                if out[i].isEmpty { continue }
+            }
+            if case .group = out[i][out[i].count - 1] { open = (i, out[i].count - 1) } else { open = nil }
+        }
+        return out
+    }
+
     /// What a message animates on: which blocks it draws and which text has words. A call joining an
     /// existing group changes neither, so the rows do not spring while the thread scrolls to fit them.
     public static func animationKey(in parts: [ChatPart]) -> [String] {
-        let ids = blocks(in: parts).map(\.id)
+        animationKey(blocks: blocks(in: parts), parts: parts)
+    }
+
+    /// The same, for blocks the thread has already worked out (see `thread`).
+    public static func animationKey(blocks: [MessageBlock], parts: [ChatPart]) -> [String] {
+        let ids = blocks.map(\.id)
         let words = parts.filter { $0.kind == .text }.map { $0.text.isEmpty ? "0" : "1" }
         return ids + words
     }
@@ -70,6 +101,14 @@ public struct ToolGroup: Identifiable, Equatable, Sendable {
         self.calls = calls
         self.id = calls.first.map { $0.toolID.isEmpty ? "#\(firstIndex)" : $0.toolID } ?? "#\(firstIndex)"
     }
+
+    private init(calls: [ChatPart], id: String) {
+        self.calls = calls
+        self.id = id
+    }
+
+    /// This group followed by the calls of `later`, under this group's id.
+    func joined(by later: ToolGroup) -> ToolGroup { ToolGroup(calls: calls + later.calls, id: id) }
 
     /// The group's overall state: running while any call is, else failed if any failed, else completed.
     public var state: State {
