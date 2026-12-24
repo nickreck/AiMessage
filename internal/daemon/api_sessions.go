@@ -522,9 +522,13 @@ func (s *Server) recordedPR(sess store.Session, tree store.SessionWorktree, prim
 // session's pull requests.
 func (s *Server) notePR(sess store.Session, primary bool, pr github.PR) {
 	if primary {
-		_ = s.sess.SetPR(sess.ID, pr)
+		if err := s.sess.SetPR(sess.ID, pr); err != nil {
+			slog.Warn("setting the session's pull request; the next sync records it", "session", sess.ID, "pr", pr.Number, "err", err)
+		}
 	}
-	_ = recap.RecordPR(s.store, sess.ID, pr)
+	if err := recap.RecordPR(s.store, sess.ID, pr); err != nil {
+		slog.Warn("recording a pull request; the next sync records it", "session", sess.ID, "pr", pr.Number, "err", err)
+	}
 }
 
 func (s *Server) changeModel(w http.ResponseWriter, r *http.Request) {
