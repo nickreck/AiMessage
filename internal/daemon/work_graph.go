@@ -484,19 +484,15 @@ func (s *Server) teardownWork(w store.Work, cancel bool) {
 	if !cancel {
 		return
 	}
-	for i, r := range w.Repos() {
-		project := r.Repo
-		if i == 0 {
-			project = ""
-		}
-		_, repo, dir, err := s.integrationPlace(w, project)
+	for _, project := range work.PieceRepoNames(w) {
+		proj, repo, dir, err := s.integrationPlace(w, project)
 		if err != nil {
-			slog.Warn("work: a project of a cancelled work item cannot be found; its integration worktree and branches stay", "work", w.ID, "repo", r.Repo, "err", err)
+			slog.Warn("work: a project of a cancelled work item cannot be found; its integration worktree and branches stay", "work", w.ID, "repo", project, "err", err)
 			continue
 		}
 		_ = integrate.Remove(repo, dir)
 		_ = gitx.PruneWorktrees(repo)
-		base := r.Base
+		base := proj.Base
 		if base == "" {
 			base = gitx.DefaultBranch(repo)
 		}

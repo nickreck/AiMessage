@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/store"
@@ -265,5 +266,35 @@ func TestWholeChangeChecksRunInEveryProject(t *testing.T) {
 				t.Fatalf("the failed checks name their project %s:\n%s", wantFailed, last.Body)
 			}
 		})
+	}
+}
+
+// Submitting a whole-change review only reads the recorded checks: a project tip whose checks were
+// never recorded does not count as passed, asks for changes and is named, and no run starts.
+func TestWholeChangeReviewWithAProjectsChecksMissingAsksForChanges(t *testing.T) {
+	f, runner := checkedProjects(t)
+	f.reviewAfterChecks(t, "a")
+	f.reviewAfterChecks(t, "m")
+	f.wholeChangeRequest(t)
+	runs := len(runner.ran())
+	tips := []RepoTip{{Tip: "sha-a"}, {Repo: "mobile", Tip: "m-unchecked"}}
+	w, _ := f.st.GetWork("w1")
+	target := integrationTarget(w, tips)
+	if _, _, err := f.st.AppendEntry(store.WorkEntry{WorkID: "w1", Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: "Review the whole change, round 2", Body: "review",
+		Data: map[string]any{"piece": "", "integration": true, "round": 2, "tip": target, "tips": tips, "branch": w.IntegrationBranch}, IdemKey: "intreview:w1:" + target}); err != nil {
+		t.Fatal(err)
+	}
+	f.reviewWhole(t, true)
+	rv := f.entriesOfKind(KindReview)
+	last := rv[len(rv)-1]
+	if last.Data["tip"] != target || last.Data["verdict"] != factory.VerdictChangesRequested {
+		t.Fatalf("checks never recorded for mobile must ask for changes: %+v", last.Data)
+	}
+	if !strings.Contains(last.Body, "The checks of mobile at m-unchecked were not recorded") {
+		t.Fatalf("the missing checks name their project:\n%s", last.Body)
+	}
+	time.Sleep(200 * time.Millisecond) // a short window: no run may start from the submit
+	if got := runner.ran(); len(got) != runs {
+		t.Fatalf("submitting a review started checks: %q", got[runs:])
 	}
 }

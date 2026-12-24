@@ -564,6 +564,12 @@ func mainRepoAsEmpty(g *factory.Graph, w store.Work) {
 }
 
 // extraRepoNames are the work item's projects other than its main one, as pieces name them.
+// PieceRepoNames are every project of a work item as pieces name them: "" for the primary one, then
+// each extra project's name, in the work item's order.
+func PieceRepoNames(w store.Work) []string {
+	return append([]string{""}, extraRepoNames(w)...)
+}
+
 func extraRepoNames(w store.Work) []string {
 	names := make([]string, len(w.ExtraRepos))
 	for i, r := range w.ExtraRepos {

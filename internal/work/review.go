@@ -319,7 +319,7 @@ func (s *Service) IntegrationTips(w store.Work) []RepoTip {
 		}
 	}
 	var out []RepoTip
-	for _, repo := range append([]string{""}, extraRepoNames(w)...) {
+	for _, repo := range PieceRepoNames(w) {
 		if sha := newest[repo]; sha != "" {
 			out = append(out, RepoTip{Repo: repo, Tip: sha})
 		}
@@ -627,7 +627,7 @@ func (s *Service) submitIntegrationReview(w store.Work, session string, ra revie
 	if problems = append(problems, more...); len(problems) > 0 {
 		return nil, problemsError(problems)
 	}
-	checks, _ := s.integrationChecks(w, tipsOf(req.Data["tips"], tip))
+	checks := s.recordedIntegrationChecks(w, tipsOf(req.Data["tips"], tip))
 	if len(failedChecks(checks)) > 0 {
 		verdict = factory.VerdictChangesRequested
 	}

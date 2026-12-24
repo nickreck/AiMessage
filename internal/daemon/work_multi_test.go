@@ -407,3 +407,35 @@ func TestCancelRemovesEveryProjectsIntegrationBranch(t *testing.T) {
 		}
 	}
 }
+
+// A builder, a reviewer and the rubric checks of a project the work item does not change are
+// refused: nothing falls back to the primary project.
+func TestAProjectTheWorkDoesNotHaveIsRefused(t *testing.T) {
+	h := newHarness(t)
+	twoProjects(t, h)
+	saveWork(t, h, store.Work{ID: "w", Title: "Both", Repo: "app", Base: "main", ExtraRepos: []store.WorkRepo{{Repo: "mobile", Base: "main"}}, IntegrationBranch: "main"})
+	wk, err := h.srv.store.GetWork("w")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := workAgents{m: h.srv.sess, srv: h.srv}
+
+	if _, _, err := a.StartBuilder(wk, work.BuilderSpec{Piece: "x", Repo: "elsewhere", SessionID: "b1", Name: "Build x", Model: "sonnet", Base: "main", Kickoff: "build"}); err == nil || !strings.Contains(err.Error(), `"elsewhere"`) {
+		t.Fatalf("a builder in an unknown project: %v", err)
+	}
+	if _, err := h.srv.store.GetSession("b1"); err == nil {
+		t.Fatal("the refused builder's session was created")
+	}
+
+	if _, err := a.StartReviewer(wk, work.ReviewerSpec{Piece: "x", SessionID: "r1", Name: "Review x", Model: "sonnet", Ref: "main", Kickoff: "review", Repos: []string{"elsewhere"}}); err == nil || !strings.Contains(err.Error(), `"elsewhere"`) {
+		t.Fatalf("a reviewer in an unknown project: %v", err)
+	}
+	if _, err := h.srv.store.GetSession("r1"); err == nil {
+		t.Fatal("the refused reviewer's session was created")
+	}
+
+	res := h.srv.runRubricChecks(wk, work.ChecksTarget{Repo: "elsewhere", Ref: "main"}, []factory.RubricCheck{{Name: "house/ok", Script: "print('ok')"}})
+	if len(res) != 1 || res[0].Passed || !strings.Contains(res[0].Output, "does not change project elsewhere") {
+		t.Fatalf("checks in an unknown project: %+v", res)
+	}
+}

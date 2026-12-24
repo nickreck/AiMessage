@@ -891,7 +891,7 @@ func (o *Orchestrator) sessionClosed(w store.Work, role, session string) {
 // removeIntegrations removes the integration worktree of every project of the work item; the
 // branches stay.
 func (o *Orchestrator) removeIntegrations(w store.Work) {
-	for _, repo := range append([]string{""}, extraRepoNames(w)...) {
+	for _, repo := range PieceRepoNames(w) {
 		if err := o.o.Agents.RemoveIntegration(w, repo); err != nil {
 			slog.Debug("work: removing an integration worktree", "work", w.ID, "repo", repo, "err", err)
 		}

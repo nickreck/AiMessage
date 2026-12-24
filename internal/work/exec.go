@@ -273,12 +273,9 @@ func reposWithPieces(w store.Work, gx *ExecGraph) []string {
 		has[p.Repo] = true
 	}
 	var out []string
-	if has[""] {
-		out = append(out, "")
-	}
-	for _, r := range w.ExtraRepos {
-		if has[r.Repo] {
-			out = append(out, r.Repo)
+	for _, repo := range PieceRepoNames(w) {
+		if has[repo] {
+			out = append(out, repo)
 		}
 	}
 	return out

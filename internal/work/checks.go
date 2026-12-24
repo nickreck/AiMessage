@@ -55,14 +55,37 @@ func (s *Service) integrationChecks(w store.Work, tips []RepoTip) ([]factory.Che
 	for _, t := range tips {
 		res, ok := s.checksFor(w, s.integrationChecksKey(w.ID, t), ChecksTarget{Repo: t.Repo, Ref: t.Tip}, map[string]any{"integration": true, "tip": t.Tip, "repo": t.Repo})
 		ready = ready && ok
-		for _, r := range res {
-			if len(tips) > 1 {
-				r.Name += " (" + orDefault(t.Repo, w.Repo) + ")"
-			}
-			out = append(out, r)
-		}
+		out = append(out, checksInProject(w, tips, t, res)...)
 	}
 	return out, ready
+}
+
+// recordedIntegrationChecks are the recorded results of the whole change's checks at tips, read
+// and never run. A project whose checks are due but not recorded gets a failed result saying so:
+// checks that never ran do not count as passed.
+func (s *Service) recordedIntegrationChecks(w store.Work, tips []RepoTip) []factory.CheckResult {
+	var out []factory.CheckResult
+	for _, t := range tips {
+		res, ok := s.recordedChecks(s.integrationChecksKey(w.ID, t))
+		if !ok && len(rubricsIn(w, t.Repo).Checks()) > 0 {
+			res = []factory.CheckResult{{Name: "checks", Output: fmt.Sprintf("The checks of %s at %s were not recorded, so they cannot count as passed.", orDefault(t.Repo, w.Repo), t.Tip)}}
+		}
+		out = append(out, checksInProject(w, tips, t, res)...)
+	}
+	return out
+}
+
+// checksInProject names the project of t in each result's name when the whole change has several.
+func checksInProject(w store.Work, tips []RepoTip, t RepoTip, res []factory.CheckResult) []factory.CheckResult {
+	if len(tips) < 2 {
+		return res
+	}
+	out := make([]factory.CheckResult, len(res))
+	for i, r := range res {
+		r.Name += " (" + orDefault(t.Repo, w.Repo) + ")"
+		out[i] = r
+	}
+	return out
 }
 
 // recordedChecks are the results recorded under key, if the run finished.
