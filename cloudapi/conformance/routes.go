@@ -28,31 +28,39 @@ func testRoutes(t *testing.T, start Start) {
 		if method != http.MethodGet {
 			r.body = map[string]any{}
 		}
-		resp := c.send(r)
-		reason := routerAnswer(t, resp)
-		resp.Body.Close()
+		reason, err := c.routerAnswerTo(r)
+		if err != nil {
+			t.Fatalf("%s: reading the 404: %v", rt, err)
+		}
 		if reason != "" {
 			t.Errorf("%s (sent as %s %s): %s, so the service does not serve it", rt, method, r.path, reason)
 		}
 	}
 }
 
+// routerAnswerTo sends r and returns routerAnswer of its response.
+func (c *cloud) routerAnswerTo(r request) (string, error) {
+	c.t.Helper()
+	resp := c.send(r)
+	defer resp.Body.Close()
+	return routerAnswer(resp)
+}
+
 // routerAnswer says how resp is the router's own refusal, or "" when a handler answered. It
 // reads the body only of a 404, so an open feed is never read to its end.
-func routerAnswer(t *testing.T, resp *http.Response) string {
-	t.Helper()
+func routerAnswer(resp *http.Response) (string, error) {
 	switch resp.StatusCode {
 	case http.StatusMethodNotAllowed:
-		return "405 method not allowed"
+		return "405 method not allowed", nil
 	case http.StatusNotFound:
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, wire.MaxBody))
 		if err != nil {
-			t.Fatalf("reading the 404: %v", err)
+			return "", err
 		}
 		var e wire.Error
 		if json.Unmarshal(raw, &e) != nil || e.Code == "" {
-			return "404 with no wire error: " + strings.TrimSpace(string(raw))
+			return "404 with no wire error: " + strings.TrimSpace(string(raw)), nil
 		}
 	}
-	return ""
+	return "", nil
 }
