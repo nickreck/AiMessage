@@ -240,62 +240,57 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "audience must be engineer or domain_expert")
 		return
 	}
-	cfg, err := s.store.LoadConfig()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+	cfg, ok := s.saveConfigWith(w, func(c *config.Config) error { return applySetup(c, req, audience) })
+	if ok {
+		writeJSON(w, http.StatusOK, cfg)
 	}
+}
+
+// applySetup puts the wizard's choices in c and wires memory and the browser to match.
+func applySetup(c *config.Config, req SetupFinish, audience string) error {
 	if audience != "" {
-		cfg.Audience = audience
+		c.Audience = audience
 	}
-	cfg.Tools = req.Tools
-	if cfg.Tools == nil {
-		cfg.Tools = []string{}
+	c.Tools = req.Tools
+	if c.Tools == nil {
+		c.Tools = []string{}
 	}
 	if req.ClearReposDir {
-		cfg.ReposDir = ""
+		c.ReposDir = ""
 	} else if dir := strings.TrimSpace(req.ReposDir); dir != "" {
-		cfg.ReposDir = dir
+		c.ReposDir = dir
 	}
 	if req.Chrome != nil {
-		cfg.ChromeDefault = *req.Chrome
+		c.ChromeDefault = *req.Chrome
 		// Always on: Claude Code's own settings turn it on too, so a plain `claude` in a
 		// terminal can use the browser. A preview build leaves the user's global files alone.
 		if exe, _ := wireExe(); !memory.IsPreview(exe) && memory.ClaudeChrome() != *req.Chrome {
 			if err := memory.SetClaudeChrome(*req.Chrome); err != nil {
-				writeErr(w, http.StatusInternalServerError, "claude chrome setting: "+err.Error())
-				return
+				return &httpErr{http.StatusInternalServerError, "claude chrome setting: " + err.Error()}
 			}
 		}
 	}
 	if model := strings.TrimSpace(req.Model); model != "" {
-		cfg.Model = model
+		c.Model = model
 	}
 	if mode := strings.TrimSpace(req.UsageMode); mode != "" {
-		cfg.UsageMode = mode
+		c.UsageMode = mode
 	}
-	cfg.MemoryEnabled = req.Memory
-	cfg.SetupComplete = true
+	c.MemoryEnabled = req.Memory
+	c.SetupComplete = true
 	exe, _ := wireExe()
 	if req.Memory {
 		// Leave an existing, working wiring alone when the wizard is run again.
 		if !memory.Wired(exe) {
 			if err := memory.Wire(exe); err != nil {
-				writeErr(w, http.StatusInternalServerError, "memory wiring: "+err.Error())
-				return
+				return &httpErr{http.StatusInternalServerError, "memory wiring: " + err.Error()}
 			}
 		}
 	} else if memory.Wired(exe) {
 		// Turning memory off in a repeat run removes the hooks and MCP entries.
 		if err := memory.Unwire(); err != nil {
-			writeErr(w, http.StatusInternalServerError, "memory unwiring: "+err.Error())
-			return
+			return &httpErr{http.StatusInternalServerError, "memory unwiring: " + err.Error()}
 		}
 	}
-	if err := s.store.SaveConfig(cfg); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	s.applyConfig(cfg)
-	writeJSON(w, http.StatusOK, cfg)
+	return nil
 }

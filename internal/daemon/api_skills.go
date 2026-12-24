@@ -76,19 +76,18 @@ func (s *Server) skillView(sk config.Skill) SkillView {
 	return v
 }
 
-// saveSkills validates and saves the settings; the caller holds skillsMu. It answers the error itself.
-func (s *Server) saveSkills(w http.ResponseWriter, cfg config.Config) bool {
-	if err := config.Validate(&cfg); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return false
+// skillIndex is the index of the skill with id in cfg's library, or a 404.
+func skillIndex(cfg *config.Config, id string) (int, error) {
+	for i, sk := range cfg.Skills {
+		if sk.ID == id {
+			return i, nil
+		}
 	}
-	if err := s.store.SaveConfig(cfg); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return false
-	}
-	s.applyConfig(cfg)
-	return true
+	return -1, &httpErr{http.StatusNotFound, "no such skill"}
 }
+
+// errSkillExists refuses a new skill whose id is taken.
+var errSkillExists = &httpErr{http.StatusConflict, "a skill with this id exists"}
 
 func (s *Server) listSkills(w http.ResponseWriter, r *http.Request) {
 	cfg := configOf(s.store)
@@ -118,13 +117,13 @@ func (s *Server) createSkill(w http.ResponseWriter, r *http.Request) {
 	sk.Normalize()
 	s.skillsMu.Lock()
 	defer s.skillsMu.Unlock()
-	cfg := configOf(s.store)
-	if _, dup := cfg.Skill(sk.ID); dup {
-		writeErr(w, http.StatusConflict, "a skill with this id exists")
-		return
-	}
-	cfg.Skills = append(cfg.Skills, sk)
-	if s.saveSkills(w, cfg) {
+	if _, ok := s.saveConfigWith(w, func(c *config.Config) error {
+		if _, dup := c.Skill(sk.ID); dup {
+			return errSkillExists
+		}
+		c.Skills = append(c.Skills, sk)
+		return nil
+	}); ok {
 		writeJSON(w, http.StatusOK, s.skillView(sk))
 	}
 }
@@ -137,19 +136,23 @@ func (s *Server) patchSkill(w http.ResponseWriter, r *http.Request) {
 	}
 	s.skillsMu.Lock()
 	defer s.skillsMu.Unlock()
-	cfg := configOf(s.store)
-	idx := -1
-	for i, sk := range cfg.Skills {
-		if sk.ID == r.PathValue("id") {
-			idx = i
+	var patched config.Skill
+	if _, ok := s.saveConfigWith(w, func(c *config.Config) error {
+		idx, err := skillIndex(c, r.PathValue("id"))
+		if err != nil {
+			return err
 		}
+		c.Skills = append([]config.Skill(nil), c.Skills...)
+		p.applyTo(&c.Skills[idx])
+		patched = c.Skills[idx]
+		return nil
+	}); ok {
+		writeJSON(w, http.StatusOK, s.skillView(patched))
 	}
-	if idx < 0 {
-		writeErr(w, http.StatusNotFound, "no such skill")
-		return
-	}
-	cfg.Skills = append([]config.Skill(nil), cfg.Skills...)
-	sk := &cfg.Skills[idx]
+}
+
+// applyTo sets the fields the patch carries on sk.
+func (p SkillPatch) applyTo(sk *config.Skill) {
 	if p.Name != nil {
 		sk.Name = *p.Name
 	}
@@ -175,39 +178,25 @@ func (s *Server) patchSkill(w http.ResponseWriter, r *http.Request) {
 		sk.Risk = *p.Risk
 	}
 	sk.Normalize()
-	if s.saveSkills(w, cfg) {
-		writeJSON(w, http.StatusOK, s.skillView(*sk))
-	}
 }
 
 func (s *Server) deleteSkill(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	s.skillsMu.Lock()
 	defer s.skillsMu.Unlock()
-	cfg := configOf(s.store)
-	sk, ok := cfg.Skill(id)
-	if !ok {
-		writeErr(w, http.StatusNotFound, "no such skill")
-		return
-	}
-	if open, _ := s.store.ListSessions(false); len(open) > 0 {
-		for _, sess := range open {
-			for _, used := range sess.Skills {
-				if used == id {
-					writeErr(w, http.StatusConflict, "session "+sess.ID+" uses this skill; close it first")
-					return
-				}
-			}
+	var sk config.Skill
+	if _, ok := s.saveConfigWith(w, func(c *config.Config) error {
+		idx, err := skillIndex(c, id)
+		if err != nil {
+			return err
 		}
-	}
-	var rest []config.Skill
-	for _, x := range cfg.Skills {
-		if x.ID != id {
-			rest = append(rest, x)
+		if err := s.skillUnused(id); err != nil {
+			return err
 		}
-	}
-	cfg.Skills = rest
-	if !s.saveSkills(w, cfg) {
+		sk = c.Skills[idx]
+		c.Skills = append(c.Skills[:idx:idx], c.Skills[idx+1:]...)
+		return nil
+	}); !ok {
 		return
 	}
 	// Its files and keychain items go with it (best effort: the entry is already gone).
@@ -218,6 +207,19 @@ func (s *Server) deleteSkill(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// skillUnused refuses, with a 409, a skill an open session uses.
+func (s *Server) skillUnused(id string) error {
+	open, _ := s.store.ListSessions(false)
+	for _, sess := range open {
+		for _, used := range sess.Skills {
+			if used == id {
+				return &httpErr{http.StatusConflict, "session " + sess.ID + " uses this skill; close it first"}
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Server) importSkill(w http.ResponseWriter, r *http.Request) {
@@ -243,25 +245,28 @@ func (s *Server) importSkill(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "skill id must be a slug of lowercase letters, digits and dashes; send id")
 		return
 	}
-	s.skillsMu.Lock()
-	defer s.skillsMu.Unlock()
-	cfg := configOf(s.store)
-	if _, dup := cfg.Skill(id); dup {
-		writeErr(w, http.StatusConflict, "a skill with this id exists")
-		return
-	}
-	got, err := skills.Import(src, id, req.Description)
-	if err != nil {
-		_ = skills.RemoveFiles(id)
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
 	sk := config.Skill{ID: id, Name: firstNonEmptyStr(req.Name, id), Description: req.Description, Projects: req.Projects,
 		ReadOnly: req.ReadOnly, Plugin: true, CreatedAt: time.Now().UTC()}
 	sk.Normalize()
-	cfg.Skills = append(cfg.Skills, sk)
-	if !s.saveSkills(w, cfg) {
-		_ = skills.RemoveFiles(id)
+	s.skillsMu.Lock()
+	defer s.skillsMu.Unlock()
+	var got skills.Imported
+	imported := false
+	if _, ok := s.saveConfigWith(w, func(c *config.Config) error {
+		if _, dup := c.Skill(id); dup {
+			return errSkillExists
+		}
+		imported = true
+		var err error
+		if got, err = skills.Import(src, id, req.Description); err != nil {
+			return err
+		}
+		c.Skills = append(c.Skills, sk)
+		return nil
+	}); !ok {
+		if imported { // files a failed import or save left behind
+			_ = skills.RemoveFiles(id)
+		}
 		return
 	}
 	writeJSON(w, http.StatusOK, SkillImportReply{SkillView: s.skillView(sk), ImportedSkills: got.Skills})
@@ -354,28 +359,22 @@ func (s *Server) putSkillDoc(w http.ResponseWriter, r *http.Request) {
 	}
 	s.skillsMu.Lock()
 	defer s.skillsMu.Unlock()
-	cfg := configOf(s.store)
-	idx := -1
-	for i, sk := range cfg.Skills {
-		if sk.ID == id {
-			idx = i
-		}
+	cfg, err := s.store.LoadConfig()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, (&settingsStoreErr{"loading", err}).Error())
+		return
 	}
-	if idx < 0 {
+	sk, ok := cfg.Skill(id)
+	if !ok {
 		writeErr(w, http.StatusNotFound, "no such skill")
 		return
 	}
-	sk := cfg.Skills[idx]
 	if err := skills.WriteDoc(id, name, firstNonEmptyStr(req.Description, sk.Description), req.Markdown); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !sk.Plugin { // the skill now has a plugin folder a session is given
-		cfg.Skills = append([]config.Skill(nil), cfg.Skills...)
-		cfg.Skills[idx].Plugin = true
-		if !s.saveSkills(w, cfg) {
-			return
-		}
+	if !sk.Plugin && !s.markPlugin(w, id) {
+		return
 	}
 	docs, _ := skills.Docs(id)
 	for _, d := range docs {
@@ -385,6 +384,21 @@ func (s *Server) putSkillDoc(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeErr(w, http.StatusInternalServerError, "the skill was written but cannot be read back")
+}
+
+// markPlugin records that the skill with id now has a plugin folder a session is given. It answers
+// the error itself.
+func (s *Server) markPlugin(w http.ResponseWriter, id string) bool {
+	_, ok := s.saveConfigWith(w, func(c *config.Config) error {
+		idx, err := skillIndex(c, id)
+		if err != nil {
+			return err
+		}
+		c.Skills = append([]config.Skill(nil), c.Skills...)
+		c.Skills[idx].Plugin = true
+		return nil
+	})
+	return ok
 }
 
 func (s *Server) deleteSkillDoc(w http.ResponseWriter, r *http.Request) {

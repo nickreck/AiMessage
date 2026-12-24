@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -9,28 +10,63 @@ import (
 	"github.com/nickreck/guild/internal/sessions"
 )
 
-// saveConfigWith loads the config, applies fn, validates, saves, and writes
-// the new config back, or a 400 with the reason.
-func (s *Server) saveConfigWith(w http.ResponseWriter, fn func(*config.Config) error) (config.Config, bool) {
+// settingsStoreErr is a failure to load or save the settings, as opposed to a change refused.
+type settingsStoreErr struct {
+	op  string
+	err error
+}
+
+func (e *settingsStoreErr) Error() string { return e.op + " settings: " + e.err.Error() }
+
+func (e *settingsStoreErr) Unwrap() error { return e.err }
+
+// updateConfig loads the settings, applies fn and saves the result, one update at a time so two
+// cannot interleave. A failed load is returned before fn runs: the defaults a failed load leaves
+// are never saved over the owner's settings. fn's error is returned as it is, and nothing is saved.
+func (s *Server) updateConfig(fn func(*config.Config) error) (config.Config, error) {
+	s.configMu.Lock()
+	defer s.configMu.Unlock()
 	cfg, err := s.store.LoadConfig()
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return cfg, false
+		return cfg, &settingsStoreErr{"loading", err}
 	}
 	if err := fn(&cfg); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return cfg, false
-	}
-	if err := config.Validate(&cfg); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return cfg, false
+		return cfg, err
 	}
 	if err := s.store.SaveConfig(cfg); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		return cfg, &settingsStoreErr{"saving", err}
+	}
+	return cfg, nil
+}
+
+// saveConfigWith updates the settings with fn, validated, and applies them. When the update fails
+// it answers the error itself: 500 when the settings cannot be loaded or saved, the httpErr's code
+// fn returns, or 400.
+func (s *Server) saveConfigWith(w http.ResponseWriter, fn func(*config.Config) error) (config.Config, bool) {
+	cfg, err := s.updateConfig(func(c *config.Config) error {
+		if err := fn(c); err != nil {
+			return err
+		}
+		return config.Validate(c)
+	})
+	if err != nil {
+		writeErr(w, updateErrStatus(err), err.Error())
 		return cfg, false
 	}
 	s.applyConfig(cfg)
 	return cfg, true
+}
+
+func updateErrStatus(err error) int {
+	var storeErr *settingsStoreErr
+	var refused *httpErr
+	switch {
+	case errors.As(err, &storeErr):
+		return http.StatusInternalServerError
+	case errors.As(err, &refused):
+		return refused.code
+	}
+	return http.StatusBadRequest
 }
 
 // resize tells a running session's program its terminal changed size.
@@ -78,7 +114,7 @@ func (s *Server) setActiveRepo(w http.ResponseWriter, r *http.Request) {
 				found = found || repo.Name == body.Name
 			}
 			if !found {
-				return &httpErr{"unknown repo " + body.Name + " (GET /v1/repos lists them)"}
+				return &httpErr{http.StatusBadRequest, "unknown repo " + body.Name + " (GET /v1/repos lists them)"}
 			}
 		}
 		c.ActiveRepo = body.Name
@@ -89,7 +125,11 @@ func (s *Server) setActiveRepo(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-type httpErr struct{ msg string }
+// httpErr is a change refused with an HTTP status.
+type httpErr struct {
+	code int
+	msg  string
+}
 
 func (e *httpErr) Error() string { return e.msg }
 
@@ -127,7 +167,7 @@ func (s *Server) setTool(w http.ResponseWriter, r *http.Request) {
 			}
 			return nil
 		}
-		return &httpErr{"field must be path, args or fallback"}
+		return &httpErr{http.StatusBadRequest, "field must be path, args or fallback"}
 	})
 	if ok {
 		writeJSON(w, http.StatusOK, cfg)
@@ -180,7 +220,7 @@ func (s *Server) useScheme(w http.ResponseWriter, r *http.Request) {
 				return nil
 			}
 		}
-		return &httpErr{"no scheme named " + body.Name}
+		return &httpErr{http.StatusBadRequest, "no scheme named " + body.Name}
 	})
 	if ok {
 		writeJSON(w, http.StatusOK, map[string]any{"schemes": cfg.Schemes, "active": cfg.ActiveScheme})
