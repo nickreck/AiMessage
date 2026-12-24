@@ -234,7 +234,12 @@ final class AppModel: ObservableObject {
     /// True once the daemon said it is quitting, so the app should close without asking it again.
     private(set) var daemonQuit = false
     private var booted = false
+    /// The pending reload of the lists events changed: it waits for a burst to settle, then reads `pendingReload`.
     private var reloadTask: Task<Void, Never>?
+    /// The lists events asked to read again that no reload has read yet.
+    private var pendingReload: ReloadPlan = []
+    /// True while a reload reads the lists; events meanwhile add to `pendingReload` and it reads them before it ends.
+    private var reloading = false
 
     private init() {}
 
@@ -576,8 +581,8 @@ final class AppModel: ObservableObject {
         if let obj = try? await client.json("GET", "/v1/settings") as? JSON, !sameJSON(obj, settings) { settings = obj }
     }
 
-    /// Spend changes while a chat runs, and chat events do not reload the
-    /// budget, so the title bar would freeze. Poll it while the app lives.
+    /// Spend changes while agents run, and no event reloads the budget (see ReloadPlan),
+    /// so the title bar would freeze. Poll it while the app lives.
     private func startBudgetPoll() {
         Task { [weak self] in
             while !Task.isCancelled {
@@ -589,14 +594,28 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func scheduleReload() {
+    /// Reads the lists of `plan` again once a burst of events has settled. A reload never overlaps another: what arrives while
+    /// one runs is read by it once more before it ends.
+    private func scheduleReload(_ plan: ReloadPlan) {
+        guard !plan.isEmpty else { return }
+        pendingReload.formUnion(plan)
+        guard !reloading else { return }
         reloadTask?.cancel()
         reloadTask = Task {
             try? await Task.sleep(for: .milliseconds(150))
             if Task.isCancelled { return }
-            await reloadSessions()
-            await reloadWorks()
-            await reloadBudget()
+            await runPendingReloads()
+        }
+    }
+
+    private func runPendingReloads() async {
+        reloading = true
+        defer { reloading = false }
+        while !pendingReload.isEmpty {
+            let plan = pendingReload
+            pendingReload = []
+            if plan.contains(.sessions) { await reloadSessions() }
+            if plan.contains(.works) { await reloadWorks() }
         }
     }
 
@@ -612,10 +631,11 @@ final class AppModel: ObservableObject {
         Task {
             for await data in stream {
                 guard let ev = (try? JSONSerialization.jsonObject(with: data)) as? JSON else { continue }
-                switch ev.str("type") {
+                let type = ev.str("type")
+                scheduleReload(ReloadPlan.after(event: type))
+                switch type {
                 case "hello":
                     status = "Ready"
-                    scheduleReload()
                     cloudChanged(nil)
                     refreshMyLogin()
                     resyncChats()
@@ -625,14 +645,11 @@ final class AppModel: ObservableObject {
                     chats[change.str("session")]?.receive(change)
                 case "work":
                     workChanged(ev.obj("data").str("id"))
-                    scheduleReload()
                 case "bugs":
                     bugsRevision += 1
                     workControllers[ev.obj("data").str("work_id")]?.receiveBugs()
                 case "links":
                     scheduleLinksReload()
-                case "session", "git":
-                    scheduleReload()
                 case "todos":
                     todosRevision += 1
                 case "cloud":
@@ -647,10 +664,8 @@ final class AppModel: ObservableObject {
                 case "_disconnected":
                     status = "Disconnected from the daemon"
                 case "notify":
-                    scheduleReload()
                     notify(ev.obj("data"))
                 case "toast":
-                    scheduleReload()
                     let message = ev.obj("data").str("message")
                     if !message.isEmpty { toast = message }
                 default:
