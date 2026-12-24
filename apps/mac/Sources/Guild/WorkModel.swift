@@ -6,7 +6,7 @@ import SwiftUI
 
 /// A work item as the app holds it: its detail, its ledger (merged by cursor), and its plan versions.
 /// One per item for the life of the app, so changes keep arriving while the page is off screen.
-/// A refresh fetches the detail and the new ledger entries, then only what the page on show reads
+/// A refresh fetches the detail and the new ledger entries, then only what the page shows
 /// (`WorkRefresh`), and publishes only what changed.
 @MainActor
 final class WorkController: ObservableObject {
@@ -33,13 +33,14 @@ final class WorkController: ObservableObject {
     @Published private(set) var chat = PlannerChat()
     /// Stalled and violation notices up to this entry id have been dismissed.
     @Published var dismissedNotice: Int64 = 0
-    /// The page of the commission page on show. It may name a page that has since gone; use `shownPage`.
-    /// Choosing another page fetches what that page reads.
-    @Published var page = SnapshotFixture.page {
-        didSet { if page != oldValue { receive() } }
-    }
+    /// The section at the top of the scroll, as the page reports it; the keys step from it.
+    @Published var section: WorkSectionID?
     /// Whether the page shows the chat drawer, as WorkView tells it, so a refresh fetches the chat only then.
     var chatOpen = false
+    /// Whether the Questions section is open. Opening it fetches the questions; a refresh reads them only while it is.
+    var questionsOpen = false { didSet { if questionsOpen && !oldValue { receive() } } }
+    /// Whether the Bugs section is open. Opening it fetches the bugs; a refresh and a `bugs` event read them only while it is.
+    var bugsOpen = false { didSet { if bugsOpen && !oldValue { receive() } } }
     var detail: WorkDetail? { current?.detail }
 
     private static let log = Logger(subsystem: "com.nickreck.guild", category: "work-pull-request")
@@ -55,26 +56,33 @@ final class WorkController: ObservableObject {
         self.client = client
     }
 
-    /// The pages the commission has now, in strip order.
-    var pages: [WorkPage] {
-        guard let detail else { return [.overview, .master] }
-        let hasWorker = !detail.work.workerSession.isEmpty || detail.sessions.contains { $0.role == "worker" }
-        return WorkPages.list(board: detail.board, hasWorker: hasWorker, hasPullRequest: hasPullRequest)
+    /// The sections the page draws now, top to bottom.
+    var sections: [WorkSectionID] {
+        guard let detail else { return [] }
+        let notices = WorkNeeds.notices(feed.entries, after: dismissedNotice)
+        let needs = !notices.isEmpty || !WorkNeeds.items(detail.openItems).isEmpty || !detail.openConsults.isEmpty || !detail.overlaps.isEmpty
+        let links = Deliverables.from(sessions: detail.sessions.map(\.json), entries: feed.entries)
+        let prFailed = WorkNeeds.items(detail.openItems).contains(where: PieceDecisions.isPRFailed)
+        return WorkSections.visible(WorkSectionFacts(
+            hasNeeds: needs,
+            hasDeliverables: !pullRequests.isEmpty || !detail.deliverables.isEmpty || !links.isEmpty || prFailed,
+            hasSummary: WorkReport.final(feed.entries, phase: detail.work.phase) != nil,
+            hasPieces: detail.board != nil,
+            hasWholeReview: PieceReview.wholeChange(feed.entries) != nil,
+            readOnly: detail.work.isReadOnly,
+            hasHealth: detail.health != nil))
     }
 
     private var hasPullRequest: Bool { !(detail?.deliverables.isEmpty ?? true) }
 
-    /// `page`, or the overview when that page is gone.
-    var shownPage: WorkPage { WorkPages.resolve(page, in: pages) }
-
-    func stepPage(_ delta: Int) { page = WorkPages.step(from: shownPage, by: delta, in: pages) }
+    func stepSection(_ delta: Int) { section = WorkSections.step(from: section, by: delta, in: sections) }
 
     /// An `work` event: the item or its ledger changed. Events can be missed, so a fetch never relies on them.
     func receive() { Task { await refresh() } }
 
-    /// A `bugs` event: a bug of this commission changed. Only the bugs page shows them; opening it fetches them.
+    /// A `bugs` event: a bug of this commission changed. Only the open Bugs section shows them.
     func receiveBugs() {
-        guard shownPage == .bugs else { return }
+        guard bugsOpen else { return }
         Task { await refreshBugs() }
     }
 
@@ -96,7 +104,7 @@ final class WorkController: ObservableObject {
             if let d = WorkDetail(obj), d != detail { summarize(d) }
             setLoadError(detail == nil ? "The daemon sent no work item" : nil)
             try await fetchEntries()
-            let wanted = WorkRefresh.resources(page: shownPage, chatOpen: chatOpen, hasPullRequest: hasPullRequest)
+            let wanted = WorkRefresh.resources(chatOpen: chatOpen, questionsOpen: questionsOpen, bugsOpen: bugsOpen, hasPullRequest: hasPullRequest)
             await withTaskGroup(of: Void.self) { group in
                 for resource in wanted { group.addTask { await self.fetch(resource) } }
             }
@@ -160,8 +168,8 @@ final class WorkController: ObservableObject {
         pullRequests = PullRequestPage.replacing(next, in: pullRequests)
     }
 
-    /// Reads the commission's bugs. A failed read keeps what is shown and says why. Called on a refresh while the bugs page
-    /// is on show and on a `bugs` event then (triage finishing, a fix merging).
+    /// Reads the commission's bugs. A failed read keeps what is shown and says why. Called on a refresh while the Bugs section
+    /// is open and on a `bugs` event then (triage finishing, a fix merging).
     func refreshBugs() async {
         do {
             let next = BugList(try await client.json("GET", BugRequests.list(work: workID)) as? JSON ?? [:])

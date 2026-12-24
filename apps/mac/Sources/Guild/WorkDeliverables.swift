@@ -1,8 +1,9 @@
 import AgentKit
 import SwiftUI
 
-/// The commission's pull requests, one section per project, headed by the projects when there are several.
-struct WorkPullRequestPage: View {
+/// What the commission delivered: its pull requests, one block per project and headed by the projects when there
+/// are several, or the links the ledger recorded until the daemon has read them.
+struct WorkDeliverablesSection: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
     let detail: WorkDetail
@@ -14,6 +15,7 @@ struct WorkPullRequestPage: View {
         } else {
             VStack(alignment: .leading, spacing: AppSpacing.section) {
                 if controller.pullRequests.count > 1 {
+                    Text("Deliverables").font(AppFont.section)
                     Text("Projects: " + ProjectNames.joined(controller.pullRequests.map(\.project), titles: model.projectTitles))
                         .font(AppFont.body).foregroundStyle(.secondary)
                 }
@@ -37,12 +39,14 @@ private struct WorkProjectPullRequest: View {
     @State private var confirmMerge = false
     @State private var mending = false
     @State private var busy = false
+    @State private var descriptionOpen = SnapshotFixture.openAll
+    @State private var mendOpen = SnapshotFixture.openAll
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.section) {
             summary(pr)
-            description(pr)
             actions(pr)
+            description(pr)
             mendRuns(pr)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -53,7 +57,7 @@ private struct WorkProjectPullRequest: View {
     // MARK: Summary
 
     private func summary(_ pr: PullRequestPage) -> some View {
-        WorkSection(title: "Pull request" + projectSuffix, trailing: { refreshControls }) {
+        WorkSection(title: several ? "Pull request" + projectSuffix : "Deliverables", trailing: { refreshControls }) {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
                 PRRow(pr: pr.json, detailed: true)
                 if let note = pr.refreshNote {
@@ -78,18 +82,23 @@ private struct WorkProjectPullRequest: View {
     }
 
     private func description(_ pr: PullRequestPage) -> some View {
-        WorkSection(title: "Description" + projectSuffix) {
-            Group {
-                if pr.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text("The pull request has no description.").foregroundStyle(.secondary)
-                } else {
-                    FencedMarkdownText(text: pr.body)
+        DisclosureGroup(isExpanded: $descriptionOpen) {
+            OverviewCard {
+                Group {
+                    if pr.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text("The pull request has no description.").foregroundStyle(.secondary)
+                    } else {
+                        FencedMarkdownText(text: pr.body)
+                    }
                 }
+                .font(AppFont.body)
+                .textSelection(.enabled)
+                .padding(AppSpacing.xl)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(AppFont.body)
-            .textSelection(.enabled)
-            .padding(AppSpacing.xl)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, AppSpacing.sm)
+        } label: {
+            Text("Description" + projectSuffix).font(AppFont.section)
         }
     }
 
@@ -173,20 +182,27 @@ private struct WorkProjectPullRequest: View {
     // MARK: Mend
 
     private func mendRuns(_ pr: PullRequestPage) -> some View {
-        WorkSection(title: "Mend" + projectSuffix, trailing: {
-            Button("Mend…") { mending = true }
-                .disabled(!pr.canMend)
-                .help(pr.mendBlockedText ?? "An agent fixes failing checks or review comments on the pull request's branch")
-        }) {
-            VStack(alignment: .leading, spacing: 0) {
-                if pr.mendRuns.isEmpty {
-                    Text("No Mend run yet. It starts on its own when the checks fail, or you can start one.")
-                        .font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
+        DisclosureGroup(isExpanded: $mendOpen) {
+            OverviewCard {
+                VStack(alignment: .leading, spacing: 0) {
+                    if pr.mendRuns.isEmpty {
+                        Text("No Mend run yet. It starts on its own when the checks fail, or you can start one.")
+                            .font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
+                    }
+                    ForEach(Array(pr.mendRuns.enumerated()), id: \.element.id) { i, run in
+                        if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
+                        mendRunRow(run)
+                    }
                 }
-                ForEach(Array(pr.mendRuns.enumerated()), id: \.element.id) { i, run in
-                    if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
-                    mendRunRow(run)
-                }
+            }
+            .padding(.top, AppSpacing.sm)
+        } label: {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Mend" + projectSuffix).font(AppFont.section)
+                Spacer()
+                Button("Mend…") { mending = true }
+                    .disabled(!pr.canMend)
+                    .help(pr.mendBlockedText ?? "An agent fixes failing checks or review comments on the pull request's branch")
             }
         }
         .sheet(isPresented: $mending) {

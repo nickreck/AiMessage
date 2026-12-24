@@ -289,20 +289,25 @@ struct QuestionsSection: View {
 
     var body: some View {
         let list = controller.questions
-        if !list.items.isEmpty {
-            DisclosureGroup(isExpanded: open) {
-                OverviewCard {
+        DisclosureGroup(isExpanded: open) {
+            OverviewCard {
+                if list.items.isEmpty {
+                    Text("No question has been asked yet.").font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
+                } else {
                     QuestionRows(items: list.items, showRequest: false)
                 }
-                .padding(.top, AppSpacing.sm)
-            } label: {
-                HStack(spacing: AppSpacing.sm) {
-                    Text("Questions").font(AppFont.section)
-                    Text("\(list.items.count)").font(AppFont.meta).foregroundStyle(.secondary).monospacedDigit()
-                    if list.summary.waiting > 0 { TonePill(text: "\(list.summary.waiting) waiting", tone: .wait) }
-                }
+            }
+            .padding(.top, AppSpacing.sm)
+        } label: {
+            HStack(spacing: AppSpacing.sm) {
+                Text("Questions").font(AppFont.section)
+                if !list.items.isEmpty { Text("\(list.items.count)").font(AppFont.meta).foregroundStyle(.secondary).monospacedDigit() }
+                if list.summary.waiting > 0 { TonePill(text: "\(list.summary.waiting) waiting", tone: .wait) }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: open.wrappedValue, initial: true) { _, now in controller.questionsOpen = now }
+        .onDisappear { controller.questionsOpen = false }
     }
 }
 

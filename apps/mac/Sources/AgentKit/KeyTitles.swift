@@ -12,7 +12,7 @@ public enum KeyTitles {
         "search": "Search", "search_next": "Next match", "search_prev": "Previous match", "insert": "Start typing",
         "down": "Move down", "up": "Move up", "top": "Jump to top", "bottom": "Jump to bottom",
         "half_down": "Half page down", "half_up": "Half page up", "hints": "Show key hints",
-        "work_page_next": "Next page of a commission", "work_page_prev": "Previous page of a commission",
+        "work_page_next": "Next section of a commission", "work_page_prev": "Previous section of a commission",
         "command": "Command palette (Vim style)", "text_normal": "Leave typing mode",
     ]
 }

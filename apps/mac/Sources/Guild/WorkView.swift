@@ -2,9 +2,8 @@ import AgentKit
 import AppKit
 import SwiftUI
 
-/// A commission's page: its header, a strip of pages and the page chosen on it. The Overview comes first
-/// (what was asked, progress, the agents, spend and what needs you); then the master, one page per
-/// builder and the pull request once there is one.
+/// A commission's page: its header and a progress band that stay put, and under them one scrolling page of sections
+/// (`WorkSections`): what needs you, the deliverables, the agents, the plan, the pieces, the ledger and the settings.
 struct WorkView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
@@ -46,41 +45,27 @@ struct WorkView: View {
     }
 
     private func loaded(_ detail: WorkDetail, summary: RequestSummary) -> some View {
-        let pages = controller.pages
-        let shown = controller.shownPage
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 header(detail, summary: summary)
                 if detail.work.isReadOnly { ReadOnlyBanner(work: detail.work) }
-                WorkPagerStrip(pages: pages, board: detail.board, selected: shown) { controller.page = $0 }
+                WorkProgressBand(work: detail.work, pieces: detail.pieces)
             }
             .padding(.horizontal, AppSpacing.wide).padding(.top, AppSpacing.wide).padding(.bottom, AppSpacing.lg)
             .readableColumn(760, fraction: 0.55, growth: 1.7)
             .frame(maxWidth: .infinity, alignment: .top)
             ScrollView {
-                content(shown, detail: detail, summary: summary)
-                    .id(shown)
-                    .padding(.horizontal, AppSpacing.wide).padding(.vertical, AppSpacing.xl)
-                    .readableColumn(760, fraction: 0.55, growth: 1.7)
-                    .frame(maxWidth: .infinity, alignment: .top)
+                VStack(alignment: .leading, spacing: 28) {
+                    ForEach(controller.sections, id: \.self) { section in
+                        WorkSectionView(controller: controller, detail: detail, summary: summary, section: section).id(section)
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(.horizontal, AppSpacing.wide).padding(.vertical, AppSpacing.xl)
+                .readableColumn(760, fraction: 0.55, growth: 1.7)
+                .frame(maxWidth: .infinity, alignment: .top)
             }
-            .background(PageSwipeCatcher { delta in
-                withAnimation(AppMotion.play(.easeInOut(duration: 0.2), reduce: reduceMotion)) { controller.stepPage(delta) }
-            })
-        }
-        // A page that went away (a piece removed from the plan) leaves the strip on the overview, and stays there.
-        .onChange(of: pages) { _, _ in controller.page = controller.shownPage }
-    }
-
-    @ViewBuilder
-    private func content(_ shown: WorkPage, detail: WorkDetail, summary: RequestSummary) -> some View {
-        switch shown {
-        case .overview: WorkOverviewPage(controller: controller, detail: detail, summary: summary)
-        case .master: WorkMasterPage(controller: controller, detail: detail)
-        case .piece(let id): WorkBuilderPage(controller: controller, detail: detail, pieceID: id, openChat: { setChat(true) })
-        case .worker: WorkBuilderPage(controller: controller, detail: detail, pieceID: nil, openChat: { setChat(true) })
-        case .pullRequest: WorkPullRequestPage(controller: controller, detail: detail)
-        case .bugs: WorkBugsPage(controller: controller)
+            .scrollPosition(id: $controller.section, anchor: .top)
         }
     }
 

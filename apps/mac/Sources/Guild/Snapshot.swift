@@ -11,8 +11,8 @@ import SwiftUI
 /// "list:search" (a search typed) and "list:more" (every finished request shown). "settings:projects" draws Settings > Projects.
 /// GUILD_SNAPSHOT_AUDIENCE=domain_expert draws as a domain expert would see it (no key hints).
 /// GUILD_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and GUILD_SNAPSHOT_APPEARANCE=dark (or light)
-/// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request without a daemon and "fixture:request:open"
-/// the same with every collapsible section open ("fixture:request:master", ":login" and ":pr" draw the master, a builder and the pull request page; add ":open" last to open every section), "fixture:chat" the same with the planner chat panel open; "fixture:request:pr:<state>" draws the pull request page in the state green (draft ready), review (in review, Merge offered), merge (a merge waiting), tweak (a tweak round builds on the branch) or stale (the last refresh failed); "fixture:session-pr" draws the pull request rows of a session's overview; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:analytics:quality" (its Quality tab; add ":empty" for a period with nothing in it), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:rubrics:open"
+/// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request page without a daemon and "fixture:request:open"
+/// the same with every collapsible section open (Deliverables' Description and Mend, each piece's Details, Questions and Bugs), "fixture:chat" the same with the planner chat panel open; "fixture:request:pr:<state>" draws the Deliverables section with the pull request in the state green (draft ready), review (in review, Merge offered), merge (a merge waiting), tweak (a tweak round builds on the branch) or stale (the last refresh failed); "fixture:session-pr" draws the pull request rows of a session's overview; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:analytics:quality" (its Quality tab; add ":empty" for a period with nothing in it), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:rubrics:open"
 /// (the Rubrics pane, with its sensitive paths and tryout) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
 /// is not cut off by the screen.
 /// GUILD_SNAPSHOT_WINDOW=WxH sets the live window's content size (820 is the narrowest it goes), and <dir>/toolbar.txt then says
@@ -179,12 +179,11 @@ enum Snapshot {
         SnapshotFixture.useFixtures = true
         SnapshotFixture.openAll = id.hasSuffix(":open") || id.hasPrefix("fixture:analytics") || id == "fixture:questions" || id == "settings:rubrics:open" || id == "settings:skill-sheet-edit"
         SnapshotFixture.openChat = id.hasPrefix("fixture:chat")
-        let request = FixturePageRequest(id, pieceIDs: SnapshotFixture.pieceIDs)
-        SnapshotFixture.page = request?.page ?? .overview
+        let request = FixturePageRequest(id)
         SnapshotFixture.pullRequestVariant = request?.variant ?? ""
         SnapshotFixture.qualityEmpty = id.hasSuffix(":empty")
         defer {
-            SnapshotFixture.page = .overview
+            SnapshotFixture.pullRequestVariant = ""
             SnapshotFixture.useFixtures = false
             SnapshotFixture.openAll = false
             SnapshotFixture.openChat = false
@@ -232,7 +231,6 @@ enum Snapshot {
         } else {
             let c = model.workController(for: SnapshotFixture.workID)
             SnapshotFixture.load(into: c)
-            c.page = SnapshotFixture.page
             let work = WorkView(controller: c).environmentObject(model)
             page = AnyView(work.frame(width: width, height: height, alignment: .top))
         }

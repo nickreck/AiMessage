@@ -222,7 +222,7 @@ struct DeliverableCard: View {
         let known = Set(listed.map(\.url))
         let links = Deliverables.from(sessions: detail.sessions.map(\.json), entries: controller.feed.entries).filter { !known.contains($0.url) }
         let prFailed = !detail.work.isReadOnly && WorkNeeds.items(detail.openItems).contains(where: PieceDecisions.isPRFailed)
-        WorkSection(title: "Deliverable") {
+        WorkSection(title: "Deliverables") {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
                 if prFailed {
                     Label("The pull request could not be opened. Nothing was lost.", systemImage: "exclamationmark.triangle.fill")

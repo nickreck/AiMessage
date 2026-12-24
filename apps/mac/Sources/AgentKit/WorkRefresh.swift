@@ -4,27 +4,24 @@ import Foundation
 public enum WorkResource: Hashable, Sendable, CaseIterable {
     /// The plan versions (fetched only when the detail names a new version).
     case plans
-    /// What the builders and reviewers asked the master, shown on the master page.
+    /// What the builders and reviewers asked the master, shown in the Questions section while it is open.
     case questions
-    /// The commission's bugs, shown on the bugs page.
+    /// The commission's bugs, shown in the Bugs section while it is open.
     case bugs
-    /// The pull request, shown on the pull request page.
+    /// The pull request, shown in the Deliverables section once there is one.
     case pullRequest
     /// The conversation with the master, shown in the drawer.
     case chat
 }
 
 /// Which resources a refresh of the commission page fetches. The detail and the new ledger entries are always
-/// fetched (the header, the overview and notifications read them); the rest only for the page on show.
+/// fetched (the header, the progress band and notifications read them); the rest only for what is on show.
 public enum WorkRefresh {
-    public static func resources(page: WorkPage, chatOpen: Bool, hasPullRequest: Bool) -> Set<WorkResource> {
+    public static func resources(chatOpen: Bool, questionsOpen: Bool, bugsOpen: Bool, hasPullRequest: Bool) -> Set<WorkResource> {
         var out: Set<WorkResource> = [.plans]
-        switch page {
-        case .master: out.insert(.questions)
-        case .bugs: out.insert(.bugs)
-        case .pullRequest where hasPullRequest: out.insert(.pullRequest)
-        case .overview, .piece, .worker, .pullRequest: break
-        }
+        if hasPullRequest { out.insert(.pullRequest) }
+        if questionsOpen { out.insert(.questions) }
+        if bugsOpen { out.insert(.bugs) }
         if chatOpen { out.insert(.chat) }
         return out
     }

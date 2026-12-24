@@ -14,18 +14,18 @@ Guide: [Structured work](work.md), [Quick mode](sessions.md#quick-mode)
 
 ## The request page
 
-Click a request in the list on the left. Top to bottom:
+Click a request in the list on the left. It is one page: the title and a **progress band** (where it stands in words, a bar and the steps Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered) stay at the top while the rest scrolls. Top to bottom:
 
-- **Decisions** that need you, answered in place. A question card has a **You decide** button that hands the choice back to the master; a plan approval shows a summary and what changed, and can be approved or sent back with a reason.
-- **Progress**: Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered. Paused and cancelled requests look different.
-- **Plan**: one row, folded away: the version, how old it is and how long it takes to read. Click it to read the whole plan, with the earlier versions and a line-by-line comparison.
-- **Pieces**: the plan cut into pieces, with who builds each, where it stands and what it cost.
-- **Deliverable**: the link to what was built, once there is one.
+- What **needs you**, answered in place: **Decisions** (a question card has a **You decide** button that hands the choice back to the master; a plan approval shows a summary and what changed, and can be approved or sent back with a reason) and other notices.
+- **Deliverables**: the pull request with its checks, comments and next step (mark ready, merge), plus its description and Mend runs, folded away. Nothing shows here until there is something to review.
+- **Agents**: "Master: Opus 5.5", "Builder: Sonnet 4.5", with **Open session** to read an agent's chat.
+- **What you asked for** and the **Plan**: one row, folded away: the version, how old it is and how long it takes to read. Click it to read the whole plan, with the earlier versions and a line-by-line comparison.
+- **Pieces**: the plan cut into pieces, with who builds each, where it stands, how it was graded and what it cost. **Details** on a piece shows what it has to meet, where it may work and what happened on it.
 - **Spend**: "$1.20 of $5.00" with a bar, and the split between master and builder. **Change budget** is there too.
+- **Activity**: what happened, in plain sentences, newest first, with filters. **Questions** and **Bugs** are folded away below it.
 - **How involved do you want to be?** The same control as the New commission form, live: a change applies at once.
-- **Message the master**: type to it at any time. **Chat with the master** at the top opens the conversation as a panel on the right; Esc or a click on the dimmed page closes it.
-- **Activity**: what happened, in plain sentences, newest first, with filters.
-- **Agents**, folded away: "Master: Opus 5.5", "Builder: Sonnet 4.5", with **Open session** to read an agent's chat.
+
+**Chat with the master** at the top opens the conversation as a panel on the right; Esc or a click on the dimmed page closes it. The keys `alt+cmd+]` and `alt+cmd+[` jump to the next and previous section.
 
 The request menu (More) pauses and resumes, changes the budget, restarts an agent, opens the agents' chats (**Open session**) and cancels or closes the request.
 
