@@ -1,3 +1,0 @@
-# Build output and Xcode's package state, made by building the package.
-.build/
-.swiftpm/

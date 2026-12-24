@@ -20,7 +20,6 @@
 | `cloudapi/wire`, `cloudapi/ghauth`, `cloudapi/cloudtest` | The public contract the cloud service builds on: its JSON wire types, the GitHub sign-in and access checks, and the fakes its tests and the client's tests share. Public so a service outside this repo can import them |
 | `internal/ipc`, `internal/frames`, `internal/client`, `internal/events` | Socket, attach frames, daemon client, event bus |
 | `apps/mac` | SwiftUI app: `Guild` (UI) and `AgentKit` (client, JSON, logic), with tests |
-| `Package.swift` | Exports only `AgentKit` (from `apps/mac/Sources/AgentKit`) so another repository can depend on it; the Mac app is still built from `apps/mac` |
 | `api/openapi.json` | Checked-in API contract |
 | `scripts` | `build-mac-app.sh`, `smoke-test.sh`, `install-preview.sh`, `demo-env.sh`, `check-versions.sh`, `bump-version.sh`, `release-decide.sh`, `fetch-onnxruntime.sh`, and `record/` for the GIF walkthroughs |
 | `Casks/guild.rb` | The Homebrew cask |
@@ -46,14 +45,7 @@ swift build --package-path apps/mac
 swift test --package-path apps/mac
 ```
 
-The `Package.swift` at the repository root exists only so other repositories (such as the iPhone app's) can depend on `AgentKit`, since SwiftPM needs a remote package's manifest at the root. It has no tests and no other product; build the Mac app and run the Swift tests from `apps/mac` as above. To check that it still builds for both platforms:
-
-```bash
-swift build
-xcodebuild build -scheme AgentKit -destination 'generic/platform=iOS Simulator'
-```
-
-`AgentKit`'s `CloudDefaults` holds the shipped cloud address and GitHub client id for apps with no daemon to ask. A Go test in `internal/config` keeps them equal to `DefaultCloudURL` and `DefaultCloudGitHubClientID`.
+`AgentKit`'s `CloudDefaults` holds the shipped cloud address and GitHub client id for apps with no daemon to ask, such as the iPhone app, which copies `AgentKit`'s sources from this repository. A Go test in `internal/config` keeps them equal to `DefaultCloudURL` and `DefaultCloudGitHubClientID`.
 
 The Swift integration tests build the Go CLI and run a real daemon in a temporary short-path home, so they need `go` on your path (or in `/opt/homebrew/bin` or `/usr/local/go/bin`); they skip when `go` is missing.
 
@@ -223,12 +215,11 @@ It runs `demo-env.sh` with stand-ins for `rm` and `pkill`, checks that `down` re
 | `version` | ubuntu | `scripts/check-versions.sh --cask`: `version.go` and `main.go` agree, and the cask is not ahead |
 | `cask` | ubuntu | `brew style` on `Casks/guild.rb` from inside a temporary tap |
 | `vuln` | ubuntu | `govulncheck` |
-| `changes` | ubuntu | Decides whether a PR touched Swift, `Package.swift` or API files, for the Swift tests in `bundle` and for `agentkit-package` |
+| `changes` | ubuntu | Decides whether a PR touched Swift or API files, for the Swift tests in `bundle` |
 | `test` | ubuntu | `gofmt`, OpenAPI drift, `go vet`, build with `CGO_ENABLED=0`, mocks are current (`go generate ./internal/store`), then `go test` (unit tests) |
 | `build-darwin` | ubuntu, in parallel with `test` | `go vet` and build for darwin/arm64 |
 | `integration` | ubuntu, three groups (daemon, work, rest) in parallel | `go test -tags integration`: the tests that need a real SQLite database |
-| `agentkit-package` | macos-latest, only when `changes` says so | Builds the root `Package.swift` (`AgentKit` alone) for macOS with `swift build` and for the iOS Simulator with `xcodebuild` |
-| `bundle` | macos-latest, in parallel with `test` | On a push, `release-decide.sh` plans the version (no commit). Runs `swift test` (includes the contract test; on a PR only if `apps/mac/`, `api/`, `Package.swift` or `ci.yml` changed, decided by the `changes` job; always on `master`), then builds the bundle once (with ONNX), verifies it and runs `scripts/smoke-test.sh`. On `master` it uploads `release-bundle`; on a PR it builds the preview and uploads `Guild-Preview-pr<N>` |
+| `bundle` | macos-latest, in parallel with `test` | On a push, `release-decide.sh` plans the version (no commit). Runs `swift test` (includes the contract test; on a PR only if `apps/mac/`, `api/` or `ci.yml` changed, decided by the `changes` job; always on `master`), then builds the bundle once (with ONNX), verifies it and runs `scripts/smoke-test.sh`. On `master` it uploads `release-bundle`; on a PR it builds the preview and uploads `Guild-Preview-pr<N>` |
 | `preview-comment` | ubuntu, same-repo PRs, after `bundle` | Posts or updates the sticky preview comment (`pull-requests: write`) |
 
 Go modules (setup-go), SwiftPM's `.build` (keyed on `Package.resolved`) and the ONNX download are cached. Pull requests do not bump the version. The `release.yml` workflow bumps it, then publishes the release (on ubuntu, without building anything) using the bundle CI built, after CI passes on `master`; see [Releasing](releasing.md).
