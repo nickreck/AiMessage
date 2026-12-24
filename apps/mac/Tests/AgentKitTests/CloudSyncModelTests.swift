@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import XCTest
 @testable import AgentKit
@@ -34,6 +35,54 @@ final class CloudSyncModelTests: XCTestCase {
         daemon.answer("GET", "/v1/cloud", Self.status)
         daemon.answer("GET", "/v1/cloud/approvals", #"{"items":\#(items)}"#)
         await model.load()
+    }
+
+    // MARK: Quiet refresh
+
+    func testARefreshBurstReadsTheDaemonOnceWithoutGoingBusy() async throws {
+        await loaded()
+        var busyValues: [Bool] = []
+        let watch = model.$busy.sink { busyValues.append($0) }
+        defer { watch.cancel() }
+        let before = daemon.calls.count
+        for _ in 0..<50 { model.refresh() }
+        await model.settleRefresh()
+        XCTAssertEqual(daemon.calls.dropFirst(before).map(\.path), ["/v1/cloud", "/v1/cloud/approvals"], "one read for the whole burst")
+        XCTAssertEqual(busyValues, [false], "the buttons of the pane never flip to disabled")
+    }
+
+    func testRefreshBeforeTheFirstLoadReadsNothing() async {
+        model.refresh()
+        await model.settleRefresh()
+        XCTAssertTrue(daemon.calls.isEmpty)
+    }
+
+    func testRefreshPublishesOnlyWhatChanged() async throws {
+        await loaded()
+        var changes = 0
+        let watch = model.objectWillChange.sink { changes += 1 }
+        defer { watch.cancel() }
+        model.refresh()
+        await model.settleRefresh()
+        XCTAssertEqual(changes, 0, "the same state and items redraw nothing")
+        daemon.answer("GET", "/v1/cloud", Self.signedOut)
+        model.refresh()
+        await model.settleRefresh()
+        XCTAssertEqual(model.status?.signedIn, false)
+        XCTAssertGreaterThan(changes, 0)
+    }
+
+    func testAFailedRefreshIsReportedButAGoodOneKeepsAnActionsError() async {
+        await loaded()
+        model.error = "an action failed"
+        model.refresh()
+        await model.settleRefresh()
+        XCTAssertEqual(model.error, "an action failed")
+        daemon.fail("GET", "/v1/cloud", status: 500, error: "boom")
+        model.refresh()
+        await model.settleRefresh()
+        XCTAssertNotEqual(model.error, "an action failed")
+        XCTAssertFalse(model.error.isEmpty)
     }
 
     // MARK: Loading

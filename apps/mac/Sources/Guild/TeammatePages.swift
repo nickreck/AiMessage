@@ -15,8 +15,8 @@ extension AppModel {
         let reload = CloudReload(event)
         if reload.viewers { reloadViewers() }
         guard reload.mirror else { return }
-        lastCloudEvent = event
-        cloudRevision += 1
+        cloudEvents.send(event)
+        cloudSync.refresh()
         teammatesReload?.cancel()
         teammatesReload = Task {
             try? await Task.sleep(for: .milliseconds(300))
@@ -87,7 +87,7 @@ private struct TeammatePage: View {
         .padding(AppSpacing.section)
         .frame(minWidth: 620, idealWidth: 720, minHeight: 480, idealHeight: 640)
         .task { await page.load() }
-        .onChange(of: model.cloudRevision) { page.receive(model.lastCloudEvent) }
+        .onReceive(model.cloudEvents) { page.receive($0) }
         .onDisappear { page.close() }
     }
 }

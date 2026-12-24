@@ -1,5 +1,6 @@
 import AgentKit
 import AppKit
+import Combine
 import SwiftUI
 import UserNotifications
 
@@ -53,10 +54,9 @@ final class AppModel: ObservableObject {
     var linksReload: Task<Void, Never>?
     /// Teammates' commissions and errands in the projects that sync (CloudTeammates), for the one list.
     @Published var teammates: [CloudTeammateItem] = []
-    /// Counts the `cloud` events, so the Cloud sync pane and teammates' pages read the mirror again.
-    @Published var cloudRevision = 0
-    /// The data of the last `cloud` event (nil for a reconnect), for the teammate page to tell whether it is about it.
-    var lastCloudEvent: CloudEvent?
+    /// Every `cloud` event that changes the mirror (nil for a reconnect), for an open teammate page. Not published: a
+    /// burst of them, as when a feed replays its backlog after signing in, must not redraw every view of the app.
+    let cloudEvents = PassthroughSubject<CloudEvent?, Never>()
     /// The state of cloud sync and what the synced repos share: one for the Cloud sync pane and every Share with repo
     /// menu, so a share or an approval shows everywhere at once.
     lazy var cloudSync = CloudSyncModel(daemon: client)
