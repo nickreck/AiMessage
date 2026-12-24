@@ -370,6 +370,8 @@ public final class CloudSyncModel: ObservableObject {
     private var polling = false
     /// The resumeSignIn calls waiting for the poll in progress to end.
     private var pollEnded: [CheckedContinuation<Void, Never>] = []
+    /// The pending quiet reload (refresh), so a burst of changes reads the daemon once.
+    private var refreshing: Task<Void, Never>?
 
     /// Takes the daemon and the wait between sign-in polls (tests pass one that returns at once).
     public init(daemon: DaemonTransport, wait: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
@@ -384,6 +386,32 @@ public final class CloudSyncModel: ObservableObject {
             try await self.reloadShared()
         }
     }
+
+    /// Reads the state and the shared items again once a burst of changes has settled, for a change the daemon made on its own
+    /// (a record mirrored, a feed connected). Unlike `load` it never marks the model busy, so the buttons of the pane stay as
+    /// they are, and it publishes only what differs, so nothing redraws when nothing changed. Does nothing before the first
+    /// load. A failed read is reported; a good one leaves the error of an earlier action alone.
+    public func refresh() {
+        guard status != nil else { return }
+        refreshing?.cancel()
+        refreshing = Task { [wait] in
+            do { try await wait(.milliseconds(300)) } catch { return }
+            if Task.isCancelled { return }
+            do {
+                let st = try self.decode(CloudSyncStatus.self, await self.daemon.get(CloudSyncPaths.status))
+                let items = try self.decode(CloudSharedItems.self, await self.daemon.get(CloudSyncPaths.approvals)).items
+                if Task.isCancelled { return }
+                if st != self.status { self.status = st }
+                if self.signIn == nil && st.signIn != nil { self.signIn = st.signIn }
+                if items != self.shared { self.shared = items }
+            } catch {
+                if !Task.isCancelled { self.error = CloudSyncModel.words(error) }
+            }
+        }
+    }
+
+    /// Waits for the pending refresh, if any (tests).
+    func settleRefresh() async { await refreshing?.value }
 
     /// Saves another cloud's address; empty goes back to the cloud shipped with Guild. The daemon checks it.
     public func saveURL(_ text: String) async {

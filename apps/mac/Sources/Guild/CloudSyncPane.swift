@@ -36,7 +36,6 @@ struct CloudSyncPane: View {
             await cloud.load()
             url = customURL
         }
-        .task(id: model.cloudRevision) { if status != nil { await cloud.load() } }
     }
 
     // MARK: Address
