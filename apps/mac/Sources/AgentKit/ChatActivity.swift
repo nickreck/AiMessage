@@ -27,16 +27,18 @@ public struct ChatActivity: Identifiable, Equatable, Sendable {
         var stopped = Set<String>()
         for m in messages {
             for p in m.parts where p.kind == .tool {
-                let args = fields(p.input)
+                // Inputs are parsed only for the tools read here: a Read or Write input can be a whole file.
                 switch p.tool {
                 case "Agent", "Task":
-                    if !p.done && working { out.append(make(p, m, .subagent, pick(args, ["description", "subagent_type"], p.summary), background: false)) }
+                    if !p.done && working { out.append(make(p, m, .subagent, pick(fields(p.input), ["description", "subagent_type"], p.summary), background: false)) }
                 case "Bash":
+                    let args = fields(p.input)
                     let bg = (args["run_in_background"] as? Bool) == true
                     let title = pick(args, ["description", "command"], p.summary)
                     if bg && !p.finished { out.append(make(p, m, .process, title, background: true)) }
                     else if !bg && !p.done && working { out.append(make(p, m, .process, title, background: false)) }
                 case "KillShell", "TaskStop":
+                    let args = fields(p.input)
                     if let s = (args["shell_id"] ?? args["task_id"]) as? String { stopped.insert(s) }
                 default: break
                 }
@@ -47,6 +49,11 @@ public struct ChatActivity: Identifiable, Equatable, Sendable {
             guard a.background else { return true }
             return !stopped.contains { a.result.contains($0) }
         }
+    }
+
+    /// What is running in a thread: nothing once the agent has exited.
+    public static func running(in state: ChatState) -> [ChatActivity] {
+        state.exited ? [] : running(in: state.activityMessages, working: state.working)
     }
 
     /// What to pin in the bar. A quick foreground command comes and goes in a second, and pinning it
