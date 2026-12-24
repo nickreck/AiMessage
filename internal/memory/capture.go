@@ -2,9 +2,11 @@ package memory
 
 import (
 	"bufio"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"strings"
 )
@@ -146,22 +148,18 @@ func (s *Service) RunCapture(summarize func(prompt string) (string, error)) int 
 	s.captureReset.Do(func() {
 		_, _ = s.db.Exec(`UPDATE jobs SET status=? WHERE status=?`, captureQueued, captureRunning)
 	})
-	rows, err := s.db.Query(`SELECT id, payload FROM jobs WHERE status=? ORDER BY id LIMIT 3`, captureQueued)
-	if err != nil {
-		return 0
-	}
 	type job struct {
 		id  int64
 		raw string
 	}
-	var jobs []job
-	for rows.Next() {
-		var j job
-		if rows.Scan(&j.id, &j.raw) == nil {
-			jobs = append(jobs, j)
-		}
+	jobs, err := queryAll(&s.db, "capture jobs", func(rows *sql.Rows) (j job, err error) {
+		err = rows.Scan(&j.id, &j.raw)
+		return j, err
+	}, `SELECT id, payload FROM jobs WHERE status=? ORDER BY id LIMIT 3`, captureQueued)
+	if err != nil {
+		slog.Warn("memory: capture skips this pass", "err", err)
+		return 0
 	}
-	rows.Close()
 	for _, j := range jobs {
 		res, err := s.db.Exec(`UPDATE jobs SET status=? WHERE id=? AND status=?`, captureRunning, j.id, captureQueued)
 		if n, _ := res.RowsAffected(); err != nil || n == 0 {

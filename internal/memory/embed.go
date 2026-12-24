@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"sync"
@@ -345,30 +346,22 @@ func (s *Service) reembedStep(e *embedder) (remaining int, err error) {
 		text    string
 		updated int64
 	}
-	var nodes, excs []row
-	rows, err := s.db.Query(`SELECT id, name||char(10)||summary||char(10)||aliases, updated_at FROM nodes WHERE emb_model!=? AND label NOT IN `+entityLabelList+` LIMIT ?`, e.name, reembedBatch)
+	nodes, err := queryAll(&s.db, "nodes to re-embed", func(rows *sql.Rows) (r row, err error) {
+		err = rows.Scan(&r.id, &r.text, &r.updated)
+		return r, err
+	}, `SELECT id, name||char(10)||summary||char(10)||aliases, updated_at FROM nodes WHERE emb_model!=? AND label NOT IN `+entityLabelList+` LIMIT ?`, e.name, reembedBatch)
 	if err != nil {
 		return 0, err
 	}
-	for rows.Next() {
-		var r row
-		if rows.Scan(&r.id, &r.text, &r.updated) == nil {
-			nodes = append(nodes, r)
-		}
-	}
-	rows.Close()
+	var excs []row
 	if room := reembedBatch - len(nodes); room > 0 {
-		rows, err = s.db.Query(`SELECT id, text FROM excerpts WHERE emb_model!=? LIMIT ?`, e.name, room)
+		excs, err = queryAll(&s.db, "excerpts to re-embed", func(rows *sql.Rows) (r row, err error) {
+			err = rows.Scan(&r.id, &r.text)
+			return r, err
+		}, `SELECT id, text FROM excerpts WHERE emb_model!=? LIMIT ?`, e.name, room)
 		if err != nil {
 			return 0, err
 		}
-		for rows.Next() {
-			var r row
-			if rows.Scan(&r.id, &r.text) == nil {
-				excs = append(excs, r)
-			}
-		}
-		rows.Close()
 	}
 	type out struct {
 		id, updated int64

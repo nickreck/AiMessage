@@ -3,6 +3,7 @@ package memory
 import (
 	"bytes"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"html"
@@ -496,20 +497,22 @@ func (s *Service) Sources(limit int) (any, error) {
 	if limit <= 0 {
 		limit = 20
 	}
-	rows, err := s.db.Query(`SELECT id, name, summary, props, created_at FROM nodes WHERE label='Source' AND status='active' ORDER BY created_at DESC, id DESC LIMIT ?`, limit)
+	out, err := queryAll(&s.db, "sources", func(rows *sql.Rows) (map[string]any, error) {
+		var id, at int64
+		var name, summary, props string
+		if err := rows.Scan(&id, &name, &summary, &props, &at); err != nil {
+			return nil, err
+		}
+		p := jsonMap(props)
+		path, _ := p["path"].(string)
+		return map[string]any{"source_id": id, "id": id, "title": name, "name": name, "summary": summary, "path": path,
+			"file": filepath.Base(path), "excerpts": p["excerpts"], "ingested": time.Unix(at, 0).UTC().Format(time.RFC3339)}, nil
+	}, `SELECT id, name, summary, props, created_at FROM nodes WHERE label='Source' AND status='active' ORDER BY created_at DESC, id DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []map[string]any{}
-	for rows.Next() {
-		var id, at int64
-		var name, summary, props string
-		_ = rows.Scan(&id, &name, &summary, &props, &at)
-		p := jsonMap(props)
-		path, _ := p["path"].(string)
-		out = append(out, map[string]any{"source_id": id, "id": id, "title": name, "name": name, "summary": summary, "path": path,
-			"file": filepath.Base(path), "excerpts": p["excerpts"], "ingested": time.Unix(at, 0).UTC().Format(time.RFC3339)})
+	if out == nil {
+		out = []map[string]any{}
 	}
 	return out, nil
 }
@@ -551,6 +554,9 @@ func (s *Service) ReadSourcePage(id int64, startSeq, maxChars int) (map[string]a
 		b.WriteString(hdr + "]\n" + text + "\n\n")
 		last = seq + 1
 	}
+	if err := rowsDone(rows, "the source's text"); err != nil {
+		return nil, err
+	}
 	total, _ := jsonMap(props)["excerpts"].(float64)
 	res := map[string]any{"source_id": id, "title": title, "text": strings.TrimSpace(b.String()), "start_seq": startSeq, "end_seq": last, "total_parts": int(total), "next_start_seq": nil}
 	if next > 0 {
@@ -572,9 +578,14 @@ func (s *Service) ReadSource(id int64, offset, limit int) (string, error) {
 	var b strings.Builder
 	for rows.Next() {
 		var t string
-		_ = rows.Scan(&t)
+		if err := rows.Scan(&t); err != nil {
+			return "", fmt.Errorf("reading the source's text: %w", err)
+		}
 		b.WriteString(t)
 		b.WriteByte('\n')
+	}
+	if err := rowsDone(rows, "the source's text"); err != nil {
+		return "", err
 	}
 	text := b.String()
 	if offset >= len(text) {

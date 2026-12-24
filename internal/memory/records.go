@@ -1,8 +1,10 @@
 package memory
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -424,17 +426,10 @@ func (s *Service) recordPreference(q dbq, args map[string]any, c recCtx) (any, e
 		return nil, fmt.Errorf("subject and stance are required")
 	}
 	// Same subject, new stance: the old preference is superseded, history kept.
-	rows, err := q.Query(`SELECT id FROM nodes WHERE label='Preference' AND status='active' AND project_key=? AND lower(name)=lower(?)`, c.project, subject)
+	olds, err := queryAll(q, "preferences on the subject", scanID, `SELECT id FROM nodes WHERE label='Preference' AND status='active' AND project_key=? AND lower(name)=lower(?)`, c.project, subject)
 	if err != nil {
 		return nil, err
 	}
-	var olds []int64
-	for rows.Next() {
-		var id int64
-		_ = rows.Scan(&id)
-		olds = append(olds, id)
-	}
-	rows.Close()
 	n := c.node("Preference", subject, stance)
 	n.Key = shaKey("Preference:" + normKey(subject) + ":" + normKey(stance))
 	id, err := s.upsert(q, n)
@@ -1052,21 +1047,18 @@ func (s *Service) drain() {
 	}
 	// A re-embed job belongs to the model it names; only a process running
 	// that model may work on it.
-	rows, err := s.db.Query(`SELECT id, kind, payload FROM jobs WHERE status='pending' AND (kind!='reembed' OR payload=?) ORDER BY id LIMIT 20`, reembedPayload(s.liveModel()))
-	if err != nil {
-		return
-	}
 	type job struct {
 		id        int64
 		kind, raw string
 	}
-	var batch []job
-	for rows.Next() {
-		var j job
-		_ = rows.Scan(&j.id, &j.kind, &j.raw)
-		batch = append(batch, j)
+	batch, err := queryAll(&s.db, "pending jobs", func(rows *sql.Rows) (j job, err error) {
+		err = rows.Scan(&j.id, &j.kind, &j.raw)
+		return j, err
+	}, `SELECT id, kind, payload FROM jobs WHERE status='pending' AND (kind!='reembed' OR payload=?) ORDER BY id LIMIT 20`, reembedPayload(s.liveModel()))
+	if err != nil {
+		slog.Warn("memory: pending jobs wait for the next pass", "err", err)
+		return
 	}
-	rows.Close()
 	for _, j := range batch {
 		res, err := s.db.Exec(`UPDATE jobs SET status='running' WHERE id=? AND status='pending'`, j.id)
 		if err != nil {
@@ -1119,17 +1111,19 @@ func (s *Service) Enqueue(kind string, args map[string]any) (int64, error) {
 
 // Review lists flagged rows.
 func (s *Service) Review() (any, error) {
-	rows, err := s.db.Query(`SELECT review.id, nodes.id, nodes.label, nodes.name, review.reason, review.created_at FROM review JOIN nodes ON nodes.id = review.node_id ORDER BY review.id DESC LIMIT 100`)
+	out, err := queryAll(&s.db, "flagged rows", func(rows *sql.Rows) (map[string]any, error) {
+		var id, nid, at int64
+		var label, name, reason string
+		if err := rows.Scan(&id, &nid, &label, &name, &reason, &at); err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": id, "node_id": nid, "label": label, "name": name, "reason": reason, "created_at": at}, nil
+	}, `SELECT review.id, nodes.id, nodes.label, nodes.name, review.reason, review.created_at FROM review JOIN nodes ON nodes.id = review.node_id ORDER BY review.id DESC LIMIT 100`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []map[string]any{}
-	for rows.Next() {
-		var id, nid, at int64
-		var label, name, reason string
-		_ = rows.Scan(&id, &nid, &label, &name, &reason, &at)
-		out = append(out, map[string]any{"id": id, "node_id": nid, "label": label, "name": name, "reason": reason, "created_at": at})
+	if out == nil {
+		out = []map[string]any{}
 	}
 	return out, nil
 }

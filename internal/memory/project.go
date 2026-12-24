@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -485,14 +486,9 @@ func (s *Service) project(input string) ProjectRef {
 	}
 	s.nameMu.Unlock()
 	resolved := ref.Key
-	var found []string
-	if rows, err := s.db.Query(`SELECT DISTINCT project_key FROM nodes WHERE project_key = ? OR project_key LIKE ? LIMIT 3`, ref.Key, "%/"+ref.Key); err == nil {
-		for rows.Next() {
-			var k string
-			_ = rows.Scan(&k)
-			found = append(found, k)
-		}
-		rows.Close()
+	found, err := queryAll(&s.db, "project keys", scanString, `SELECT DISTINCT project_key FROM nodes WHERE project_key = ? OR project_key LIKE ? LIMIT 3`, ref.Key, "%/"+ref.Key)
+	if err != nil {
+		slog.Warn("memory: the project is taken as named because the stored keys failed to load", "project", ref.Key, "err", err)
 	}
 	exact := false
 	for _, k := range found {
@@ -588,7 +584,11 @@ func (s *Service) migrateProjectKeys(extra ...string) (moved int, err error) {
 			bare = append(bare, k)
 		}
 	}
+	err = rowsDone(rows, "project keys")
 	rows.Close()
+	if err != nil {
+		return 0, err
+	}
 	type move struct{ from, to string }
 	var moves []move
 	for _, b := range bare {
@@ -682,6 +682,9 @@ func KnownProjects(dbPath string) []ProjectInfo {
 						byKey[k] = p
 					}
 					p.Records = n
+				}
+				if err := rowsDone(rows, "project record counts"); err != nil {
+					slog.Warn("memory: some projects show too few records", "err", err)
 				}
 				rows.Close()
 			}

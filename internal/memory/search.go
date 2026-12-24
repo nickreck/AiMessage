@@ -1,8 +1,8 @@
 package memory
 
 import (
-	"database/sql"
 	"fmt"
+	"log/slog"
 	"math"
 	"sort"
 	"strings"
@@ -195,7 +195,11 @@ func (s *Service) buildIndex(old *vecIndex, model string) (*vecIndex, error) {
 		ix.nvec = append(ix.nvec, v)
 		ix.maxID = m.id
 	}
+	err = rowsDone(rows, "node vectors")
 	rows.Close()
+	if err != nil {
+		return nil, err
+	}
 	var oldExc map[int64]int
 	if old != nil {
 		oldExc = make(map[int64]int, len(old.exc))
@@ -237,7 +241,11 @@ func (s *Service) buildIndex(old *vecIndex, model string) (*vecIndex, error) {
 		ix.evec = append(ix.evec, v)
 		ix.maxExc = m.id
 	}
+	err = rowsDone(rows, "excerpt vectors")
 	rows.Close()
+	if err != nil {
+		return nil, err
+	}
 	return ix, nil
 }
 
@@ -301,6 +309,9 @@ func (s *Service) relatedProjects(project string) map[string]bool {
 			if rows.Scan(&k) == nil && k != project {
 				out[k] = true
 			}
+		}
+		if err := rowsDone(rows, "related projects"); err != nil {
+			slog.Warn("memory: some related projects are left out of the search", "project", project, "err", err)
 		}
 	}
 	collect(`SELECT o.project_key FROM nodes d
@@ -418,16 +429,9 @@ func (s *Service) ftsIDs(table, expr string, limit int) []int64 {
 	if expr == "" {
 		return nil
 	}
-	rows, err := s.db.Query(`SELECT rowid FROM `+table+` WHERE `+table+` MATCH ? ORDER BY bm25(`+table+`) LIMIT ?`, expr, limit)
+	ids, err := queryAll(&s.db, "full-text hits", scanID, `SELECT rowid FROM `+table+` WHERE `+table+` MATCH ? ORDER BY bm25(`+table+`) LIMIT ?`, expr, limit)
 	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		_ = rows.Scan(&id)
-		ids = append(ids, id)
+		slog.Warn("memory: the search goes on without full-text hits", "table", table, "err", err)
 	}
 	return ids
 }
@@ -740,7 +744,8 @@ func (s *Service) neighbors(ids []int64, per int) map[int64][]related {
 			out[owner] = append(out[owner], r)
 		}
 	}
+	if err := rowsDone(rows, "neighbours"); err != nil {
+		slog.Warn("memory: search results may be missing some neighbours", "err", err)
+	}
 	return out
 }
-
-var _ = sql.ErrNoRows
