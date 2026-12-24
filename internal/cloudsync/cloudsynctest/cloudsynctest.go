@@ -27,18 +27,27 @@ type Cloud struct {
 	URL    string
 	GitHub *cloudtest.GitHub
 	t      *testing.T
+	fake   *fakeCloud
 }
 
 // NewCloud starts the cloud. Its feeds ping every ping.
 func NewCloud(t *testing.T, ping time.Duration) *Cloud {
 	t.Helper()
 	gh := cloudtest.NewGitHub(t)
-	return &Cloud{URL: serve(t, gh, ping), GitHub: gh, t: t}
+	url, fake := start(t, gh, ping)
+	return &Cloud{URL: url, GitHub: gh, t: t, fake: fake}
 }
 
 // serve starts the fake cloud on httptest, checking tokens with gh, and returns its URL. Its
 // feeds end and its server closes when the test ends.
 func serve(t *testing.T, gh *cloudtest.GitHub, ping time.Duration) string {
+	t.Helper()
+	url, _ := start(t, gh, ping)
+	return url
+}
+
+// start is serve that also returns the fake.
+func start(t *testing.T, gh *cloudtest.GitHub, ping time.Duration) (string, *fakeCloud) {
 	t.Helper()
 	fake := newFakeCloud(gh.URL, ping, time.Now)
 	hs := httptest.NewServer(fake)
@@ -47,7 +56,7 @@ func serve(t *testing.T, gh *cloudtest.GitHub, ping time.Duration) string {
 		hs.CloseClientConnections()
 		hs.Close()
 	})
-	return hs.URL
+	return hs.URL, fake
 }
 
 // User makes token a valid token of login (id) with perm on each of repos.

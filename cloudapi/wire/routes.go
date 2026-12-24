@@ -21,5 +21,7 @@ func Routes() []string {
 		"PUT /v1/me/records/reply/{id}",
 		"GET /v1/me/records/reply/{id}",
 		"PUT /v1/telemetry",
+		"PUT /v1/estimates/records",
+		"GET /v1/estimates/model",
 	}
 }
