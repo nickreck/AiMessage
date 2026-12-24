@@ -94,9 +94,6 @@ struct Session: Identifiable, Hashable {
     var workdir: String { worktree.isEmpty ? repoPath : worktree }
     var needsAttention: Bool { status == "waiting" || status == "approval" }
 
-    /// Every project of the session: the main one, then the others.
-    var repos: [String] { [repo] + extraWorktrees.map(\.repo) }
-
     var subtitle: String {
         [repo, branch, model].filter { !$0.isEmpty }.joined(separator: " · ")
     }
