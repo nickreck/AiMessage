@@ -105,3 +105,46 @@ final class TodoCreateIssueTests: XCTestCase {
         XCTAssertFalse(TodoStyle.canCreateIssue(done: false, repo: "guild", issueNumber: 7))
     }
 }
+
+final class TodoRowSlotTests: XCTestCase {
+    private func slots(done: Bool = false, workID: String = "", linkedTaskOpen: Bool = false, repo: String = "guild", issueNumber: Int64 = 0) -> Set<TodoStyle.RowButton> {
+        TodoStyle.filledSlots(done: done, workID: workID, linkedTaskOpen: linkedTaskOpen, repo: repo, issueNumber: issueNumber)
+    }
+
+    func testSlotOrderIsFixed() {
+        XCTAssertEqual(TodoStyle.RowButton.allCases, [.run, .plan, .createIssue, .edit, .delete])
+    }
+
+    func testOpenToDoFillsEverySlot() {
+        XCTAssertEqual(slots(), Set(TodoStyle.RowButton.allCases))
+    }
+
+    func testLinkedErrandEmptiesRunOnly() {
+        XCTAssertEqual(slots(linkedTaskOpen: true), [.plan, .createIssue, .edit, .delete])
+    }
+
+    func testLinkedWorkEmptiesPlanOnly() {
+        XCTAssertEqual(slots(workID: "w1"), [.run, .createIssue, .edit, .delete])
+    }
+
+    func testIssueOrNoRepoEmptiesCreateIssueOnly() {
+        XCTAssertEqual(slots(issueNumber: 7), [.run, .plan, .edit, .delete])
+    }
+
+    func testNoRepoEmptiesCreateIssue() {
+        XCTAssertEqual(slots(repo: ""), [.run, .plan, .edit, .delete])
+    }
+
+    func testDoneToDoWithRepoAndNoIssueHasNoIssueSlot() {
+        XCTAssertEqual(slots(done: true, repo: "guild", issueNumber: 0), [.edit, .delete])
+    }
+
+    func testDoneToDoWithWorkAndOpenErrandKeepsOnlyEditAndDelete() {
+        XCTAssertEqual(slots(done: true, workID: "w1", linkedTaskOpen: true), [.edit, .delete])
+    }
+
+    func testDoneToDoKeepsOnlyEditAndDelete() {
+        XCTAssertEqual(slots(done: true), [.edit, .delete])
+    }
+}
+
