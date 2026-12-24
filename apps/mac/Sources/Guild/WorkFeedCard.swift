@@ -16,12 +16,14 @@ struct FeedCard: View {
     @State private var limit = 40
 
     var body: some View {
-        let rows = WorkFeedView.visible(include(controller.feed.entries), filters: filters, showQuiet: showQuiet)
+        let included = include(controller.feed.entries)
+        let rows = WorkFeedView.visible(included, filters: filters, showQuiet: showQuiet)
+        let answers = WorkConsult.answers(in: controller.feed.entries)
         WorkSection(title: title, trailing: { filterMenu }) {
             VStack(alignment: .leading, spacing: 0) {
                 if !controller.loaded {
                     ProgressView().frame(maxWidth: .infinity).padding(AppSpacing.xl)
-                } else if include(controller.feed.entries).isEmpty {
+                } else if included.isEmpty {
                     Text(emptyText)
                         .font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
                 } else if rows.isEmpty {
@@ -32,7 +34,7 @@ struct FeedCard: View {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(rows.prefix(limit).enumerated()), id: \.element.id) { i, e in
                                 if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
-                                FeedRow(entry: e, now: context.date, ledger: controller.feed.entries)
+                                FeedRow(entry: e, answer: answers[e.id], now: context.date)
                             }
                         }
                     }
@@ -64,12 +66,13 @@ struct FeedCard: View {
 
 struct FeedRow: View {
     let entry: WorkEntry
+    /// The master's reply when the entry is a consult.
+    let answer: WorkEntry?
     let now: Date
-    let ledger: [WorkEntry]
     @State private var expanded = SnapshotFixture.openAll
 
     var body: some View {
-        let row = ActivityText.row(entry, entries: ledger)
+        let row = ActivityText.row(entry, answer: answer)
         HStack(alignment: .top, spacing: AppSpacing.lg) {
             Image(systemName: row.symbol).foregroundStyle(.secondary).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {

@@ -74,14 +74,51 @@ final class WorkTests: XCTestCase {
     func testFeedMergeIsIdempotentAndOrdered() {
         var feed = WorkFeed()
         let page: JSON = ["entries": [["id": 2, "kind": "checkpoint"], ["id": 1, "kind": "directive"]], "last": 2]
-        XCTAssertEqual(feed.merge(page: page), 2)
+        XCTAssertTrue(feed.merge(page: page))
         XCTAssertEqual(feed.entries.map(\.id), [1, 2])
         XCTAssertEqual(feed.last, 2)
-        XCTAssertEqual(feed.merge(page: page), 0, "the same page again adds nothing")
+        XCTAssertFalse(feed.merge(page: page), "the same page again adds nothing")
         XCTAssertEqual(feed.entries.count, 2)
-        XCTAssertEqual(feed.merge(page: ["entries": [["id": 3, "kind": "phase"], ["id": 2, "kind": "checkpoint"]], "last": 3]), 1)
+        XCTAssertTrue(feed.merge(page: ["entries": [["id": 3, "kind": "phase"], ["id": 2, "kind": "checkpoint"]], "last": 3]))
         XCTAssertEqual(feed.entries.map(\.id), [1, 2, 3])
         XCTAssertEqual(feed.path(work: "w1"), "/v1/work/w1/entries?after=3&limit=200")
+    }
+
+    func testFeedMergeReportsAChangeOnlyWhenSomethingChanged() {
+        var feed = WorkFeed()
+        XCTAssertFalse(feed.merge(page: ["entries": [JSON](), "last": 0]), "an empty page changes nothing")
+        XCTAssertFalse(feed.merge(page: [:]), "a page without entries or cursor changes nothing")
+        XCTAssertTrue(feed.merge(page: ["entries": [["id": 1, "kind": "phase"]], "last": 1]), "a new entry is a change")
+        XCTAssertFalse(feed.merge(page: ["entries": [["id": 1, "kind": "phase"]], "last": 1]), "an entry already held is no change")
+        XCTAssertFalse(feed.merge(page: ["entries": [JSON](), "last": 1]), "an empty page at the cursor is no change")
+        XCTAssertTrue(feed.merge(page: ["entries": [JSON](), "last": 5]), "a cursor that moves is a change")
+        XCTAssertEqual(feed.last, 5)
+        XCTAssertFalse(feed.merge(page: ["entries": [JSON](), "last": 3]), "a cursor behind the one held is no change")
+        XCTAssertEqual(feed.last, 5)
+        XCTAssertEqual(feed.entries.map(\.id), [1])
+    }
+
+    func testDetailEqualityFollowsTheJSON() {
+        let json: JSON = ["work": ["id": "w1", "title": "Fix login"], "needs_you": 1, "chat_unread": 2,
+                          "cost": ["cost": "$1.20", "cost_micros": 1_200_000]]
+        let a = WorkDetail(json)!
+        XCTAssertEqual(a, WorkDetail(json)!, "the same JSON gives equal details")
+        var changed = json
+        changed["cost"] = ["cost": "$1.30", "cost_micros": 1_300_000]
+        XCTAssertNotEqual(a, WorkDetail(changed)!, "a changed cost is a different detail")
+        var nested = json
+        nested["work"] = ["id": "w1", "title": "Fix sign-in"]
+        XCTAssertNotEqual(a, WorkDetail(nested)!, "a change inside the work item is a different detail")
+    }
+
+    func testChatReadClearsOnlyTheUnreadCount() {
+        let d = WorkDetail(["work": ["id": "w1", "title": "Fix login"], "chat_unread": 3, "needs_you": 1] as JSON)!
+        let read = d.chatRead()
+        XCTAssertEqual(d.chatUnread, 3)
+        XCTAssertEqual(read.chatUnread, 0)
+        XCTAssertEqual(read.needsYou, 1)
+        XCTAssertNotEqual(read, d)
+        XCTAssertEqual(read, read.chatRead(), "reading again changes nothing")
     }
 
     func testFeedCursorNeverGoesBackAndIgnoresBadRows() {
@@ -432,6 +469,27 @@ final class WorkTests: XCTestCase {
                              ("improvement", "Improvement"), ("blocker", "Blocker"), ("approach_change", "Approach change"), ("", "")] {
             XCTAssertEqual(WorkConsult.kindLabel(raw), label)
         }
+    }
+
+    func testConsultAnswersMatchTheOneByOneLookup() {
+        let consults = [entry(10, "consult", from: "worker"), entry(12, "consult", from: "worker"), entry(15, "consult", from: "worker")]
+        let ledger = [consults[0],
+                      WorkEntry(["id": 11, "kind": "consult_answer", "reply_to": 10, "body": "first"] as JSON)!,
+                      consults[1],
+                      WorkEntry(["id": 13, "kind": "consult_answer", "reply_to": 10, "body": "second"] as JSON)!,
+                      entry(14, "checkpoint", data: ["reply_to": 12]),
+                      WorkEntry(["id": 16, "kind": "progress", "reply_to": 12] as JSON)!,
+                      consults[2],
+                      WorkEntry(["id": 17, "kind": "consult_answer", "reply_to": 15, "body": "third"] as JSON)!]
+        let answers = WorkConsult.answers(in: ledger)
+        for c in consults {
+            XCTAssertEqual(answers[c.id]?.id, WorkConsult.answer(to: c, in: ledger)?.id, "consult \(c.id)")
+            XCTAssertEqual(ActivityText.row(c, answer: answers[c.id]), ActivityText.row(c, entries: ledger), "consult \(c.id)")
+        }
+        XCTAssertEqual(answers[10]?.body, "second", "the newest reply wins")
+        XCTAssertNil(answers[12], "only consult answers count as replies")
+        XCTAssertEqual(answers.count, 2)
+        XCTAssertTrue(WorkConsult.answers(in: []).isEmpty)
     }
 
     func testWorkerIdleIsAQuietRowAndConsultsAreMessages() {

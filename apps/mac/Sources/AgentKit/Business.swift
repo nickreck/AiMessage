@@ -198,6 +198,11 @@ public enum WorkCreateBody {
 /// docs/work.md has a sentence, and a kind this app does not know reads as a generic update.
 public enum ActivityText {
     public static func row(_ e: WorkEntry, entries: [WorkEntry] = []) -> WorkFeedView.Row {
+        row(e, answer: e.kind == "consult" ? WorkConsult.answer(to: e, in: entries) : nil)
+    }
+
+    /// The row for `e`, where `answer` is the master's reply when `e` is a consult (see `WorkConsult.answers(in:)`).
+    public static func row(_ e: WorkEntry, answer: WorkEntry?) -> WorkFeedView.Row {
         let d = e.data
         switch e.kind {
         case "checkpoint" where e.isCompletion:
@@ -279,10 +284,9 @@ public enum ActivityText {
         case "planner_reply":
             return WorkFeedView.Row(symbol: "text.bubble", headline: "The master replied" + suffix(plain(e.body.isEmpty ? e.title : e.body)), detail: "")
         case "consult":
-            let reply = WorkConsult.answer(to: e, in: entries)
             return WorkFeedView.Row(symbol: "bubble.left.and.bubble.right", headline: "The builder asked the master" + suffix(e.consultQuestion),
-                                    detail: reply.map { "Master answered: " + $0.body } ?? d.str("context"),
-                                    chip: WorkConsult.kindLabel(e.consultKind), state: reply == nil ? "Waiting" : "Answered")
+                                    detail: answer.map { "Master answered: " + $0.body } ?? d.str("context"),
+                                    chip: WorkConsult.kindLabel(e.consultKind), state: answer == nil ? "Waiting" : "Answered")
         case "consult_answer":
             return WorkFeedView.Row(symbol: "arrowshape.turn.up.left", headline: "The master answered the builder", detail: e.body)
         case "worker_idle":
@@ -318,9 +322,10 @@ public enum ActivityText {
 
     /// One line for the newest thing that happened, for a request card: nil when nothing is worth saying.
     public static func lastLine(_ entries: [WorkEntry]) -> String? {
+        let answers = WorkConsult.answers(in: entries)
         for e in entries.sorted(by: { $0.id > $1.id }) {
             if WorkFeedView.isQuiet(e) { continue }
-            let r = row(e, entries: entries)
+            let r = row(e, answer: answers[e.id])
             if r.quiet { continue }
             return r.headline
         }

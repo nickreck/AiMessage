@@ -7,6 +7,8 @@ struct WorkOverviewPage: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
     let detail: WorkDetail
+    /// The header's summary of the detail and the ledger, made once per change by the controller.
+    let summary: RequestSummary
     @Environment(\.appTheme) private var theme
 
     @State private var level = 5
@@ -26,7 +28,7 @@ struct WorkOverviewPage: View {
             prompt
             progress
             agents
-            SpendCard(controller: controller, detail: detail)
+            SpendCard(controller: controller, detail: detail, summary: summary)
             finalReport(detail)
             involvement(detail)
             details(detail)

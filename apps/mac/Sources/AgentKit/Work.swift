@@ -321,6 +321,14 @@ public enum WorkConsult {
     public static func answer(to consult: WorkEntry, in entries: [WorkEntry]) -> WorkEntry? {
         entries.last { $0.kind == "consult_answer" && $0.replyTo == consult.id }
     }
+
+    /// Every consult's reply by the consult's id, the newest when there are several, as `answer(to:in:)` finds it. O(n),
+    /// so a list of rows looks each answer up once instead of searching the ledger per row.
+    public static func answers(in entries: [WorkEntry]) -> [Int64: WorkEntry] {
+        var out: [Int64: WorkEntry] = [:]
+        for e in entries where e.kind == "consult_answer" { out[e.replyTo] = e }
+        return out
+    }
 }
 
 /// The manager's closing report, shown on its own card once the work is done.
@@ -342,8 +350,8 @@ public enum WorkMenuText {
 
 // MARK: Detail
 
-/// GET /v1/work/{id}.
-public struct WorkDetail: Sendable {
+/// GET /v1/work/{id}. Two details are equal when the daemon sent the same JSON.
+public struct WorkDetail: Sendable, Equatable {
     public let work: WorkItem
     public let level: Int
     public let policyName: String
@@ -378,6 +386,12 @@ public struct WorkDetail: Sendable {
     public let deliverables: [DeliverableInfo]
     /// Other work in the same repo that touches the same files; empty from an older daemon.
     public let overlaps: [WorkOverlap]
+    private let source: Source
+
+    /// The detail's JSON as the daemon sent it, kept for equality.
+    private struct Source: @unchecked Sendable {
+        let json: JSON
+    }
 
     /// A session row kept as the daemon sent it.
     public struct SessionRow: @unchecked Sendable {
@@ -415,6 +429,18 @@ public struct WorkDetail: Sendable {
         planningEstimate = PlanningEstimate(j.obj("planning_estimate"))
         deliverables = DeliverableInfo.list(j)
         overlaps = WorkOverlap.list(j)
+        source = Source(json: j)
+    }
+
+    /// The same detail with every planner message read, so the badge clears before the daemon answers.
+    public func chatRead() -> WorkDetail {
+        var j = source.json
+        j["chat_unread"] = 0
+        return WorkDetail(j) ?? self
+    }
+
+    public static func == (a: WorkDetail, b: WorkDetail) -> Bool {
+        (a.source.json as NSDictionary).isEqual(to: b.source.json)
     }
 
     /// "$1.20", "at least $1.20" when some sessions were not priced, "unavailable" when none were.
@@ -438,24 +464,22 @@ public struct WorkFeed: Sendable {
 
     public init() {}
 
-    /// Adds a page from GET .../entries: `{entries, last}`. Returns how many entries were new.
+    /// Adds a page from GET .../entries: `{entries, last}`. Returns whether anything changed: an entry was new
+    /// or the cursor moved. When nothing did, the value is left untouched.
     @discardableResult
-    public mutating func merge(page: JSON) -> Int {
+    public mutating func merge(page: JSON) -> Bool {
         merge(page.list("entries").compactMap(WorkEntry.init), last: page.int("last"))
     }
 
     @discardableResult
-    public mutating func merge(_ more: [WorkEntry], last newLast: Int64? = nil) -> Int {
+    public mutating func merge(_ more: [WorkEntry], last newLast: Int64? = nil) -> Bool {
         var known = Set(entries.map(\.id))
-        var added = 0
-        for e in more where !known.contains(e.id) {
-            known.insert(e.id)
-            entries.append(e)
-            added += 1
-        }
-        if added > 0 { entries.sort { $0.id < $1.id } }
-        last = max(last, newLast ?? 0, entries.last?.id ?? 0)
-        return added
+        let fresh = more.filter { known.insert($0.id).inserted }
+        let nextLast = max(last, newLast ?? 0, fresh.map(\.id).max() ?? 0)
+        guard !fresh.isEmpty || nextLast != last else { return false }
+        if !fresh.isEmpty { entries = (entries + fresh).sorted { $0.id < $1.id } }
+        last = nextLast
+        return true
     }
 
     /// The path to fetch what came after the cursor.
