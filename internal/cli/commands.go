@@ -525,14 +525,22 @@ func editConfig() error {
 	if err != nil {
 		return err
 	}
-	before, _ := json.MarshalIndent(cfg, "", "  ")
+	before, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encoding the settings for the editor: %w", err)
+	}
 	f, err := os.CreateTemp("", "guild-settings-*.json")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
-	_, _ = f.Write(before)
-	_ = f.Close()
+	if _, err := f.Write(before); err != nil {
+		_ = f.Close() // the write error is the one worth reporting
+		return fmt.Errorf("writing the settings for the editor: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("writing the settings for the editor: %w", err)
+	}
 	editor := os.Getenv("VISUAL")
 	if editor == "" {
 		editor = os.Getenv("EDITOR")
