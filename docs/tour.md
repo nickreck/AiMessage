@@ -105,7 +105,7 @@ The iPhone app works from the same synced repos, once you sign in with GitHub (s
 - **New** starts a Quick errand with the Mac's choices (project, branch, tool, model, effort, how it runs and name), or a commission. **Compare Claude and Grok** starts the same errand with each tool, both in chat, with the model and effort you pick for each.
 - **History** lists finished errands. Open one to read it, **Reopen** brings it back, and **Forget** deletes a closed errand from every device.
 - **Ship** commits, pushes and opens a pull request, with a commit message, a title and body, and switches for each step. **Draft with AI** fills in the title and body from your Mac's reply. The changes stay on your Mac; open them there to read them. An errand's pull request can be **merged** from the phone, with a confirmation.
-- **Mend a PR** (New) lists a repo's open pull requests, read from GitHub, with their state and labels. Pick one, choose what to fix, add a note and a model, and start a Mend on the Mac you choose. Public repos only.
+- **Mend a PR** (New) lists a repo's open pull requests, read from GitHub, with their state and labels. Pick one, choose what to fix, add a note and a model, and start a Mend on the Mac you choose. Private repos work once the Guild GitHub App is installed on them.
 - **Memory** searches the memories your Macs have synced, read-only.
 - **Analytics** shows every tab and period for one of your Macs, for you only. It keeps the last figures, with their age, for when the Mac is offline.
 - **To-dos** can be added, edited, marked done, run as an errand or planned as a commission.

@@ -14,10 +14,15 @@ import (
 	"time"
 )
 
-// GuildClientID is the client id of Guild's GitHub OAuth app. It is public: the device flow
-// needs no client secret. It asks for no scopes, so only public repos can sync. It is not the release
-// automation app of the workflows.
-const GuildClientID = "Ov23liOfjQH7D9QrL8J9"
+// GuildClientID is the client id of Guild's GitHub App. It is public: the device flow needs no
+// client secret. The app has read-only permissions and sees only the repos it is installed on, so
+// private repos sync once it is installed on them. It is not the release automation app of the
+// workflows.
+const GuildClientID = "Iv23liLHEmEV0AdzfbmA"
+
+// LegacyOAuthClientID is the client id of the earlier OAuth app, which asked for no scopes and so
+// could not see private repos. A settings document that still names it signs in with GuildClientID.
+const LegacyOAuthClientID = "Ov23liOfjQH7D9QrL8J9"
 
 // API is the GitHub REST API the checker asks by default.
 const API = "https://api.github.com"

@@ -22,7 +22,7 @@ Some answers are not shared with the repo. A command that asks for an answer (An
 ## Setup
 
 1. **The address ships with Guild.** Guild and the iPhone app already know the service's address, so nobody enters one. Guild's code holds it in two places, the daemon's settings defaults and the app code the Mac and iPhone apps share, and a test keeps the two equal.
-2. On your Mac, open **Settings > Cloud sync**, choose **Sign in with GitHub** (Guild shows a short code and opens GitHub, where you enter it; it asks GitHub for no more than it needs, see [The GitHub OAuth app](#the-github-oauth-app)), and switch on each project you want to sync. Once signed in, your Mac also sends a few [usage statistics](#usage-statistics).
+2. On your Mac, open **Settings > Cloud sync**, choose **Sign in with GitHub** (Guild shows a short code and opens GitHub, where you enter it; it asks GitHub for no more than it needs, see [The Guild GitHub App](#the-guild-github-app)), and switch on each project you want to sync. Once signed in, your Mac also sends a few [usage statistics](#usage-statistics).
 3. On your iPhone, sign in with GitHub.
 
 To use another cloud, such as one you run yourself, enter its address under **Settings > Cloud sync > Use a different cloud** on the Mac. On the iPhone, a build with no shipped address asks for it on the sign-in screen.
@@ -32,19 +32,20 @@ These settings live in the settings document (see [Settings](settings.md)):
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `cloud_url` | empty | Another cloud to use instead of the one shipped with Guild. Empty means the shipped one. Nothing connects before you sign in, and no project syncs before you switch it on |
-| `cloud_github_client_id` | `Ov23liOfjQH7D9QrL8J9` | The client id of Guild's GitHub OAuth app. Public, not a secret. Empty uses the default |
+| `cloud_github_client_id` | the Guild GitHub App | The client id of Guild's GitHub App. Public, not a secret. Empty uses the default. The id of the older OAuth app also uses the default |
 | `cloud_repos` | empty | The names of the local projects that sync. Sync is off for every other project |
 
 Your GitHub sign-in is kept in the macOS Keychain under the item "Guild cloud". It is never written to the settings document.
 
-## The GitHub OAuth app
+## The Guild GitHub App
 
-Guild signs in through a GitHub OAuth app the project owner registered. It is already registered; you do not need to create one. It must have **Enable Device Flow** switched on in its GitHub settings.
+Guild signs in through a GitHub App the project owner registered. It is already registered; you do not need to create one. It must have **Enable Device Flow** switched on in its GitHub settings.
 
-- It asks GitHub for **no scopes**. The token can tell the service who you are, and nothing more: it cannot read or write code.
+- It has **read-only** permissions: repository metadata, pull requests and checks. It cannot read or write your code.
+- It sees only the repos you **install it on**. For a private repo (or any repo you want to sync), install the Guild app on it in GitHub: Settings > Applications > Installed GitHub Apps > Guild > Configure. Until you do, the repo is refused (`403`) and Guild tells you to install the app.
 - It signs in with GitHub's device flow, so no client secret is needed on your Mac or phone.
-- The token does not expire. To revoke it, remove "Guild" under GitHub > Settings > Applications > Authorized OAuth Apps.
-- **Only public repos can sync.** A token with no scopes cannot see a private repo, so a private repo is refused (`403`). Syncing private repos needs a different sign-in; see [Known limits](#known-limits).
+- The sign-in lasts eight hours and renews itself for months; Guild refreshes it without asking. To revoke it, remove "Guild" under GitHub > Settings > Applications.
+- If you signed in before the Guild GitHub App existed, sign out and sign in again once. The old sign-in could not see private repos.
 - Access follows the repo's own permissions. Read access lets you see the synced items. Write access also lets you send commands, answer prompts, and change the shared settings. There is no extra switch on each Mac.
 
 ## What syncs and what never does
@@ -115,7 +116,7 @@ The phone reads a repo's open pull requests itself, from GitHub, for Mend a PR (
 
 ### The GitHub pull requests on the phone
 
-Mend a PR lists open pull requests with their checks and labels. The phone reads them straight from GitHub's GraphQL API with the sign-in token it already holds, not through the cloud. Only **public** repos are read, for the same reason as sync: the token has no scopes. For a private repo, start Mend a PR on the Mac instead. A failed read says why in plain words.
+Mend a PR lists open pull requests with their checks and labels. The phone reads them straight from GitHub's GraphQL API with the sign-in token it already holds, not through the cloud. A private repo is read once the Guild GitHub App is installed on it, as for sync; otherwise start Mend a PR on the Mac instead. A failed read says why in plain words.
 
 ### Analytics is only for you
 
@@ -183,7 +184,7 @@ The service adds the GitHub account the report came from (login and numeric id, 
 - **Who you are (authentication).** Every `/v1` request carries your GitHub user token as `Authorization: Bearer <token>`. The service asks GitHub who the token belongs to (`GET /user`) and answers `401` if GitHub does not accept it. The answer is reused for 5 minutes, kept under a hash of the token, never the token. If GitHub cannot be reached and there is no fresh answer, the request fails (`503`): the service never lets a request through on a guess.
 - **What you may do (authorization).** A route on a repo (`/v1/repos/{owner}/{repo}/...`) asks GitHub what your token may do in that repo: **read** (pull) to read records, commands and the feed; **write** (push) to put records, send a command or answer one. No access is `403`. The answer is what you may do in that repo on GitHub, and it is reused for 5 minutes, so a removed collaborator loses access within about 5 minutes (a live feed re-checks on every ping). Machines belong to the numeric GitHub account that bound them, so only that account can open a feed for a machine or send results for it.
 - **Checked for every route.** The service checks sign-in and repo access before any route runs. The routes Guild calls, and the refusals they must give, are a public contract with tests a cloud service must pass: a missing or unknown token is refused, an account with no access to the repo is refused, and an account with read access cannot write. Responses are `Cache-Control: no-store`.
-- **What the service never sees:** GitHub passwords. It does see your token while it checks it, so it must be trusted like any service you sign in to. The token has no scopes, so it can only identify you.
+- **What the service never sees:** GitHub passwords. It does see your token while it checks it, so it must be trusted like any service you sign in to. The token is read-only and reaches only the repos the Guild GitHub App is installed on; it cannot read or write code.
 - **Not covered by this guard:** rate limiting of callers.
 
 ## Shared rubrics and skills
@@ -201,5 +202,5 @@ Skill secrets are never shared. Each person sets their own secret values for a s
 ## Known limits
 
 - An agent's "ask the user" question (AskUserQuestion) is answered only on the Mac that runs it. The phone and teammates see that it is waiting, but cannot answer it.
-- Only public repos can sync, because the sign-in asks for no scopes. Private repos need a sign-in that can see them, which is not built yet.
+- A repo syncs only once the Guild GitHub App is installed on it, whether public or private.
 - "Forget shared secrets" when sync is turned off is not available yet. Shared secrets stay in the Keychain until you remove them.

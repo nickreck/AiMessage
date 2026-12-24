@@ -194,14 +194,14 @@ type Config struct {
 	// (DefaultCloudURL), such as https://d111111abcdef8.cloudfront.net or a service run locally.
 	// Empty means the shipped one. Nothing connects until the person signs in and switches a repo on.
 	CloudURL string `json:"cloud_url"`
-	// CloudGitHubClientID is the client id of the GitHub OAuth app the daemon signs in to the cloud with;
+	// CloudGitHubClientID is the client id of the GitHub App the daemon signs in to the cloud with;
 	// empty means DefaultCloudGitHubClientID.
 	CloudGitHubClientID string `json:"cloud_github_client_id"`
 	// CloudRepos are the names of the repos synced with the cloud. Sync is off for every other repo.
 	CloudRepos []string `json:"cloud_repos"`
 }
 
-// DefaultCloudGitHubClientID is the client id of Guild's GitHub OAuth app, ghauth.GuildClientID.
+// DefaultCloudGitHubClientID is the client id of Guild's GitHub App, ghauth.GuildClientID.
 const DefaultCloudGitHubClientID = ghauth.GuildClientID
 
 // DefaultCloudURL is the address of the Guild cloud service that ships with Guild, so nobody has to
@@ -220,9 +220,10 @@ func (c Config) CloudAddressWith(def string) string {
 	return def
 }
 
-// CloudClientID is cloud_github_client_id with its default applied.
+// CloudClientID is cloud_github_client_id with its default applied. The id of the earlier OAuth app,
+// which could not see private repos, also means the default: settings written before the switch name it.
 func (c Config) CloudClientID() string {
-	if c.CloudGitHubClientID == "" {
+	if c.CloudGitHubClientID == "" || c.CloudGitHubClientID == ghauth.LegacyOAuthClientID {
 		return DefaultCloudGitHubClientID
 	}
 	return c.CloudGitHubClientID
