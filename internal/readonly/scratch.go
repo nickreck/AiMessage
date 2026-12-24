@@ -71,9 +71,14 @@ type Baseline struct {
 }
 
 // BaselinePath is the file holding a baseline, named by its key: a session id for the session's
-// primary folder, or a TreeKey for another of its folders.
+// primary folder, or a TreeKey for another of its folders. A key that could reach outside the state
+// folder (one holding "..") gets one fixed file inside it instead.
 func BaselinePath(key string) string {
-	return filepath.Join(paths.StateDir(), "readonly-"+filepath.Base(key)+".json")
+	name := filepath.Base(key)
+	if strings.Contains(name, "..") {
+		return filepath.Join(paths.StateDir(), "readonly-invalid-key")
+	}
+	return filepath.Join(paths.StateDir(), "readonly-"+name+".json")
 }
 
 // TreeKey is the baseline key of a session's folder number tree: 0 is its primary folder, keyed by
@@ -122,6 +127,9 @@ func LoadBaseline(key string) (b Baseline, ok bool) {
 // RemoveBaseline deletes the baseline files of every folder of a session.
 func RemoveBaseline(sessionID string) {
 	_ = os.Remove(BaselinePath(sessionID))
+	if strings.ContainsAny(sessionID, `*?[\\`) {
+		return // a pattern character would match other sessions' baselines
+	}
 	extras, _ := filepath.Glob(BaselinePath(sessionID + ".*"))
 	for _, p := range extras {
 		_ = os.Remove(p)

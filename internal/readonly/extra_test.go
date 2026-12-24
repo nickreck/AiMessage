@@ -121,3 +121,23 @@ func TestTreeKeysAndRemovingEveryBaseline(t *testing.T) {
 		}
 	}
 }
+
+func TestBaselineKeysStayInTheStateFolder(t *testing.T) {
+	isolate(t)
+	dir := filepath.Dir(BaselinePath("sid"))
+	for _, k := range []string{"..", "a..b", "../../etc/x", "sid/../.."} {
+		if got := filepath.Dir(BaselinePath(k)); got != dir {
+			t.Errorf("key %q leaves the state folder: %s", k, BaselinePath(k))
+		}
+		if strings.Contains(filepath.Base(BaselinePath(k)), "..") {
+			t.Errorf("key %q gives file name %s", k, filepath.Base(BaselinePath(k)))
+		}
+	}
+	if err := SaveBaseline(TreeKey("sid", 1), Baseline{Head: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	RemoveBaseline("*")
+	if _, ok := LoadBaseline(TreeKey("sid", 1)); !ok {
+		t.Fatal("a pattern session id removed another session's baseline")
+	}
+}
