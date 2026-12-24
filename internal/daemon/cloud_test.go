@@ -69,7 +69,6 @@ func (w *cloudWorld) newCloudDaemon(login string, tune ...func(*cloudsync.Option
 	githubOrigin(t, d.app, "https://github.com/Acme/App.git")
 	githubOrigin(t, site, "git@github.com:acme/site.git")
 	cfg, _ := h.srv.store.LoadConfig()
-	cfg.CloudURL = w.cloud.URL
 	cfg.Repos = []config.Repo{{Name: "app", Path: d.app}, {Name: "site", Path: site}}
 	cfg.CloudRepos = []string{"app"}
 	if err := h.srv.store.SaveConfig(cfg); err != nil {
@@ -81,7 +80,7 @@ func (w *cloudWorld) newCloudDaemon(login string, tune ...func(*cloudsync.Option
 		w.user(tok, login)
 		_ = tokens.Save(cloudsync.Token{AccessToken: tok})
 	}
-	o := cloudsync.Options{Tokens: tokens, GitHubURL: w.oauth.URL, MachineName: login + "-mac",
+	o := cloudsync.Options{URL: w.cloud.URL, Tokens: tokens, GitHubURL: w.oauth.URL, MachineName: login + "-mac",
 		GuildHome: h.home, Home: h.home, Now: func() time.Time { return time.Now().Add(time.Duration(d.ahead.Load())) },
 		ReconcileEvery: 100 * time.Millisecond, RetryEvery: 20 * time.Millisecond, FeedIdle: 5 * time.Second,
 		OSVersion: func() string { return "15.2" }}
@@ -373,11 +372,24 @@ func TestCloudRepoSwitch(t *testing.T) {
 
 func TestCloudSignInNeedsACloudURL(t *testing.T) {
 	w := newCloudWorld(t)
-	d := w.newCloudDaemon("")
-	d.want(http.StatusOK, "POST", "/v1/settings", SettingRequest{Key: "cloud_url", Value: ""}, nil)
+	d := w.newCloudDaemon("", func(o *cloudsync.Options) { o.URL = "" })
 	d.want(http.StatusConflict, "POST", "/v1/cloud/signin", nil, nil)
 	if n := w.oauth.Requests("device_code"); n != 0 {
-		t.Errorf("GitHub was asked %d times with no cloud_url", n)
+		t.Errorf("GitHub was asked %d times with no cloud address", n)
+	}
+}
+
+// The cloud address is fixed when Guild is built: the old cloud_url setting is refused and the
+// address stays the same.
+func TestCloudAddressCannotBeSet(t *testing.T) {
+	w := newCloudWorld(t)
+	d := w.newCloudDaemon("")
+	d.want(http.StatusBadRequest, "POST", "/v1/settings", SettingRequest{Key: "cloud_url", Value: "https://evil.example"}, nil)
+	if st := d.status(); st.URL != w.cloud.URL {
+		t.Errorf("status url %q after setting cloud_url, want %q", st.URL, w.cloud.URL)
+	}
+	if _, ok := d.config()["cloud_url"]; ok {
+		t.Error("the settings have a cloud_url")
 	}
 }
 
@@ -397,20 +409,17 @@ func TestCloudOwnerChangesCutTheBackoffShort(t *testing.T) {
 	w := newCloudWorld(t)
 	down, attempts := downCloud(t)
 	// A failed pass waits an hour before the next: only the owner's change can start one sooner.
-	d := w.newCloudDaemon("alice", func(o *cloudsync.Options) { o.RetryEvery = time.Hour })
-	d.want(http.StatusOK, "POST", "/v1/settings", SettingRequest{Key: "cloud_url", Value: down.URL}, nil)
+	d := w.newCloudDaemon("alice", func(o *cloudsync.Options) { o.URL, o.RetryEvery = down.URL, time.Hour })
 	waitFor(t, "a pass to fail on the down cloud", func() bool { return attempts.Load() >= 1 })
 	before := attempts.Load()
 
 	d.want(http.StatusOK, "POST", "/v1/cloud/repos", CloudRepoRequest{Repo: "site", On: true}, nil)
 	waitFor(t, "turning a repo on to start a pass", func() bool { return attempts.Load() > before })
 
-	// A new cloud_url in the settings starts one too: the cloud is back.
-	d.want(http.StatusOK, "POST", "/v1/settings", SettingRequest{Key: "cloud_url", Value: w.cloud.URL}, nil)
-	waitFor(t, "the new cloud_url to connect", func() bool {
-		st := d.status()
-		return st.Repos[0].Connected && st.Repos[1].Connected
-	})
+	// A cloud setting saved through the settings starts one too.
+	before = attempts.Load()
+	d.want(http.StatusOK, "POST", "/v1/settings", SettingRequest{Key: "cloud_repos", Value: "app"}, nil)
+	waitFor(t, "a new cloud_repos to start a pass", func() bool { return attempts.Load() > before })
 }
 
 // hasRecord reports whether d mirrors the record of kind and id in acme/app.

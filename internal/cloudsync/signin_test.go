@@ -16,19 +16,19 @@ import (
 func TestNothingConnectsWithoutACloudURL(t *testing.T) {
 	w := newWorld(t)
 	m := w.newMac("alice")
-	m.config(func(c *config.Config) { c.CloudURL = "" })
+	m.o.URL = ""
 	m.local.set(appSlug, Snapshot{Kind: wire.KindTodo, ID: "t1", Body: TodoBody{ID: "t1", Title: "x"}})
 	ctx := context.Background()
 
 	m.sync()
 	if _, err := m.StartSignIn(ctx); !errors.Is(err, ErrNoURL) {
-		t.Errorf("sign-in without a cloud_url: %v", err)
+		t.Errorf("sign-in without a cloud address: %v", err)
 	}
 	if _, err := m.SendCommand(ctx, appSlug, wire.CommandPost{Kind: wire.KindTodo, ID: "t1", Action: wire.ActionTodoUpdate}); !errors.Is(err, ErrNoURL) {
-		t.Errorf("a command without a cloud_url: %v", err)
+		t.Errorf("a command without a cloud address: %v", err)
 	}
 	if _, err := m.Command(ctx, appSlug, "c1"); !errors.Is(err, ErrNoURL) {
-		t.Errorf("a command read without a cloud_url: %v", err)
+		t.Errorf("a command read without a cloud address: %v", err)
 	}
 	m.Start()
 	m.Wake()
@@ -275,34 +275,39 @@ func TestTheLoginIsLearntWhenSignInCouldNotAsk(t *testing.T) {
 	}
 }
 
-// The address shipped with Guild is used when cloud_url is empty, so nobody types it; a cloud_url
-// overrides it. Before the person signs in it connects to nothing.
-func TestShippedAddressIsUsedWhenCloudURLIsEmpty(t *testing.T) {
+// The status reports the cloud the agent was built with, and before the person signs in nothing
+// connects to it. With no address at all, sign-in is refused before anything is called.
+func TestStatusReportsTheBuiltInAddress(t *testing.T) {
 	w := newWorld(t)
 	m := w.newMac("") // not signed in
-	m.config(func(c *config.Config) { c.CloudURL = "" })
 	ctx := context.Background()
 
-	if _, err := m.StartSignIn(ctx); !errors.Is(err, ErrNoURL) {
-		t.Fatalf("with no cloud_url and nothing shipped: %v", err)
-	}
-	m.o.DefaultURL = w.cloud.URL // what config.DefaultCloudURL is once the first deploy has set it
 	st, err := m.Status()
-	if err != nil || st.URL != w.cloud.URL || st.Custom {
-		t.Fatalf("status with a shipped address: %+v %v", st, err)
+	if err != nil || st.URL != w.cloud.URL {
+		t.Fatalf("status: %+v %v, want url %s", st, err, w.cloud.URL)
 	}
 	if _, err := m.StartSignIn(ctx); err != nil {
-		t.Errorf("sign-in with a shipped address: %v", err)
+		t.Errorf("sign-in with a cloud address: %v", err)
 	}
-	m.sync() // not signed in: no call to the cloud, shipped address or not
+	m.sync() // not signed in: no call to the cloud
 	if n := w.cloud.GitHub.Requests(); n != 0 {
 		t.Errorf("the cloud was called %d times before sign-in", n)
 	}
 
-	// A cloud_url wins over the shipped address.
-	m.o.DefaultURL = "https://shipped.example.test"
-	m.config(func(c *config.Config) { c.CloudURL = w.cloud.URL })
-	if st, err := m.Status(); err != nil || st.URL != w.cloud.URL || !st.Custom {
-		t.Errorf("status with cloud_url set: %+v %v", st, err)
+	none := w.newMac("")
+	none.o.URL = ""
+	if st, err := none.Status(); err != nil || st.URL != "" {
+		t.Errorf("status with no cloud address: %+v %v", st, err)
+	}
+	before := w.oauth.Requests("device_code")
+	if _, err := none.StartSignIn(ctx); !errors.Is(err, ErrNoURL) {
+		t.Errorf("sign-in with no cloud address: %v, want ErrNoURL", err)
+	}
+	if n := w.oauth.Requests("device_code") - before; n != 0 {
+		t.Errorf("GitHub was asked for a device code %d times with no cloud address", n)
+	}
+	none.sync()
+	if n := w.cloud.GitHub.Requests(); n != 0 {
+		t.Errorf("the cloud was called %d times", n)
 	}
 }

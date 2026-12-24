@@ -12,9 +12,8 @@ import (
 	"github.com/nickreck/guild/internal/store"
 )
 
-// ErrNoURL: there is no cloud address (cloud_url is empty and none ships with Guild yet), so there is
-// nothing to connect to.
-var ErrNoURL = errors.New("set the cloud address (cloud_url) first")
+// ErrNoURL: this build has no cloud address, so there is nothing to connect to.
+var ErrNoURL = errors.New("this build of Guild has no cloud address")
 
 // ErrNoSignIn: a sign-in poll with no sign-in started.
 var ErrNoSignIn = errors.New("no sign-in is in progress; start one")
@@ -31,11 +30,8 @@ var ErrCannotSync = errors.New("this repo cannot sync")
 
 // Status is the state of cloud sync, as GET /v1/cloud shows it.
 type Status struct {
-	// URL is the cloud this Mac uses: cloud_url, else the address shipped with Guild. Empty means
-	// there is none and nothing connects.
-	URL string `json:"url"`
-	// Custom is true when cloud_url overrides the shipped address.
-	Custom    bool   `json:"custom"`
+	// URL is the Guild cloud this build uses. Empty means there is none and nothing connects.
+	URL       string `json:"url"`
 	SignedIn  bool   `json:"signed_in"`
 	Login     string `json:"login,omitempty"`
 	MachineID string `json:"machine_id,omitempty"`
@@ -98,7 +94,7 @@ func (a *Agent) Status() (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	st := Status{URL: a.address(cfg), Custom: cfg.CloudURL != "", SignedIn: signedIn, MachineName: a.o.MachineName, Repos: []RepoStatus{}}
+	st := Status{URL: a.o.URL, SignedIn: signedIn, MachineName: a.o.MachineName, Repos: []RepoStatus{}}
 	if signedIn {
 		st.Login, _, _ = a.o.Store.KVGet(loginKey)
 	}
@@ -136,14 +132,14 @@ func signInOf(dc DeviceCode) *SignIn {
 }
 
 // StartSignIn starts GitHub's device flow; the owner enters the code it returns on GitHub, and
-// PollSignIn then finishes the sign-in. It needs a cloud_url: without one nothing connects.
+// PollSignIn then finishes the sign-in. It needs a cloud address: without one nothing connects.
 func (a *Agent) StartSignIn(ctx context.Context) (SignIn, error) {
+	if a.o.URL == "" {
+		return SignIn{}, ErrNoURL
+	}
 	cfg, err := a.o.Store.LoadConfig()
 	if err != nil {
 		return SignIn{}, err
-	}
-	if a.address(cfg) == "" {
-		return SignIn{}, ErrNoURL
 	}
 	dc, err := a.gitHub(cfg).start(ctx)
 	if err != nil {
@@ -207,8 +203,8 @@ func (a *Agent) PollSignIn(ctx context.Context) (SignInPoll, error) {
 	a.endSignIn(cur)
 	_ = a.o.Store.KVSet(loginKey, "") // learnt again from the cloud
 	login := ""
-	if a.address(cfg) != "" {
-		if me, err := a.client(a.address(cfg)).me(ctx); err == nil {
+	if a.o.URL != "" {
+		if me, err := a.client(a.o.URL).me(ctx); err == nil {
 			login = me.Login
 			_ = a.o.Store.KVSet(loginKey, login)
 		}
@@ -355,13 +351,13 @@ func (a *Agent) syncedClient(slug string) (*client, error) {
 	if err != nil {
 		return nil, err
 	}
-	if a.address(cfg) == "" {
+	if a.o.URL == "" {
 		return nil, ErrNoURL
 	}
 	if !containsSlug(a.syncedRepos(cfg), slug) {
 		return nil, fmt.Errorf("%w (%s)", ErrNotSynced, slug)
 	}
-	return a.client(a.address(cfg)), nil
+	return a.client(a.o.URL), nil
 }
 
 // MirroredRecord is a record of the mirror, marked when it is this Mac's.

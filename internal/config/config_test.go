@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -219,11 +220,37 @@ func TestStoredRemoteAccessKeysAreIgnored(t *testing.T) {
 	}
 }
 
+// A config saved while the cloud address was a setting still loads, validates and saves: its
+// cloud_url is dropped, SetKey no longer knows it, and the address stays the one built in.
+func TestStoredCloudURLIsIgnored(t *testing.T) {
+	stored := `{"model":"opus","cloud_url":"https://evil.example"}`
+	c := Default()
+	if err := json.Unmarshal([]byte(stored), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Model != "opus" {
+		t.Fatalf("model %q, want opus", c.Model)
+	}
+	if err := Validate(&c); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "cloud_url") || strings.Contains(string(raw), "evil.example") {
+		t.Fatalf("saved config still has the cloud address: %s", raw)
+	}
+	if err := SetKey(&c, "cloud_url", "https://evil.example"); err == nil {
+		t.Fatal("cloud_url is still a setting")
+	}
+	if got := CloudURL(); got != "https://gpcloud.dev" {
+		t.Errorf("a stored cloud_url changed the address to %q", got)
+	}
+}
+
 func TestCloudDefaults(t *testing.T) {
 	c := Default()
-	if c.CloudURL != "" {
-		t.Errorf("cloud_url defaults to %q, want empty (sync off)", c.CloudURL)
-	}
 	if c.CloudGitHubClientID != DefaultCloudGitHubClientID || c.CloudClientID() != DefaultCloudGitHubClientID {
 		t.Errorf("client id %q / %q", c.CloudGitHubClientID, c.CloudClientID())
 	}
@@ -236,67 +263,22 @@ func TestCloudDefaults(t *testing.T) {
 	}
 }
 
-func TestCloudSyncsNeedsAURLAndTheRepo(t *testing.T) {
-	c := Default()
-	c.CloudRepos = []string{"app"}
-	// With no shipped address and no cloud_url there is nothing to connect to.
-	if c.CloudSyncsWith("", "app") {
-		t.Error("a repo syncs with no cloud_url and no shipped address")
+func TestCloudSyncsOnlyTheReposSwitchedOn(t *testing.T) {
+	if (Config{}).CloudSyncs("app") {
+		t.Error("a repo syncs with no cloud_repos")
 	}
-	c.CloudURL = "https://d1.cloudfront.net"
-	if !c.CloudSyncs("app") || c.CloudSyncs("other") {
-		t.Errorf("syncs app %v, other %v", c.CloudSyncs("app"), c.CloudSyncs("other"))
-	}
-}
-
-func TestCleanCloudURL(t *testing.T) {
-	for in, want := range map[string]string{
-		"":                                 "",
-		"  ":                               "",
-		"https://d1.cloudfront.net":        "https://d1.cloudfront.net",
-		"https://d1.cloudfront.net/":       "https://d1.cloudfront.net",
-		" https://D1.cloudfront.net:8443 ": "https://D1.cloudfront.net:8443",
-		"http://127.0.0.1:8080":            "http://127.0.0.1:8080",
-		"http://localhost:8080/":           "http://localhost:8080",
-		"http://[::1]:8080":                "http://[::1]:8080",
-	} {
-		got, err := CleanCloudURL(in)
-		if err != nil || got != want {
-			t.Errorf("CleanCloudURL(%q) = %q, %v; want %q", in, got, err, want)
-		}
-	}
-	for _, bad := range []string{
-		"d1.cloudfront.net",                 // no scheme
-		"http://d1.cloudfront.net",          // the token would travel in the clear
-		"ftp://d1.cloudfront.net",           // not HTTP
-		"https://",                          // no host
-		"https://user:pw@d1.cloudfront.net", // credentials
-		"https://d1.cloudfront.net/v1",      // a path
-		"https://d1.cloudfront.net/?x=1",    // a query
-		"https://d1.cloudfront.net/#top",    // a fragment
-		"https://d1.cloudfront.net?",        // an empty query
-		"http://localhost.example.com:8080", // not this computer
-		"http://10.0.0.1:8080",              // not this computer
-	} {
-		if got, err := CleanCloudURL(bad); err == nil {
-			t.Errorf("CleanCloudURL(%q) = %q, want an error", bad, got)
-		}
+	c := Config{CloudRepos: []string{"app", "site"}}
+	if !c.CloudSyncs("app") || !c.CloudSyncs("site") || c.CloudSyncs("other") || c.CloudSyncs("") {
+		t.Errorf("syncs app %v, site %v, other %v, empty %v", c.CloudSyncs("app"), c.CloudSyncs("site"), c.CloudSyncs("other"), c.CloudSyncs(""))
 	}
 }
 
 func TestCloudSettingsValidate(t *testing.T) {
 	c := Default()
-	if err := SetKey(&c, "cloud_url", "https://d1.cloudfront.net/"); err != nil {
-		t.Fatal(err)
-	}
-	if c.CloudURL != "https://d1.cloudfront.net" {
-		t.Errorf("cloud_url saved as %q, want it without the slash", c.CloudURL)
-	}
 	if err := SetKey(&c, "cloud_repos", "app, site"); err != nil || len(c.CloudRepos) != 2 || c.CloudRepos[1] != "site" {
 		t.Fatalf("cloud_repos %v %v", c.CloudRepos, err)
 	}
 	for key, bad := range map[string]string{
-		"cloud_url":              "http://d1.cloudfront.net",
 		"cloud_repos":            `["app","app"]`,
 		"cloud_github_client_id": "Iv23 li",
 	} {
@@ -304,7 +286,7 @@ func TestCloudSettingsValidate(t *testing.T) {
 		if err := SetKey(&c, key, bad); err == nil {
 			t.Errorf("%s = %q was accepted", key, bad)
 		}
-		if c.CloudURL != before.CloudURL || len(c.CloudRepos) != len(before.CloudRepos) {
+		if c.CloudGitHubClientID != before.CloudGitHubClientID || len(c.CloudRepos) != len(before.CloudRepos) {
 			t.Errorf("a refused %s changed the config", key)
 		}
 	}
@@ -322,58 +304,35 @@ func TestCloudSettingsValidate(t *testing.T) {
 
 func TestCloudSettingsRoundTrip(t *testing.T) {
 	c := Default()
-	c.CloudURL, c.CloudRepos = "https://d1.cloudfront.net", []string{"app"}
+	c.CloudRepos = []string{"app"}
 	raw, err := json.Marshal(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{`"cloud_url":"https://d1.cloudfront.net"`, `"cloud_github_client_id":"` + DefaultCloudGitHubClientID + `"`, `"cloud_repos":["app"]`} {
+	for _, key := range []string{`"cloud_github_client_id":"` + DefaultCloudGitHubClientID + `"`, `"cloud_repos":["app"]`} {
 		if !strings.Contains(string(raw), key) {
 			t.Errorf("saved config lacks %s", key)
 		}
 	}
 	back := Default()
-	if err := json.Unmarshal(raw, &back); err != nil || back.CloudURL != c.CloudURL || len(back.CloudRepos) != 1 {
+	if err := json.Unmarshal(raw, &back); err != nil || len(back.CloudRepos) != 1 || back.CloudRepos[0] != "app" {
 		t.Fatalf("round trip %+v %v", back.CloudRepos, err)
 	}
 }
 
-func TestCloudAddressIsTheOverrideOrTheShippedOne(t *testing.T) {
-	const shipped = "https://d1.cloudfront.net"
-	for _, tc := range []struct{ cloudURL, def, want string }{
-		{"", "", ""},
-		{"", shipped, shipped},
-		{"http://localhost:8080", shipped, "http://localhost:8080"},
-		{"http://localhost:8080", "", "http://localhost:8080"},
-	} {
-		c := Config{CloudURL: tc.cloudURL}
-		if got := c.CloudAddressWith(tc.def); got != tc.want {
-			t.Errorf("cloud_url %q with %q shipped = %q, want %q", tc.cloudURL, tc.def, got, tc.want)
-		}
+// A build that is not stamped talks to Guild's cloud, and the address is only the https host, so
+// the sign-in token goes to that host and nowhere else.
+func TestBuiltInCloudAddress(t *testing.T) {
+	got := CloudURL()
+	if got != "https://gpcloud.dev" {
+		t.Errorf("CloudURL() = %q in an unstamped build, want https://gpcloud.dev", got)
 	}
-	// A shipped address alone turns nothing on: a repo must be switched on too.
-	c := Config{}
-	if c.CloudSyncsWith(shipped, "app") {
-		t.Error("a repo syncs with no cloud_repos")
+	u, err := url.Parse(got)
+	if err != nil {
+		t.Fatal(err)
 	}
-	c.CloudRepos = []string{"app"}
-	if !c.CloudSyncsWith(shipped, "app") || c.CloudSyncsWith(shipped, "other") || c.CloudSyncsWith("", "app") {
-		t.Error("CloudSyncsWith ignores the shipped address or the repo list")
-	}
-}
-
-// The address shipped in the app must be one the daemon accepts: https and nothing but the host.
-// It must be set: the first deploy has happened, so a build with no address connects nowhere.
-func TestShippedCloudAddressIsValid(t *testing.T) {
-	got, err := CleanCloudURL(DefaultCloudURL)
-	if err != nil || got != DefaultCloudURL {
-		t.Errorf("DefaultCloudURL %q: cleaned to %q, %v", DefaultCloudURL, got, err)
-	}
-	if DefaultCloudURL == "" {
-		t.Error("DefaultCloudURL is empty: ship the address from the first deploy's job summary")
-	}
-	if !strings.HasPrefix(DefaultCloudURL, "https://") {
-		t.Errorf("DefaultCloudURL %q is not https", DefaultCloudURL)
+	if u.Scheme != "https" || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.User != nil {
+		t.Errorf("CloudURL() %q is not just an https host", got)
 	}
 }
 

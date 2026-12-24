@@ -102,13 +102,15 @@ func TestTheCloudTelemetryPreviewShowsTheCostHistory(t *testing.T) {
 		t.Errorf("a signed-out daemon sent %d PUTs of cost records", n)
 	}
 
-	d := w.newCloudDaemon("alice")
-	waitFor(t, "the agent holds the served model", func() bool {
-		_, ok := d.srv.cloud.EstimateModel()
-		return ok
+	d := w.newCloudDaemon("alice", func(o *cloudsync.Options) { o.TelemetryEvery = 50 * time.Millisecond })
+	seedForecastGraph(t, d.harness)
+	var signedIn cloudsync.TelemetryPreview
+	waitFor(t, "a pass sends the cost history and fetches the model", func() bool {
+		signedIn = cloudsync.TelemetryPreview{}
+		d.want(http.StatusOK, http.MethodGet, "/v1/cloud/telemetry", nil, &signedIn)
+		return signedIn.Estimates.LastSentAt != nil && signedIn.Estimates.ModelFittedAt != nil
 	})
-	d.want(http.StatusOK, http.MethodGet, "/v1/cloud/telemetry", nil, &p)
-	if e := p.Estimates; e.LastSentAt == nil || e.ModelFittedAt == nil || !e.ModelFittedAt.Equal(fitted) || e.ModelBasis != forecast.BasisHistory {
+	if e := signedIn.Estimates; e.LastSentAt == nil || e.ModelFittedAt == nil || !e.ModelFittedAt.Equal(fitted) || e.ModelBasis != forecast.BasisHistory {
 		t.Errorf("signed in after a pass, estimates %+v", e)
 	}
 }

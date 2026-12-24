@@ -17,8 +17,6 @@ import (
 
 	"github.com/nickreck/guild/cloudapi/forecast"
 	"github.com/nickreck/guild/cloudapi/wire"
-	"github.com/nickreck/guild/internal/cloudsync/cloudsynctest"
-	"github.com/nickreck/guild/internal/config"
 )
 
 // fakeEstimates is the daemon's cost history as a test sets it.
@@ -470,24 +468,5 @@ func TestANewMachineIDSendsEveryRecordAgain(t *testing.T) {
 	}
 	if last := puts[1]; last.MachineID != "mnewmachine0001" || len(last.Pieces) != 3 || len(last.Commissions) != 2 {
 		t.Errorf("the new machine id sent %q with %d pieces and %d commissions, want every record", last.MachineID, len(last.Pieces), len(last.Commissions))
-	}
-}
-
-func TestANewCloudAddressSendsEveryRecordAgain(t *testing.T) {
-	w := newWorld(t)
-	m := w.newMac("alice")
-	m.withEstimates(history(3, 2))
-	m.sync()
-	other := &world{t: t, cloud: cloudsynctest.NewCloud(t, 100*time.Millisecond), ids: w.ids}
-	other.user(m.token(), "alice")
-	m.config(func(c *config.Config) { c.CloudURL = other.cloud.URL })
-
-	m.advance(5 * time.Minute)
-	m.sync()
-	if n := other.cloud.EstimatePuts(); n != 1 {
-		t.Errorf("the new cloud took %d PUTs, want 1", n)
-	}
-	if pieces, comms := other.cloud.EstimateRecords(w.ids["alice"]); len(pieces) != 3 || len(comms) != 2 {
-		t.Errorf("the new cloud holds %d pieces and %d commissions, want every record (3 and 2)", len(pieces), len(comms))
 	}
 }

@@ -1669,9 +1669,6 @@
             },
             "type": "array"
           },
-          "cloud_url": {
-            "type": "string"
-          },
           "embedder": {
             "type": "string"
           },
@@ -1901,7 +1898,6 @@
           "claude_path",
           "cloud_github_client_id",
           "cloud_repos",
-          "cloud_url",
           "embedder",
           "grok_args",
           "grok_fallback",
@@ -8760,9 +8756,6 @@
       },
       "Status": {
         "properties": {
-          "custom": {
-            "type": "boolean"
-          },
           "error": {
             "type": "string"
           },
@@ -8792,7 +8785,6 @@
           }
         },
         "required": [
-          "custom",
           "machine_name",
           "repos",
           "signed_in",
@@ -11549,7 +11541,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Cloud sync: the cloud address in use (cloud_url, else the one shipped with Guild; empty means there is none and nothing connects) and whether cloud_url overrides the shipped one, whether this Mac is signed in and as whom, its machine id and name, a sign-in in progress, and every repo with its GitHub slug, whether it can sync (a github.com origin), whether sync is on and its feed open, and its last error. Reads nothing remote."
+        "summary": "Cloud sync: the Guild cloud this build uses (fixed when Guild was built; empty means there is none and nothing connects), whether this Mac is signed in and as whom, its machine id and name, a sign-in in progress, and every repo with its GitHub slug, whether it can sync (a github.com origin), whether sync is on and its feed open, and its last error. Reads nothing remote."
       }
     },
     "/v1/cloud/approvals": {
