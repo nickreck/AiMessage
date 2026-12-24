@@ -3,10 +3,12 @@
 package recap
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -49,72 +51,69 @@ func Load(st store.API, id string) (Activity, error) {
 }
 
 // Refresh records the session's current commits and pull requests, then
-// returns everything recorded. dir is the session's working directory. A
-// failure to reach git or GitHub is reported in Activity.Error and leaves the
-// stored data in place. Merged and closed pull requests that are already
-// stored are not fetched again.
+// returns everything recorded. dir is the session's working directory in its
+// primary project; the folders of its extra projects come from the session.
+// Commits are read from every folder, and pull requests are looked for on each
+// folder's branches and kept by repository and number, so two projects' PR #5
+// are both recorded. A failure to reach git or GitHub is reported in
+// Activity.Error and leaves the stored data in place. Merged and closed pull
+// requests that are already stored are not fetched again.
 func Refresh(st store.API, sess store.Session, dir string) (Activity, error) {
 	var problems []string
-	if dir != "" && sess.Branch != "" {
-		base := ship.ResolveBase(dir, "", sess.BaseBranch)
-		var commits []store.SessionCommit
-		for _, c := range gitx.Log(dir, base) {
-			commits = append(commits, store.SessionCommit{SHA: c.SHA, Subject: c.Subject, Author: c.Author, At: c.At,
-				Additions: c.Additions, Deletions: c.Deletions, Files: c.Files})
-		}
-		if err := st.SaveCommits(sess.ID, commits); err != nil {
-			return Activity{}, err
-		}
-	}
 	known, err := st.ListPRs(sess.ID)
 	if err != nil {
 		return Activity{}, err
 	}
-	have := map[int]store.SessionPR{}
-	for _, p := range known {
-		have[p.Number] = p
-	}
+	have := map[prKey]store.SessionPR{}
 	// want maps each PR to the ref gh views it by: its URL when known, which works from any
 	// directory, else its number in dir's repo.
-	want := map[int]string{}
-	for n, p := range have {
-		want[n] = refFor(p.URL, n)
+	want := map[prKey]string{}
+	for _, p := range known {
+		have[keyOf(p)] = p
+		want[keyOf(p)] = refFor(p.URL, p.Number)
 	}
-	if sess.PRNumber > 0 {
-		if _, ok := want[sess.PRNumber]; !ok {
-			want[sess.PRNumber] = refFor(sess.PRURL, sess.PRNumber)
+	if own := sessionPR(sess); own.number > 0 && !slices.ContainsFunc(known, func(p store.SessionPR) bool { return matches(p, own) }) {
+		want[own] = refFor(sess.PRURL, own.number)
+	}
+	for i, t := range folders(sess, dir) {
+		if t.dir == "" {
+			continue
 		}
-	}
-	if dir != "" {
-		for _, branch := range prBranches(dir, sess, known) {
-			found, err := github.FindAll(dir, branch)
+		if t.branch != "" {
+			if err := st.SaveCommits(sess.ID, Commits(t.dir, t.base)); err != nil {
+				return Activity{}, err
+			}
+		}
+		var heads []string
+		if i == 0 {
+			heads = recordedHeads(sess, known)
+		}
+		for _, branch := range prBranches(t, heads) {
+			found, err := github.FindAll(t.dir, branch)
 			if err != nil {
 				problems = append(problems, err.Error())
 				continue
 			}
 			for _, p := range found {
-				if _, ok := want[p.Number]; !ok {
-					want[p.Number] = refFor(p.URL, p.Number)
+				k := prKey{store.PRRepo(p.URL), p.Number}
+				if _, ok := want[k]; !ok {
+					want[k] = refFor(p.URL, p.Number)
 				}
 			}
 		}
 	}
 	// PRs the agent opened from somewhere else, such as a chat without a repo.
 	for _, url := range transcriptPRs(sess) {
-		_, n, _, ok := github.ParsePRURL(url)
-		if !ok {
-			continue
+		if _, n, _, ok := github.ParsePRURL(url); ok {
+			want[prKey{store.PRRepo(url), n}] = url
 		}
-		if cur, taken := want[n]; taken && cur != url {
-			continue // same number in another repo: the session keeps one PR per number
-		}
-		want[n] = url
 	}
 	// A session with no branch of its own is not finished by a PR it merely opened.
 	canClose := sess.Branch != "" || sess.PRNumber > 0
 	var newlyClosed []int
-	for n, ref := range want {
-		if p, ok := have[n]; ok && (p.State == "MERGED" || p.State == "CLOSED") {
+	for k, ref := range want {
+		p, ok := have[k]
+		if ok && (p.State == "MERGED" || p.State == "CLOSED") {
 			continue
 		}
 		d, err := github.ViewDetailRef(dir, ref)
@@ -127,10 +126,9 @@ func Refresh(st store.API, sess store.Session, dir string) (Activity, error) {
 		}
 		// Only a change seen here counts: a closed PR found for the first time
 		// is history, not a reason to close the session.
-		p, ok := have[n]
-		wasOpen := (ok && p.State == "OPEN") || (!ok && n == sess.PRNumber && sess.PRState == "OPEN")
+		wasOpen := (ok && p.State == "OPEN") || (!ok && ownPR(sess, k) && sess.PRState == "OPEN")
 		if canClose && wasOpen && (d.State == "CLOSED" || d.State == "MERGED") {
-			newlyClosed = append(newlyClosed, n)
+			newlyClosed = append(newlyClosed, k.number)
 		}
 	}
 	a, err := Load(st, sess.ID)
@@ -144,12 +142,76 @@ func Refresh(st store.API, sess store.Session, dir string) (Activity, error) {
 	return a, nil
 }
 
-// prBranches lists the branches whose pull requests belong to the session: the
-// one it started on, the one its worktree has checked out now (an agent may
-// switch to a new branch for a second PR), and the head of every PR already
-// recorded. The base branch is never included, since PRs from it are not the
-// session's.
-func prBranches(dir string, sess store.Session, known []store.SessionPR) []string {
+// prKey is how a session keeps its pull requests apart: by repository (owner/name, lower case,
+// ” when unknown) and number.
+type prKey struct {
+	repo   string
+	number int
+}
+
+func keyOf(p store.SessionPR) prKey {
+	return prKey{cmp.Or(p.Repo, store.PRRepo(p.URL)), p.Number}
+}
+
+// sessionPR is the key of the pull request on the session's own row; zero when it has none.
+func sessionPR(sess store.Session) prKey {
+	return prKey{store.PRRepo(sess.PRURL), sess.PRNumber}
+}
+
+// ownPR reports whether k is the pull request on the session's own row. A row whose URL names no
+// repository matches by number.
+func ownPR(sess store.Session, k prKey) bool {
+	own := sessionPR(sess)
+	return k.number == own.number && (own.repo == "" || own.repo == k.repo)
+}
+
+// matches reports whether the recorded PR p is k. A key without a repository, a PR known only by
+// its number, matches a recorded PR of that number in any repository.
+func matches(p store.SessionPR, k prKey) bool {
+	return keyOf(p) == k || (k.repo == "" && p.Number == k.number)
+}
+
+// folder is one of a session's working folders, with the branch it works on and its base.
+type folder struct {
+	dir, branch, base string
+}
+
+// folders are the session's working folders: dir for its primary project, then each extra
+// project's worktree.
+func folders(sess store.Session, dir string) []folder {
+	out := []folder{{dir, sess.Branch, sess.BaseBranch}}
+	for _, t := range sess.ExtraWorktrees {
+		out = append(out, folder{t.Worktree, t.Branch, t.BaseBranch})
+	}
+	return out
+}
+
+// Commits are the commits of dir's checkout beyond base (the base branch as stored; empty for
+// the repository's default branch), newest first.
+func Commits(dir, base string) []store.SessionCommit {
+	var commits []store.SessionCommit
+	for _, c := range gitx.Log(dir, ship.ResolveBase(dir, "", base)) {
+		commits = append(commits, store.SessionCommit{SHA: c.SHA, Subject: c.Subject, Author: c.Author, At: c.At,
+			Additions: c.Additions, Deletions: c.Deletions, Files: c.Files})
+	}
+	return commits
+}
+
+// recordedHeads are the head branches of the pull requests already recorded for the session.
+func recordedHeads(sess store.Session, known []store.SessionPR) []string {
+	heads := []string{sess.PRHead}
+	for _, p := range known {
+		heads = append(heads, p.Head)
+	}
+	return heads
+}
+
+// prBranches lists the branches whose pull requests in folder f belong to the
+// session: the one it started on, the one the folder has checked out now (an
+// agent may switch to a new branch for a second PR), and heads, the heads of
+// PRs already recorded. The base branch is never included, since PRs from it
+// are not the session's.
+func prBranches(f folder, heads []string) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(b string) {
@@ -157,19 +219,18 @@ func prBranches(dir string, sess store.Session, known []store.SessionPR) []strin
 		if b == "" || b == "HEAD" || seen[b] {
 			return
 		}
-		if b == sess.BaseBranch || b == "main" || b == "master" {
+		if b == f.base || b == "main" || b == "master" {
 			return
 		}
 		seen[b] = true
 		out = append(out, b)
 	}
-	add(sess.Branch)
-	if cur, err := gitx.Run(dir, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
+	add(f.branch)
+	if cur, err := gitx.Run(f.dir, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
 		add(cur)
 	}
-	add(sess.PRHead)
-	for _, p := range known {
-		add(p.Head)
+	for _, h := range heads {
+		add(h)
 	}
 	return out
 }
@@ -204,7 +265,8 @@ func HasOpenPR(st store.API, id string) bool {
 }
 
 // RecordPR stores a pull request that was just opened, attached or merged,
-// without waiting for a refresh. Checks and comments already stored stay.
+// without waiting for a refresh. Checks and comments already stored stay. A PR
+// whose URL is unknown updates the recorded PR of its number.
 func RecordPR(st store.API, sessionID string, pr github.PR) error {
 	if pr.Number == 0 {
 		return nil
@@ -214,10 +276,12 @@ func RecordPR(st store.API, sessionID string, pr github.PR) error {
 	if err != nil {
 		return err
 	}
+	k := prKey{store.PRRepo(pr.URL), pr.Number}
 	for _, p := range prs {
-		if p.Number == pr.Number {
+		if matches(p, k) {
 			cur = p
-			cur.URL, cur.Title, cur.State, cur.Base, cur.Head = pr.URL, pick(pr.Title, p.Title), pr.State, pick(pr.Base, p.Base), pick(pr.Head, p.Head)
+			cur.URL, cur.Title, cur.State, cur.Base, cur.Head = pick(pr.URL, p.URL), pick(pr.Title, p.Title), pr.State, pick(pr.Base, p.Base), pick(pr.Head, p.Head)
+			break
 		}
 	}
 	return st.SavePR(sessionID, cur, nil)

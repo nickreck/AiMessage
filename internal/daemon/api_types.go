@@ -5,6 +5,7 @@ import (
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/github"
 	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/ship"
 	"github.com/nickreck/guild/internal/store"
 )
 
@@ -234,4 +235,30 @@ type ChatPermissionRequest struct {
 	// Answers replies to a question the agent asked (the request's questions), keyed by the
 	// question's text; allow is ignored when it is set.
 	Answers map[string]string `json:"answers,omitempty"`
+}
+
+// ShipRequest is POST /v1/sessions/{id}/ship: what to ship, and from which of the session's
+// projects.
+type ShipRequest struct {
+	ship.Request
+	// Repo names the project to ship from; empty for the session's primary project.
+	Repo string `json:"repo,omitempty"`
+}
+
+// SessionMergeRequest is POST /v1/sessions/{id}/merge: the pull request to merge (its number,
+// else the project's open one) and how.
+type SessionMergeRequest struct {
+	Method string `json:"method,omitempty"`
+	Number int    `json:"number,omitempty"`
+	// Repo names the project of the pull request; empty for the session's primary project.
+	Repo string `json:"repo,omitempty"`
+}
+
+// SessionPRRequest is POST /v1/sessions/{id}/pr: attach the pull request Number, or with Detach
+// clear the primary project's one.
+type SessionPRRequest struct {
+	Number int  `json:"number,omitempty"`
+	Detach bool `json:"detach,omitempty"`
+	// Repo names the project of the pull request; empty for the session's primary project.
+	Repo string `json:"repo,omitempty"`
 }

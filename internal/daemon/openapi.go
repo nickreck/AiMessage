@@ -12,6 +12,7 @@ import (
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/cloudsync"
 	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/github"
 	"github.com/nickreck/guild/internal/issues"
 	"github.com/nickreck/guild/internal/memory"
 	"github.com/nickreck/guild/internal/recap"
@@ -128,9 +129,15 @@ func shapes() map[string]shape {
 			req: ChangeModelRequest{}, res: sessions.Row{}},
 		"POST /v1/sessions/{id}/summary": {summary: "Sum the session up as cheaply as possible: refresh the record, then reuse the last summary when nothing changed (source cache), else ask the cheapest Claude model about a short digest (source model), else fall back to the free roll-up (source local). 404 for an unknown session.",
 			res: recap.Summary{}},
-		"POST /v1/sessions/{id}/ship": {summary: "Commit, push and open a pull request for the session. When the session works on a to-do with a GitHub issue, the pull request body gets a Closes #N line unless it already names #N. 400 when that fails (nothing to commit, push refused, gh not signed in); 404 for an unknown session.",
-			req: ship.Request{}, res: ship.Result{},
-			reqDoc: "base is the pull request's base branch. When empty it is the session's base branch, then the repository's default branch (origin/HEAD or GitHub's default). title falls back to message, then the branch name."},
+		"POST /v1/sessions/{id}/ship": {summary: "Commit, push and open a pull request for the session, in the project repo names (default the session's primary project). When the session works on a to-do with a GitHub issue, the primary project's pull request body gets a Closes #N line unless it already names #N. 400 when that fails (nothing to commit, push refused, gh not signed in) or the session does not work in repo; 404 for an unknown session.",
+			req: ShipRequest{}, res: ship.Result{},
+			reqDoc: "base is the pull request's base branch. When empty it is the session's base branch in that project, then the repository's default branch (origin/HEAD or GitHub's default). title falls back to message, then the branch name."},
+		"POST /v1/sessions/{id}/ship/text": {summary: "Draft a commit message and pull request title and body from the changes in the project repo names (default the session's primary project). 400 when the session does not work in repo or the draft fails; 404 for an unknown session.",
+			query: []string{"repo"}, res: ship.Text{}},
+		"POST /v1/sessions/{id}/merge": {summary: "Merge a pull request of the session: number, else the session's own one in its primary project, else the open one recorded in the project repo names. A merge that ends the session's last open pull request closes it as a refresh would. 400 when gh refuses, there is no pull request to merge, or the session does not work in repo; 404 for an unknown session.",
+			req: SessionMergeRequest{}},
+		"POST /v1/sessions/{id}/pr": {summary: "Attach the pull request number, looked up in the project repo names (default the session's primary project), and record it; detach true clears the primary project's pull request from the session. 400 when gh cannot find it, the session does not work in repo, or detach names another project; 404 for an unknown session.",
+			req: SessionPRRequest{}, res: github.PR{}},
 		"POST /v1/issues": {summary: "File a GitHub issue through gh.",
 			req: issues.Request{}, res: issues.Result{},
 			reqDoc: "kind is bug (default) or feature and becomes the gh label. A non-empty body is required unless template is bug or feature. images are local file paths or data: URIs; image_data carries raw base64 with a name. Images are validated (PNG, JPEG, GIF or WebP, at most 10 MB, at most 5), copied under ~/.guild/issues/, and uploaded as assets of the repository's feedback-attachments prerelease; the issue body shows the uploaded images. If the upload fails the issue is still filed, lists the local paths, and the result's warning says why."},

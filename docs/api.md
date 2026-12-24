@@ -147,10 +147,11 @@ Input on a session attach counts as typing for [analytics](analytics.md). `POST 
 
 ## Session roles
 
-`POST /v1/sessions` accepts three optional fields besides the usual ones:
+`POST /v1/sessions` accepts four optional fields besides the usual ones:
 
 - `role`: `""` (an ordinary session), `quick`, `manager` or `worker`. Anything else is a 400. Manager and worker sessions belong to a structured work item and are never shown in a terminal.
 - `policy`: `""` or `readonly`. Together with the manager and worker roles it locks the session: it must be Claude in the chat view, and `mode` to terminal, `model` to another tool, `chat/permission-mode` and `chrome` are refused.
+- `extra_repos`: more projects the session works in besides `repo`, each `{repo, base}`. Each gets its own worktree on the session's branch, reported in `extra_worktrees` on the session row. Claude only, and not with `no_repo` or `no_worktree`; see [Errands across projects](sessions.md#errands-across-projects). `ship`, `ship/text` (as a query parameter), `merge` and `pr` take `repo` to act in one of them; a project the session does not work in is a 400.
 - `attachments`: images and files sent with the first `prompt`, in the same shape as `attachments` on `chat/send` (`name`, `media_type`, `data` as base64). Chat sessions only; the daemon saves them under the session's folder. A bad attachment is a 400 and creates nothing.
 
 With `policy: "readonly"` the session may read, search, run tests, builds and diagnostics, and report, but not change anything (see [Read-only sessions](sessions.md#read-only-sessions)). It must be Claude in the chat view: `tool` other than Claude or `mode: "terminal"` is a 400 and creates nothing. Leave `branch` out and it works in a detached scratch worktree of `base` (`.ro-<id>` under the worktrees folder) and reports no `branch`; name an existing `branch` to look at that branch's checkout instead. `new_branch` with a `branch` is a 400. The daemon starts it with `--permission-mode dontAsk` and `--permission-prompts none`, so nothing ever asks for approval, and a tripwire records a session event of kind `violation` and posts a `notify` event if its tracked files or HEAD ever change.
