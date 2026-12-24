@@ -26,7 +26,7 @@ final class ChatCoalescerTests: XCTestCase {
         s.messages.map { $0.parts.map(\.text).joined() }
     }
 
-    func testABurstForOneMessageAppliesOnceWithTheLastContent() {
+    func testABurstForOneMessageDrawsOnlyItsFirstAndNewestCopies() {
         var c = ChatCoalescer()
         XCTAssertTrue(c.take(message(1, "a", "H"), at: at(0)).isEmpty)
         XCTAssertTrue(c.take(message(2, "a", "He"), at: at(10)).isEmpty)
@@ -34,12 +34,25 @@ final class ChatCoalescerTests: XCTestCase {
         XCTAssertEqual(c.due, at(50))
 
         let out = c.tick(at: at(50))
-        XCTAssertEqual(out.filter { $0.str("type") == "message" }.count, 1, "only the newest copy is drawn")
+        XCTAssertEqual(out.map { $0.str("type") }, ["message", ChatCoalescer.superseded, "message"], "the copy in between is not drawn")
         var s = loaded()
         XCTAssertEqual(apply(out, to: &s), [.applied, .applied, .applied])
         XCTAssertEqual(texts(s), ["Hello"])
         XCTAssertEqual(s.seq, 3, "superseded copies still count in the numbering")
         XCTAssertNil(c.due)
+    }
+
+    func testTheNewestCopySurvivesAThreadLoadedMidBurst() {
+        var c = ChatCoalescer()
+        _ = c.take(message(1, "a", "H"), at: at(0))
+        _ = c.take(message(2, "a", "He"), at: at(10))
+        _ = c.take(message(3, "a", "Hello"), at: at(20))
+        var s = ChatState()
+        s.load(["seq": 2, "epoch": "e1", "status": "working",
+                "messages": [message(2, "a", "He")["message"] as! JSON]])
+        for change in c.flush() { s.apply(change) }
+        XCTAssertEqual(texts(s), ["Hello"])
+        XCTAssertEqual(s.seq, 3)
     }
 
     func testAStreamThatKeepsGoingIsAppliedAboutEveryInterval() {

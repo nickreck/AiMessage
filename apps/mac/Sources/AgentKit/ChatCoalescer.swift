@@ -5,9 +5,11 @@ import Foundation
 /// the newest copy of a message is worth applying; any other change goes through at once, after
 /// whatever was held, so the order of changes never moves.
 ///
-/// A copy that is superseded still counts in the change numbering: it leaves a `superseded`
-/// change with its number behind, which `ChatState.apply` counts without drawing anything, so a
-/// missed change is still noticed.
+/// Each held message keeps its first copy, so a new message lands in the order it first arrived,
+/// and its newest copy at its own number, so a thread loaded part way through the burst still gets
+/// it: at most two copies of a message are drawn per flush. A copy in between is replaced by a
+/// `superseded` change with its number, which `ChatState.apply` counts without drawing anything,
+/// so a missed change is still noticed.
 public struct ChatCoalescer {
     /// The longest a message change is held.
     public static let interval: TimeInterval = 0.05
@@ -16,8 +18,8 @@ public struct ChatCoalescer {
 
     /// Changes waiting to be applied, oldest first.
     private var held: [JSON] = []
-    /// Where each held message's newest copy sits in `held`, by message id.
-    private var slot: [String: Int] = [:]
+    /// Where each held message's first and newest copies sit in `held`, by message id.
+    private var slot: [String: (first: Int, newest: Int)] = [:]
     /// When the oldest held change arrived.
     private var since: Date?
 
@@ -46,16 +48,18 @@ public struct ChatCoalescer {
         return held
     }
 
-    /// Moves a newer copy of a held message into the older copy's place, so the thread keeps the
-    /// order messages first arrived in, and leaves its number behind where it arrived.
+    /// Holds a message copy, replacing the copy before it with a placeholder unless that was the first.
     private mutating func hold(_ change: JSON) {
         let id = change.obj("message").str("id")
-        guard let i = slot[id], held[i].str("epoch") == change.str("epoch") else {
-            slot[id] = held.count
-            held.append(change)
+        let epoch = change.str("epoch")
+        defer { held.append(change) }
+        guard let s = slot[id], held[s.newest].str("epoch") == epoch else {
+            slot[id] = (held.count, held.count)
             return
         }
-        held[i]["message"] = change["message"]
-        held.append(["type": Self.superseded, "seq": change["seq"] ?? 0, "epoch": change.str("epoch")])
+        if s.newest != s.first {
+            held[s.newest] = ["type": Self.superseded, "seq": held[s.newest]["seq"] ?? 0, "epoch": epoch]
+        }
+        slot[id] = (s.first, held.count)
     }
 }

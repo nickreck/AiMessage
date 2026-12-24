@@ -28,6 +28,8 @@ final class ChatController: ObservableObject {
         self.client = client
     }
 
+    deinit { flushTask?.cancel() }
+
     /// Fetches the newest messages (the thread holds a sliding window, see `ChatState.windowCap`). Changes that arrive meanwhile are held and applied after it.
     func load() async {
         if loading { return }
@@ -256,9 +258,11 @@ struct ChatScreen: View {
             } else if state.messages.isEmpty && !state.typing {
                 emptyThread
             }
-            if state.loaded && state.hasOlder && chat.paging {
-                // Shown only while the page loads: an idle spinner up here would animate off screen for as long as the chat is open.
-                ChatSpinner(color: .secondary, size: 14).padding(.vertical, 12)
+            if state.loaded && state.hasOlder {
+                // The row keeps its space so the thread never moves, but spins only while a page loads:
+                // an idle spinner up here would animate off screen for as long as the chat is open.
+                Color.clear.frame(height: 16).padding(.vertical, 12)
+                    .overlay { if chat.paging { ChatSpinner(color: .secondary, size: 14) } }
             }
             ForEach(Array(state.messages.enumerated()), id: \.element.id) { i, m in
                 MessageRow(message: m, first: isFirstOfRun(i), last: isLastOfRun(i),
