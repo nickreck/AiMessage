@@ -144,7 +144,7 @@ final class ContractDriftTests: XCTestCase {
     static let cloudSources: Set<String> = ["CloudClient.swift"]
 
     /// (method, path) pairs CloudClient sends. The cloud service has no openapi.json, so they are
-    /// checked against its route table in internal/cloud/server.go.
+    /// checked against the client routes of the cloud contract in cloudapi/wire/routes.go.
     static let cloudCalls: [(String, String)] = [
         ("GET", "/v1/me"), ("GET", "/v1/machines"), ("GET", "/v1/repos/{o}/{r}/records"), ("GET", "/v1/repos/{o}/{r}/feed"),
         ("POST", "/v1/repos/{o}/{r}/commands"), ("GET", "/v1/repos/{o}/{r}/commands/{cid}"),
@@ -153,17 +153,17 @@ final class ContractDriftTests: XCTestCase {
     ]
 
     func testEveryCloudCallIsARouteOfTheCloudService() throws {
-        let url = DaemonFixture.repoRoot().appendingPathComponent("internal/cloud/server.go")
+        let url = DaemonFixture.repoRoot().appendingPathComponent("cloudapi/wire/routes.go")
         let text = try String(contentsOf: url, encoding: .utf8)
         let regex = try NSRegularExpression(pattern: #""(GET|POST|PUT|PATCH|DELETE) (/v1/[^"]*)""#)
         let routes = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { m in
             (String(text[Range(m.range(at: 1), in: text)!]),
              String(text[Range(m.range(at: 2), in: text)!]).replacingOccurrences(of: "...}", with: "}"))
         }
-        XCTAssertGreaterThan(routes.count, 5, "the route table moved; update this test")
+        XCTAssertGreaterThan(routes.count, 5, "the route list moved; update this test")
         for (method, path) in Self.cloudCalls {
             XCTAssertTrue(routes.contains { $0.0 == method && specMatches($0.1, path) },
-                          "\(method) \(path) is not a route in internal/cloud/server.go")
+                          "\(method) \(path) is not a route in cloudapi/wire/routes.go")
         }
     }
 

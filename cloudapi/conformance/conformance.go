@@ -37,6 +37,7 @@ func Run(t *testing.T, start Start) {
 	t.Run("Push", func(t *testing.T) { testPush(t, start) })
 	t.Run("Replies", func(t *testing.T) { testReplies(t, start) })
 	t.Run("Telemetry", func(t *testing.T) { testTelemetry(t, start) })
+	t.Run("Routes", func(t *testing.T) { testRoutes(t, start) })
 }
 
 // The accounts of every test. Alice and Bob may write acme/app, Carol may only read it, and
