@@ -16,6 +16,16 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(merged["ship"], ["p"])
     }
 
+    func testSameJSONComparesDecodedValues() throws {
+        func decode(_ text: String) throws -> JSON { try JSONSerialization.jsonObject(with: Data(text.utf8)) as! JSON }
+        let budget = try decode(#"{"month":{"spent":1.5,"tokens":10},"lines":[{"name":"claude"}]}"#)
+        XCTAssertTrue(sameJSON(budget, try decode(#"{"lines":[{"name":"claude"}],"month":{"tokens":10,"spent":1.5}}"#)))
+        XCTAssertFalse(sameJSON(budget, try decode(#"{"month":{"spent":1.6,"tokens":10},"lines":[{"name":"claude"}]}"#)))
+        XCTAssertFalse(sameJSON(budget, try decode(#"{"month":{"spent":1.5,"tokens":10},"lines":[]}"#)))
+        XCTAssertFalse(sameJSON(budget, [:]))
+        XCTAssertTrue(sameJSON([:], [:]))
+    }
+
     func testQuitPolicyStopsDaemonOnlyWhenAlone() {
         XCTAssertTrue(QuitPolicy.stopsDaemon(otherGuildApps: 0))
         XCTAssertFalse(QuitPolicy.stopsDaemon(otherGuildApps: 1))

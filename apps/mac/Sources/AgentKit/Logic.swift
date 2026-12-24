@@ -2,6 +2,9 @@ import Foundation
 
 /// Pure helpers that the app and its tests share.
 
+/// Whether two decoded JSON objects hold the same values, so a reload that brings nothing new publishes nothing.
+public func sameJSON(_ a: JSON, _ b: JSON) -> Bool { NSDictionary(dictionary: a).isEqual(to: b) }
+
 /// Reads a keymap setting (decoded by JSONSerialization, so values are NSArray) into [String: [String]].
 public func parseKeymap(_ raw: Any?) -> [String: [String]] {
     guard let dict = raw as? [String: Any] else { return [:] }

@@ -16,7 +16,12 @@ final class AppModel: ObservableObject {
     /// Display names of the projects that have one, by project name (the repo's identifier).
     @Published private(set) var projectTitles: [String: String] = [:]
     @Published private(set) var settings: JSON = [:] {
-        didSet { syncAppAppearance() }
+        didSet {
+            keymap = Self.keymap(for: settings)
+            activeScheme = Self.activeScheme(in: settings)
+            theme = AppTheme(activeScheme)
+            syncAppAppearance()
+        }
     }
     /// Per-session PR/CI and cost figures for the session list.
     @Published private(set) var stats: [String: SessionStat] = [:]
@@ -339,9 +344,12 @@ final class AppModel: ObservableObject {
     /// A closed task, as listed under Done.
     func closedTask(_ id: String) -> Session? { closedTasks.first { $0.id == id } }
 
-    /// The keymap in force: the preset of the key style (Vim unless set to Classic) with the user's overrides over it.
-    var keymap: [String: [String]] {
-        KeyPresets.effective(style: keyStyle, overrides: parseKeymap(settings["keymap"]))
+    /// The keymap in force: the preset of the key style (Vim unless set to Classic) with the user's overrides over it. Worked out
+    /// when the settings change, as every key press and many views read it.
+    private(set) var keymap = AppModel.keymap(for: [:])
+
+    private static func keymap(for settings: JSON) -> [String: [String]] {
+        KeyPresets.effective(style: KeyPresets.style(settings.str("key_style")), overrides: parseKeymap(settings["keymap"]))
     }
 
     /// "vim" or "classic", from the `key_style` setting; empty means Vim.
@@ -390,7 +398,8 @@ final class AppModel: ObservableObject {
 
     var notifyEnabled: Bool { settings["notify"] == nil ? true : settings.bool("notify") }
 
-    var theme: AppTheme { AppTheme(activeScheme) }
+    /// The colours of the active scheme, worked out when the settings change.
+    private(set) var theme = AppTheme()
 
     /// Alerts, confirmation dialogs, menus and file panels are AppKit and follow the app
     /// appearance, not SwiftUI's color scheme, so keep it in step with the theme. This runs
@@ -402,7 +411,10 @@ final class AppModel: ObservableObject {
         NSApp.appearance = name.flatMap(NSAppearance.init(named:))
     }
 
-    var activeScheme: JSON? {
+    /// The colour scheme chosen in Settings, nil for the system's; worked out when the settings change.
+    private(set) var activeScheme: JSON?
+
+    private static func activeScheme(in settings: JSON) -> JSON? {
         let name = settings.str("active_scheme")
         return settings.list("schemes").first { $0.str("name") == name }
     }
@@ -504,9 +516,10 @@ final class AppModel: ObservableObject {
     func reloadSessions() async {
         do {
             let obj = try await client.json("GET", "/v1/sessions") as? JSON ?? [:]
-            sessions = SessionOrder.sorted(obj.list("sessions").compactMap(Session.init),
+            let next = SessionOrder.sorted(obj.list("sessions").compactMap(Session.init),
                                            pinned: \.pinned, status: \.status, prompted: \.lastPromptAt)
-            status = "Ready"
+            if next != sessions { sessions = next }
+            if status != "Ready" { status = "Ready" }
             // The closed tasks change only when an open one closes (or one is reopened): fetch them again then, without holding
             // up this refresh.
             let ids = Set(sessions.map(\.id))
@@ -515,9 +528,10 @@ final class AppModel: ObservableObject {
                 Task { await reloadClosedTasks() }
             }
         } catch {
-            status = "\(error)"
+            let message = "\(error)"
+            if status != message { status = message }
         }
-        loaded = true
+        if !loaded { loaded = true }
         // A selection that is gone falls back to nothing selected (the start box). A task that just closed stays selected: it is
         // listed as Done.
         if let id = selectedID, session(id) == nil, closedTask(id) == nil, SidebarID.isSession(id), !CloudTeammates.isTeammate(id) { selectedID = nil }
@@ -548,7 +562,7 @@ final class AppModel: ObservableObject {
     }
 
     func reloadBudget() async {
-        if let obj = try? await client.json("GET", "/v1/budget") as? JSON { budget = obj }
+        if let obj = try? await client.json("GET", "/v1/budget") as? JSON, !sameJSON(obj, budget) { budget = obj }
     }
 
     func reloadStats() async {
@@ -559,7 +573,7 @@ final class AppModel: ObservableObject {
     }
 
     func reloadSettings() async {
-        if let obj = try? await client.json("GET", "/v1/settings") as? JSON { settings = obj }
+        if let obj = try? await client.json("GET", "/v1/settings") as? JSON, !sameJSON(obj, settings) { settings = obj }
     }
 
     /// Spend changes while a chat runs, and chat events do not reload the
@@ -1181,7 +1195,7 @@ final class AppModel: ObservableObject {
     func setSetting(_ key: String, _ value: Any?) async throws {
         let text = value.map { settingText($0) } ?? ""
         let obj = try await client.json("POST", "/v1/settings", ["key": key, "value": text]) as? JSON
-        if let obj, !obj.isEmpty { settings = obj }
+        if let obj, !obj.isEmpty, !sameJSON(obj, settings) { settings = obj }
     }
 
     /// Tells the Related work sections to reload once a burst of link changes has settled.
