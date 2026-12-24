@@ -1947,6 +1947,12 @@
           "effort": {
             "type": "string"
           },
+          "extra_repos": {
+            "items": {
+              "$ref": "#/components/schemas/RepoRef"
+            },
+            "type": "array"
+          },
           "mode": {
             "type": "string"
           },
@@ -5939,6 +5945,20 @@
         },
         "required": [
           "title"
+        ],
+        "type": "object"
+      },
+      "RepoRef": {
+        "properties": {
+          "base": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo"
         ],
         "type": "object"
       },

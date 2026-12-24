@@ -16,6 +16,7 @@ import (
 
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/cloudsync"
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/github"
 	"github.com/nickreck/guild/internal/gitx"
@@ -1322,72 +1323,118 @@ func (s *Server) sessionListStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// cleanupClosed removes the worktree of a closed session, and its local branch
-// too when every PR it made merged. It only touches worktrees under
-// guild's own folder and never forces: a worktree with uncommitted changes
-// stays. The branch stays when it is not merged or holds commits that were
-// never pushed. Reopening the session recreates the worktree from the branch.
+// cleanupClosed removes the worktrees of a closed session, one per project, and the local branch
+// in a project too when every PR the session made there merged. It only touches worktrees under
+// guild's own folder and never forces: a worktree with uncommitted changes stays. The branch stays
+// when it is not merged or holds commits that were never pushed. Reopening the session recreates
+// the worktrees from the branch.
 func (s *Server) cleanupClosed(sess store.Session) {
-	if sess.Worktree == "" || sess.RepoPath == "" {
-		return
-	}
-	if sessions.IsScratch(sess) {
-		// A scratch tree holds build output and has no branch: remove it whole, even when it is
-		// dirty. Reopening makes a fresh one. It is never treated as a branch worktree.
-		if err := readonly.RemoveScratch(sess.RepoPath, sess.Worktree); err != nil {
-			slog.Warn("removing scratch worktree of closed session", "session", sess.ID, "err", err)
-			return
+	trees := sessions.Trees(sess)
+	scratchesGone := true
+	for i, tree := range trees {
+		if tree.Worktree == "" || tree.RepoPath == "" {
+			continue
 		}
+		if sessions.ScratchTree(sess, tree) {
+			scratchesGone = s.removeClosedScratch(sess, tree) && scratchesGone
+			continue
+		}
+		s.cleanupClosedTree(sess, i)
+	}
+	if sessions.IsScratch(sess) && scratchesGone {
 		readonly.RemoveBaseline(sess.ID)
-		slog.Info("removed scratch worktree of closed session", "session", sess.ID)
-		return
 	}
+}
+
+// removeClosedScratch removes a scratch tree of a closed session whole, even when it is dirty: it
+// holds build output and has no branch. Reopening makes a fresh one. It is never treated as a
+// branch worktree. It reports whether the tree is gone.
+func (s *Server) removeClosedScratch(sess store.Session, tree store.SessionWorktree) bool {
+	if err := readonly.RemoveScratch(tree.RepoPath, tree.Worktree); err != nil {
+		slog.Warn("removing scratch worktree of closed session", "session", sess.ID, "worktree", tree.Worktree, "err", err)
+		return false
+	}
+	slog.Info("removed scratch worktree of closed session", "session", sess.ID, "worktree", tree.Worktree)
+	return true
+}
+
+// cleanupClosedTree removes the branch worktree of a closed session's folder number i (of
+// sessions.Trees), and its branch when every PR the session made in that project merged. A
+// session in one project counts all its PRs, as before there could be more.
+func (s *Server) cleanupClosedTree(sess store.Session, i int) {
+	trees := sessions.Trees(sess)
+	tree := trees[i]
 	root := realPath(paths.Worktrees()) + string(filepath.Separator)
-	if !strings.HasPrefix(realPath(sess.Worktree)+string(filepath.Separator), root) {
+	if !strings.HasPrefix(realPath(tree.Worktree)+string(filepath.Separator), root) {
 		return
 	}
-	if _, err := os.Stat(sess.Worktree); err == nil {
-		if err := gitx.RemoveWorktree(sess.RepoPath, sess.Worktree, false); err != nil {
-			slog.Info("kept worktree of closed session", "session", sess.ID, "err", err)
+	if _, err := os.Stat(tree.Worktree); err == nil {
+		if err := gitx.RemoveWorktree(tree.RepoPath, tree.Worktree, false); err != nil {
+			slog.Info("kept worktree of closed session", "session", sess.ID, "worktree", tree.Worktree, "err", err)
 			return
 		}
-		slog.Info("removed worktree of closed session", "session", sess.ID)
+		slog.Info("removed worktree of closed session", "session", sess.ID, "worktree", tree.Worktree)
 	} else {
-		_ = gitx.PruneWorktrees(sess.RepoPath)
+		_ = gitx.PruneWorktrees(tree.RepoPath)
 	}
-	if sess.Branch == "" || sess.Branch == sess.BaseBranch {
+	if tree.Branch == "" || tree.Branch == tree.BaseBranch {
 		return
 	}
 	prs, err := s.store.ListPRs(sess.ID)
 	if err != nil {
 		return
 	}
+	if len(trees) > 1 {
+		prs = prsInRepo(prs, tree, i == 0)
+	}
+	if !allEndedOneMerged(prs) {
+		return
+	}
+	tip := gitx.BranchTip(tree.RepoPath, tree.Branch)
+	if tip == "" {
+		return
+	}
+	// If the remote still has the branch, it must match: a newer local commit was never pushed.
+	if remote, err := gitx.Run(tree.RepoPath, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+tree.Branch); err == nil && remote != tip {
+		slog.Info("kept branch of merged session: it has unpushed commits", "session", sess.ID, "branch", tree.Branch)
+		return
+	}
+	if err := gitx.DeleteBranch(tree.RepoPath, tree.Branch); err != nil {
+		slog.Warn("deleting branch of merged session", "session", sess.ID, "err", err)
+		return
+	}
+	slog.Info("removed branch of merged session", "session", sess.ID, "branch", tree.Branch)
+}
+
+// prsInRepo keeps the PRs made in tree's GitHub repository, read from its origin. primary also
+// keeps PRs whose repository could not be read from their URL, as a session in one project did.
+func prsInRepo(prs []store.SessionPR, tree store.SessionWorktree, primary bool) []store.SessionPR {
+	slug, err := cloudsync.RepoSlug(tree.RepoPath)
+	if err != nil {
+		slug = ""
+	}
+	var out []store.SessionPR
+	for _, p := range prs {
+		if (slug != "" && p.Repo == slug) || (primary && p.Repo == "") {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// allEndedOneMerged reports whether none of prs is open and at least one merged: the rule for
+// deleting a closed session's branch.
+func allEndedOneMerged(prs []store.SessionPR) bool {
 	merged := false
 	for _, p := range prs {
 		switch p.State {
 		case "MERGED":
 			merged = true
 		case "OPEN":
-			return
+			return false
 		}
 	}
-	if !merged {
-		return
-	}
-	tip := gitx.BranchTip(sess.RepoPath, sess.Branch)
-	if tip == "" {
-		return
-	}
-	// If the remote still has the branch, it must match: a newer local commit was never pushed.
-	if remote, err := gitx.Run(sess.RepoPath, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+sess.Branch); err == nil && remote != tip {
-		slog.Info("kept branch of merged session: it has unpushed commits", "session", sess.ID, "branch", sess.Branch)
-		return
-	}
-	if err := gitx.DeleteBranch(sess.RepoPath, sess.Branch); err != nil {
-		slog.Warn("deleting branch of merged session", "session", sess.ID, "err", err)
-		return
-	}
-	slog.Info("removed branch of merged session", "session", sess.ID, "branch", sess.Branch)
+	return merged
 }
 
 // sweepClosed cleans up sessions that were closed before this ran.

@@ -76,6 +76,10 @@ type CreateRequest struct {
 	Attachments []CreateAttachment `json:"attachments,omitempty"`
 	// Files are the saved attachments Create sends with the first prompt.
 	Files []chat.Attachment `json:"-"`
+	// ExtraRepos are more projects the session works in besides Repo, in order. Each gets its own
+	// folder on the same branch (a scratch for a read-only session), which the agent is given too.
+	// Claude only, and never with NoRepo or NoWorktree.
+	ExtraRepos []RepoRef `json:"extra_repos,omitempty"`
 }
 
 // CreateAttachment is one file on a create request: its name, its type and its bytes, base64 encoded.
@@ -266,24 +270,39 @@ func (m *Manager) SetClock(now func() time.Time) {
 	m.now = now
 }
 
-// Preflight checks branch conflicts. Budget warnings are filled in by the daemon.
+// Preflight checks branch conflicts, in every project of the request. Budget warnings are filled
+// in by the daemon.
 func (m *Manager) Preflight(req CreateRequest) (Preflight, error) {
 	cfg, err := m.store.LoadConfig()
 	if err != nil {
 		return Preflight{}, err
 	}
+	out, _, err := m.preflight(cfg, req)
+	return out, err
+}
+
+// preflight is Preflight, with the folders Create is to make: the primary's first, then each
+// extra project's. A request without a repository or a worktree makes none.
+func (m *Manager) preflight(cfg config.Config, req CreateRequest) (Preflight, []treePlan, error) {
 	tool, model := m.resolveTool(cfg, req)
 	if err := agents.ValidEffort(tool, req.Effort); err != nil {
-		return Preflight{}, err
+		return Preflight{}, nil, err
+	}
+	if err := checkExtraRequest(req, tool); err != nil {
+		return Preflight{}, nil, err
 	}
 	out := Preflight{OK: true, Tool: tool, Model: model, Conflicts: []string{}, Alternatives: []string{}}
 	if req.NoRepo {
 		out.Branch = req.Branch
-		return out, nil
+		return out, nil, nil
 	}
 	repo, err := m.lookupRepo(cfg, req.Repo)
 	if err != nil {
-		return Preflight{}, err
+		return Preflight{}, nil, err
+	}
+	extras, err := m.extraPlans(cfg, repo, req.ExtraRepos)
+	if err != nil {
+		return Preflight{}, nil, err
 	}
 	base := req.Base
 	if base == "" {
@@ -291,10 +310,11 @@ func (m *Manager) Preflight(req CreateRequest) (Preflight, error) {
 	}
 	branch := req.Branch
 	if scratchRequest(req) {
-		return out, nil // no branch and no named worktree: Create makes a scratch worktree
+		// No branch and no named worktree: Create makes a scratch worktree in each project.
+		return out, append([]treePlan{{repo: repo, base: req.Base}}, extras...), nil
 	}
 	if req.Policy == PolicyReadOnly && req.NewBranch {
-		return Preflight{}, errors.New("a read-only session does not create branches; leave the branch out, or name an existing one")
+		return Preflight{}, nil, errors.New("a read-only session does not create branches; leave the branch out, or name an existing one")
 	}
 	if branch == "" || req.NewBranch {
 		if branch == "" {
@@ -307,15 +327,27 @@ func (m *Manager) Preflight(req CreateRequest) (Preflight, error) {
 		out.Alternatives = append(out.Alternatives, "new branch "+branch+" from "+base)
 	}
 	out.Branch = branch
-	out.Worktree = filepath.Join(paths.Worktrees(), gitx.Slug(repo.Name), gitx.Slug(branch))
-	if !req.NoWorktree && !req.NewBranch && branch != "" {
+	out.Worktree = worktreeFor(repo.Name, branch)
+	if req.NoWorktree {
+		return out, nil, nil
+	}
+	create := req.NewBranch || req.Branch == ""
+	if !create {
 		if existing, err := gitx.WorktreePath(repo.Path, branch); err == nil && existing != "" {
 			out.OK = false
 			out.Conflicts = append(out.Conflicts, fmt.Sprintf("%s is already checked out at %s", branch, existing))
 			out.Alternatives = append(out.Alternatives, "pick a new branch name", "close the session that uses "+existing)
 		}
 	}
-	return out, nil
+	if conflicts := onBranch(extras, branch, create, req.Policy == PolicyReadOnly); len(conflicts) > 0 {
+		if out.OK {
+			out.Alternatives = append(out.Alternatives, "pick a new branch name")
+		}
+		out.OK = false
+		out.Conflicts = append(out.Conflicts, conflicts...)
+	}
+	primary := treePlan{repo: repo, base: req.Base, branch: branch, worktree: out.Worktree, create: create}
+	return out, append([]treePlan{primary}, extras...), nil
 }
 
 func (m *Manager) resolveTool(cfg config.Config, req CreateRequest) (string, string) {
@@ -396,7 +428,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	if err != nil {
 		return Row{}, err
 	}
-	pre, err := m.Preflight(req)
+	pre, plans, err := m.preflight(cfg, req)
 	if err != nil {
 		return Row{}, err
 	}
@@ -451,7 +483,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		sess.Name = "session"
 	}
 	dir := paths.ChatDir()
-	createdBranch := false // this call made the branch, so a failed launch removes it again
+	var made []madeTree // the folders this call made, which a failed launch removes again
 	if !req.NoRepo {
 		repo, err := m.lookupRepo(cfg, req.Repo)
 		if err != nil {
@@ -465,62 +497,28 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		if err := cfg.CheckSessionSkills(req.Skills, repo.Name, ReadOnlySession(sess)); err != nil {
 			return Row{}, err
 		}
-		if scratchRequest(req) {
-			base := req.Base
-			if base == "" {
-				base = gitx.DefaultBranch(repo.Path)
+		if made, err = makeTrees(cfg, sess.ID, plans); err != nil {
+			return Row{}, err
+		}
+		if len(made) > 0 {
+			sess.Worktree, sess.BaseBranch = made[0].Worktree, made[0].BaseBranch
+			dir = made[0].Worktree
+			for _, t := range made[1:] {
+				sess.ExtraWorktrees = append(sess.ExtraWorktrees, t.SessionWorktree)
 			}
-			sess.BaseBranch = base
-			if gitx.FetchOrigin(repo.Path) == nil {
-				base = gitx.FreshBase(repo.Path, base)
-			}
-			dest := readonly.ScratchPath(repo.Name, sess.ID)
-			if err := readonly.CreateScratch(repo.Path, dest, base); err != nil {
-				return Row{}, err
-			}
-			sess.Worktree = dest
-			dir = dest
-		} else if !req.NoWorktree {
-			create := req.NewBranch || req.Branch == ""
-			base := req.Base
-			if base == "" {
-				base = gitx.DefaultBranch(repo.Path)
-			}
-			sess.BaseBranch = base
-			from := base
-			if create {
-				// Bring origin up to date so the new branch starts from current code.
-				if gitx.FetchOrigin(repo.Path) == nil {
-					_ = gitx.UpdateLocalBase(repo.Path, base)
-				}
-				// Also covers a base that exists only on origin.
-				from = gitx.FreshBase(repo.Path, base)
-			}
-			if err := gitx.AddWorktree(repo.Path, pre.Worktree, pre.Branch, from, create); err != nil {
-				return Row{}, err
-			}
-			createdBranch = create
-			_ = gitx.CopyIgnored(repo.Path, pre.Worktree, cfg.WorktreeCopy)
-			sess.Worktree = pre.Worktree
-			dir = pre.Worktree
 		}
 	}
 	if sess.ProviderSession == "" {
 		sess.ProviderSession = id.UUID()
 	}
 	cleanup := func() {
-		if sess.Worktree != "" {
-			_ = gitx.RemoveWorktree(sess.RepoPath, sess.Worktree, true)
-		}
-		if createdBranch && sess.Branch != "" {
-			_ = gitx.DeleteBranch(sess.RepoPath, sess.Branch)
-		}
+		removeTrees(made)
 		if sess.Policy == PolicyReadOnly {
 			readonly.RemoveBaseline(sess.ID)
 		}
 	}
 	if sess.Policy == PolicyReadOnly {
-		m.recordBaseline(sess.ID, dir)
+		recordBaselines(sess)
 	}
 	token, err := m.beginLaunch(sess.ID)
 	if err != nil {
@@ -660,6 +658,7 @@ func (m *Manager) launchWith(cfg config.Config, sess *store.Session, dir, rules 
 		SessionID: sess.ProviderSession, Resume: resume, Extra: extra,
 		HooksFile: hooksPath, RulesFile: rulesPath, CLI: info.CLI,
 		NoMemory: sess.Tool == agents.Grok && cfg.GrokNoBuiltinMemory,
+		AddDirs:  ExtraDirs(*sess),
 	}
 	launch = prof.Apply(launch)
 	env := childEnv()
@@ -1112,10 +1111,7 @@ func (m *Manager) Remove(id string) error {
 	_ = os.Remove(MCPConfigPath(id))
 	_ = os.Remove(chatHistoryPath(id))
 	if rec, err := m.store.GetSession(id); err == nil && rec.Policy == PolicyReadOnly {
-		if readonly.IsScratch(rec.Worktree) && rec.RepoPath != "" {
-			_ = readonly.RemoveScratch(rec.RepoPath, rec.Worktree)
-		}
-		readonly.RemoveBaseline(id)
+		removeScratches(rec)
 	}
 	return m.store.DeleteSession(id)
 }
@@ -1411,8 +1407,11 @@ func (m *Manager) Restore() error {
 		if dir == "" {
 			dir = paths.ChatDir()
 		}
-		if err := m.ensureScratch(rec); err != nil {
+		if err := ensureScratch(rec); err != nil {
 			slog.Warn("restoring read-only session", "session", rec.ID, "err", err)
+		}
+		if err := ensureWorktrees(rec, rec.ExtraWorktrees); err != nil {
+			slog.Warn("restoring the worktrees of a session's other projects", "session", rec.ID, "err", err)
 		}
 		proc, err := m.launch(configOrEmpty(m.store), &rec, dir, "", resumeConversation)
 		if err != nil {
@@ -1633,38 +1632,5 @@ func scratchRequest(req CreateRequest) bool {
 // IsScratch reports whether a session works in a scratch worktree: read-only, no branch, and a
 // folder guild made for it. Such a session has no branch to merge or clean up.
 func IsScratch(rec store.Session) bool {
-	return rec.Policy == PolicyReadOnly && rec.Branch == "" && readonly.IsScratch(rec.Worktree)
-}
-
-// ensureScratch brings back the scratch worktree of a read-only session when it is gone (closed
-// and cleaned up, or deleted by hand), at a fresh copy of its base, and takes a new baseline.
-func (m *Manager) ensureScratch(rec store.Session) error {
-	if !IsScratch(rec) || rec.RepoPath == "" {
-		return nil
-	}
-	if _, err := os.Stat(rec.Worktree); err == nil {
-		return nil
-	}
-	base := rec.BaseBranch
-	if base == "" {
-		base = gitx.DefaultBranch(rec.RepoPath)
-	}
-	_ = gitx.FetchOrigin(rec.RepoPath)
-	base = gitx.FreshBase(rec.RepoPath, base)
-	if err := readonly.CreateScratch(rec.RepoPath, rec.Worktree, base); err != nil {
-		return err
-	}
-	m.recordBaseline(rec.ID, rec.Worktree)
-	return nil
-}
-
-// recordBaseline saves what a read-only session's tree looks like before it runs, for the
-// tripwire. A folder that is not a git work tree has nothing to compare.
-func (m *Manager) recordBaseline(id, dir string) {
-	if !gitx.IsRepo(dir) {
-		return
-	}
-	if b, err := readonly.TakeBaseline(dir); err == nil {
-		_ = readonly.SaveBaseline(id, b)
-	}
+	return ScratchTree(rec, Trees(rec)[0])
 }

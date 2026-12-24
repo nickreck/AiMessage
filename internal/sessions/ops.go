@@ -2,8 +2,6 @@ package sessions
 
 import (
 	"context"
-	"fmt"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -12,7 +10,6 @@ import (
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/github"
-	"github.com/nickreck/guild/internal/gitx"
 	"github.com/nickreck/guild/internal/grokaccess"
 	"github.com/nickreck/guild/internal/id"
 	"github.com/nickreck/guild/internal/paths"
@@ -175,27 +172,12 @@ func (m *Manager) relaunchAs(rec store.Session, rules string, mode launchMode) (
 		case <-time.After(3 * time.Second):
 		}
 	}
-	// Closing a session removes its worktree; bring it back from the branch.
-	if rec.Worktree != "" && rec.RepoPath != "" && rec.Branch != "" {
-		if _, err := os.Stat(rec.Worktree); err != nil {
-			create := gitx.BranchTip(rec.RepoPath, rec.Branch) == ""
-			if create && rec.Role == RoleWorker && rec.WorkID != "" {
-				// Starting this builder again on a new empty branch would throw its work away
-				// without a word: it is for the owner to see.
-				return Row{}, fmt.Errorf("the branch %s of this builder no longer exists, so its work cannot be brought back", rec.Branch)
-			}
-			from := rec.BaseBranch
-			if create {
-				from = gitx.FreshBase(rec.RepoPath, from)
-			}
-			_ = gitx.PruneWorktrees(rec.RepoPath)
-			if err := gitx.AddWorktree(rec.RepoPath, rec.Worktree, rec.Branch, from, create); err != nil {
-				return Row{}, err
-			}
-		}
+	// Closing a session removes its worktrees; bring them back from the branch.
+	if err := ensureWorktrees(rec, Trees(rec)); err != nil {
+		return Row{}, err
 	}
 	// A read-only session's scratch tree has no branch to bring back; make a fresh one.
-	if err := m.ensureScratch(rec); err != nil {
+	if err := ensureScratch(rec); err != nil {
 		return Row{}, err
 	}
 	dir := Workdir(rec)
