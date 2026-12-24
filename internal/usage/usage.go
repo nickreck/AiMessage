@@ -514,8 +514,3 @@ func GrokUsage(bin, sessionID string, prices Table) (store.Usage, error) {
 	}
 	return ev, nil
 }
-
-// IngestGrokSnapshot replaces the cumulative grok row for a session.
-func IngestGrokSnapshot(st store.API, ev store.Usage) error {
-	return st.PutUsage(ev) // replaces the row with this dedupe key
-}
