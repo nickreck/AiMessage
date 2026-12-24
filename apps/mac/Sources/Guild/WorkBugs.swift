@@ -98,7 +98,8 @@ struct WorkBugsSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: open, initial: true) { _, now in controller.bugsOpen = now }
+        .onChange(of: open) { _, now in controller.bugsOpen = now }
+        .onAppear { controller.bugsOpen = open }
         .onDisappear { controller.bugsOpen = false }
         .task(id: open) { if open { await catalog.load(from: model) } }
     }

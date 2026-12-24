@@ -19,7 +19,7 @@ final class WorkController: ObservableObject {
     /// What the builders and reviewers asked the planner (empty until fetched, or from an older daemon).
     @Published private(set) var questions = QuestionList()
     /// The commission's pull requests as the daemon last read them, one per project, the main project's first; empty until one exists and has been fetched.
-    @Published private(set) var pullRequests: [PullRequestPage] = []
+    @Published private(set) var pullRequests: [PullRequestPage] = [] { didSet { updateSections() } }
     /// The main project's pull request, or the only one.
     var pullRequest: PullRequestPage? { pullRequests.first }
     /// Why the owner's own refresh of the pull request failed.
@@ -32,7 +32,7 @@ final class WorkController: ObservableObject {
     /// The owner's conversation with the planner.
     @Published private(set) var chat = PlannerChat()
     /// Stalled and violation notices up to this entry id have been dismissed.
-    @Published var dismissedNotice: Int64 = 0
+    @Published var dismissedNotice: Int64 = 0 { didSet { updateSections() } }
     /// The section at the top of the scroll, as the page reports it; the keys step from it.
     @Published var section: WorkSectionID?
     /// Whether the page shows the chat drawer, as WorkView tells it, so a refresh fetches the chat only then.
@@ -56,9 +56,15 @@ final class WorkController: ObservableObject {
         self.client = client
     }
 
-    /// The sections the page draws now, top to bottom.
-    var sections: [WorkSectionID] {
-        guard let detail else { return [] }
+    /// The sections the page draws, top to bottom; made again whenever the detail, the ledger, the pull requests or the dismissed notice change.
+    @Published private(set) var sections: [WorkSectionID] = []
+
+    private func updateSections() {
+        let next = detail.map(sections(of:)) ?? []
+        if next != sections { sections = next }
+    }
+
+    private func sections(of detail: WorkDetail) -> [WorkSectionID] {
         let notices = WorkNeeds.notices(feed.entries, after: dismissedNotice)
         let needs = !notices.isEmpty || !WorkNeeds.items(detail.openItems).isEmpty || !detail.openConsults.isEmpty || !detail.overlaps.isEmpty
         let links = Deliverables.from(sessions: detail.sessions.map(\.json), entries: feed.entries)
@@ -143,6 +149,7 @@ final class WorkController: ObservableObject {
 
     private func summarize(_ d: WorkDetail) {
         current = (d, RequestSummaries.make(work: d.work, detail: d, entries: feed.entries))
+        updateSections()
     }
 
     /// Reads the pull request. The daemon answers from its own poll; `force` asks it to read GitHub now. A failed

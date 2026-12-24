@@ -306,7 +306,8 @@ struct QuestionsSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: open.wrappedValue, initial: true) { _, now in controller.questionsOpen = now }
+        .onChange(of: open.wrappedValue) { _, now in controller.questionsOpen = now }
+        .onAppear { controller.questionsOpen = open.wrappedValue }
         .onDisappear { controller.questionsOpen = false }
     }
 }
