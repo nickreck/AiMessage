@@ -37,41 +37,6 @@ func saveSettings(_ model: AppModel, _ pairs: [(String, Any?)]) async -> String 
     return ""
 }
 
-/// The picker the planner, builder and built-in reviewers share: the Claude models the installed agents offer,
-/// and "Agent's own default" for an empty choice.
-struct ClaudeModelPicker: View {
-    let label: String
-    @Binding var selection: String
-    let models: [JSON]
-    /// What an empty choice is called; the reviewer's default is a named model, so it passes its own text.
-    var emptyLabel = "Agent's own default"
-
-    var body: some View {
-        let claude = ModelChoice.ordered(models, tool: "claude")
-        Picker(label, selection: $selection) {
-            Text(emptyLabel).tag("")
-            if !selection.isEmpty && !claude.contains(where: { $0.str("id") == selection }) {
-                Text(ModelNames.friendly(selection)).tag(selection)
-            }
-            ForEach(Array(claude.enumerated()), id: \.offset) { _, m in Text(ModelChoice.label(m)).tag(m.str("id")) }
-        }
-    }
-}
-
-/// How hard the agent thinks, for the same three settings.
-struct ClaudeEffortPicker: View {
-    let label: String
-    @Binding var selection: String
-
-    var body: some View {
-        Picker(label, selection: $selection) {
-            ForEach(ModelChoice.efforts(tool: "claude"), id: \.id) { e in
-                Text(e.label).tag(e.id == ModelChoice.defaultEffort ? "" : e.id)
-            }
-        }
-    }
-}
-
 /// The error line, a "Saved" confirmation that fades after about two seconds, and a trailing Save button (Command-S).
 struct StatusRow: View {
     let error: String
@@ -106,13 +71,6 @@ private struct GeneralValues: Equatable {
     var reposDir = ""
     var model = ""
     var issueRepo = ""
-    var idle = ""
-    var managerModel = ""
-    var managerEffort = ""
-    var workerModel = ""
-    var workerEffort = ""
-    var loopRounds = ""
-    var costCap = ""
 }
 
 private func isIssueRepo(_ t: String) -> Bool {
@@ -127,32 +85,14 @@ private struct GeneralPane: View {
     @State private var models: [JSON] = []
     @State private var error = ""
     @State private var saved = false
-    /// The default autonomy for new work. It saves the moment it is changed, like the switches.
-    @State private var autonomy = 5
-
-    private var loopRoundsError: String? {
-        let t = values.loopRounds.trimmingCharacters(in: .whitespaces)
-        guard let n = Int(t), n >= 0, n <= 1000 else { return "Use a whole number from 0 (off) to 1000." }
-        return nil
-    }
-
-    private var costCapError: String? {
-        let r = parseAmount(values.costCap)
-        return r.valid && (r.value ?? 0) <= 1_000_000 ? nil : "Use a number of dollars, 0 or more."
-    }
 
     private var issueRepoError: String? {
         let t = values.issueRepo.trimmingCharacters(in: .whitespaces)
         return t.isEmpty || isIssueRepo(t) ? nil : "Use the form owner/name."
     }
 
-    private var idleError: String? {
-        guard let n = Int(values.idle.trimmingCharacters(in: .whitespaces)), n >= 0 else { return "Enter a whole number, 0 or more." }
-        return nil
-    }
-
     private var dirty: Bool { values != initial }
-    private var valid: Bool { issueRepoError == nil && idleError == nil && loopRoundsError == nil && costCapError == nil }
+    private var valid: Bool { issueRepoError == nil }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -196,59 +136,14 @@ private struct GeneralPane: View {
                 } header: { Text("Workspace") }
 
                 Section {
-                    AutonomySlider(level: $autonomy, policy: model.policySet) { level in
-                        Task { error = await saveSettings(model, [("work_autonomy", level)]) }
-                    }
-                    workModelPicker("Master", selection: $values.managerModel)
-                    workEffortPicker("Master effort", selection: $values.managerEffort)
-                    workModelPicker("Builder", selection: $values.workerModel)
-                    workEffortPicker("Builder effort", selection: $values.workerEffort)
-                    LabeledContent("Pause after this many rounds without progress") {
-                        TextField("", text: $values.loopRounds).frame(width: 80).multilineTextAlignment(.trailing)
-                    }
-                    if let loopRoundsError { Text(loopRoundsError).font(AppFont.meta).foregroundStyle(.red) }
-                    LabeledContent("Budget per commission (dollars)") {
-                        TextField("", text: $values.costCap, prompt: Text("None")).frame(width: 80).multilineTextAlignment(.trailing)
-                    }
-                    if let costCapError { Text(costCapError).font(AppFont.meta).foregroundStyle(.red) }
-                } header: { Text("Commissions") } footer: {
-                    Text("A new commission starts with this level of involvement and these master and builder defaults; the New commission sheet can change them each time. Both run on Claude. The builder's choice applies when the plan is approved. When the master and the builder go back and forth for the rounds above without any new work, the commission pauses and asks you (0 turns this off). The budget pauses a commission and asks you at 100%, with a warning at 80%; a budget given when the commission is created or from its page wins. 0 or empty means no budget.")
-                }
-
-                // The routing editor (which builder does which kind of piece) is added here as its own section.
-
-                Section {
-                    Picker("Navigation", selection: Binding(get: { model.navStyle }, set: { model.setNavStyle($0) })) {
-                        ForEach(NavStyle.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                } header: { Text("Navigation") } footer: {
-                    Text("How you move between your commissions and errands. \(model.navStyle.detail)")
-                }
-
-                Section {
                     Toggle("Notify me when something needs me or finishes", isOn: flag("notify", default: true))
                 } header: { Text("Window & notifications") }
-
-                Section {
-                    Toggle("Switch to the fallback model when an agent hits a usage limit", isOn: flag("auto_fallback", default: true))
-                    Toggle("Carry a summary when switching agents", isOn: flag("switch_summary", default: true))
-                } header: { Text("Agents") }
 
                 Section {
                     Toggle("Summarize pull requests with AI", isOn: flag("pr_summary", default: true))
                     TextField("Issue repository (owner/name)", text: $values.issueRepo)
                     if let issueRepoError { Text(issueRepoError).font(AppFont.meta).foregroundStyle(.red) }
                 } header: { Text("Pull requests & issues") }
-
-                Section {
-                    Toggle("Record activity for the timesheet", isOn: flag("activity_log", default: true))
-                    LabeledContent("Idle minutes") {
-                        TextField("", text: $values.idle).frame(width: 80).multilineTextAlignment(.trailing)
-                    }
-                    if let idleError { Text(idleError).font(AppFont.meta).foregroundStyle(.red) }
-                } header: { Text("Timesheet") } footer: {
-                    Text("Pauses of up to this many minutes between active minutes count as working time. 0 counts only minutes with activity.")
-                }
 
                 Section {} footer: { Text("Switches apply right away. Press Save for text fields.") }
             }
@@ -259,19 +154,8 @@ private struct GeneralPane: View {
         .onAppear(perform: load)
         .task {
             models = (try? await model.getJSON("/v1/models").list("models")) ?? []
-            await model.loadWorkPolicy()
-            autonomy = model.policySet.resolve(Int(model.settings.int("work_autonomy") ?? 0))
         }
-        .onChange(of: ["repos_dir", "model", "issue_repo", "timesheet_idle_min", "work_manager_model", "work_manager_effort",
-                       "work_worker_model", "work_worker_effort", "work_loop_rounds", "work_cost_cap_usd"].map { model.settings.str($0) }) { _, _ in if !dirty { load() } }
-    }
-
-    private func workModelPicker(_ label: String, selection: Binding<String>) -> some View {
-        ClaudeModelPicker(label: label, selection: selection, models: models)
-    }
-
-    private func workEffortPicker(_ label: String, selection: Binding<String>) -> some View {
-        ClaudeEffortPicker(label: label, selection: selection)
+        .onChange(of: ["repos_dir", "model", "issue_repo"].map { model.settings.str($0) }) { _, _ in if !dirty { load() } }
     }
 
     private func flag(_ key: String, default def: Bool) -> Binding<Bool> {
@@ -282,30 +166,19 @@ private struct GeneralPane: View {
     }
 
     private func load() {
-        let v = GeneralValues(
-            reposDir: model.settings.str("repos_dir"),
-            model: model.settings.str("model"),
-            issueRepo: model.settings.str("issue_repo"), idle: model.settings.str("timesheet_idle_min"),
-            managerModel: model.settings.str("work_manager_model"), managerEffort: model.settings.str("work_manager_effort"),
-            workerModel: model.settings.str("work_worker_model"), workerEffort: model.settings.str("work_worker_effort"),
-            loopRounds: model.settings["work_loop_rounds"] == nil ? "6" : String(model.settings.int("work_loop_rounds") ?? 6),
-            costCap: (model.settings.double("work_cost_cap_usd") ?? 0) > 0 ? WorkCostCap.raiseText(model.settings.double("work_cost_cap_usd") ?? 0) : "")
+        let v = GeneralValues(reposDir: model.settings.str("repos_dir"), model: model.settings.str("model"),
+                              issueRepo: model.settings.str("issue_repo"))
         values = v
         initial = v
-        autonomy = model.policySet.resolve(Int(model.settings.int("work_autonomy") ?? 0))
     }
 
     private func save() async {
         saved = false
-        guard valid, let minutes = Int(values.idle.trimmingCharacters(in: .whitespaces)),
-              let rounds = Int(values.loopRounds.trimmingCharacters(in: .whitespaces)) else { return }
+        guard valid else { return }
         let snapshot = values
         error = await saveSettings(model, [
-            ("repos_dir", snapshot.reposDir), ("model", snapshot.model), ("timesheet_idle_min", minutes),
+            ("repos_dir", snapshot.reposDir), ("model", snapshot.model),
             ("issue_repo", snapshot.issueRepo.trimmingCharacters(in: .whitespaces)),
-            ("work_manager_model", snapshot.managerModel), ("work_manager_effort", snapshot.managerEffort),
-            ("work_worker_model", snapshot.workerModel), ("work_worker_effort", snapshot.workerEffort),
-            ("work_loop_rounds", rounds), ("work_cost_cap_usd", parseAmount(snapshot.costCap).value ?? 0),
         ])
         if error.isEmpty { initial = snapshot }
         saved = error.isEmpty

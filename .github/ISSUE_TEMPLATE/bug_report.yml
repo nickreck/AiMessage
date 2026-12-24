@@ -1,0 +1,69 @@
+name: Bug report
+description: Something Guild does wrong
+title: "Bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+
+        To report a security problem, don't open an issue. Follow [SECURITY.md](https://github.com/nickreck/Guild/blob/master/SECURITY.md).
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you see? Say what you did and what Guild showed you.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What should have happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The steps someone else can follow to see the same thing.
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: guild-version
+    attributes:
+      label: Guild version
+      description: Run `guild version` in a terminal and paste the result.
+      placeholder: "e.g. 3.15.1"
+    validations:
+      required: true
+  - type: input
+    id: macos-version
+    attributes:
+      label: macOS version
+      description: Apple menu, About This Mac.
+      placeholder: "e.g. 15.4"
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      description: Where did you see the problem?
+      options:
+        - Mac app
+        - Command line
+        - Daemon / API
+        - Cloud sync
+        - iPhone app
+        - Other
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste logs or drag in screenshots. Don't paste secrets or tokens, such as API keys or passwords, and remove them from logs first.

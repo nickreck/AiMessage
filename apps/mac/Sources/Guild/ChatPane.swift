@@ -8,8 +8,14 @@ import SwiftUI
 @MainActor
 final class ChatController: ObservableObject {
     @Published private(set) var state = ChatState() {
-        didSet { activity = ChatActivity.running(in: state) }
+        didSet {
+            activity = ChatActivity.running(in: state)
+            blocks = Dictionary(zip(state.messages.map(\.id), MessageBlock.thread(state.messages)), uniquingKeysWith: { a, _ in a })
+        }
     }
+    /// What each message draws, by message id: its parts, with the tool calls of consecutive messages joined into
+    /// one group. Worked out once per change to the thread rather than per redraw.
+    private(set) var blocks: [String: [MessageBlock]] = [:]
     /// What the agent has running, worked out once per change to the thread rather than per redraw.
     private(set) var activity: [ChatActivity] = []
     @Published private(set) var loadError: String?
@@ -265,10 +271,12 @@ struct ChatScreen: View {
                     .overlay { if chat.paging { ChatSpinner(color: .secondary, size: 14) } }
             }
             ForEach(Array(state.messages.enumerated()), id: \.element.id) { i, m in
-                MessageRow(message: m, first: isFirstOfRun(i), last: isLastOfRun(i),
+                let blocks = chat.blocks[m.id] ?? []
+                MessageRow(message: m, blocks: blocks, first: isFirstOfRun(i), last: isLastOfRun(i),
                            showDelivered: state.deliveredID == m.id)
                     .equatable()
-                    .padding(.top, isFirstOfRun(i) ? 10 : 2)
+                    // A reply whose calls all joined the group above draws nothing, and takes no space either.
+                    .padding(.top, blocks.isEmpty && m.role == .assistant ? 0 : isFirstOfRun(i) ? 10 : 2)
                     // Yours floats up from the input box; theirs pops in at the left.
                     .transition(m.role == .user
                         ? PopTransition(anchor: .bottomTrailing, scale: 0.5, rise: 64)
@@ -557,6 +565,8 @@ struct ChatScreen: View {
 private struct MessageRow: View, Equatable {
     @Environment(\.appTheme) private var theme
     let message: ChatMessage
+    /// What the message draws, worked out across the thread (see `MessageBlock.thread`).
+    let blocks: [MessageBlock]
     let first: Bool
     let last: Bool
     let showDelivered: Bool
@@ -567,13 +577,13 @@ private struct MessageRow: View, Equatable {
     /// A row redraws only when its own message changes, so a streaming reply does not re-parse and
     /// re-measure every bubble above it on each update. That is what keeps scrolling smooth.
     nonisolated static func == (a: MessageRow, b: MessageRow) -> Bool {
-        a.message == b.message && a.first == b.first && a.last == b.last && a.showDelivered == b.showDelivered
+        a.message == b.message && a.blocks == b.blocks && a.first == b.first && a.last == b.last && a.showDelivered == b.showDelivered
     }
 
     /// When it changes a bubble or group has just appeared (a reply's first words, a new run of tool
     /// calls), so the parts animate in even though the message itself was already there. A call joining
     /// a group does not change it: the thread scrolls to fit at once, and a spring would overlap the rows.
-    private var shown: [String] { MessageBlock.animationKey(in: message.parts) }
+    private var shown: [String] { MessageBlock.animationKey(blocks: blocks, parts: message.parts) }
 
     var body: some View {
         if message.role == .system {
@@ -588,7 +598,7 @@ private struct MessageRow: View, Equatable {
             sourceRow(label)
         } else {
             VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-                ForEach(MessageBlock.blocks(in: message.parts)) { block in
+                ForEach(blocks) { block in
                     blockView(block)
                 }
                 if showDelivered {
