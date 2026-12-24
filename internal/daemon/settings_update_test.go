@@ -16,6 +16,7 @@ import (
 
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/skills"
+	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/store/storetest"
 )
 
@@ -173,6 +174,22 @@ func TestSettingsUpdateRefusedKeepsItsStatus(t *testing.T) {
 		if rec := serveSettings(t, s, c.settingsHandlerCase); rec.Code != c.want {
 			t.Fatalf("%s: got %d %s, want %d", c.name, rec.Code, rec.Body, c.want)
 		}
+	}
+}
+
+// A skill is not deleted when the open sessions that might use it cannot be listed.
+func TestDeleteSkillRefusedWhenSessionsCannotBeListed(t *testing.T) {
+	cfg, _ := settingsFixture(t)
+	m := storetest.New()
+	m.LoadConfigFunc = func() (config.Config, error) { return cfg, nil }
+	m.ListSessionsFunc = func(bool) ([]store.Session, error) { return nil, errors.New("database is locked") }
+	m.SaveConfigFunc = func(config.Config) error {
+		t.Fatal("deleted a skill without knowing whether a session uses it")
+		return nil
+	}
+	c := settingsHandlerCase{handler: func(s *Server) http.HandlerFunc { return s.deleteSkill }, path: map[string]string{"id": "s1"}}
+	if rec := serveSettings(t, &Server{store: m}, c); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("got %d %s, want 500", rec.Code, rec.Body)
 	}
 }
 

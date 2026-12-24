@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -209,9 +210,13 @@ func (s *Server) deleteSkill(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-// skillUnused refuses, with a 409, a skill an open session uses.
+// skillUnused refuses, with a 409, a skill an open session uses, and with a 500 when the open
+// sessions cannot be listed.
 func (s *Server) skillUnused(id string) error {
-	open, _ := s.store.ListSessions(false)
+	open, err := s.store.ListSessions(false)
+	if err != nil {
+		return &httpErr{http.StatusInternalServerError, "listing the open sessions: " + err.Error()}
+	}
 	for _, sess := range open {
 		for _, used := range sess.Skills {
 			if used == id {
@@ -251,12 +256,12 @@ func (s *Server) importSkill(w http.ResponseWriter, r *http.Request) {
 	s.skillsMu.Lock()
 	defer s.skillsMu.Unlock()
 	var got skills.Imported
-	imported := false
+	importTried := false
 	if _, ok := s.saveConfigWith(w, func(c *config.Config) error {
 		if _, dup := c.Skill(id); dup {
 			return errSkillExists
 		}
-		imported = true
+		importTried = true
 		var err error
 		if got, err = skills.Import(src, id, req.Description); err != nil {
 			return err
@@ -264,8 +269,10 @@ func (s *Server) importSkill(w http.ResponseWriter, r *http.Request) {
 		c.Skills = append(c.Skills, sk)
 		return nil
 	}); !ok {
-		if imported { // files a failed import or save left behind
-			_ = skills.RemoveFiles(id)
+		if importTried { // files a failed import or save left behind
+			if err := skills.RemoveFiles(id); err != nil {
+				slog.Warn("the files of a skill that failed to import stay", "skill", id, "err", err)
+			}
 		}
 		return
 	}
