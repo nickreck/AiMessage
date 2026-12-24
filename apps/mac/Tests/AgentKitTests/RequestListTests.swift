@@ -158,9 +158,9 @@ final class RequestListTests: XCTestCase {
             "awaiting_approval": RingMark(symbol: master, ring: .full(.wait)),
             "ready": RingMark(symbol: master, ring: .full(.accent)),
             "implementing": RingMark(symbol: builder, ring: .progress),
-            "verifying": RingMark(symbol: builder, ring: .dashed(.accent)),
-            "done": RingMark(symbol: pull, ring: .dashed(.muted)),
-            "pr_open": RingMark(symbol: pull, ring: .dashed(.accent)),
+            "verifying": RingMark(symbol: builder, ring: .spinning(.accent)),
+            "done": RingMark(symbol: pull, ring: .spinning(.muted)),
+            "pr_open": RingMark(symbol: pull, ring: .spinning(.accent)),
             "draft_ready": RingMark(symbol: pull, ring: .full(.accent)),
             "in_review": RingMark(symbol: pull, ring: .full(.good)),
             "merged": RingMark(symbol: pull, ring: .full(.muted), dimmed: true),
@@ -193,7 +193,7 @@ final class RequestListTests: XCTestCase {
     func testItemCarriesTheMark() {
         XCTAssertEqual(RequestList.item(work: work("a", phase: "draft_ready")).mark, RingMark(symbol: pull, ring: .full(.accent)))
         XCTAssertEqual(RequestList.item(work: work("b", phase: "in_review")).mark, RingMark(symbol: pull, ring: .full(.good)))
-        XCTAssertEqual(RequestList.item(work: work("c", phase: "pr_open")).mark, RingMark(symbol: pull, ring: .dashed(.accent)))
+        XCTAssertEqual(RequestList.item(work: work("c", phase: "pr_open")).mark, RingMark(symbol: pull, ring: .spinning(.accent)))
         XCTAssertEqual(RequestList.item(work: work("d")).mark, RingMark(symbol: builder, ring: .progress))
         XCTAssertEqual(RequestList.item(fast: FastLaneItem(id: "s", name: "Fix", project: "app", status: "working", exited: false)).mark,
                        RingMark(symbol: "bolt.fill", ring: .empty))

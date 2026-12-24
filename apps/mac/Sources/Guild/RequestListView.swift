@@ -49,8 +49,6 @@ struct RequestRing: View {
     var size: CGFloat = 34
 
     private static let line: CGFloat = 3
-    /// Equal dashes and gaps, so a dashed ring never reads as a full one at the small sizes.
-    private static let dash: [CGFloat] = [3, 3]
 
     private func color(_ role: RingColor) -> Color {
         switch role {
@@ -87,11 +85,29 @@ struct RequestRing: View {
             }
         case .full(let role):
             Circle().stroke(color(role), style: StrokeStyle(lineWidth: Self.line))
-        case .dashed(let role):
-            Circle().stroke(color(role), style: StrokeStyle(lineWidth: Self.line, lineCap: .butt, dash: Self.dash))
+        case .spinning(let role):
+            SpinningArc(color: color(role), line: Self.line)
         case .empty:
             EmptyView()
         }
+    }
+}
+
+/// A short arc turning round the ring, like a loading indicator. With reduce motion on it stands still.
+private struct SpinningArc: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let color: Color
+    let line: CGFloat
+    @State private var angle = 0.0
+
+    var body: some View {
+        Circle().trim(from: 0, to: 0.28)
+            .stroke(color, style: StrokeStyle(lineWidth: line, lineCap: .round))
+            .rotationEffect(.degrees(angle - 90))
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { angle = 360 }
+            }
     }
 }
 
