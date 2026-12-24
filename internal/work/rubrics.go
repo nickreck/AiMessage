@@ -14,6 +14,13 @@ func RubricsOf(w store.Work) factory.Rubrics { return rubricsFrom(w.RubricsJSON)
 // main one.
 func RepoRubrics(r store.WorkRepo) factory.Rubrics { return rubricsFrom(r.RubricsJSON) }
 
+// rubricsIn are the rubrics recorded for a project of a work item, named as pieces name it ("" for
+// the primary one). A project the item does not have gets the shipped rubrics.
+func rubricsIn(w store.Work, repo string) factory.Rubrics {
+	r, _ := w.RepoNamed(repo)
+	return RepoRubrics(r)
+}
+
 func rubricsFrom(recorded string) factory.Rubrics {
 	r, err := factory.ParseRubrics(recorded)
 	if err != nil {

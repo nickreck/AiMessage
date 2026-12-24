@@ -85,6 +85,20 @@ func TestPrepareIsIdempotentAndSurvivesARemovedWorktree(t *testing.T) {
 	}
 }
 
+// A folder that already holds another repository's checkout of the branch is refused, never taken
+// for this repository's integration worktree.
+func TestPrepareRefusesAnotherRepositorysCheckout(t *testing.T) {
+	other, r := repo(t), repo(t)
+	branch, wt := integration(t, other)
+	err := Prepare(r, branch, "main", wt)
+	if err == nil || !strings.Contains(err.Error(), "another repository") {
+		t.Fatalf("prepare in another repository's checkout: %v", err)
+	}
+	if out, _ := gitx.Run(r, "branch", "--list", branch); out != "" {
+		t.Fatalf("nothing is created in the refused repository: %q", out)
+	}
+}
+
 func TestMergeCleanThenAlreadyIsIdempotent(t *testing.T) {
 	r := repo(t)
 	branch, wt := integration(t, r)

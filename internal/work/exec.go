@@ -135,7 +135,7 @@ func (o *Orchestrator) reconcileGraph(w store.Work, st *runState) bool {
 	if x, err := svc.ExecGraph(w); err == nil && x != nil {
 		gx = x
 	}
-	if !o.ensureIntegration(&w, st) || !o.syncRound(&w, st) {
+	if !o.ensureIntegration(&w, gx, st) || !o.syncRound(&w, st) {
 		return true
 	}
 	reload := func() *ExecGraph {
@@ -182,9 +182,11 @@ func (o *Orchestrator) reconcileGraph(w store.Work, st *runState) bool {
 	return true
 }
 
-// ensureIntegration makes sure the work item has its integration branch and worktree. The branch
-// name is recorded before anything is created, so a crash in between is repaired, not repeated.
-func (o *Orchestrator) ensureIntegration(w *store.Work, st *runState) bool {
+// ensureIntegration makes sure the work item has its integration branch and worktree: in its
+// primary project always, and in each extra project once a piece of the graph changes it. The
+// branch name is recorded before anything is created, so a crash in between is repaired, not
+// repeated.
+func (o *Orchestrator) ensureIntegration(w *store.Work, gx *ExecGraph, st *runState) bool {
 	if w.IntegrationBranch == "" {
 		name := "agent/" + gitx.Slug(w.Title) + "-" + gitx.ShortID()
 		nw, _, err := o.o.Store.SetIntegration(w.ID, name, "")
@@ -193,21 +195,22 @@ func (o *Orchestrator) ensureIntegration(w *store.Work, st *runState) bool {
 		}
 		*w = nw
 	}
-	if st.intReady && w.IntegrationWorktree != "" {
-		return true
+	if !st.intReady || w.IntegrationWorktree == "" {
+		if !o.preparePrimaryIntegration(w, st) {
+			return false
+		}
 	}
+	return o.prepareExtraIntegrations(*w, gx, st)
+}
+
+// preparePrimaryIntegration makes the primary project's integration worktree and records it.
+func (o *Orchestrator) preparePrimaryIntegration(w *store.Work, st *runState) bool {
 	if o.o.Now().Before(st.intNext) {
 		return false
 	}
-	wt, err := o.o.Agents.PrepareIntegration(*w, w.IntegrationBranch)
+	wt, err := o.o.Agents.PrepareIntegration(*w, "")
 	if err != nil {
-		slog.Warn("work: preparing the integration branch", "work", w.ID, "err", err)
-		st.intFails++
-		st.intNext = o.o.Now().Add(o.backoff(st.intFails))
-		if st.intFails == maxFailures {
-			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The integration branch could not be prepared",
-				Body: "Creating the integration branch " + w.IntegrationBranch + " failed " + fmt.Sprint(st.intFails) + " times: " + err.Error() + ". The daemon keeps trying.", IdemKey: "stalled:integration:" + w.ID})
-		}
+		o.integrationFailed(*w, st, err)
 		return false
 	}
 	st.intFails = 0
@@ -221,6 +224,64 @@ func (o *Orchestrator) ensureIntegration(w *store.Work, st *runState) bool {
 		Body: fmt.Sprintf("Pieces are merged into %s as they are accepted; one pull request is opened for it when the work is complete.", w.IntegrationBranch),
 		Data: map[string]any{"integration_branch": w.IntegrationBranch, "integration_worktree": wt}, IdemKey: "integration:" + w.ID})
 	return true
+}
+
+// prepareExtraIntegrations makes the integration worktree of each extra project a piece changes,
+// once per daemon start. A project no piece changes gets no branch.
+func (o *Orchestrator) prepareExtraIntegrations(w store.Work, gx *ExecGraph, st *runState) bool {
+	for _, repo := range reposWithPieces(w, gx) {
+		if repo == "" || st.extraReady[repo] {
+			continue
+		}
+		if o.o.Now().Before(st.intNext) {
+			return false
+		}
+		wt, err := o.o.Agents.PrepareIntegration(w, repo)
+		if err != nil {
+			o.integrationFailed(w, st, err)
+			return false
+		}
+		st.intFails = 0
+		if st.extraReady == nil {
+			st.extraReady = map[string]bool{}
+		}
+		st.extraReady[repo] = true
+		_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Integration branch ready in " + repo,
+			Body: fmt.Sprintf("Pieces that change %s are merged into its %s as they are accepted.", repo, w.IntegrationBranch),
+			Data: map[string]any{"integration_branch": w.IntegrationBranch, "integration_worktree": wt, "repo": repo}, IdemKey: "integration:" + w.ID + ":" + repo})
+	}
+	return true
+}
+
+// integrationFailed counts a failure to prepare an integration worktree, waits longer before the
+// next try, and tells the owner once it keeps failing.
+func (o *Orchestrator) integrationFailed(w store.Work, st *runState, err error) {
+	slog.Warn("work: preparing the integration branch", "work", w.ID, "err", err)
+	st.intFails++
+	st.intNext = o.o.Now().Add(o.backoff(st.intFails))
+	if st.intFails == maxFailures {
+		_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The integration branch could not be prepared",
+			Body: "Creating the integration branch " + w.IntegrationBranch + " failed " + fmt.Sprint(st.intFails) + " times: " + err.Error() + ". The daemon keeps trying.", IdemKey: "stalled:integration:" + w.ID})
+	}
+}
+
+// reposWithPieces are the projects the graph's pieces change, as pieces name them ("" for the
+// primary one), in the work item's order.
+func reposWithPieces(w store.Work, gx *ExecGraph) []string {
+	has := map[string]bool{}
+	for _, p := range gx.Graph.Pieces {
+		has[p.Repo] = true
+	}
+	var out []string
+	if has[""] {
+		out = append(out, "")
+	}
+	for _, r := range w.ExtraRepos {
+		if has[r.Repo] {
+			out = append(out, r.Repo)
+		}
+	}
+	return out
 }
 
 // driveBuilder looks after one running piece: its session (created, relaunched, resumed), what is
@@ -376,7 +437,7 @@ func (o *Orchestrator) startBuilder(w store.Work, gx *ExecGraph, row store.WorkP
 	o.sweepSessions(w, gx, st) // a replaced builder is gone before its branch is used again
 	piece, _ := gx.Graph.Piece(row.ID)
 	bp := o.o.Service.BuilderPieceFor(w, gx, row)
-	spec := BuilderSpec{Piece: row.ID, SessionID: row.SessionID, Name: fmt.Sprintf("Build %s: %s", row.ID, piece.Title), Model: row.Model, Effort: row.Effort, Base: w.IntegrationBranch, Skills: o.o.Service.BuilderSkills(w, gx, row.ID)}
+	spec := BuilderSpec{Piece: row.ID, Repo: row.Repo, SessionID: row.SessionID, Name: fmt.Sprintf("Build %s: %s", row.ID, piece.Title), Model: row.Model, Effort: row.Effort, Base: w.IntegrationBranch, Skills: o.o.Service.BuilderSkills(w, gx, row.ID)}
 	if row.Branch != "" {
 		// An earlier builder worked on this branch (escalation or retry): the new one continues on it.
 		spec.Branch = row.Branch
@@ -384,7 +445,7 @@ func (o *Orchestrator) startBuilder(w store.Work, gx *ExecGraph, row store.WorkP
 		if row.Escalations == 0 {
 			reason = "This piece is being run again with a new builder (the owner or the planner asked for it)."
 		}
-		spec.Kickoff = BuilderBootstrapPrompt(w, plan, bp, o.o.Agents.BranchSummary(w, row.Branch), o.o.Service.PieceNotes(w.ID, row.ID), reason)
+		spec.Kickoff = BuilderBootstrapPrompt(w, plan, bp, o.o.Agents.BranchSummary(w, row.Repo, row.Branch), o.o.Service.PieceNotes(w.ID, row.ID), reason)
 	} else {
 		spec.Kickoff = BuilderKickoff(w, plan, bp)
 	}
@@ -726,7 +787,7 @@ func (o *Orchestrator) shipGate(w store.Work) bool {
 // first so nothing is lost. branch is "" when it cannot be told.
 func (o *Orchestrator) prHead(w store.Work) (dir, branch string, err error) {
 	if w.IntegrationBranch != "" {
-		dir, err = o.o.Agents.PrepareIntegration(w, w.IntegrationBranch)
+		dir, err = o.o.Agents.PrepareIntegration(w, "")
 		return dir, w.IntegrationBranch, err
 	}
 	if w.WorkerSession == "" {

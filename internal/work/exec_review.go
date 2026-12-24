@@ -30,6 +30,8 @@ type reviewTarget struct {
 	ref     string
 	builder string
 	title   string
+	// repos are the projects the reviewer checks ref out in, as pieces name them (ReviewerSpec.Repos).
+	repos []string
 }
 
 func (t reviewTarget) key() string {
@@ -138,14 +140,15 @@ func (o *Orchestrator) driveReviewer(w store.Work, gx *ExecGraph, row store.Work
 		row = got
 	}
 	piece, _ := gx.Graph.Piece(row.ID)
-	o.driveReviewSession(w, gx, st, reviewTarget{piece: row.ID, session: row.ReviewerSession, ref: row.Branch, builder: row.SessionID, title: piece.Title})
+	o.driveReviewSession(w, gx, st, reviewTarget{piece: row.ID, session: row.ReviewerSession, ref: row.Branch, builder: row.SessionID, title: piece.Title, repos: []string{row.Repo}})
 }
 
 // driveIntegrationReviewer looks after the review of the whole integrated change, once every piece
 // is merged: a reviewer is claimed on the work row, started once, and asked about the current tip.
 func (o *Orchestrator) driveIntegrationReviewer(w store.Work, gx *ExecGraph, st *runState) {
 	svc := o.o.Service
-	tip := svc.IntegrationTip(w.ID)
+	tips := svc.IntegrationTips(w)
+	tip := integrationTarget(w, tips)
 	if tip == "" {
 		return
 	}
@@ -159,13 +162,13 @@ func (o *Orchestrator) driveIntegrationReviewer(w store.Work, gx *ExecGraph, st 
 		}
 		w = nw
 	}
-	if _, err := svc.RequestIntegrationReview(w, gx, tip); errors.Is(err, errChecksRunning) {
+	if _, err := svc.RequestIntegrationReview(w, gx, tips); errors.Is(err, errChecksRunning) {
 		return
 	} else if err != nil {
 		slog.Warn("work: requesting the review of the whole change", "work", w.ID, "err", err)
 		return
 	}
-	o.driveReviewSession(w, gx, st, reviewTarget{integration: true, session: w.IntegrationReviewer, ref: w.IntegrationBranch, title: w.Title})
+	o.driveReviewSession(w, gx, st, reviewTarget{integration: true, session: w.IntegrationReviewer, ref: w.IntegrationBranch, title: w.Title, repos: tipRepos(tips)})
 }
 
 // driveReviewSession is the common part: make sure the session exists, is alive, has its checkout at
@@ -302,7 +305,7 @@ func (o *Orchestrator) startReviewer(w store.Work, gx *ExecGraph, st *runState, 
 	if gx != nil && !t.integration {
 		rvSkills = o.o.Service.ReviewerSkills(w, gx, t.piece)
 	}
-	worktree, err := o.o.Agents.StartReviewer(w, ReviewerSpec{Piece: t.piece, SessionID: t.session, Name: name, Model: choice.Model, Effort: effort, Kickoff: EntryText(req), Ref: t.ref, Skills: rvSkills})
+	worktree, err := o.o.Agents.StartReviewer(w, ReviewerSpec{Piece: t.piece, SessionID: t.session, Name: name, Model: choice.Model, Effort: effort, Kickoff: EntryText(req), Ref: t.ref, Repos: t.repos, Skills: rvSkills})
 	if err != nil {
 		slog.Warn("work: starting a reviewer", "work", w.ID, "piece", t.piece, "err", err)
 		pr.rvStartFails++
@@ -380,8 +383,7 @@ func (o *Orchestrator) targetOf(w store.Work, session string) (reviewTarget, boo
 func (o *Orchestrator) reviewOpen(w store.Work, t reviewTarget) bool {
 	svc := o.o.Service
 	if t.integration {
-		tip := svc.IntegrationTip(w.ID)
-		_, done := svc.integrationReviewOf(w.ID, tip)
+		_, done := svc.integrationReviewOf(w.ID, svc.IntegrationTarget(w))
 		return !done && (w.Phase == PhaseVerifying || w.Phase == PhaseTweaking)
 	}
 	row, ok, _ := o.o.Store.PieceByReviewer(w.ID, t.session)

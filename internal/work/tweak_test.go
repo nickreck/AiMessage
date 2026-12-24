@@ -11,7 +11,7 @@ import (
 	"github.com/nickreck/guild/internal/store"
 )
 
-func (f *fakeAgents) SyncIntegration(w store.Work) (string, error) {
+func (f *fakeAgents) SyncIntegration(w store.Work, repo string) (string, error) {
 	f.gmu.Lock()
 	defer f.gmu.Unlock()
 	f.buildersAtSync = append(f.buildersAtSync, len(f.specs))

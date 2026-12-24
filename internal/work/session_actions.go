@@ -394,7 +394,7 @@ func (s *Service) ReplaceReviewer(workID, pieceID string, integration bool, tag 
 			return "", conflict("the whole change has no reviewer")
 		}
 		old = w.IntegrationReviewer
-		tip := s.IntegrationTip(workID)
+		tip := s.IntegrationTarget(w)
 		_, done := s.integrationReviewOf(workID, tip)
 		open = tip != "" && !done && (w.Phase == PhaseVerifying || w.Phase == PhaseTweaking)
 		if _, err := s.Store.UpdateWork(workID, func(x *store.Work) error { x.IntegrationReviewer = ""; return nil }); err != nil {

@@ -18,7 +18,7 @@ func tweakBranch(t *testing.T, h *buildersHarness) (workAgents, store.Work, stri
 	t.Helper()
 	a := workAgents{m: h.srv.sess, srv: h.srv}
 	w := store.Work{ID: "tw1", Repo: h.repo, Base: "main", IntegrationBranch: "agent/tweak-tw1"}
-	dir, err := a.PrepareIntegration(w, w.IntegrationBranch)
+	dir, err := a.PrepareIntegration(w, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestSyncIntegrationFastForwardsToOrigin(t *testing.T) {
 	a, w, clone := tweakBranch(t, h)
 	pushed := commitFile(t, clone, "mend.txt", "fixed by Mend\n")
 	gitOut(t, clone, "push", "-q", "origin", "HEAD")
-	sha, err := a.SyncIntegration(w)
+	sha, err := a.SyncIntegration(w, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestSyncIntegrationRefusesADivergedBranch(t *testing.T) {
 	commitFile(t, clone, "remote.txt", "remote\n")
 	gitOut(t, clone, "push", "-q", "origin", "HEAD")
 	local := commitFile(t, w.IntegrationWorktree, "local.txt", "local\n")
-	if _, err := a.SyncIntegration(w); err == nil || !strings.Contains(err.Error(), "diverged") {
+	if _, err := a.SyncIntegration(w, ""); err == nil || !strings.Contains(err.Error(), "diverged") {
 		t.Fatalf("diverged: %v", err)
 	}
 	if head := gitOut(t, w.IntegrationWorktree, "rev-parse", "HEAD"); head != local {

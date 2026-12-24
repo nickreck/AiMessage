@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"github.com/nickreck/guild/internal/cloudsync"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/gitx"
 	"github.com/nickreck/guild/internal/rubrics"
 	"github.com/nickreck/guild/internal/sessions"
@@ -226,4 +229,181 @@ func TestWorkHandoffSessionWorksInEveryProject(t *testing.T) {
 		t.Fatalf("the hand-off session's extra folders: %+v (branch %s)", row.ExtraWorktrees, row.Branch)
 	}
 	wantOnBranch(t, row.ExtraWorktrees[0].Worktree, row.Branch)
+}
+
+// commissionInProjects is a builders harness whose commission changes app (primary), mobile and
+// cloud, with a graph of pieces (piece id → project, "" for app) handed off and approved. It returns
+// the work item, its master and the three repositories.
+func commissionInProjects(t *testing.T, repoOf map[string]string) (w *buildersHarness, id, mgr string, app, mobile, cloud string) {
+	t.Helper()
+	w = newBuildersHarness(t)
+	app, mobile = twoProjects(t, w.harness)
+	cloud = gitRepo(t)
+	cfg, err := w.srv.store.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Repos = append(cfg.Repos, config.Repo{Name: "cloud", Path: cloud})
+	if err := w.srv.store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	d := w.createWork(func(r *WorkCreateRequest) {
+		r.Repo, r.Base, r.Autonomy = "app", "main", 1
+		r.ExtraRepos = []sessions.RepoRef{{Repo: "mobile", Base: "main"}, {Repo: "cloud", Base: "main"}}
+	})
+	id, mgr = d.Work.ID, d.Work.ManagerSession
+	w.mustTool(mgr, "update_plan", map[string]any{"body": handoffPlan, "change_note": "draft"}, "")
+	var pieces []factory.Piece
+	for _, pid := range slices.Sorted(maps.Keys(repoOf)) {
+		p := testPiece(pid, 1, "pkg/"+pid+"/**")
+		p.Repo = repoOf[pid]
+		pieces = append(pieces, p)
+	}
+	w.mustTool(mgr, "submit_plan_graph", graphArg(t, pieces...), "")
+	w.mustTool(mgr, "submit_plan", nil, "")
+	return w, id, mgr, app, mobile, cloud
+}
+
+// wantWorktreeOf fails unless dir is a worktree of the repository repo.
+func wantWorktreeOf(t *testing.T, dir, repo string) {
+	t.Helper()
+	got, err := filepath.EvalSymlinks(gitOut(t, dir, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+	want, err2 := filepath.EvalSymlinks(filepath.Join(repo, ".git"))
+	if err != nil || err2 != nil || got != want {
+		t.Fatalf("%s is a worktree of %s (%v %v), want %s", dir, got, err, err2, want)
+	}
+}
+
+// integrationWorktreeIn is where the daemon keeps a project's integration worktree.
+func (w *buildersHarness) integrationWorktreeIn(id, repo string) string {
+	w.t.Helper()
+	_, _, dir, err := w.srv.integrationPlace(w.work(id), repo)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return dir
+}
+
+// A commission in three projects builds each piece in its own project, from that project's
+// integration branch, and merges it there; cloud, which no piece changes, gets no branch. The
+// whole change's reviewer has each project with pieces at its integration tip. Cancelling removes
+// every worktree and keeps the branches that hold commits.
+func TestCommissionBuildsAndMergesInEachProject(t *testing.T) {
+	w, id, mgr, app, mobile, cloud := commissionInProjects(t, map[string]string{"a": "", "m": "mobile"})
+	a, m := w.waitPiece(id, "a", "building"), w.waitPiece(id, "m", "building")
+	integ := w.work(id).IntegrationBranch
+	wantWorktreeOf(t, a.Worktree, app)
+	wantWorktreeOf(t, m.Worktree, mobile)
+	for _, x := range []struct {
+		p    work.PieceView
+		repo string
+	}{{a, app}, {m, mobile}} {
+		if base, tip := gitOut(t, x.p.Worktree, "merge-base", "HEAD", integ), gitOut(t, x.repo, "rev-parse", integ); base != tip {
+			t.Fatalf("piece %s is cut from %s in its own project: merge-base %s, tip %s", x.p.ID, integ, base, tip)
+		}
+	}
+	if gitx.BranchTip(cloud, integ) != "" {
+		t.Fatal("cloud has no piece, so it gets no integration branch")
+	}
+
+	w.commitBuilder(t, a, "pkg/a/a.txt", "a\n")
+	w.commitBuilder(t, m, "pkg/m/m.txt", "m\n")
+	for _, p := range []work.PieceView{a, m} {
+		w.mustTool(p.Session, "report_done", map[string]any{"summary": "built " + p.ID}, "")
+		w.reviewPiece(id, p.ID, true)
+		w.mustTool(mgr, "accept_piece", map[string]any{"piece": p.ID}, "")
+		w.waitPiece(id, p.ID, "merged")
+	}
+	if gitOut(t, app, "show", integ+":pkg/a/a.txt") != "a" || gitOut(t, mobile, "show", integ+":pkg/m/m.txt") != "m" {
+		t.Fatal("each piece is merged into its own project's integration branch")
+	}
+	if _, err := gitx.Run(app, "cat-file", "-e", integ+":pkg/m/m.txt"); err == nil {
+		t.Fatal("mobile's piece is not merged into app")
+	}
+	if _, err := gitx.Run(mobile, "cat-file", "-e", integ+":pkg/a/a.txt"); err == nil {
+		t.Fatal("app's piece is not merged into mobile")
+	}
+
+	var rv store.Session
+	w.pump("the whole-change reviewer in both projects", func() bool {
+		wk := w.work(id)
+		if wk.IntegrationReviewer == "" {
+			return false
+		}
+		rec, err := w.srv.store.GetSession(wk.IntegrationReviewer)
+		rv = rec
+		return err == nil && rec.Worktree != "" && len(rec.ExtraWorktrees) == 1
+	})
+	if rv.Repo != "app" || rv.ExtraWorktrees[0].Repo != "mobile" {
+		t.Fatalf("the whole-change reviewer's projects: %s + %+v", rv.Repo, rv.ExtraWorktrees)
+	}
+	if head, tip := gitOut(t, rv.Worktree, "rev-parse", "HEAD"), gitOut(t, app, "rev-parse", integ); head != tip {
+		t.Fatalf("the reviewer's app checkout is at %s, want app's tip %s", head, tip)
+	}
+	if head, tip := gitOut(t, rv.ExtraWorktrees[0].Worktree, "rev-parse", "HEAD"), gitOut(t, mobile, "rev-parse", integ); head != tip {
+		t.Fatalf("the reviewer's mobile checkout is at %s, want mobile's tip %s", head, tip)
+	}
+
+	mobileInteg := w.integrationWorktreeIn(id, "mobile")
+	moved := commitFile(t, mobileInteg, "later.txt", "a later merge\n")
+	sha, err := workAgents{m: w.srv.sess, srv: w.srv}.RefreshReviewer(rv.ID, integ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head := gitOut(t, rv.ExtraWorktrees[0].Worktree, "rev-parse", "HEAD"); head != moved || sha != gitOut(t, app, "rev-parse", integ) {
+		t.Fatalf("a refresh brings every checkout to its project's tip: mobile at %s (want %s), returned %s", head, moved, sha)
+	}
+
+	w.want(200, "POST", "/v1/work/"+id+"/cancel", nil, nil)
+	for _, dir := range []string{a.Worktree, m.Worktree, w.detail(id).Integration.Worktree, mobileInteg, rv.Worktree, rv.ExtraWorktrees[0].Worktree} {
+		if _, err := os.Stat(dir); err == nil {
+			t.Errorf("%s should be removed", dir)
+		}
+	}
+	for _, x := range [][2]string{{app, a.Branch}, {mobile, m.Branch}, {app, integ}, {mobile, integ}} {
+		if gitx.BranchTip(x[0], x[1]) == "" {
+			t.Errorf("%s holds commits in %s and is kept", x[1], x[0])
+		}
+	}
+}
+
+// A commission whose pieces all change the extra project still has the primary project's
+// integration branch. Removing a project's integration worktree leaves its branch; cancelling
+// removes every project's worktrees and the branches that hold no commits.
+func TestCancelRemovesEveryProjectsIntegrationBranch(t *testing.T) {
+	w, id, _, app, mobile, cloud := commissionInProjects(t, map[string]string{"m": "mobile"})
+	m := w.waitPiece(id, "m", "building")
+	wk := w.work(id)
+	integ := wk.IntegrationBranch
+	wantWorktreeOf(t, m.Worktree, mobile)
+	if gitx.BranchTip(app, integ) == "" || gitx.BranchTip(mobile, integ) == "" || gitx.BranchTip(cloud, integ) != "" {
+		t.Fatal("the primary project and mobile have the integration branch, cloud has not")
+	}
+	appInteg, mobileInteg := wk.IntegrationWorktree, w.integrationWorktreeIn(id, "mobile")
+
+	a := workAgents{m: w.srv.sess, srv: w.srv}
+	if err := a.RemoveIntegration(wk, "mobile"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(mobileInteg); err == nil || gitx.BranchTip(mobile, integ) == "" {
+		t.Fatalf("removing mobile's integration worktree keeps its branch: %v", err)
+	}
+	if _, err := os.Stat(appInteg); err != nil {
+		t.Fatalf("removing mobile's integration worktree leaves app's: %v", err)
+	}
+	if _, err := a.PrepareIntegration(wk, "mobile"); err != nil {
+		t.Fatal(err)
+	}
+
+	w.want(200, "POST", "/v1/work/"+id+"/cancel", nil, nil)
+	for _, dir := range []string{m.Worktree, appInteg, mobileInteg} {
+		if _, err := os.Stat(dir); err == nil {
+			t.Errorf("%s should be removed", dir)
+		}
+	}
+	for _, x := range [][2]string{{mobile, m.Branch}, {app, integ}, {mobile, integ}} {
+		if gitx.BranchTip(x[0], x[1]) != "" {
+			t.Errorf("%s holds no commits in %s and is deleted", x[1], x[0])
+		}
+	}
 }
