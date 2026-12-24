@@ -466,4 +466,13 @@ final class ChatActivityTests: XCTestCase {
         """#)
         XCTAssertTrue(ChatActivity.running(in: s.messages, working: s.working).isEmpty)
     }
+
+    func testRunningInAThreadIsEmptyOnceTheAgentHasExited() {
+        var s = state(#"""
+        [{"type":"tool","tool_id":"t4","tool":"Bash","input":"{\"command\":\"dev\",\"run_in_background\":true}","result":"started with ID: bash_7","done":true}]
+        """#)
+        XCTAssertEqual(ChatActivity.running(in: s).map(\.id), ["t4"])
+        s.apply(["type": "exit", "code": 0, "epoch": "e", "seq": 2])
+        XCTAssertEqual(ChatActivity.running(in: s), [])
+    }
 }
