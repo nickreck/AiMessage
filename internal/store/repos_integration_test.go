@@ -275,3 +275,22 @@ func TestExtraProjectColumnsMigrate(t *testing.T) {
 		t.Fatalf("piece: %+v %v %v", p, ok, err)
 	}
 }
+
+// A damaged extra_worktrees column is an error from GetSession and ListSessions, not a session
+// silently read as being in one project.
+func TestSessionDamagedExtraWorktreesIsAnError(t *testing.T) {
+	s := openTest(t)
+	at := time.Unix(1000, 0)
+	if err := s.SaveSession(Session{ID: "s", Name: "s", Repo: "guild", Status: "working", StartedAt: at, StateAt: at}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.Exec(`UPDATE sessions SET extra_worktrees = 'not json' WHERE id = 's'`); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetSession("s"); err == nil {
+		t.Fatalf("GetSession read a damaged column without an error: %+v", got)
+	}
+	if got, err := s.ListSessions(false); err == nil {
+		t.Fatalf("ListSessions read a damaged column without an error: %+v", got)
+	}
+}
