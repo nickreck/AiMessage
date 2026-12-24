@@ -280,13 +280,13 @@ func (l workLedger) usageOf(ids []string) wire.SessionUsage {
 // categoriesOf are the category scores a record carries: the first wire.MaxRecordCategories by
 // id that score 1 to 5, with their ids clipped.
 func categoriesOf(cats map[string]int) map[string]int {
-	ids := slices.Sorted(func(yield func(string) bool) {
-		for id, score := range cats {
-			if score >= 1 && score <= 5 && !yield(id) {
-				return
-			}
+	var ids []string
+	for id, score := range cats {
+		if score >= 1 && score <= 5 {
+			ids = append(ids, id)
 		}
-	})
+	}
+	slices.Sort(ids)
 	out := make(map[string]int, min(len(ids), wire.MaxRecordCategories))
 	for _, id := range ids[:min(len(ids), wire.MaxRecordCategories)] {
 		out[clipText(id)] = cats[id]
