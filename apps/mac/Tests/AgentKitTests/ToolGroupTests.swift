@@ -27,6 +27,55 @@ final class ToolGroupTests: XCTestCase {
         XCTAssertEqual(groups(blocks)[1].calls.map(\.toolID), ["t3"])
     }
 
+    private func message(_ id: String, _ role: String, _ partsJSON: String) -> ChatMessage {
+        ChatMessage(try! JSONSerialization.jsonObject(with: Data(#"{"id":"\#(id)","role":"\#(role)","parts":\#(partsJSON)}"#.utf8)) as! JSON)!
+    }
+
+    private func shape(_ blocks: [[MessageBlock]]) -> [[String]] { blocks.map { $0.map(\.id) } }
+
+    func testToolCallsInConsecutiveMessagesJoinOneGroup() {
+        let thread = MessageBlock.thread([
+            message("m1", "assistant", "[\(text("Let me look."))]"),
+            message("m2", "assistant", "[\(call("t1", "Bash"))]"),
+            message("m3", "assistant", "[\(call("t2", "Read")),\(call("t3", "Grep"))]"),
+            message("m4", "assistant", "[\(call("t4", "Bash", done: false))]"),
+            message("m5", "assistant", "[\(text("Done."))]"),
+        ])
+        XCTAssertEqual(shape(thread), [["p0"], ["gt1"], [], [], ["p0"]])
+        XCTAssertEqual(groups(thread[1])[0].calls.map(\.toolID), ["t1", "t2", "t3", "t4"])
+        XCTAssertEqual(groups(thread[1])[0].state, .running)
+    }
+
+    func testAMessageFromYouOrVisibleWordsBreakTheRun() {
+        let thread = MessageBlock.thread([
+            message("m1", "assistant", "[\(call("t1", "Bash"))]"),
+            message("m2", "user", "[\(text("stop"))]"),
+            message("m3", "assistant", "[\(call("t2", "Bash"))]"),
+            message("m4", "assistant", "[\(call("t3", "Bash")),\(text("Found it."))]"),
+            message("m5", "assistant", "[\(call("t4", "Bash"))]"),
+        ])
+        // m4's call joins m3's group; its words stay, and end the run, so m5 starts a new group.
+        XCTAssertEqual(shape(thread), [["gt1"], ["p0"], ["gt2"], ["p1"], ["gt4"]])
+        XCTAssertEqual(groups(thread[2])[0].calls.map(\.toolID), ["t2", "t3"])
+    }
+
+    func testReasoningOnlyMessageDoesNotBreakTheRun() {
+        let thread = MessageBlock.thread([
+            message("m1", "assistant", "[\(call("t1", "Bash"))]"),
+            message("m2", "assistant", #"[{"type":"thinking","text":"hmm"}]"#),
+            message("m3", "assistant", "[\(call("t2", "Bash"))]"),
+        ])
+        XCTAssertEqual(shape(thread), [["gt1"], [], []])
+        XCTAssertEqual(groups(thread[0])[0].calls.count, 2)
+    }
+
+    func testJoinedGroupKeepsItsIdWhileCallsStream() {
+        let early = MessageBlock.thread([message("m1", "assistant", "[\(call("t1", "Bash"))]")])
+        let later = MessageBlock.thread([message("m1", "assistant", "[\(call("t1", "Bash"))]"),
+                                         message("m2", "assistant", "[\(call("t2", "Bash"))]")])
+        XCTAssertEqual(early[0].map(\.id), later[0].map(\.id))
+    }
+
     func testCountLabelSaysHowManyCalls() {
         let one = groups(MessageBlock.blocks(in: parts("[\(call("t1", "Read"))]")))[0]
         let three = groups(MessageBlock.blocks(in: parts("[\(call("t1", "Read")),\(call("t2", "Bash")),\(call("t3", "Grep"))]")))[0]
