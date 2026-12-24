@@ -83,6 +83,9 @@ public struct ToolGroup: Identifiable, Equatable, Sendable {
         return call.isError ? .failed : .completed
     }
 
+    /// "1 call" or "5 calls", for the group's header.
+    public var countLabel: String { "\(calls.count) \(calls.count == 1 ? "call" : "calls")" }
+
     public var failedCount: Int { calls.filter { $0.done && $0.isError }.count }
     public var runningCount: Int { calls.filter { !$0.done }.count }
 

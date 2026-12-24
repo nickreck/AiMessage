@@ -27,9 +27,17 @@ struct ChatThread<Rows: View>: View {
 
     /// True when the reader has scrolled well above the newest message.
     @State private var awayFromBottom = false
-    /// True while the reader's own scrolling (a drag, a trackpad swipe, its momentum) is moving the thread.
-    @State private var userScrolling = false
-    @State private var metrics = Metrics()
+    /// The scroll offset and sizes, and whether the reader's own scrolling (a drag, a trackpad swipe, its momentum)
+    /// is moving the thread. They change every frame of a scroll, so they sit in a box SwiftUI does not watch:
+    /// held in `@State`, they would run this body and rebuild every row on each frame.
+    @State private var scroll = ScrollBox()
+
+    private final class ScrollBox {
+        var offsetY = 0.0
+        var contentHeight = 0.0
+        var containerHeight = 0.0
+        var userScrolling = false
+    }
 
     private struct Metrics: Equatable {
         var offsetY = 0.0
@@ -67,13 +75,15 @@ struct ChatThread<Rows: View>: View {
         .onScrollGeometryChange(for: Metrics.self) { g in
             Metrics(offsetY: g.contentOffset.y, contentHeight: g.contentSize.height, containerHeight: g.containerSize.height)
         } action: { _, next in
-            metrics = next
+            scroll.offsetY = next.offsetY
+            scroll.contentHeight = next.contentHeight
+            scroll.containerHeight = next.containerHeight
             let away = ChatScroll.isAway(contentHeight: next.contentHeight, offsetY: next.offsetY, containerHeight: next.containerHeight)
             if away != awayFromBottom { withAnimation(ChatMotion.play(ChatMotion.quick, reduceMotion)) { awayFromBottom = away } }
             loadPageIfNeeded()
         }
         .onScrollPhaseChange { _, phase in
-            userScrolling = phase == .interacting || phase == .decelerating
+            scroll.userScrolling = phase == .interacting || phase == .decelerating
             loadPageIfNeeded()
         }
         .overlay(alignment: .bottomTrailing) {
@@ -95,8 +105,8 @@ struct ChatThread<Rows: View>: View {
 
     /// Loads the page before or after the rows, but only when the reader's own scrolling has come near that end.
     private func loadPageIfNeeded() {
-        let edge = ChatScroll.edgeToLoad(offsetY: metrics.offsetY, contentHeight: metrics.contentHeight,
-                                         containerHeight: metrics.containerHeight, userScrolling: userScrolling,
+        let edge = ChatScroll.edgeToLoad(offsetY: scroll.offsetY, contentHeight: scroll.contentHeight,
+                                         containerHeight: scroll.containerHeight, userScrolling: scroll.userScrolling,
                                          hasOlder: hasOlder, hasNewer: hasNewer, paging: paging)
         switch edge {
         case .older: Task { await loadOlder() }

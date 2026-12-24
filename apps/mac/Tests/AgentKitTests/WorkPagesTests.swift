@@ -154,6 +154,21 @@ final class WorkPagesTests: XCTestCase {
         XCTAssertNil(swipe.feed(dx: 30, dy: 80, began: false, ended: true))
     }
 
+    func testVerticalScrollThatDriftsSidewaysNeverSteps() {
+        var swipe = PageSwipe()
+        XCTAssertNil(swipe.feed(dx: 1, dy: 60, began: true, ended: false), "starts vertical")
+        // Later the fingers drift sideways far enough to pass the threshold on their own.
+        for _ in 0..<10 { XCTAssertNil(swipe.feed(dx: 12, dy: 2, began: false, ended: false)) }
+        XCTAssertNil(swipe.feed(dx: 0, dy: 0, began: false, ended: true))
+    }
+
+    func testNewGestureAfterAVerticalOneCanStep() {
+        var swipe = PageSwipe()
+        XCTAssertNil(swipe.feed(dx: 1, dy: 60, began: true, ended: false))
+        XCTAssertNil(swipe.feed(dx: 0, dy: 0, began: false, ended: true))
+        XCTAssertEqual(swipe.feed(dx: 50, dy: 2, began: true, ended: false), -1, "the lock is cleared when a gesture ends")
+    }
+
     // MARK: Fixture ids
 
     private let pieces = ["login", "ui"]
