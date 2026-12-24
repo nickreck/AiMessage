@@ -1479,6 +1479,155 @@
         ],
         "type": "object"
       },
+      "CommissionRecord": {
+        "properties": {
+          "additions": {
+            "type": "integer"
+          },
+          "autonomy": {
+            "type": "string"
+          },
+          "build_sec": {
+            "type": "integer"
+          },
+          "changed_files": {
+            "type": "integer"
+          },
+          "consults": {
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletions": {
+            "type": "integer"
+          },
+          "finished": {
+            "type": "boolean"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "forecast_basis": {
+            "type": "string"
+          },
+          "forecast_high_micros": {
+            "type": "integer"
+          },
+          "forecast_low_micros": {
+            "type": "integer"
+          },
+          "forecast_p50_micros": {
+            "type": "integer"
+          },
+          "forecast_p50_sec": {
+            "type": "integer"
+          },
+          "forecast_p85_sec": {
+            "type": "integer"
+          },
+          "guess_pieces": {
+            "type": "integer"
+          },
+          "master_micros": {
+            "type": "integer"
+          },
+          "owner_questions": {
+            "type": "integer"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "pieces": {
+            "type": "integer"
+          },
+          "plan_grade": {
+            "type": "integer"
+          },
+          "plan_micros": {
+            "type": "integer"
+          },
+          "plan_sec": {
+            "type": "integer"
+          },
+          "planner": {
+            "type": "string"
+          },
+          "planner_ratio": {
+            "type": "number"
+          },
+          "planning_high_micros": {
+            "type": "integer"
+          },
+          "planning_low_micros": {
+            "type": "integer"
+          },
+          "planning_p50_micros": {
+            "type": "integer"
+          },
+          "planning_p50_sec": {
+            "type": "integer"
+          },
+          "planning_p85_sec": {
+            "type": "integer"
+          },
+          "repos": {
+            "type": "integer"
+          },
+          "review_rounds": {
+            "type": "integer"
+          },
+          "total_micros": {
+            "type": "integer"
+          },
+          "tweak_rounds": {
+            "type": "integer"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "additions",
+          "autonomy",
+          "build_sec",
+          "changed_files",
+          "consults",
+          "created_at",
+          "deletions",
+          "finished",
+          "finished_at",
+          "forecast_basis",
+          "forecast_high_micros",
+          "forecast_low_micros",
+          "forecast_p50_micros",
+          "forecast_p50_sec",
+          "forecast_p85_sec",
+          "guess_pieces",
+          "master_micros",
+          "owner_questions",
+          "phase",
+          "pieces",
+          "plan_grade",
+          "plan_micros",
+          "plan_sec",
+          "planner",
+          "planner_ratio",
+          "planning_high_micros",
+          "planning_low_micros",
+          "planning_p50_micros",
+          "planning_p50_sec",
+          "planning_p85_sec",
+          "repos",
+          "review_rounds",
+          "total_micros",
+          "tweak_rounds",
+          "work_id"
+        ],
+        "type": "object"
+      },
       "Config": {
         "properties": {
           "active_repo": {
@@ -2661,6 +2810,39 @@
           "from_tier",
           "reason",
           "to_tier"
+        ],
+        "type": "object"
+      },
+      "EstimatesPreview": {
+        "properties": {
+          "commissions": {
+            "type": "integer"
+          },
+          "example_commission": {
+            "$ref": "#/components/schemas/CommissionRecord"
+          },
+          "example_piece": {
+            "$ref": "#/components/schemas/PieceRecord"
+          },
+          "last_sent_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "model_basis": {
+            "type": "string"
+          },
+          "model_fitted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "pieces": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "commissions",
+          "model_basis",
+          "pieces"
         ],
         "type": "object"
       },
@@ -4707,6 +4889,176 @@
           "reviewing",
           "skipped",
           "verifying"
+        ],
+        "type": "object"
+      },
+      "PieceRecord": {
+        "properties": {
+          "acceptance": {
+            "type": "integer"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "blast": {
+            "type": "integer"
+          },
+          "builder": {
+            "type": "string"
+          },
+          "builder_effort": {
+            "type": "string"
+          },
+          "builder_micros": {
+            "type": "integer"
+          },
+          "builder_ratio": {
+            "type": "number"
+          },
+          "builder_usage": {
+            "$ref": "#/components/schemas/SessionUsage"
+          },
+          "categories": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "computed_grade": {
+            "type": "integer"
+          },
+          "consults": {
+            "type": "integer"
+          },
+          "context": {
+            "type": "string"
+          },
+          "depends_on": {
+            "type": "integer"
+          },
+          "duration_sec": {
+            "type": "integer"
+          },
+          "est_high_micros": {
+            "type": "integer"
+          },
+          "est_low_micros": {
+            "type": "integer"
+          },
+          "failures": {
+            "type": "integer"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "floor_grade": {
+            "type": "integer"
+          },
+          "grade": {
+            "type": "integer"
+          },
+          "grade_mean": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "merge_attempts": {
+            "type": "integer"
+          },
+          "piece_id": {
+            "type": "string"
+          },
+          "rejections": {
+            "type": "integer"
+          },
+          "review_rounds": {
+            "type": "integer"
+          },
+          "reviewer": {
+            "type": "string"
+          },
+          "reviewer_effort": {
+            "type": "string"
+          },
+          "reviewer_micros": {
+            "type": "integer"
+          },
+          "reviewer_ratio": {
+            "type": "number"
+          },
+          "reviewer_usage": {
+            "$ref": "#/components/schemas/SessionUsage"
+          },
+          "risk": {
+            "type": "string"
+          },
+          "scope_entries": {
+            "type": "integer"
+          },
+          "specificity": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "integer"
+          },
+          "true_facts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "work_id": {
+            "type": "string"
+          },
+          "yes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "acceptance",
+          "attempts",
+          "blast",
+          "builder",
+          "builder_effort",
+          "builder_micros",
+          "builder_ratio",
+          "builder_usage",
+          "categories",
+          "computed_grade",
+          "consults",
+          "context",
+          "depends_on",
+          "duration_sec",
+          "est_high_micros",
+          "est_low_micros",
+          "failures",
+          "finished_at",
+          "floor_grade",
+          "grade",
+          "grade_mean",
+          "kind",
+          "merge_attempts",
+          "piece_id",
+          "rejections",
+          "review_rounds",
+          "reviewer",
+          "reviewer_effort",
+          "reviewer_micros",
+          "reviewer_ratio",
+          "reviewer_usage",
+          "risk",
+          "scope_entries",
+          "specificity",
+          "status",
+          "tier",
+          "true_facts",
+          "work_id",
+          "yes"
         ],
         "type": "object"
       },
@@ -7231,6 +7583,57 @@
         ],
         "type": "object"
       },
+      "SessionUsage": {
+        "properties": {
+          "cache_read": {
+            "type": "integer"
+          },
+          "cache_write": {
+            "type": "integer"
+          },
+          "compactions": {
+            "type": "integer"
+          },
+          "input": {
+            "type": "integer"
+          },
+          "lines_added": {
+            "type": "integer"
+          },
+          "lines_removed": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          },
+          "requests": {
+            "type": "integer"
+          },
+          "tool_calls": {
+            "type": "integer"
+          },
+          "tool_errors": {
+            "type": "integer"
+          },
+          "turns": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cache_read",
+          "cache_write",
+          "compactions",
+          "input",
+          "lines_added",
+          "lines_removed",
+          "output",
+          "requests",
+          "tool_calls",
+          "tool_errors",
+          "turns"
+        ],
+        "type": "object"
+      },
       "SessionWorktree": {
         "properties": {
           "base_branch": {
@@ -8518,6 +8921,9 @@
       },
       "TelemetryPreview": {
         "properties": {
+          "estimates": {
+            "$ref": "#/components/schemas/EstimatesPreview"
+          },
           "last_sent_at": {
             "format": "date-time",
             "type": "string"
@@ -8530,6 +8936,7 @@
           }
         },
         "required": [
+          "estimates",
           "report",
           "signed_in"
         ],
@@ -11548,7 +11955,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The usage report this Mac sends the cloud every 5 minutes while signed in, made now even when signed out, so you can read exactly what is sent: report holds the machine id, app and macOS versions, architecture, audience, the agent tools switched on, how many projects are imported and how many sync, the open commissions and sessions, and the month's estimated spend in micro-dollars, in all and per tool. It names no project, path, person, code or secret. signed_in says whether it is being sent; last_sent_at is when the cloud last took it since the daemon started (absent before). Reads nothing remote."
+        "summary": "The usage report this Mac sends the cloud every 5 minutes while signed in, made now even when signed out, so you can read exactly what is sent: report holds the machine id, app and macOS versions, architecture, audience, the agent tools switched on, how many projects are imported and how many sync, the open commissions and sessions, and the month's estimated spend in micro-dollars, in all and per tool. It names no project, path, person, code or secret. signed_in says whether it is being sent; last_sent_at is when the cloud last took it since the daemon started (absent before). estimates is the cost history sent with it, one record of numbers, ids and fixed words per finished piece and per commission: how many pieces and commissions it would send now, when the cloud last took them (last_sent_at), when the cloud fitted the estimate model this Mac holds (model_fitted_at), whether that model was fitted on records (model_basis history) or is the shipped starting point (defaults), and the newest piece and commission record exactly as sent. Reads nothing remote."
       }
     },
     "/v1/cost": {
