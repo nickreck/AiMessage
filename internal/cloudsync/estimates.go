@@ -1,6 +1,7 @@
 package cloudsync
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -57,6 +58,8 @@ type estimatesState struct {
 	sentAt time.Time
 	// logged is the failure last logged since a pass went through.
 	logged string
+	// refused is the refusal of records last logged since the cloud took a send without one.
+	refused string
 	// model is the estimate model the cloud last served; loaded says whether kv was read for it.
 	model  *wire.EstimateModel
 	loaded bool
@@ -87,7 +90,10 @@ func (a *Agent) sendEstimates(ctx context.Context, c *client, machine string) {
 
 // uploadEstimates sends the records whose hash differs from what the cloud last took, in chunks
 // of wire.MaxEstimateRecords pieces and commissions. The chunks that went through are kept as
-// sent even when a later one fails.
+// sent even when a later one fails. A chunk the cloud refuses (400) is kept as sent too, so it is
+// not sent again until a record in it changes: this Mac checked every record, so the cloud is
+// stricter than this version and the same body would be refused again. The refusal is logged
+// and the other chunks go on.
 func (a *Agent) uploadEstimates(ctx context.Context, c *client, machine string, now time.Time) error {
 	pieces, comms, err := a.o.Estimates.EstimateRecords()
 	if err != nil {
@@ -104,18 +110,42 @@ func (a *Agent) uploadEstimates(ctx context.Context, c *client, machine string, 
 	defer a.keepSent(sent, hashes)
 	changedPieces := unsent(pieces, pieceKey, sent, hashes)
 	changedComms := unsent(comms, commissionKey, sent, hashes)
+	var refused error
+	took := false
 	for start := 0; start < max(len(changedPieces), len(changedComms)); start += wire.MaxEstimateRecords {
 		chunk := wire.EstimateRecords{MachineID: machine, Pieces: window(changedPieces, start), Commissions: window(changedComms, start)}
-		if err := c.putEstimates(ctx, chunk); err != nil {
+		switch err := c.putEstimates(ctx, chunk); {
+		case isStatus(err, http.StatusBadRequest):
+			refused = cmp.Or(refused, err)
+		case err != nil:
 			return fmt.Errorf("sending cost records: %w", err)
+		default:
+			took = true
 		}
 		markSent(sent, hashes, chunk.Pieces, pieceKey)
 		markSent(sent, hashes, chunk.Commissions, commissionKey)
 	}
-	a.stateMu.Lock()
-	a.estimates.sentAt = now
-	a.stateMu.Unlock()
+	a.noteRefusedRecords(refused, took, now)
 	return nil
+}
+
+// noteRefusedRecords logs a refusal of cost records once until the cloud takes a send without
+// one, and notes when it last took records.
+func (a *Agent) noteRefusedRecords(refused error, took bool, now time.Time) {
+	a.stateMu.Lock()
+	defer a.stateMu.Unlock()
+	if took {
+		a.estimates.sentAt = now
+	}
+	switch {
+	case refused == nil:
+		if took {
+			a.estimates.refused = ""
+		}
+	case refused.Error() != a.estimates.refused:
+		slog.Warn("the cloud refused cost records; they are sent again once they change", "err", refused)
+		a.estimates.refused = refused.Error()
+	}
 }
 
 func pieceKey(p wire.PieceRecord) string           { return "piece|" + p.WorkID + "|" + p.PieceID }

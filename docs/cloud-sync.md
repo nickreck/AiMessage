@@ -173,7 +173,7 @@ The service adds the GitHub account the report came from (login and numeric id, 
 
 While your Mac is signed in to the Guild cloud, it also sends **the cost history of its commissions**: one record per finished piece and one per commission, with numbers, ids and fixed words only. The Guild cloud pools the records of every signed-in account and fits on them the model that estimates what a commission will cost and how long it will take. Every signed-in Mac then estimates with that model. Signing in is the opt-in, as for the usage report. **Signing out stops it.** It is sent whether or not any project syncs.
 
-**When.** With the usage report, every 5 minutes, and only the records that changed since the cloud last took them. After the daemon starts, every record is sent once more, at most 100 pieces and 100 commissions per request. That is also how the history you already have is sent the first time you sign in.
+**When.** With the usage report, every 5 minutes, and only the records that changed since the cloud last took them. After the daemon starts, every record is sent once more, at most 100 pieces and 100 commissions per request. That is also how the history you already have is sent the first time you sign in. Signing in with another account or using another cloud sends every record again too. A record a newer cloud refuses is sent again only once it changes.
 
 **Pieces** (`PUT /v1/estimates/records`, `pieces`; a piece that is merged, failed or skipped):
 

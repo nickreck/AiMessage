@@ -17,6 +17,8 @@ import (
 
 	"github.com/nickreck/guild/cloudapi/forecast"
 	"github.com/nickreck/guild/cloudapi/wire"
+	"github.com/nickreck/guild/internal/cloudsync/cloudsynctest"
+	"github.com/nickreck/guild/internal/config"
 )
 
 // fakeEstimates is the daemon's cost history as a test sets it.
@@ -65,6 +67,7 @@ func (m *mac) withEstimates(f *fakeEstimates) *fakeEstimates {
 type estimatesTap struct {
 	mu     sync.Mutex
 	status int
+	refuse map[int]bool // the PUTs (counted from 0) answered 400
 	puts   []wire.EstimateRecords
 	gets   int
 }
@@ -91,6 +94,9 @@ func (e *estimatesTap) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		r.Body = io.NopCloser(bytes.NewReader(raw))
 		e.mu.Lock()
+		if e.refuse[len(e.puts)] {
+			status = http.StatusBadRequest
+		}
 		e.puts = append(e.puts, in)
 		e.mu.Unlock()
 	}
@@ -106,6 +112,16 @@ func (e *estimatesTap) answer(status int) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.status = status
+}
+
+// refusePut makes the tap answer the PUT at index (counted from 0) with 400.
+func (e *estimatesTap) refusePut(index int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.refuse == nil {
+		e.refuse = map[int]bool{}
+	}
+	e.refuse[index] = true
 }
 
 // sent are the PUTs seen so far.
@@ -388,5 +404,90 @@ func TestTheCostHistoryPreviewCallsNothingRemote(t *testing.T) {
 	none := w.newMac("")
 	if p, err := none.Telemetry(); err != nil || !reflect.DeepEqual(p.Estimates, EstimatesPreview{ModelBasis: forecast.BasisDefaults}) {
 		t.Errorf("with no cost history: %+v %v", p.Estimates, err)
+	}
+}
+
+func TestARefusedChunkDoesNotHoldUpTheOthers(t *testing.T) {
+	logs := captureLogs(t)
+	const msg = "the cloud refused cost records; they are sent again once they change"
+	w := newWorld(t)
+	m := w.newMac("alice")
+	hist := m.withEstimates(history(250, 120))
+	tap := m.tapEstimates()
+	tap.refusePut(1)
+	served := fittedModel(-1.5, time.Date(2026, 12, 24, 10, 0, 0, 0, time.UTC))
+	w.cloud.SetEstimateModel(served)
+
+	m.sync()
+	if n := len(tap.sent()); n != 3 {
+		t.Fatalf("%d PUTs, want all 3 chunks though the second was refused", n)
+	}
+	if pieces, comms := w.cloud.EstimateRecords(w.ids["alice"]); len(pieces) != 150 || len(comms) != 100 {
+		t.Errorf("the cloud holds %d pieces and %d commissions, want the first and last chunks' 150 and 100", len(pieces), len(comms))
+	}
+	if got, ok := m.EstimateModel(); !ok || !reflect.DeepEqual(got, served.Models) {
+		t.Errorf("after a refused chunk the model was not fetched: %+v %v", got, ok)
+	}
+	if p, err := m.Telemetry(); err != nil || p.Estimates.LastSentAt == nil {
+		t.Errorf("the chunks that went through do not count as sent: %+v %v", p.Estimates, err)
+	}
+
+	m.advance(5 * time.Minute)
+	m.sync()
+	if n := len(tap.sent()); n != 3 {
+		t.Errorf("%d PUTs in all after a pass with nothing changed, want 3: the refused chunk is not sent again", n)
+	}
+	hist.change(150, func(p *wire.PieceRecord) { p.BuilderMicros++ })
+	m.advance(5 * time.Minute)
+	m.sync()
+	puts := tap.sent()
+	if len(puts) != 4 || len(puts[3].Pieces) != 1 || puts[3].Pieces[0].PieceID != "p-150" {
+		t.Errorf("after a refused record changed, PUTs %d, the last %+v; want it alone sent again", len(puts), puts[len(puts)-1])
+	}
+	if n := logs.count(msg); n != 1 {
+		t.Errorf("the refusal was logged %d times, want once", n)
+	}
+	if n := logs.count("cloud cost records not sent"); n != 0 {
+		t.Errorf("a refused chunk was logged as a failed pass %d times", n)
+	}
+}
+
+func TestANewMachineIDSendsEveryRecordAgain(t *testing.T) {
+	w := newWorld(t)
+	m := w.newMac("alice")
+	m.withEstimates(history(3, 2))
+	tap := m.tapEstimates()
+	m.sync()
+	if err := m.st.KVSet(machineKey, "mnewmachine0001"); err != nil {
+		t.Fatal(err)
+	}
+
+	m.advance(5 * time.Minute)
+	m.sync()
+	puts := tap.sent()
+	if len(puts) != 2 {
+		t.Fatalf("%d PUTs, want one more for the new machine id", len(puts))
+	}
+	if last := puts[1]; last.MachineID != "mnewmachine0001" || len(last.Pieces) != 3 || len(last.Commissions) != 2 {
+		t.Errorf("the new machine id sent %q with %d pieces and %d commissions, want every record", last.MachineID, len(last.Pieces), len(last.Commissions))
+	}
+}
+
+func TestANewCloudAddressSendsEveryRecordAgain(t *testing.T) {
+	w := newWorld(t)
+	m := w.newMac("alice")
+	m.withEstimates(history(3, 2))
+	m.sync()
+	other := &world{t: t, cloud: cloudsynctest.NewCloud(t, 100*time.Millisecond), ids: w.ids}
+	other.user(m.token(), "alice")
+	m.config(func(c *config.Config) { c.CloudURL = other.cloud.URL })
+
+	m.advance(5 * time.Minute)
+	m.sync()
+	if n := other.cloud.EstimatePuts(); n != 1 {
+		t.Errorf("the new cloud took %d PUTs, want 1", n)
+	}
+	if pieces, comms := other.cloud.EstimateRecords(w.ids["alice"]); len(pieces) != 3 || len(comms) != 2 {
+		t.Errorf("the new cloud holds %d pieces and %d commissions, want every record (3 and 2)", len(pieces), len(comms))
 	}
 }
