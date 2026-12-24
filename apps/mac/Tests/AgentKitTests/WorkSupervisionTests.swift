@@ -49,14 +49,6 @@ final class WorkSupervisionTests: XCTestCase {
         XCTAssertNil(WorkSupervision.loopRoundCount(bare))
     }
 
-    func testStalledLoopFeedRowListsTheRounds() {
-        let e = loop(last: [round(1, "consult_answer", "a"), round(2, "worker_idle", "")])
-        let row = WorkFeedView.row(e)
-        XCTAssertEqual(row.headline, "Stalled: The manager and the worker are going back and forth", "the daemon's own title is shown as it is")
-        XCTAssertEqual(row.detail, "6 rounds in a row\nMaster answered the builder: a\nBuilder stopped without reporting")
-        XCTAssertEqual(WorkFeedView.row(entry("stalled", [:], body: "Stuck")).detail, "Stuck")
-    }
-
     func testLoopGuardQuestionIsRecognised() {
         let q = entry("owner_question", ["kind": "loop_guard", "rounds": 6, "stalled": 5, "context": "6 rounds without a change in the worker's branch.",
                                          "questions": [["question": "Continue, redirect, or cancel the work?", "header": "Stalled",
@@ -78,29 +70,6 @@ final class WorkSupervisionTests: XCTestCase {
         XCTAssertNil(WorkSupervision.capText(entry("approval_request", ["kind": "budget"])))
         // The old guess, `spent_usd`, is not what the daemon sends.
         XCTAssertEqual(WorkSupervision.capText(entry("approval_request", ["cap_usd": 5, "spent_usd": 9])), "Cap $5.00")
-    }
-
-    func testCostCapEntries() {
-        let request = entry("approval_request", ["kind": "budget", "cost_cap": true, "version": 2, "warning": "The work reached its cap",
-                                                 "cap_micros": 5_000_000, "cap_usd": 5.0, "cost_micros": 5_100_000, "cost_usd": 5.1])
-        XCTAssertTrue(request.isBudgetRequest)
-        XCTAssertTrue(request.isCostCapRequest)
-        XCTAssertEqual(request.version, 2)
-        let row = WorkFeedView.row(request)
-        XCTAssertEqual(row.headline, "The cost cap was reached")
-        XCTAssertEqual(row.detail, "The work reached its cap\nCap $5.00 · spent $5.10")
-        // A budget approval that is not the cost cap keeps its own headline.
-        let monthly = entry("approval_request", ["kind": "budget", "warning": "Over the monthly budget"])
-        XCTAssertFalse(monthly.isCostCapRequest)
-        XCTAssertEqual(WorkFeedView.row(monthly).headline, "Asked you to approve starting the builder")
-
-        let warn = entry("checkpoint", ["checkpoint_kind": "cost_cap", "notify": true, "cap_micros": 5_000_000, "cap_usd": 5.0,
-                                        "cost_micros": 4_000_000, "cost_usd": 4.0], body: "80% of the cap", title: "80% of the cost cap")
-        XCTAssertTrue(warn.isCostCapWarning)
-        let w = WorkFeedView.row(warn)
-        XCTAssertEqual(w.headline, "Cost cap: 80% of the cost cap")
-        XCTAssertEqual(w.detail, "80% of the cap\nCap $5.00 · spent $4.00")
-        XCTAssertEqual(WorkFeedView.row(entry("checkpoint", ["checkpoint_kind": "cost_cap"])).headline, "Cost cap")
     }
 
     func testRaiseSuggestionAndParsing() {
@@ -147,27 +116,24 @@ final class WorkSupervisionTests: XCTestCase {
 
     // MARK: Mirrored messages and refreshes
 
-    func testMirroredOwnerMessage() {
-        let e = WorkEntry(["id": 9, "kind": "directive", "from_role": "owner", "to_role": "manager",
-                           "body": "The owner told the worker: use the v2 endpoint",
-                           "data": ["mirrored": true, "worker_session": "s-w"] as JSON])!
-        XCTAssertTrue(e.isMirroredOwnerMessage)
-        let row = WorkFeedView.row(e)
-        XCTAssertEqual(row.headline, "You told the builder, and the master was told")
-        XCTAssertEqual(row.detail, "use the v2 endpoint")
-        // An ordinary directive from the owner is unchanged.
-        let plain = WorkEntry(["id": 10, "kind": "directive", "from_role": "owner", "body": "hi", "data": [:] as JSON])!
-        XCTAssertFalse(plain.isMirroredOwnerMessage)
-        XCTAssertEqual(WorkFeedView.row(plain).headline, "You to the master")
+    func testEntryPredicatesOfSupervision() {
+        let request = entry("approval_request", ["kind": "budget", "cost_cap": true, "version": 2])
+        XCTAssertTrue(request.isBudgetRequest)
+        XCTAssertTrue(request.isCostCapRequest)
+        XCTAssertEqual(request.version, 2)
+        XCTAssertFalse(entry("approval_request", ["kind": "budget"]).isCostCapRequest)
+        XCTAssertTrue(entry("checkpoint", ["checkpoint_kind": "cost_cap"]).isCostCapWarning)
+        let mirrored = WorkEntry(["id": 9, "kind": "directive", "from_role": "owner", "to_role": "manager",
+                                  "body": "The owner told the worker: use the v2 endpoint",
+                                  "data": ["mirrored": true, "worker_session": "s-w"] as JSON])!
+        XCTAssertTrue(mirrored.isMirroredOwnerMessage)
+        XCTAssertFalse(WorkEntry(["id": 10, "kind": "directive", "from_role": "owner", "body": "hi", "data": [:] as JSON])!.isMirroredOwnerMessage)
+        XCTAssertTrue(entry("progress", ["refreshed": true]).isRefresh)
     }
 
-    func testRefreshRow() {
-        let e = entry("progress", ["refreshed": true, "sha": "0123456789abcdef", "ref": "agent/work-x"], title: "Refreshed")
-        XCTAssertTrue(e.isRefresh)
-        let row = WorkFeedView.row(e)
-        XCTAssertEqual(row.headline, "Master refreshed its checkout to 0123456")
-        XCTAssertEqual(row.detail, "agent/work-x")
-        XCTAssertEqual(WorkFeedView.row(entry("progress", ["refreshed": true])).headline, "Master refreshed its checkout")
+    func testStalledLoopListsTheRounds() {
+        let e = loop(last: [round(1, "consult_answer", "a"), round(2, "worker_idle", "")])
+        XCTAssertEqual(WorkSupervision.loopRounds(e), ["Master answered the builder: a", "Builder stopped without reporting"])
     }
 
     // MARK: Health

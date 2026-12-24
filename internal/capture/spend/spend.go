@@ -17,15 +17,16 @@ import (
 // Row labels. The store's Source is always "capture" for what this package
 // reads itself, so every figure traces back to real usage on disk.
 const (
-	Source          = "capture"
-	MethodClaude    = "claude-transcript-v1"
-	MethodCursor    = "cursor-native-v2"
-	ScopeMessage    = "message"
-	ScopeTurn       = "turn"
-	ScopeSession    = "session_total"
-	ClassEstimated  = "estimated"
-	ClassUnavail    = "unavailable"
-	snapshotSource  = "grok-usage"
+	Source         = "capture"
+	MethodClaude   = "claude-transcript-v1"
+	MethodCursor   = "cursor-native-v2"
+	ScopeMessage   = "message"
+	ScopeTurn      = "turn"
+	ScopeSession   = "session_total"
+	ClassEstimated = "estimated"
+	ClassUnavail   = "unavailable"
+	// SnapshotSource is the Source of the rows taken from Grok's session snapshots.
+	SnapshotSource  = "grok-usage"
 	maxFilesPerSess = 200
 )
 
@@ -208,7 +209,7 @@ func (r *Reader) Seed(rows []store.Usage) {
 	defer r.mu.Unlock()
 	by := map[string][]store.Usage{}
 	for _, u := range rows {
-		if u.Source == snapshotSource {
+		if u.Source == SnapshotSource {
 			by[u.SessionID] = append(by[u.SessionID], u)
 		}
 	}
@@ -272,7 +273,7 @@ func (r *Reader) Snapshot(session, tool, model string, snap Snapshot) []store.Us
 			SessionID: session, Tool: tool, Model: model, At: inc.At,
 			InputTokens: &in, OutputTokens: &out, CachedTokens: &cached,
 			CacheReadTokens: &read, Cache5mTokens: &c5, Cache1hTokens: &c1,
-			CostMicros: inc.CostMicros, Classification: ClassUnavail, Source: snapshotSource,
+			CostMicros: inc.CostMicros, Classification: ClassUnavail, Source: SnapshotSource,
 			Scope: ScopeSession, Method: "grok-usage-v1",
 			DedupeKey: fmt.Sprintf("%s:%s:%d", tool, session, inc.At.UnixNano()),
 		}

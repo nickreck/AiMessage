@@ -1,8 +1,10 @@
 package memory
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"time"
@@ -29,23 +31,24 @@ type entityRow struct {
 	label, name, kind string
 }
 
+// scanEntityRow scans id, label, name and props, taking the kind from props.
+func scanEntityRow(rows *sql.Rows) (entityRow, error) {
+	var e entityRow
+	var props string
+	if err := rows.Scan(&e.id, &e.label, &e.name, &props); err != nil {
+		return e, err
+	}
+	var p map[string]any
+	_ = json.Unmarshal([]byte(props), &p)
+	e.kind, _ = p["kind"].(string)
+	return e, nil
+}
+
 func (s *Service) resolveEntities(name string, limit int) []entityRow {
-	scan := func(sql string, args ...any) []entityRow {
-		rows, err := s.db.Query(sql, args...)
+	scan := func(query string, args ...any) []entityRow {
+		out, err := queryKept(&s.db, "entities", scanEntityRow, query, args...)
 		if err != nil {
-			return nil
-		}
-		defer rows.Close()
-		var out []entityRow
-		for rows.Next() {
-			var e entityRow
-			var props string
-			if rows.Scan(&e.id, &e.label, &e.name, &props) == nil {
-				var p map[string]any
-				_ = json.Unmarshal([]byte(props), &p)
-				e.kind, _ = p["kind"].(string)
-				out = append(out, e)
-			}
+			slog.Warn("memory: an entity lookup found nothing because it failed", "name", name, "err", err)
 		}
 		return out
 	}
@@ -124,7 +127,8 @@ func (s *Service) relations(id int64, edge, direction string, history bool, limi
 		var eid int64
 		var sn, sl, typ, on, ol, props string
 		var active, ev int
-		if rows.Scan(&eid, &sn, &sl, &typ, &on, &ol, &props, &active, &ev) != nil {
+		if err := rows.Scan(&eid, &sn, &sl, &typ, &on, &ol, &props, &active, &ev); err != nil {
+			warnSkippedRow("relations", err)
 			continue
 		}
 		var p map[string]any
@@ -149,6 +153,9 @@ func (s *Service) relations(id int64, edge, direction string, history bool, limi
 			"statement": fmt.Sprintf("%s %s%s %s", sn, former, describe(typ), on),
 			"detail":    detail, "said_as": said, "current": active == 1, "evidence_count": ev,
 		})
+	}
+	if err := rowsDone(rows, "relations"); err != nil {
+		slog.Warn("memory: relations may be missing some", "node", id, "err", err)
 	}
 	return out
 }
@@ -177,13 +184,18 @@ func (s *Service) sourceTitles(groups [][]int64) map[int64]map[string]any {
 	for rows.Next() {
 		var id int64
 		var title, path string
-		if rows.Scan(&id, &title, &path) == nil {
-			m := map[string]any{"id": id, "title": title}
-			if path != "" {
-				m["path"] = path
-			}
-			out[id] = m
+		if err := rows.Scan(&id, &title, &path); err != nil {
+			warnSkippedRow("source titles", err)
+			continue
 		}
+		m := map[string]any{"id": id, "title": title}
+		if path != "" {
+			m["path"] = path
+		}
+		out[id] = m
+	}
+	if err := rowsDone(rows, "source titles"); err != nil {
+		slog.Warn("memory: some sources are shown without titles", "err", err)
 	}
 	return out
 }
@@ -209,7 +221,8 @@ func (s *Service) factsAbout(id int64, limit int) []map[string]any {
 	for rows.Next() {
 		var nid int64
 		var label, name, summary, props string
-		if rows.Scan(&nid, &label, &name, &summary, &props) != nil {
+		if err := rows.Scan(&nid, &label, &name, &summary, &props); err != nil {
+			warnSkippedRow("facts", err)
 			continue
 		}
 		var p map[string]any
@@ -222,6 +235,9 @@ func (s *Service) factsAbout(id int64, limit int) []map[string]any {
 			f["topic"] = t
 		}
 		out = append(out, f)
+	}
+	if err := rowsDone(rows, "facts"); err != nil {
+		slog.Warn("memory: facts may be missing some", "node", id, "err", err)
 	}
 	return out
 }
@@ -245,7 +261,11 @@ func (s *Service) lineage(start int64, edge, direction string, depth int) []map[
 			for rows.Next() {
 				var nid int64
 				var name, label, props string
-				if rows.Scan(&nid, &name, &label, &props) != nil || seen[nid] {
+				if err := rows.Scan(&nid, &name, &label, &props); err != nil {
+					warnSkippedRow("lineage", err)
+					continue
+				}
+				if seen[nid] {
 					continue
 				}
 				seen[nid] = true
@@ -254,6 +274,9 @@ func (s *Service) lineage(start int64, edge, direction string, depth int) []map[
 				_ = json.Unmarshal([]byte(props), &p)
 				kind, _ := p["kind"].(string)
 				out = append(out, map[string]any{"name": name, "type": label, "kind": kind, "hops": hop})
+			}
+			if err := rowsDone(rows, "lineage"); err != nil {
+				slog.Warn("memory: lineage may be missing some", "node", id, "err", err)
 			}
 			rows.Close()
 		}
@@ -323,39 +346,19 @@ func (s *Service) entitiesInQuery(query string, limit int) []map[string]any {
 	if expr == "" {
 		return out
 	}
-	rows, err := s.db.Query(`SELECT n.id, n.label, n.name, n.props FROM nodes_fts f JOIN nodes n ON n.id=f.rowid
+	cands, err := queryKept(&s.db, "entities in the query", scanEntityRow, `SELECT n.id, n.label, n.name, n.props FROM nodes_fts f JOIN nodes n ON n.id=f.rowid
 		WHERE nodes_fts MATCH ? AND n.status!='merged' AND n.label IN ('System','Technology','Entity','Team','Person') ORDER BY bm25(nodes_fts) LIMIT 25`, expr)
 	if err != nil {
+		slog.Warn("memory: no entities are matched in the query because the lookup failed", "err", err)
 		return out
 	}
-	type cand struct {
-		id          int64
-		label, name string
-		kind        string
-	}
-	var cands []cand
-	for rows.Next() {
-		var c cand
-		var props string
-		if rows.Scan(&c.id, &c.label, &c.name, &props) == nil {
-			var p map[string]any
-			_ = json.Unmarshal([]byte(props), &p)
-			c.kind, _ = p["kind"].(string)
-			cands = append(cands, c)
-		}
-	}
-	rows.Close()
 	qn := " " + normKey(query) + " "
 	for _, c := range cands {
-		names := []string{normKey(c.name)}
-		if ar, err := s.db.Query(`SELECT alias_norm FROM aliases WHERE node_id=?`, c.id); err == nil {
-			for ar.Next() {
-				var a string
-				_ = ar.Scan(&a)
-				names = append(names, a)
-			}
-			ar.Close()
+		aliases, err := queryKept(&s.db, "aliases", scanString, `SELECT alias_norm FROM aliases WHERE node_id=?`, c.id)
+		if err != nil {
+			slog.Warn("memory: an entity is matched by its name only because its aliases failed to load", "node", c.id, "err", err)
 		}
+		names := append([]string{normKey(c.name)}, aliases...)
 		hit := false
 		for _, n := range names {
 			if len(n) >= 3 && strings.Contains(qn, " "+n+" ") {
@@ -454,18 +457,13 @@ func (s *Service) recent(labels []string, global bool, project string, limit int
 		scope, cond = "project", ` AND project_key=?`
 		args = append(args, project)
 	}
-	rows, err := s.db.Query(`SELECT id,label,name,summary FROM nodes WHERE label IN (`+placeholders(len(labels))+`) AND scope='`+scope+`'`+cond+
+	out, err := queryKept(&s.db, "recent records", func(rows *sql.Rows) (h hit, err error) {
+		err = rows.Scan(&h.ID, &h.Label, &h.Name, &h.Summary)
+		return h, err
+	}, `SELECT id,label,name,summary FROM nodes WHERE label IN (`+placeholders(len(labels))+`) AND scope='`+scope+`'`+cond+
 		` AND status IN ('active','abandoned') ORDER BY updated_at DESC, id DESC LIMIT `+fmt.Sprint(limit), args...)
 	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var out []hit
-	for rows.Next() {
-		var h hit
-		if rows.Scan(&h.ID, &h.Label, &h.Name, &h.Summary) == nil {
-			out = append(out, h)
-		}
+		slog.Warn("memory: no recent records are shown because the read failed", "err", err)
 	}
 	return out
 }

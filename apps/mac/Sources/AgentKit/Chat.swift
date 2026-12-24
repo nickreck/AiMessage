@@ -298,6 +298,8 @@ public struct ChatState: Equatable, Sendable {
         switch event.str("type") {
         case "message":
             if let m = ChatMessage(event.obj("message")) { live(m) }
+        case ChatCoalescer.superseded:
+            break
         case "status":
             working = event.str("status") == "working"
             // The daemon sends the running totals with the change that ends a turn.

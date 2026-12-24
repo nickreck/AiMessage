@@ -124,13 +124,20 @@ func (s *Service) Chat(workID string) (ChatView, error) {
 	return view, nil
 }
 
-// ChatUnread is the number of planner items in the chat the owner has not read.
+// ChatUnread is the number of planner items in the chat the owner has not read, as Chat counts
+// them. It reads only the ledger entries after the read cursor; an unknown work item has none.
 func (s *Service) ChatUnread(workID string) int {
-	v, err := s.Chat(workID)
+	es, err := s.Store.ListEntries(workID, s.chatRead(workID), 0)
 	if err != nil {
 		return 0
 	}
-	return v.Unread
+	n := 0
+	for _, e := range es {
+		if it, ok := chatItem(e); ok && it.From == ChatFromPlanner {
+			n++
+		}
+	}
+	return n
 }
 
 func (s *Service) chatRead(workID string) int64 {

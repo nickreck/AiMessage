@@ -1,0 +1,399 @@
+{
+  "work": {
+    "id": "w1",
+    "title": "Speed up the list",
+    "repo": "app",
+    "objective": "Make the list fast",
+    "autonomy": 0,
+    "phase": "implementing",
+    "manager_session": "m1",
+    "plan_version": 2,
+    "approved_version": 1,
+    "created_at": "2026-11-02T09:00:00Z",
+    "updated_at": "2026-11-02T14:00:00Z",
+    "closed": false,
+    "type": "",
+    "type_label": "",
+    "type_source": "",
+    "type_reason": ""
+  },
+  "policy": {
+    "level": 1,
+    "name": "Free rein",
+    "gates": {
+      "approach": {
+        "disposition": "decide"
+      },
+      "assumption": {
+        "disposition": "decide"
+      },
+      "handoff": {
+        "disposition": "inform"
+      },
+      "plan_revision": {
+        "disposition": "decide"
+      },
+      "risky": {
+        "disposition": "ask"
+      },
+      "scope": {
+        "disposition": "inform"
+      }
+    },
+    "discovery": "Read enough to write a plan someone can execute. Do not verify what you can reasonably infer.",
+    "questions": "Ask only about a blocker: something you cannot proceed without and cannot decide yourself.",
+    "plan_detail": "State the outcome, the acceptance criteria and the key findings. Leave the steps to the implementer.",
+    "supervision": "Check the result once, at the end, against the acceptance criteria.",
+    "dials": {
+      "discovery": 1,
+      "requirements": 1,
+      "planner_freedom": 1,
+      "plan_detail": 1,
+      "supervision": 1,
+      "consult_rights": 3,
+      "code_review": 5,
+      "test_level": 5
+    },
+    "consult_gates": {
+      "approach": {
+        "disposition": "decide"
+      },
+      "assumption": {
+        "disposition": "decide"
+      },
+      "handoff": {
+        "disposition": "inform"
+      },
+      "plan_revision": {
+        "disposition": "decide"
+      },
+      "risky": {
+        "disposition": "ask"
+      },
+      "scope": {
+        "disposition": "inform"
+      }
+    }
+  },
+  "groups": {
+    "decides_alone": [
+      "Which approach to take",
+      "Assumptions about what you want",
+      "Revising the plan during implementation"
+    ],
+    "decides_and_tells": [
+      "Handing the plan to the implementer",
+      "Changing scope or direction, or challenging the objective"
+    ],
+    "asks_first": [
+      "Irreversible, destructive, external or costly actions"
+    ]
+  },
+  "plan": {
+    "work_id": "w1",
+    "version": 2,
+    "body": "# Plan\n\nDo it.",
+    "state": "current",
+    "created_at": "2026-11-02T10:00:00Z"
+  },
+  "open_items": [
+    {
+      "id": 5,
+      "work_id": "w1",
+      "at": "2026-11-02T14:00:00Z",
+      "kind": "owner_question",
+      "from_role": "manager",
+      "to_role": "owner",
+      "title": "Which colour?",
+      "data": {
+        "questions": [
+          {
+            "question": "Which colour?"
+          }
+        ]
+      }
+    }
+  ],
+  "needs_you": 1,
+  "chat_unread": 3,
+  "open_consults": [
+    {
+      "id": 9,
+      "work_id": "w1",
+      "at": "2026-11-02T18:00:00Z",
+      "kind": "consult",
+      "from_role": "worker",
+      "to_role": "manager",
+      "body": "Which file?"
+    }
+  ],
+  "sessions": [
+    {
+      "id": "b1",
+      "name": "",
+      "branch": "agent/p1",
+      "status": "working",
+      "started_at": "2026-11-02T11:00:00Z",
+      "state_at": "0001-01-01T00:00:00Z",
+      "closed": false,
+      "role": "worker",
+      "work_id": "w1",
+      "last_prompt_at": "0001-01-01T00:00:00Z",
+      "git": {
+        "branch": "",
+        "dirty": false,
+        "added": 0,
+        "deleted": 0,
+        "ahead": 0,
+        "behind": 0,
+        "summary": "",
+        "tone": ""
+      },
+      "exited": false,
+      "actions": [
+        "open",
+        "rename",
+        "ship",
+        "model",
+        "close",
+        "remove"
+      ]
+    },
+    {
+      "id": "m1",
+      "name": "",
+      "model": "claude-opus-5-5",
+      "effort": "high",
+      "status": "idle",
+      "started_at": "2026-11-02T09:00:00Z",
+      "state_at": "0001-01-01T00:00:00Z",
+      "closed": false,
+      "role": "manager",
+      "work_id": "w1",
+      "last_prompt_at": "0001-01-01T00:00:00Z",
+      "git": {
+        "branch": "",
+        "dirty": false,
+        "added": 0,
+        "deleted": 0,
+        "ahead": 0,
+        "behind": 0,
+        "summary": "",
+        "tone": ""
+      },
+      "exited": false,
+      "actions": [
+        "open",
+        "rename",
+        "ship",
+        "model",
+        "close",
+        "remove"
+      ]
+    },
+    {
+      "id": "r1",
+      "name": "",
+      "status": "finished",
+      "started_at": "2026-11-02T12:00:00Z",
+      "state_at": "0001-01-01T00:00:00Z",
+      "closed": true,
+      "role": "reviewer",
+      "work_id": "w1",
+      "last_prompt_at": "0001-01-01T00:00:00Z",
+      "git": {
+        "branch": "",
+        "dirty": false,
+        "added": 0,
+        "deleted": 0,
+        "ahead": 0,
+        "behind": 0,
+        "summary": "",
+        "tone": ""
+      },
+      "exited": false,
+      "actions": [
+        "open",
+        "rename",
+        "ship",
+        "model",
+        "close",
+        "remove"
+      ]
+    }
+  ],
+  "cost": {
+    "cost_micros": 352000,
+    "cost": "$0.35"
+  },
+  "health": {
+    "rounds": 0,
+    "restarts": 0,
+    "send_failures": 0,
+    "panics": 0,
+    "anomalies": 0
+  },
+  "planner_model": "claude-opus-5-5",
+  "planner_effort": "high",
+  "graph": {
+    "version": 2,
+    "plan_version": 2,
+    "rubric_version": 0,
+    "plan_grade": 4,
+    "max_piece_grade": 1,
+    "est_low_micros": 1649302,
+    "est_high_micros": 3783315,
+    "est_low_usd": 1.649302,
+    "est_high_usd": 3.783315,
+    "est_usd": 2.497965,
+    "forecast": {
+      "p50_micros": 2497965,
+      "low_micros": 1649302,
+      "high_micros": 3783315,
+      "builders_micros": 450504,
+      "reviewers_micros": 743499,
+      "master_micros": 1303962,
+      "specificity": 0.3333333333333333,
+      "basis": "defaults"
+    },
+    "estimate_p50_sec": 98,
+    "estimate_p85_sec": 243,
+    "estimate_time_basis": "defaults",
+    "blocked": 0,
+    "created_at": "2026-11-02T13:00:00Z",
+    "pieces": [
+      {
+        "id": "p1",
+        "title": "Piece p1",
+        "kind": "backend",
+        "scope": [],
+        "acceptance": [],
+        "depends_on": [],
+        "skills": [],
+        "risk": "",
+        "est_context": "",
+        "grade": 0,
+        "grade_detail": {
+          "mean": 0,
+          "computed": 0,
+          "floor": 0,
+          "final": 0,
+          "categories": null
+        },
+        "tier": 0,
+        "status": "planned",
+        "est_low_micros": 0,
+        "est_high_micros": 0,
+        "est_low_usd": 0,
+        "est_high_usd": 0,
+        "attempts": 0,
+        "escalations": 0,
+        "rejections": 0,
+        "merge_attempts": 0,
+        "review_round": 0,
+        "cost_micros": 340000,
+        "cost_usd": 0.34
+      },
+      {
+        "id": "p2",
+        "title": "Piece p2",
+        "kind": "backend",
+        "scope": [],
+        "acceptance": [],
+        "depends_on": [],
+        "skills": [],
+        "risk": "",
+        "est_context": "",
+        "grade": 0,
+        "grade_detail": {
+          "mean": 0,
+          "computed": 0,
+          "floor": 0,
+          "final": 0,
+          "categories": null
+        },
+        "tier": 0,
+        "status": "planned",
+        "est_low_micros": 0,
+        "est_high_micros": 0,
+        "est_low_usd": 0,
+        "est_high_usd": 0,
+        "attempts": 0,
+        "escalations": 0,
+        "rejections": 0,
+        "merge_attempts": 0,
+        "review_round": 0,
+        "cost_micros": 0,
+        "cost_usd": 0
+      },
+      {
+        "id": "p3",
+        "title": "Piece p3",
+        "kind": "backend",
+        "scope": [],
+        "acceptance": [],
+        "depends_on": [],
+        "skills": [],
+        "risk": "",
+        "est_context": "",
+        "grade": 0,
+        "grade_detail": {
+          "mean": 0,
+          "computed": 0,
+          "floor": 0,
+          "final": 0,
+          "categories": null
+        },
+        "tier": 0,
+        "status": "planned",
+        "est_low_micros": 0,
+        "est_high_micros": 0,
+        "est_low_usd": 0,
+        "est_high_usd": 0,
+        "attempts": 0,
+        "escalations": 0,
+        "rejections": 0,
+        "merge_attempts": 0,
+        "review_round": 0,
+        "cost_micros": 0,
+        "cost_usd": 0
+      }
+    ]
+  },
+  "plan_grade": 4,
+  "piece_counts": {
+    "planned": 0,
+    "ready": 0,
+    "building": 1,
+    "reviewing": 0,
+    "verifying": 0,
+    "merged": 1,
+    "blocked": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "deliverables": [
+    {
+      "kind": "pr",
+      "url": "https://example.test/pr/12",
+      "number": 12,
+      "title": "Speed up the list",
+      "state": "MERGED"
+    },
+    {
+      "kind": "pr",
+      "url": "https://example.test/pr/5",
+      "number": 5,
+      "title": "Piece p1",
+      "state": "OPEN"
+    }
+  ],
+  "rubrics": {
+    "hash": "20d904913126",
+    "current_hash": "20d904913126",
+    "differs": false,
+    "shipped": true
+  },
+  "overlaps": []
+}
+

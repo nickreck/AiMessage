@@ -2,68 +2,17 @@ import AgentKit
 import OSLog
 import SwiftUI
 
-// MARK: - Sidebar rows
-
-/// One row of the sidebar: a work item, or a session. A session that belongs to an open work item is
-/// listed under it (depth 1) and nowhere else.
-struct SidebarEntry: Identifiable {
-    enum Row {
-        case work(WorkItem)
-        case session(Session)
-    }
-
-    let id: String
-    let row: Row
-    let depth: Int
-
-    static func build(sessions: [Session], works: [WorkItem], query: String) -> [SidebarEntry] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let open = Set(works.map(\.id))
-        var top: [Session] = []
-        var kids: [String: [Session]] = [:]
-        for s in sessions {
-            if !s.workID.isEmpty, open.contains(s.workID) { kids[s.workID, default: []].append(s) } else { top.append(s) }
-        }
-        // The manager first, then the worker, then sessions started from the plan.
-        for (id, list) in kids { kids[id] = WorkOrder.sortedChildren(list, role: \.role) }
-        let matches: (Session) -> Bool = { q.isEmpty || $0.searchText.contains(q) }
-        let shownWorks = works.filter { w in
-            q.isEmpty || w.searchText.contains(q) || (kids[w.id] ?? []).contains(where: matches)
-        }
-        let shownTop = top.filter(matches)
-
-        var keys = shownTop.map {
-            SidebarKey(id: $0.id, pinned: $0.pinned, rank: SessionOrder.rank($0.status), recency: $0.lastPromptAt)
-        }
-        keys += shownWorks.map {
-            SidebarKey(id: SidebarID.work($0.id), pinned: false, rank: WorkOrder.rank($0), recency: SessionOrder.date($0.updatedAt))
-        }
-        let byID = Dictionary(uniqueKeysWithValues: shownTop.map { ($0.id, $0) })
-        let workByID = Dictionary(uniqueKeysWithValues: shownWorks.map { (SidebarID.work($0.id), $0) })
-
-        var out: [SidebarEntry] = []
-        for id in WorkOrder.order(keys) {
-            if let w = workByID[id] {
-                out.append(SidebarEntry(id: id, row: .work(w), depth: 0))
-                let all = kids[w.id] ?? []
-                let shown = q.isEmpty || w.searchText.contains(q) ? all : all.filter(matches)
-                out += shown.map { SidebarEntry(id: $0.id, row: .session($0), depth: 1) }
-            } else if let s = byID[id] {
-                out.append(SidebarEntry(id: id, row: .session(s), depth: 0))
-            }
-        }
-        return out
-    }
-}
-
 // MARK: - One work item
 
 /// A work item as the app holds it: its detail, its ledger (merged by cursor), and its plan versions.
 /// One per item for the life of the app, so changes keep arriving while the page is off screen.
+/// A refresh fetches the detail and the new ledger entries, then only what the page on show reads
+/// (`WorkRefresh`), and publishes only what changed.
 @MainActor
 final class WorkController: ObservableObject {
-    @Published private(set) var detail: WorkDetail?
-    @Published private(set) var feed = WorkFeed()
+    /// The detail and the summary the header and spend card draw from it and the ledger, set together.
+    @Published private(set) var current: (detail: WorkDetail, summary: RequestSummary)? = nil
+    @Published private(set) var feed = WorkFeed() { didSet { if let detail { summarize(detail) } } }
     @Published private(set) var plans: [WorkPlan] = []
     @Published private(set) var loadError: String?
     @Published private(set) var loaded = false
@@ -83,7 +32,13 @@ final class WorkController: ObservableObject {
     /// Stalled and violation notices up to this entry id have been dismissed.
     @Published var dismissedNotice: Int64 = 0
     /// The page of the commission page on show. It may name a page that has since gone; use `shownPage`.
-    @Published var page = SnapshotFixture.page
+    /// Choosing another page fetches what that page reads.
+    @Published var page = SnapshotFixture.page {
+        didSet { if page != oldValue { receive() } }
+    }
+    /// Whether the page shows the chat drawer, as WorkView tells it, so a refresh fetches the chat only then.
+    var chatOpen = false
+    var detail: WorkDetail? { current?.detail }
 
     private static let log = Logger(subsystem: "com.nickreck.guild", category: "work-pull-request")
 
@@ -115,8 +70,11 @@ final class WorkController: ObservableObject {
     /// An `work` event: the item or its ledger changed. Events can be missed, so a fetch never relies on them.
     func receive() { Task { await refresh() } }
 
-    /// A `bugs` event: a bug of this commission changed.
-    func receiveBugs() { Task { await refreshBugs() } }
+    /// A `bugs` event: a bug of this commission changed. Only the bugs page shows them; opening it fetches them.
+    func receiveBugs() {
+        guard shownPage == .bugs else { return }
+        Task { await refreshBugs() }
+    }
 
     /// Fetches the item and the ledger after the cursor. Calls that overlap run once more afterwards
     /// instead of in parallel, so nothing is skipped and nothing is fetched twice at once.
@@ -133,29 +91,48 @@ final class WorkController: ObservableObject {
     private func fetch() async {
         do {
             let obj = try await client.json("GET", "/v1/work/\(workID)") as? JSON ?? [:]
-            if let d = WorkDetail(obj) { detail = d }
-            loadError = detail == nil ? "The daemon sent no work item" : nil
-            // The ledger comes in pages; follow the cursor until a page comes back short.
-            var pages = 0
-            while pages < 20 {
-                pages += 1
-                let before = feed.last
-                let page = try await client.json("GET", "/v1/work/\(workID)/entries?after=\(before)&limit=200") as? JSON ?? [:]
-                feed.merge(page: page)
-                if page.list("entries").count < 200 || feed.last == before { break }
-            }
-            await refreshPlans()
-            await refreshChat()
-            await refreshBugs()
-            if hasPullRequest { await refreshPullRequest() }
-            if let obj = try? await client.json("GET", "/v1/work/\(workID)/questions") as? JSON {
-                let list = QuestionList(obj)
-                if list != questions { questions = list }
+            if let d = WorkDetail(obj), d != detail { summarize(d) }
+            setLoadError(detail == nil ? "The daemon sent no work item" : nil)
+            try await fetchEntries()
+            let wanted = WorkRefresh.resources(page: shownPage, chatOpen: chatOpen, hasPullRequest: hasPullRequest)
+            await withTaskGroup(of: Void.self) { group in
+                for resource in wanted { group.addTask { await self.fetch(resource) } }
             }
         } catch {
-            loadError = errorText(error)
+            setLoadError(errorText(error))
         }
-        loaded = true
+        if !loaded { loaded = true }
+    }
+
+    /// The ledger comes in pages; follow the cursor until a page comes back short. The feed is assigned once, and only when it changed.
+    private func fetchEntries() async throws {
+        var next = feed
+        var changed = false
+        for _ in 0..<20 {
+            let before = next.last
+            let page = try await client.json("GET", next.path(work: workID)) as? JSON ?? [:]
+            if next.merge(page: page) { changed = true }
+            if page.list("entries").count < 200 || next.last == before { break }
+        }
+        if changed { feed = next }
+    }
+
+    private func fetch(_ resource: WorkResource) async {
+        switch resource {
+        case .plans: await refreshPlans()
+        case .questions: await refreshQuestions()
+        case .bugs: await refreshBugs()
+        case .pullRequest: await refreshPullRequest()
+        case .chat: await refreshChat()
+        }
+    }
+
+    private func setLoadError(_ text: String?) {
+        if text != loadError { loadError = text }
+    }
+
+    private func summarize(_ d: WorkDetail) {
+        current = (d, RequestSummaries.make(work: d.work, detail: d, entries: feed.entries))
     }
 
     /// Reads the pull request. The daemon answers from its own poll; `force` asks it to read GitHub now. A failed
@@ -179,16 +156,23 @@ final class WorkController: ObservableObject {
         if let next = PullRequestPage(obj) { pullRequest = next }
     }
 
-    /// Reads the commission's bugs. A failed read keeps what is shown and says why. Called on every refresh and on a `bugs` event
-    /// (triage finishing, a fix merging).
+    /// Reads the commission's bugs. A failed read keeps what is shown and says why. Called on a refresh while the bugs page
+    /// is on show and on a `bugs` event then (triage finishing, a fix merging).
     func refreshBugs() async {
         do {
             let next = BugList(try await client.json("GET", BugRequests.list(work: workID)) as? JSON ?? [:])
             if next != bugs { bugs = next }
-            bugsError = ""
+            if !bugsError.isEmpty { bugsError = "" }
         } catch {
             bugsError = "Couldn't read the bugs: " + errorText(error)
         }
+    }
+
+    /// What the builders and reviewers asked the planner. A failed read keeps what is shown.
+    private func refreshQuestions() async {
+        guard let obj = try? await client.json("GET", "/v1/work/\(workID)/questions") as? JSON else { return }
+        let list = QuestionList(obj)
+        if list != questions { questions = list }
     }
 
     /// The conversation with the planner. A daemon without the chat API leaves it empty.
@@ -198,15 +182,18 @@ final class WorkController: ObservableObject {
         if next != chat || next.unread != chat.unread { chat = next }
     }
 
-    /// Marks everything up to the newest line read, here at once and then on the daemon.
+    /// Marks everything up to the newest line read, here at once (the chat and the header's badge) and then on the
+    /// daemon, and reads the detail again so its count agrees.
     func markChatRead() async {
         let newest = chat.newestID
         guard newest > 0, chat.unread > 0 || chat.lastRead < newest else { return }
         chat = chat.markedRead()
+        if let read = detail?.chatRead(), read != detail { summarize(read) }
         if let obj = try? await client.json("POST", "/v1/work/\(workID)/chat/read", ["up_to": newest] as JSON) as? JSON {
             let next = PlannerChat(obj)
             if !next.items.isEmpty { chat = next }
         }
+        receive()
     }
 
     /// Plan versions are refetched when the current, proposed or approved version changes.
@@ -222,20 +209,20 @@ final class WorkController: ObservableObject {
 
     /// An action answered with the new detail: show it at once, then catch up on the ledger.
     func apply(_ d: WorkDetail) {
-        detail = d
-        loadError = nil
-        loaded = true
+        if d != detail { summarize(d) }
+        setLoadError(nil)
+        if !loaded { loaded = true }
         receive()
     }
 
     /// Fills the controller from fixed data, for the preview-only snapshot page (SnapshotFixture).
     func seed(detail d: JSON, entries: [JSON], questions q: JSON, chat c: JSON = [:], pullRequest pr: JSON? = nil, bugs b: JSON = [:]) {
-        detail = WorkDetail(d)
         pullRequest = pr.flatMap(PullRequestPage.init)
         chat = PlannerChat(c)
         bugs = BugList(b)
         feed.merge(page: ["entries": entries, "last": Int64(entries.count)])
         questions = QuestionList(q)
+        if let d = WorkDetail(d) { summarize(d) }
         loadError = nil
         loaded = true
     }
@@ -468,20 +455,6 @@ extension AppModel {
     @discardableResult
     func cancelPullRequestMerge(_ id: String) async -> Bool {
         await pullRequestAction(id) { try await self.postJSON("/v1/work/\(id)/pr/merge/cancel") }
-    }
-
-    /// Starts an ordinary session, separate from the worker, whose first message is the current plan, and opens it.
-    func handoffSession(_ id: String) async {
-        do {
-            let row = try await postJSON("/v1/work/\(id)/handoff-session", [:])
-            await reloadSessions()
-            workController(for: id).receive()
-            if !row.str("id").isEmpty { openSession(row.str("id")) }
-        } catch {
-            let payload = (error as? DaemonError)?.payload ?? [:]
-            toast = (error as? DaemonError)?.status == 409 && !payload.str("budget_warning").isEmpty
-                ? payload.str("budget_warning") : errorText(error)
-        }
     }
 
     /// Menu commands for a work row. Close and cancel act on the item as a whole, so the app asks first.

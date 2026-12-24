@@ -7,11 +7,19 @@ import SwiftUI
 /// triggers a fresh snapshot.
 @MainActor
 final class ChatController: ObservableObject {
-    @Published private(set) var state = ChatState()
+    @Published private(set) var state = ChatState() {
+        didSet { activity = ChatActivity.running(in: state) }
+    }
+    /// What the agent has running, worked out once per change to the thread rather than per redraw.
+    private(set) var activity: [ChatActivity] = []
     @Published private(set) var loadError: String?
     let sessionID: String
     private let client: DaemonClient
     private var loading = false
+    /// Holds back the copies of a streamed message so the thread redraws a few times a second.
+    private var coalescer = ChatCoalescer()
+    /// Applies the held copies once they are due.
+    private var flushTask: Task<Void, Never>?
     /// True while a page of older or newer messages is on its way.
     @Published private(set) var paging = false
 
@@ -19,6 +27,8 @@ final class ChatController: ObservableObject {
         self.sessionID = sessionID
         self.client = client
     }
+
+    deinit { flushTask?.cancel() }
 
     /// Fetches the newest messages (the thread holds a sliding window, see `ChatState.windowCap`). Changes that arrive meanwhile are held and applied after it.
     func load() async {
@@ -67,7 +77,27 @@ final class ChatController: ObservableObject {
 
     /// One `chat` event from the daemon's stream.
     func receive(_ change: JSON) {
-        if state.apply(change) == .gap, !loading { Task { await load() } }
+        apply(coalescer.take(change, at: Date()))
+        scheduleFlush()
+    }
+
+    private func scheduleFlush() {
+        guard flushTask == nil, let due = coalescer.due else { return }
+        flushTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, due.timeIntervalSinceNow)))
+            guard let self else { return }
+            flushTask = nil
+            apply(coalescer.flush())
+        }
+    }
+
+    /// Applies changes to a copy of the thread and publishes it once.
+    private func apply(_ changes: [JSON]) {
+        guard !changes.isEmpty else { return }
+        var next = state
+        let gap = changes.reduce(false) { found, change in next.apply(change) == .gap || found }
+        state = next
+        if gap, !loading { Task { await load() } }
     }
 
     func send(_ text: String, attachments: [DraftAttachment] = []) {
@@ -213,7 +243,7 @@ struct ChatScreen: View {
     private func motion(_ a: Animation) -> Animation? { ChatMotion.play(a, reduceMotion) }
 
     private var state: ChatState { chat.state }
-    private var activity: [ChatActivity] { state.exited ? [] : ChatActivity.running(in: state.activityMessages, working: state.working) }
+    private var activity: [ChatActivity] { chat.activity }
     private var pinned: [ChatActivity] { ChatActivity.pinned(activity, settled: settled) }
 
     // MARK: Thread
@@ -229,8 +259,10 @@ struct ChatScreen: View {
                 emptyThread
             }
             if state.loaded && state.hasOlder {
-                // Reaching the top loads the page before it, once the reader scrolls there (see ChatThread).
-                ChatSpinner(color: .secondary, size: 14).padding(.vertical, 12)
+                // The row keeps its space so the thread never moves, but spins only while a page loads:
+                // an idle spinner up here would animate off screen for as long as the chat is open.
+                Color.clear.frame(height: 16).padding(.vertical, 12)
+                    .overlay { if chat.paging { ChatSpinner(color: .secondary, size: 14) } }
             }
             ForEach(Array(state.messages.enumerated()), id: \.element.id) { i, m in
                 MessageRow(message: m, first: isFirstOfRun(i), last: isLastOfRun(i),
@@ -930,7 +962,8 @@ struct ChatSpinner: View {
     var size: CGFloat = 10
 
     var body: some View {
-        TimelineView(.animation) { context in
+        // Capped at 30 frames a second: the display rate redraws far more often for no visible gain.
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             Circle()
                 .trim(from: 0.0, to: 0.75)

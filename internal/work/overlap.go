@@ -230,6 +230,12 @@ func (s *Service) relatedWork(workID string) (any, error) {
 // the set changes. It returns the current overlaps; a closed item gives none. The activity is
 // gathered outside any lock; only this item's lock is taken, never another's.
 func (s *Service) ScanOverlaps(workID string) ([]Overlap, error) {
+	return s.ScanOverlapsWith(workID, s.Activity)
+}
+
+// ScanOverlapsWith is ScanOverlaps gathering the activity with gather instead of Activity, so a
+// pass over every open item can hand each scan activities it gathered once. Nil gathers none.
+func (s *Service) ScanOverlapsWith(workID string, gather func(store.Work) (Activity, []Activity, error)) ([]Overlap, error) {
 	w, err := s.open(workID)
 	if errors.Is(err, ErrClosed) {
 		return []Overlap{}, nil
@@ -237,10 +243,10 @@ func (s *Service) ScanOverlaps(workID string) ([]Overlap, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.Activity == nil {
+	if gather == nil {
 		return []Overlap{}, nil
 	}
-	self, others, err := s.Activity(w)
+	self, others, err := gather(w)
 	if err != nil {
 		return nil, err
 	}

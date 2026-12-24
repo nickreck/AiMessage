@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/config"
@@ -28,7 +27,12 @@ func (s *Server) workRepoPath(w store.Work) (string, error) { return s.repoPath(
 
 // repoPath is the checkout of a known repo, named by its name or path, or of any git repository path.
 func (s *Server) repoPath(repo string) (string, error) {
-	for _, r := range sessions.Repos(configOf(s.store)) {
+	return s.repoPathIn(configOf(s.store), repo)
+}
+
+// repoPathIn is repoPath with the settings cfg already read.
+func (s *Server) repoPathIn(cfg config.Config, repo string) (string, error) {
+	for _, r := range sessions.Repos(cfg) {
 		if r.Name == repo || r.Path == repo {
 			return r.Path, nil
 		}
@@ -284,20 +288,24 @@ func (a workAgents) PieceCosts(w store.Work) map[string]int64 {
 
 // pieceCosts sums the cost of every builder session each piece has had.
 func (s *Server) pieceCosts(workID string) map[string]int64 {
-	events, err := s.store.ListUsage("", time.Time{})
+	byPiece := s.pieceSessions(workID)
+	if len(byPiece) == 0 {
+		return map[string]int64{}
+	}
+	spent, err := s.usageOf(pieceSessionIDs(byPiece))
 	if err != nil {
 		slog.Warn("the pieces' costs are unavailable: usage cannot be read", "work", workID, "err", err)
 		return map[string]int64{}
 	}
-	return s.pieceCostsFrom(workID, groupUsage(events))
+	return pieceCostsFrom(byPiece, spent)
 }
 
-// pieceCostsFrom is pieceCosts over usage events that are already loaded.
-func (s *Server) pieceCostsFrom(workID string, spent usageBySession) map[string]int64 {
-	out := map[string]int64{}
+// pieceSessions are the builder sessions each piece has had and its reviewers', by piece id; nil
+// when no piece started or they cannot be read.
+func (s *Server) pieceSessions(workID string) map[string][]string {
 	byPiece, err := s.store.PieceSessionMap(workID)
 	if err != nil || len(byPiece) == 0 {
-		return out
+		return nil
 	}
 	if revs, err := s.store.ReviewSessionMap(workID); err == nil {
 		for piece, sess := range revs {
@@ -307,6 +315,21 @@ func (s *Server) pieceCostsFrom(workID string, spent usageBySession) map[string]
 			byPiece[piece] = append(byPiece[piece], sess...) // a piece's cost includes its reviewer
 		}
 	}
+	return byPiece
+}
+
+// pieceSessionIDs are the sessions of every piece.
+func pieceSessionIDs(byPiece map[string][]string) []string {
+	var ids []string
+	for _, sess := range byPiece {
+		ids = append(ids, sess...)
+	}
+	return ids
+}
+
+// pieceCostsFrom sums each piece's sessions from usage events that are already loaded.
+func pieceCostsFrom(byPiece map[string][]string, spent usageBySession) map[string]int64 {
+	out := map[string]int64{}
 	for piece, sess := range byPiece {
 		var total int64
 		for _, sid := range sess {

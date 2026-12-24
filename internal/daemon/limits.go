@@ -3,7 +3,9 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -49,10 +51,7 @@ func (l *limitStore) set(tool string, fresh usage.Limits) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.lim = l.lim.Replace(tool, fresh)
-	if b, err := json.Marshal(l.lim); err == nil {
-		_ = os.MkdirAll(filepath.Dir(limitsFile()), 0o700)
-		_ = os.WriteFile(limitsFile(), b, 0o600)
-	}
+	l.saveOrWarn()
 }
 
 // merge adds reported limits to the stored ones, replacing only the windows
@@ -69,9 +68,29 @@ func (l *limitStore) merge(fresh usage.Limits) {
 		out[k] = v
 	}
 	l.lim = out
-	if b, err := json.Marshal(l.lim); err == nil {
-		_ = os.MkdirAll(filepath.Dir(limitsFile()), 0o700)
-		_ = os.WriteFile(limitsFile(), b, 0o600)
+	l.saveOrWarn()
+}
+
+// save writes the limits to disk; the caller holds mu.
+func (l *limitStore) save() error {
+	b, err := json.Marshal(l.lim)
+	if err != nil {
+		return fmt.Errorf("encoding the plan limits: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(limitsFile()), 0o700); err != nil {
+		return fmt.Errorf("saving the plan limits: %w", err)
+	}
+	if err := os.WriteFile(limitsFile(), b, 0o600); err != nil {
+		return fmt.Errorf("saving the plan limits: %w", err)
+	}
+	return nil
+}
+
+// saveOrWarn saves the limits, logging a failure: they stay in memory, so only a restart loses
+// them. The caller holds mu.
+func (l *limitStore) saveOrWarn() {
+	if err := l.save(); err != nil {
+		slog.Warn("the plan limits are kept until the daemon restarts", "err", err)
 	}
 }
 

@@ -3,10 +3,15 @@ import AgentKit
 
 /// Prose drawn block by block: headings, lists, quotes and paragraphs, with inline markdown inside.
 struct MarkdownText: View {
+    /// Parsed blocks of the texts drawn lately, so a redraw of an unchanged plan or report does not parse it again.
+    static let blocks = MarkdownCache(limit: 128, make: MarkdownBlock.parse)
+    /// Inline runs of the lines drawn lately. Their colours are dynamic (`Color.primary`), so a cached run stays right in light and dark.
+    static let inline = MarkdownCache(limit: 1024, make: inlineMarkdown)
+
     let text: String
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            ForEach(Array(MarkdownBlock.parse(text).enumerated()), id: \.offset) { _, block in
+            ForEach(Array(Self.blocks[text].enumerated()), id: \.offset) { _, block in
                 view(block)
             }
         }
@@ -17,22 +22,22 @@ struct MarkdownText: View {
     private func view(_ block: MarkdownBlock) -> some View {
         switch block {
         case .paragraph(let t):
-            Text(inlineMarkdown(t))
+            Text(Self.inline[t])
         case .heading(let level, let t):
             // Every heading gets the same space above it, so a section break reads the same wherever it is.
-            Text(inlineMarkdown(t)).font(level <= 1 ? AppFont.title : level == 2 ? AppFont.section : AppFont.style(.subheadline).bold())
+            Text(Self.inline[t]).font(level <= 1 ? AppFont.title : level == 2 ? AppFont.section : AppFont.style(.subheadline).bold())
                 .padding(.top, AppSpacing.sm)
         case .item(let marker, let indent, let t):
             // The marker sits in a fixed column, so "1." and "10." line up and wrapped lines hang under the text.
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
                 Text(marker).monospacedDigit().frame(minWidth: 16, alignment: .trailing)
-                Text(inlineMarkdown(t))
+                Text(Self.inline[t])
             }
             .padding(.leading, CGFloat(indent) * 14)
         case .quote(let t):
             HStack(spacing: AppSpacing.md) {
                 Rectangle().opacity(0.35).frame(width: 3)
-                Text(inlineMarkdown(t)).opacity(0.75)
+                Text(Self.inline[t]).opacity(0.75)
             }
             .fixedSize(horizontal: false, vertical: true)
         case .rule:
@@ -42,14 +47,14 @@ struct MarkdownText: View {
                 Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
                     GridRow {
                         ForEach(Array(header.enumerated()), id: \.offset) { _, h in
-                            Text(inlineMarkdown(h)).bold()
+                            Text(Self.inline[h]).bold()
                         }
                     }
                     Divider().gridCellUnsizedAxes(.horizontal)
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                         GridRow {
                             ForEach(Array(row.enumerated()), id: \.offset) { _, c in
-                                Text(inlineMarkdown(c))
+                                Text(Self.inline[c])
                             }
                         }
                     }

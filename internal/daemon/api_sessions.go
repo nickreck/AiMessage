@@ -138,11 +138,20 @@ func (s *Server) startSession(req sessions.CreateRequest) (sessions.Row, error) 
 	}
 	s.cancelIdleQuit("new session")
 	if req.SetDefault {
-		cfg, _ = s.store.LoadConfig()
-		cfg.Model = row.Model
-		_ = s.store.SaveConfig(cfg)
+		s.rememberDefaultModel(row.Model)
 	}
 	return row, nil
+}
+
+// rememberDefaultModel makes model the default for new sessions. The session it was started with
+// already runs, so a failure is logged rather than returned.
+func (s *Server) rememberDefaultModel(model string) {
+	if _, err := s.updateConfig(func(c *config.Config) error {
+		c.Model = model
+		return nil
+	}); err != nil {
+		slog.Warn("the session started, but its model could not be made the default", "model", model, "err", err)
+	}
 }
 
 func (s *Server) preflight(w http.ResponseWriter, r *http.Request) {
@@ -561,8 +570,11 @@ func (s *Server) budgetWarning() string {
 
 func (s *Server) month() usage.MonthReport {
 	cfg, _ := s.store.LoadConfig()
-	events, _ := s.store.ListUsage("", time.Time{})
 	now := time.Now()
+	events, err := s.store.ListUsage("", usage.SummarizeFrom(now))
+	if err != nil {
+		slog.Warn("the month's usage is left out of the budget: it cannot be read", "err", err)
+	}
 	rep := usage.Summarize(events, cfg, now)
 	usage.ApplyLimits(&rep, s.limits.get(), now)
 	return rep
@@ -592,7 +604,10 @@ func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, terr.Error())
 		return
 	}
-	cfg, _ := s.store.LoadConfig()
+	cfg, ok := s.loadSettings(w)
+	if !ok {
+		return
+	}
 	path := body.Path
 	if body.URL != "" {
 		root := cfg.ReposDir
@@ -622,22 +637,23 @@ func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 	if body.Name == "" {
 		body.Name = filepath.Base(path)
 	}
-	for _, repo := range cfg.Repos {
-		if repo.Path == path {
-			writeJSON(w, http.StatusOK, RepoAddReply{Name: repo.Name, Path: repo.Path, Title: repo.Title})
-			return
+	var added config.Repo
+	if _, ok := s.saveConfigWith(w, func(c *config.Config) error {
+		for _, repo := range c.Repos {
+			if repo.Path == path { // already listed, perhaps by an add that saved while this one cloned
+				added = repo
+				return nil
+			}
 		}
+		added = config.Repo{Name: body.Name, Path: path, Title: title}
+		for i := 2; repoNamed(c.Repos, added.Name); i++ {
+			added.Name = body.Name + "-" + strconv.Itoa(i)
+		}
+		c.Repos = append(c.Repos, added)
+		return nil
+	}); ok {
+		writeJSON(w, http.StatusOK, RepoAddReply{Name: added.Name, Path: added.Path, Title: added.Title})
 	}
-	name := body.Name
-	for i := 2; repoNamed(cfg.Repos, name); i++ {
-		name = body.Name + "-" + strconv.Itoa(i)
-	}
-	cfg.Repos = append(cfg.Repos, config.Repo{Name: name, Path: path, Title: title})
-	if err := s.store.SaveConfig(cfg); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, RepoAddReply{Name: name, Path: path, Title: title})
 }
 
 // patchRepo sets or clears a repo's display name.
@@ -658,31 +674,31 @@ func (s *Server) patchRepo(w http.ResponseWriter, r *http.Request) {
 // changeRepo makes change to the repo named name, saves the settings and replies with the repo. A
 // repo found under repos_dir is saved to the list the first time it is changed.
 func (s *Server) changeRepo(w http.ResponseWriter, name string, change func(*config.Repo)) {
-	cfg, _ := s.store.LoadConfig()
-	var found *config.Repo
-	for i := range cfg.Repos {
-		if cfg.Repos[i].Name == name {
-			found = &cfg.Repos[i]
-		}
-	}
-	if found == nil {
-		for _, repo := range sessions.Repos(cfg) {
-			if repo.Name == name {
-				cfg.Repos = append(cfg.Repos, repo)
-				found = &cfg.Repos[len(cfg.Repos)-1]
+	var changed config.Repo
+	if _, ok := s.saveConfigWith(w, func(c *config.Config) error {
+		found := -1
+		for i := range c.Repos {
+			if c.Repos[i].Name == name {
+				found = i
 			}
 		}
+		if found < 0 {
+			for _, repo := range sessions.Repos(*c) {
+				if repo.Name == name {
+					c.Repos = append(c.Repos, repo)
+					found = len(c.Repos) - 1
+				}
+			}
+		}
+		if found < 0 {
+			return &httpErr{http.StatusNotFound, "unknown repo " + name + " (GET /v1/repos lists them)"}
+		}
+		change(&c.Repos[found])
+		changed = c.Repos[found]
+		return nil
+	}); ok {
+		writeJSON(w, http.StatusOK, changed)
 	}
-	if found == nil {
-		writeErr(w, http.StatusNotFound, "unknown repo "+name+" (GET /v1/repos lists them)")
-		return
-	}
-	change(found)
-	if err := s.store.SaveConfig(cfg); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, *found)
 }
 
 func repoNamed(repos []config.Repo, name string) bool {
@@ -696,19 +712,21 @@ func repoNamed(repos []config.Repo, name string) bool {
 
 func (s *Server) removeRepo(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	cfg, _ := s.store.LoadConfig()
-	var next []config.Repo
-	for _, repo := range cfg.Repos {
-		if repo.Name != name {
-			next = append(next, repo)
+	if _, ok := s.saveConfigWith(w, func(c *config.Config) error {
+		var next []config.Repo
+		for _, repo := range c.Repos {
+			if repo.Name != name {
+				next = append(next, repo)
+			}
 		}
+		c.Repos = next
+		if c.ActiveRepo == name {
+			c.ActiveRepo = ""
+		}
+		return nil
+	}); ok {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	}
-	cfg.Repos = next
-	if cfg.ActiveRepo == name {
-		cfg.ActiveRepo = ""
-	}
-	_ = s.store.SaveConfig(cfg)
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) branches(w http.ResponseWriter, r *http.Request) {
@@ -1278,25 +1296,20 @@ func (s *Server) sessionListStats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	events, err := s.store.ListUsage("", time.Time{})
+	byID, err := s.usageOf(rowIDs(rows))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	byID := map[string][]store.Usage{}
-	for _, e := range events {
-		byID[e.SessionID] = append(byID[e.SessionID], e)
-	}
+	prs := s.prsOf(rowIDs(rows))
 	out := SessionListStats{Sessions: map[string]SessionListStat{}}
 	for _, row := range rows {
 		var st SessionListStat
-		if prs, err := s.store.ListPRs(row.ID); err == nil {
-			if pr, ok := currentPR(prs); ok {
-				st.PRNumber, st.PRState, st.CI, st.ChecksTotal = pr.Number, pr.State, pr.CI, len(pr.Checks)
-				for _, c := range pr.Checks {
-					if c.State == "passing" {
-						st.ChecksPassed++
-					}
+		if pr, ok := currentPR(prs[row.ID]); ok {
+			st.PRNumber, st.PRState, st.CI, st.ChecksTotal = pr.Number, pr.State, pr.CI, len(pr.Checks)
+			for _, c := range pr.Checks {
+				if c.State == "passing" {
+					st.ChecksPassed++
 				}
 			}
 		}

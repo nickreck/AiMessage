@@ -203,7 +203,6 @@ public struct WorkItem: Identifiable, Equatable, Sendable {
     }
 
     /// The plan card's "Start a separate session" button: only before a worker has been started.
-    public var canStartSeparateSession: Bool { !isReadOnly && workerSession.isEmpty }
 
     public var searchText: String {
         [title, repo, objective, phaseLabel].joined(separator: " ").lowercased()
@@ -321,6 +320,14 @@ public enum WorkConsult {
     public static func answer(to consult: WorkEntry, in entries: [WorkEntry]) -> WorkEntry? {
         entries.last { $0.kind == "consult_answer" && $0.replyTo == consult.id }
     }
+
+    /// Every consult's reply by the consult's id, the newest when there are several, as `answer(to:in:)` finds it. O(n),
+    /// so a list of rows looks each answer up once instead of searching the ledger per row.
+    public static func answers(in entries: [WorkEntry]) -> [Int64: WorkEntry] {
+        var out: [Int64: WorkEntry] = [:]
+        for e in entries where e.kind == "consult_answer" { out[e.replyTo] = e }
+        return out
+    }
 }
 
 /// The manager's closing report, shown on its own card once the work is done.
@@ -342,8 +349,8 @@ public enum WorkMenuText {
 
 // MARK: Detail
 
-/// GET /v1/work/{id}.
-public struct WorkDetail: Sendable {
+/// GET /v1/work/{id}. Two details are equal when the daemon sent the same JSON.
+public struct WorkDetail: Sendable, Equatable {
     public let work: WorkItem
     public let level: Int
     public let policyName: String
@@ -378,6 +385,12 @@ public struct WorkDetail: Sendable {
     public let deliverables: [DeliverableInfo]
     /// Other work in the same repo that touches the same files; empty from an older daemon.
     public let overlaps: [WorkOverlap]
+    private let source: Source
+
+    /// The detail's JSON as the daemon sent it, kept for equality.
+    private struct Source: @unchecked Sendable {
+        let json: JSON
+    }
 
     /// A session row kept as the daemon sent it.
     public struct SessionRow: @unchecked Sendable {
@@ -415,6 +428,18 @@ public struct WorkDetail: Sendable {
         planningEstimate = PlanningEstimate(j.obj("planning_estimate"))
         deliverables = DeliverableInfo.list(j)
         overlaps = WorkOverlap.list(j)
+        source = Source(json: j)
+    }
+
+    /// The same detail with every planner message read, so the badge clears before the daemon answers.
+    public func chatRead() -> WorkDetail {
+        var j = source.json
+        j["chat_unread"] = 0
+        return WorkDetail(j) ?? self
+    }
+
+    public static func == (a: WorkDetail, b: WorkDetail) -> Bool {
+        (a.source.json as NSDictionary).isEqual(to: b.source.json)
     }
 
     /// "$1.20", "at least $1.20" when some sessions were not priced, "unavailable" when none were.
@@ -438,24 +463,22 @@ public struct WorkFeed: Sendable {
 
     public init() {}
 
-    /// Adds a page from GET .../entries: `{entries, last}`. Returns how many entries were new.
+    /// Adds a page from GET .../entries: `{entries, last}`. Returns whether anything changed: an entry was new
+    /// or the cursor moved. When nothing did, the value is left untouched.
     @discardableResult
-    public mutating func merge(page: JSON) -> Int {
+    public mutating func merge(page: JSON) -> Bool {
         merge(page.list("entries").compactMap(WorkEntry.init), last: page.int("last"))
     }
 
     @discardableResult
-    public mutating func merge(_ more: [WorkEntry], last newLast: Int64? = nil) -> Int {
+    public mutating func merge(_ more: [WorkEntry], last newLast: Int64? = nil) -> Bool {
         var known = Set(entries.map(\.id))
-        var added = 0
-        for e in more where !known.contains(e.id) {
-            known.insert(e.id)
-            entries.append(e)
-            added += 1
-        }
-        if added > 0 { entries.sort { $0.id < $1.id } }
-        last = max(last, newLast ?? 0, entries.last?.id ?? 0)
-        return added
+        let fresh = more.filter { known.insert($0.id).inserted }
+        let nextLast = max(last, newLast ?? 0, fresh.map(\.id).max() ?? 0)
+        guard !fresh.isEmpty || nextLast != last else { return false }
+        if !fresh.isEmpty { entries = (entries + fresh).sorted { $0.id < $1.id } }
+        last = nextLast
+        return true
     }
 
     /// The path to fetch what came after the cursor.
@@ -717,21 +740,6 @@ public enum SidebarID {
     }
 }
 
-/// One top-level row for ordering: a session that belongs to no work, or a work item.
-public struct SidebarKey: Equatable, Sendable {
-    public let id: String
-    public let pinned: Bool
-    public let rank: Int
-    public let recency: Date?
-
-    public init(id: String, pinned: Bool, rank: Int, recency: Date?) {
-        self.id = id
-        self.pinned = pinned
-        self.rank = rank
-        self.recency = recency
-    }
-}
-
 public enum WorkOrder {
     /// The same scale as `SessionOrder.rank`: needs you comes with approvals (0), then working (2), then the rest (3).
     public static func rank(_ work: WorkItem) -> Int {
@@ -750,32 +758,6 @@ public enum WorkOrder {
             if ux != uy { return ux > uy }
             return a.offset < b.offset
         }.map(\.element)
-    }
-
-    /// Top-level rows in order: pinned first, then by rank, then by recency, then as given.
-    public static func order(_ keys: [SidebarKey]) -> [String] {
-        keys.enumerated().sorted { a, b in
-            let (x, y) = (a.element, b.element)
-            if x.pinned != y.pinned { return x.pinned }
-            if x.rank != y.rank { return x.rank < y.rank }
-            let (px, py) = (x.recency ?? .distantPast, y.recency ?? .distantPast)
-            if px != py { return px > py }
-            return a.offset < b.offset
-        }.map(\.element.id)
-    }
-
-    /// The rank of a session under its work item: the manager, then the worker, then sessions started from the plan.
-    public static func childRank(role: String) -> Int { role == "manager" ? 0 : (role == "worker" ? 1 : 2) }
-
-    /// A work item's sessions in display order; ties keep the order given.
-    public static func sortedChildren<T>(_ items: [T], role: (T) -> String) -> [T] {
-        items.enumerated().sorted { (childRank(role: role($0.element)), $0.offset) < (childRank(role: role($1.element)), $1.offset) }.map(\.element)
-    }
-
-    /// Every navigable row in display order: each top-level row followed by its children (a work
-    /// item's sessions). This is what j and k, the next and previous session keys and Command-number walk.
-    public static func flatten(top: [String], children: [String: [String]]) -> [String] {
-        top.flatMap { [$0] + (children[$0] ?? []) }
     }
 }
 
@@ -836,113 +818,6 @@ public enum WorkFeedView {
         public var state = ""
         /// Drawn dimmer: bookkeeping rather than news.
         public var quiet = false
-    }
-
-    /// `entries` is the ledger held, used to find the manager's reply to a consult.
-    public static func row(_ e: WorkEntry, entries: [WorkEntry] = []) -> Row {
-        let d = e.data
-        switch e.kind {
-        case "checkpoint" where e.isCompletion:
-            return Row(symbol: "flag.checkered", headline: "Work complete" + (e.title.isEmpty ? "" : ": " + e.title), detail: e.body)
-        case "consult":
-            let reply = WorkConsult.answer(to: e, in: entries)
-            return Row(symbol: "bubble.left.and.bubble.right", headline: "Builder asked: " + e.consultQuestion,
-                       detail: reply.map { "Master answered: " + $0.body } ?? e.data.str("context"),
-                       chip: WorkConsult.kindLabel(e.consultKind), state: reply == nil ? "Waiting" : "Answered")
-        case "consult_answer":
-            return Row(symbol: "arrowshape.turn.up.left", headline: "Master answered the builder", detail: e.body)
-        case "worker_idle":
-            return Row(symbol: "moon.zzz", headline: "Builder ended a turn without reporting", detail: "", quiet: true)
-        case "checkpoint":
-            let kind = d.str("checkpoint_kind")
-            let spaced = kind.replacingOccurrences(of: "_", with: " ")
-            let word = kind.isEmpty ? "Checkpoint" : spaced.prefix(1).uppercased() + spaced.dropFirst()
-            if e.isCostCapWarning {
-                let detail = [e.body, WorkSupervision.capText(e) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
-                return Row(symbol: "dollarsign.circle", headline: e.title.isEmpty ? word : "\(word): \(e.title)", detail: detail)
-            }
-            return Row(symbol: "flag", headline: e.title.isEmpty ? word : "\(word): \(e.title)", detail: e.body)
-        case "decision":
-            let how: String
-            switch d.str("disposition") {
-            case "ask": how = "Asked you"
-            case "inform": how = "Decided and told you"
-            default: how = "Decided"
-            }
-            return Row(symbol: "arrow.triangle.branch", headline: e.title.isEmpty ? how : "\(how): \(e.title)", detail: e.body)
-        case "owner_question" where e.isSessionClosed:
-            return Row(symbol: "exclamationmark.arrow.triangle.2.circlepath", headline: "A session was closed", detail: e.context)
-        case "owner_question":
-            let first = e.questions.first?.question ?? e.title
-            return Row(symbol: "questionmark.bubble", headline: "Asked you: " + first, detail: e.context)
-        case "owner_answer":
-            if d.bool("you_decide") { return Row(symbol: "person.fill.checkmark", headline: "You left the decision to the master", detail: "") }
-            return Row(symbol: "arrowshape.turn.up.left", headline: "You answered", detail: e.body)
-        case "plan_revised":
-            let v = e.version
-            let proposed = d.str("state") == "proposed"
-            return Row(symbol: "doc.text", headline: "Plan v\(v)" + (proposed ? " proposed" : " revised"), detail: e.body)
-        case "approval_request":
-            if e.isBudgetRequest {
-                let detail = [e.budgetWarning, WorkSupervision.capText(e) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
-                return Row(symbol: "dollarsign.circle", headline: e.isCostCapRequest ? "The cost cap was reached" : "Asked you to approve starting the builder", detail: detail)
-            }
-            if e.isErrandRequest {
-                return Row(symbol: "figure.walk", headline: "Asked to start an errand: " + e.errandTitle, detail: e.errandReason)
-            }
-            let what = e.approvalKind == "plan_revision" ? "a plan revision" : "the plan"
-            return Row(symbol: "hand.raised", headline: "Asked you to approve \(what) (v\(e.version))", detail: "")
-        case "approval" where d.str("kind") == "errand":
-            return d.bool("approved")
-                ? Row(symbol: "figure.walk", headline: "You approved the errand", detail: e.body)
-                : Row(symbol: "xmark.seal", headline: "You declined the errand", detail: d.str("reason"))
-        case "approval":
-            let v = e.version
-            if d.bool("approved") {
-                return Row(symbol: "checkmark.seal", headline: d.bool("auto") ? "Plan v\(v) approved by the policy" : "You approved plan v\(v)", detail: "")
-            }
-            return Row(symbol: "xmark.seal", headline: "You rejected plan v\(v)", detail: d.str("reason"))
-        case "phase":
-            if d.bool("closed") { return Row(symbol: "archivebox", headline: "Closed", detail: e.body) }
-            if d["paused"] != nil { return Row(symbol: d.bool("paused") ? "pause.circle" : "play.circle", headline: d.bool("paused") ? "Paused" : "Resumed", detail: e.body) }
-            return Row(symbol: "arrow.right.circle", headline: e.title.isEmpty ? "Phase changed" : "Phase: " + WorkPhase.label(e.title.lowercased().replacingOccurrences(of: " ", with: "_")), detail: e.body)
-        case "autonomy_changed":
-            let name = d.str("name")
-            return Row(symbol: "slider.horizontal.3", headline: name.isEmpty ? "Autonomy changed" : "Autonomy set to \(name)", detail: "")
-        case "directive" where e.isMirroredOwnerMessage:
-            let prefix = "The owner told the worker:"
-            let text = e.body.hasPrefix(prefix) ? String(e.body.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines) : e.body
-            return Row(symbol: "arrow.turn.up.right", headline: "You told the builder, and the master was told", detail: text)
-        case "directive":
-            let from = e.fromRole == "owner" ? "You to the master" : (e.title.isEmpty ? "Message to the master" : e.title)
-            return Row(symbol: "text.bubble", headline: from, detail: e.body)
-        case "stalled":
-            let rounds = WorkSupervision.loopRounds(e)
-            let detail = ([e.body] + rounds).filter { !$0.isEmpty }.joined(separator: "\n")
-            return Row(symbol: "exclamationmark.triangle", headline: "Stalled: " + WorkNeeds.noticeTitle(e), detail: detail)
-        case "violation":
-            return Row(symbol: "lock.trianglebadge.exclamationmark", headline: e.title.isEmpty ? "Read-only violation" : e.title, detail: e.body)
-        case "progress" where e.isRefresh:
-            let sha = String(d.str("sha").prefix(7))
-            return Row(symbol: "arrow.triangle.2.circlepath", headline: sha.isEmpty ? "Master refreshed its checkout" : "Master refreshed its checkout to " + sha,
-                       detail: d.str("ref"))
-        case "progress":
-            if d.bool("pr_ended") { return Row(symbol: "arrow.triangle.merge", headline: "The builder's pull request ended", detail: e.body) }
-            if d.bool("done") {
-                let detail = [d.str("summary"), d.str("verification")].filter { !$0.isEmpty }.joined(separator: "\n")
-                return Row(symbol: "checkmark.circle", headline: "Builder reports done", detail: detail)
-            }
-            if !d.str("milestone").isEmpty { return Row(symbol: "target", headline: "Builder milestone: " + d.str("milestone"), detail: d.str("summary")) }
-            if e.title == "Worker started" {
-                let v = d.int("plan_version") ?? 0
-                let on = d.str("branch").isEmpty ? "" : " on " + d.str("branch")
-                return Row(symbol: "play.circle", headline: "Builder started", detail: (v > 0 ? "Plan v\(v)" : "The plan") + on)
-            }
-            if e.title.hasSuffix(" restarted") { return Row(symbol: "arrow.clockwise.circle", headline: e.title, detail: e.body) }
-            return Row(symbol: "info.circle", headline: e.title.isEmpty ? "Progress" : e.title, detail: e.body)
-        default:
-            return Row(symbol: "circle", headline: e.title.isEmpty ? e.kind : e.title, detail: e.body)
-        }
     }
 }
 

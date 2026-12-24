@@ -2,6 +2,9 @@ import Foundation
 
 /// Pure helpers that the app and its tests share.
 
+/// Whether two decoded JSON objects hold the same values, so a reload that brings nothing new publishes nothing.
+public func sameJSON(_ a: JSON, _ b: JSON) -> Bool { NSDictionary(dictionary: a).isEqual(to: b) }
+
 /// Reads a keymap setting (decoded by JSONSerialization, so values are NSArray) into [String: [String]].
 public func parseKeymap(_ raw: Any?) -> [String: [String]] {
     guard let dict = raw as? [String: Any] else { return [:] }
@@ -113,8 +116,6 @@ public struct BudgetLine: Sendable {
         tokenBudget = tool.int("token_budget")
         windows = tool.list("windows").map(BudgetWindow.init)
     }
-
-    public var hasBudget: Bool { ratio != nil }
 
     public var percentText: String {
         guard let ratio else { return "" }
@@ -260,10 +261,16 @@ public enum SessionOrder {
     /// Parses the daemon's RFC 3339 timestamps, with or without fractional seconds.
     public static func date(_ iso: String) -> Date? {
         if iso.isEmpty { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+        return fractionalFormatter.date(from: iso) ?? plainFormatter.date(from: iso)
     }
+
+    // Built once, as list builds call `date` per item; unsafe only to the checker: ISO8601DateFormatter is thread-safe and these are never mutated.
+    nonisolated(unsafe) private static let fractionalFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    nonisolated(unsafe) private static let plainFormatter = ISO8601DateFormatter()
 
     public static func sorted<T>(_ items: [T], pinned: (T) -> Bool, status: (T) -> String, prompted: (T) -> Date?) -> [T] {
         items.enumerated().sorted { a, b in

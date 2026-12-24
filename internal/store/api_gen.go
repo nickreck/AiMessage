@@ -43,6 +43,7 @@ type API interface {
 	CloudSeq(repo string) (int64, error)
 	CloudStarted(commandID string) (bool, error)
 	ConfirmLink(id string, at time.Time) (ItemLink, bool, error)
+	CostBySession(ids []string) (map[string]int64, error)
 	DeleteLink(id string) error
 	DeleteLinksOf(itemID string) error
 	DeletePrompt(id string) error
@@ -73,6 +74,7 @@ type API interface {
 	KVGet(key string) (string, bool, error)
 	KVSet(key string, value string) error
 	LastEntries(workID string, n int) ([]WorkEntry, error)
+	LastUsageSession() (string, error)
 	LatestGraph(workID string, maxVersion int) (WorkGraph, bool, error)
 	LinksOf(itemID string) ([]ItemLink, error)
 	ListActivity(from time.Time, to time.Time) ([]Activity, error)
@@ -100,6 +102,7 @@ type API interface {
 	MergeEntryData(id int64, patch map[string]any) error
 	OpenConsults(workID string) ([]WorkEntry, error)
 	OwnerItems(workID string) ([]WorkEntry, error)
+	PRsOfSessions(ids []string) (map[string][]SessionPR, error)
 	PendingDelivery(workID string, toRole string) ([]WorkEntry, error)
 	PieceByReviewer(workID string, session string) (WorkPiece, bool, error)
 	PieceBySession(workID string, session string) (WorkPiece, bool, error)
@@ -144,6 +147,8 @@ type API interface {
 	UpdateBug(id string, fn func(*Bug) ([]BugNote, error)) (Bug, error)
 	UpdatePiece(p WorkPiece) error
 	UpdateWork(id string, fn func(*Work) error) (Work, error)
+	UsageOfSessions(ids []string) ([]Usage, error)
+	UsageOfSource(source string) ([]Usage, error)
 	WorkByClientKey(key string) (Work, error)
 	WorkOfSession(session string) (Work, error)
 	WorkSessionsOfRole(workID string, role string) ([]RoleSession, error)

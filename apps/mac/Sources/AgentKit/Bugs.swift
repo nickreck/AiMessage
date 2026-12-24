@@ -267,9 +267,6 @@ public struct BugItem: Identifiable, Equatable, Sendable {
     /// The assistant is still looking for the commission or errand it came from.
     public var isLinking: Bool { linkState == "pending" }
 
-    /// Not part of any commission or errand.
-    public var isUnlinked: Bool { workID.isEmpty && sessionID.isEmpty }
-
     /// One plain line about the link; empty for a bug filed inside a commission.
     public var linkText: String {
         switch linkState {
@@ -287,9 +284,6 @@ public struct BugItem: Identifiable, Equatable, Sendable {
 
     /// The cheap model is still sorting it.
     public var isSorting: Bool { triageState == "pending" }
-
-    /// Triage gave nothing usable: no suggestion, the owner chooses.
-    public var triageFailed: Bool { triageState == "failed" }
 
     /// The way to fix it the cheap model suggests, with its reason; nil while sorting, after a failure, and once a fix is under way.
     public var suggestion: BugSuggestion? {

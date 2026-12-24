@@ -271,7 +271,7 @@ final class DaemonIntegrationTests: XCTestCase {
         draft.level = 2
         draft.budgetText = "7.50"
         XCTAssertTrue(draft.canStart)
-        let made = try await d.json("POST", "/v1/work", draft.workBody())
+        let made = try await d.json("POST", "/v1/work", WorkCreateBody.make(repo: draft.project, objective: draft.objective, autonomy: draft.level, costCapUSD: draft.budgetUSD))
         let created = try XCTUnwrap(WorkDetail(made), "\(made)")
         let id = created.work.id
         XCTAssertEqual(created.work.repo, "requestproj")

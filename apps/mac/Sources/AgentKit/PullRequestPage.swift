@@ -109,7 +109,6 @@ public struct PullRequestPage: @unchecked Sendable {
     /// Merge is offered once the pull request is in review and no merge is waiting.
     public var canMerge: Bool { isOpen && phase == WorkPhase.inReview.rawValue && merge == nil }
 
-    public var canCancelMerge: Bool { merge != nil }
 
     // MARK: Mend
 

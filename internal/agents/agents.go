@@ -788,26 +788,9 @@ func Pick(p Paths, model, def string) string {
 	return Claude
 }
 
-var (
-	claudeModelsMu    sync.Mutex
-	claudeModelsCache = map[string]modelsCached{}
-)
-
-// claudeModelsCached is ClaudeModels kept for five minutes per binary.
+// claudeModelsCached is ClaudeModels kept for five minutes per binary, nil when it fails.
 func claudeModelsCached(bin string) []Model {
-	claudeModelsMu.Lock()
-	c, ok := claudeModelsCache[bin]
-	claudeModelsMu.Unlock()
-	if ok && time.Since(c.at) < 5*time.Minute {
-		return c.models
-	}
-	list, err := ClaudeModels(bin)
-	if err != nil {
-		list = nil
-	}
-	claudeModelsMu.Lock()
-	claudeModelsCache[bin] = modelsCached{models: list, at: time.Now()}
-	claudeModelsMu.Unlock()
+	list, _ := modelLists.get("claude-or-nil:"+bin, func() ([]Model, error) { return failsEmpty(ClaudeModels(bin)) })
 	return list
 }
 
@@ -902,53 +885,73 @@ const SourceGrok = "grok"
 // SourceCursor is the Source of models that Cursor Agent lists.
 const SourceCursor = CursorBin
 
+// modelsTTL is how long a model list is kept: listing runs the CLI, which takes seconds.
+const modelsTTL = 5 * time.Minute
+
 type modelsCached struct {
 	models []Model
 	at     time.Time
 }
 
-var (
-	modelsMu    sync.Mutex
-	modelsCache = map[string]modelsCached{}
-)
+// modelCache keeps model lists for modelsTTL per key.
+type modelCache struct {
+	mu    sync.Mutex
+	lists map[string]modelsCached
+}
 
-// grokModelsCached is GrokModels kept for five minutes per binary, so launches
+// modelLists is every cached model list; ForgetModels and ForgetCached clear it.
+var modelLists modelCache
+
+// get is the list kept under key, or else what load gives, kept when load succeeds.
+func (c *modelCache) get(key string, load func() ([]Model, error)) ([]Model, error) {
+	c.mu.Lock()
+	e, ok := c.lists[key]
+	c.mu.Unlock()
+	if ok && time.Since(e.at) < modelsTTL {
+		return e.models, nil
+	}
+	list, err := load()
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	if c.lists == nil {
+		c.lists = map[string]modelsCached{}
+	}
+	c.lists[key] = modelsCached{models: list, at: time.Now()}
+	c.mu.Unlock()
+	return list, nil
+}
+
+func (c *modelCache) forget() {
+	c.mu.Lock()
+	c.lists = nil
+	c.mu.Unlock()
+}
+
+// failsEmpty turns a failed listing into an empty one, so the failure is kept too and the CLI is
+// not run again on every ask.
+func failsEmpty(list []Model, err error) ([]Model, error) {
+	if err != nil {
+		return nil, nil
+	}
+	return list, nil
+}
+
+// grokModelsCached is GrokModels kept for five minutes per binary, nil when it fails, so launches
 // don't run `models` every time.
 func grokModelsCached(bin string) []Model {
-	modelsMu.Lock()
-	c, ok := modelsCache[bin]
-	modelsMu.Unlock()
-	if ok && time.Since(c.at) < 5*time.Minute {
-		return c.models
-	}
-	list, _, err := GrokModels(bin)
-	if err != nil {
-		list = nil
-	}
-	modelsMu.Lock()
-	modelsCache[bin] = modelsCached{models: list, at: time.Now()}
-	modelsMu.Unlock()
+	list, _ := modelLists.get("grok:"+bin, func() ([]Model, error) {
+		list, _, err := GrokModels(bin)
+		return failsEmpty(list, err)
+	})
 	return list
 }
 
 // ClaudeModelsCached is ClaudeModels kept for five minutes per binary: it runs
 // `claude --help`, which takes seconds, and the wizard asks on every open.
 func ClaudeModelsCached(bin string) ([]Model, error) {
-	key := "claude:" + bin
-	modelsMu.Lock()
-	c, ok := modelsCache[key]
-	modelsMu.Unlock()
-	if ok && time.Since(c.at) < 5*time.Minute {
-		return c.models, nil
-	}
-	list, err := ClaudeModels(bin)
-	if err != nil {
-		return nil, err
-	}
-	modelsMu.Lock()
-	modelsCache[key] = modelsCached{models: list, at: time.Now()}
-	modelsMu.Unlock()
-	return list, nil
+	return modelLists.get("claude:"+bin, func() ([]Model, error) { return ClaudeModels(bin) })
 }
 
 // CursorModels parses `cursor-agent models`: a header, a blank line, then `id - Name`
@@ -974,43 +977,21 @@ func CursorModels(bin string) ([]Model, error) {
 	return models, nil
 }
 
-// cursorModelsCached is CursorModels kept for five minutes per binary.
+// cursorModelsCached is CursorModels kept for five minutes per binary, nil when it fails.
 func cursorModelsCached(bin string) []Model {
-	key := "cursor:" + bin
-	modelsMu.Lock()
-	c, ok := modelsCache[key]
-	modelsMu.Unlock()
-	if ok && time.Since(c.at) < 5*time.Minute {
-		return c.models
-	}
-	list, err := CursorModels(bin)
-	if err != nil {
-		list = nil
-	}
-	modelsMu.Lock()
-	modelsCache[key] = modelsCached{models: list, at: time.Now()}
-	modelsMu.Unlock()
+	list, _ := modelLists.get("cursor:"+bin, func() ([]Model, error) { return failsEmpty(CursorModels(bin)) })
 	return list
 }
 
 // ForgetModels drops the cached model lists so the next ask re-probes the CLIs.
-func ForgetModels() {
-	modelsMu.Lock()
-	modelsCache = map[string]modelsCached{}
-	modelsMu.Unlock()
-}
+func ForgetModels() { modelLists.forget() }
 
 // ForgetCached drops remembered lookups, e.g. after installing a CLI.
 func ForgetCached() {
 	findMu.Lock()
 	findCache = map[string]cached{}
 	findMu.Unlock()
-	modelsMu.Lock()
-	modelsCache = map[string]modelsCached{}
-	modelsMu.Unlock()
-	claudeModelsMu.Lock()
-	claudeModelsCache = map[string]modelsCached{}
-	claudeModelsMu.Unlock()
+	modelLists.forget()
 }
 
 // FindAny locates the CLI for a tool. For grok it is Grok Build.

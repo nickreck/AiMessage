@@ -1,7 +1,9 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -124,37 +126,82 @@ func (s *Store) SavePR(sessionID string, pr SessionPR, comments []PRComment) err
 	return tx.Commit()
 }
 
+// prCols are the columns of a recorded pull request, in the order scanPR reads them.
+const prCols = `number, url, title, state, base, head, draft, review, ci_state, checks, updated_at,
+	created_at, merged_at, closed_at, additions, deletions, changed_files, commit_count, author, labels`
+
+// scanPR reads one pull request of prCols, after the columns lead are scanned into. Its comments
+// are left empty.
+func scanPR(rows *sql.Rows, lead ...any) (SessionPR, error) {
+	var pr SessionPR
+	var draft int
+	var checks string
+	var at, created, merged, closed int64
+	var labels string
+	dest := append(lead, &pr.Number, &pr.URL, &pr.Title, &pr.State, &pr.Base, &pr.Head, &draft, &pr.Review, &pr.CI, &checks, &at,
+		&created, &merged, &closed, &pr.Additions, &pr.Deletions, &pr.ChangedFiles, &pr.CommitCount, &pr.Author, &labels)
+	if err := rows.Scan(dest...); err != nil {
+		return SessionPR{}, err
+	}
+	pr.Draft = draft != 0
+	pr.UpdatedAt = time.Unix(at, 0)
+	pr.CreatedAt, pr.MergedAt, pr.ClosedAt = fromUnix(created), fromUnix(merged), fromUnix(closed)
+	if labels != "" {
+		pr.Labels = strings.Split(labels, ",")
+	}
+	if err := json.Unmarshal([]byte(checks), &pr.Checks); err != nil || pr.Checks == nil {
+		pr.Checks = []Check{}
+	}
+	pr.Comments = []PRComment{}
+	return pr, nil
+}
+
+// PRsOfSessions returns the pull requests of the named sessions in one query, by session, each
+// session's newest number first, without their comments (Comments is empty). A session with none
+// is absent. The ids travel as one JSON array, so SQLite's cap on bound parameters does not apply.
+func (s *Store) PRsOfSessions(ids []string) (map[string][]SessionPR, error) {
+	out := map[string][]SessionPR{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	list, err := jsonList(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.Query(`SELECT session_id, `+prCols+` FROM session_prs
+		WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY session_id, number DESC`, list)
+	if err != nil {
+		return nil, fmt.Errorf("reading the sessions' pull requests: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		pr, err := scanPR(rows, &id)
+		if err != nil {
+			return nil, fmt.Errorf("reading a session's pull request: %w", err)
+		}
+		out[id] = append(out[id], pr)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading the sessions' pull requests: %w", err)
+	}
+	return out, nil
+}
+
 // ListPRs returns a session's pull requests, newest number first, each with
 // its comments oldest first.
 func (s *Store) ListPRs(sessionID string) ([]SessionPR, error) {
-	rows, err := s.DB.Query(`SELECT number, url, title, state, base, head, draft, review, ci_state, checks, updated_at,
-		created_at, merged_at, closed_at, additions, deletions, changed_files, commit_count, author, labels
-		FROM session_prs WHERE session_id = ? ORDER BY number DESC`, sessionID)
+	rows, err := s.DB.Query(`SELECT `+prCols+` FROM session_prs WHERE session_id = ? ORDER BY number DESC`, sessionID)
 	if err != nil {
 		return nil, err
 	}
 	out := []SessionPR{}
 	for rows.Next() {
-		var pr SessionPR
-		var draft int
-		var checks string
-		var at, created, merged, closed int64
-		var labels string
-		if err := rows.Scan(&pr.Number, &pr.URL, &pr.Title, &pr.State, &pr.Base, &pr.Head, &draft, &pr.Review, &pr.CI, &checks, &at,
-			&created, &merged, &closed, &pr.Additions, &pr.Deletions, &pr.ChangedFiles, &pr.CommitCount, &pr.Author, &labels); err != nil {
+		pr, err := scanPR(rows)
+		if err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
-		pr.Draft = draft != 0
-		pr.UpdatedAt = time.Unix(at, 0)
-		pr.CreatedAt, pr.MergedAt, pr.ClosedAt = fromUnix(created), fromUnix(merged), fromUnix(closed)
-		if labels != "" {
-			pr.Labels = strings.Split(labels, ",")
-		}
-		if err := json.Unmarshal([]byte(checks), &pr.Checks); err != nil || pr.Checks == nil {
-			pr.Checks = []Check{}
-		}
-		pr.Comments = []PRComment{}
 		out = append(out, pr)
 	}
 	if err := rows.Err(); err != nil {

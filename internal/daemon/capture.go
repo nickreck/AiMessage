@@ -31,9 +31,11 @@ func (s *Server) captureLoop() {
 }
 
 // applyConfig pushes settings the daemon acts on right away into the services
-// that use them.
+// that use them; a server without memory (a unit test's) has none to push to.
 func (s *Server) applyConfig(cfg config.Config) {
-	s.mem.SetEmbedderMode(cfg.Embedder)
+	if s.mem != nil {
+		s.mem.SetEmbedderMode(cfg.Embedder)
+	}
 }
 
 func (s *Server) summarize(prompt string) (string, error) {

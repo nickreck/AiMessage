@@ -46,12 +46,6 @@ public enum ModelNames {
         default: return ""
         }
     }
-
-    /// "Opus 5.5 (high effort)", or just the name when there is no effort.
-    public static func withEffort(_ id: String, effort: String) -> String {
-        let name = friendly(id)
-        return effort.isEmpty ? name : "\(name) (\(effort == "xhigh" ? "extra high" : effort) effort)"
-    }
 }
 
 /// What the planner and fast lane pickers offer, from GET /v1/models.
@@ -161,14 +155,6 @@ public struct RequestDraft: Equatable, Sendable {
         let line = first.trimmingCharacters(in: .whitespaces)
         return line.count > 60 ? String(line.prefix(57)) + "..." : line
     }
-
-    /// The body of POST /v1/work for a planned request (not the fast lane).
-    public func workBody(attachments: [[String: String]] = [], confirmBudget: Bool = false) -> JSON {
-        WorkCreateBody.make(repo: project, objective: objective.trimmingCharacters(in: .whitespacesAndNewlines),
-                            title: title.trimmingCharacters(in: .whitespaces), autonomy: level,
-                            managerModel: plannerModel, managerEffort: plannerEffort,
-                            attachments: attachments, costCapUSD: budgetUSD, confirmBudget: confirmBudget, dials: dials)
-    }
 }
 
 public enum WorkCreateBody {
@@ -198,6 +184,11 @@ public enum WorkCreateBody {
 /// docs/work.md has a sentence, and a kind this app does not know reads as a generic update.
 public enum ActivityText {
     public static func row(_ e: WorkEntry, entries: [WorkEntry] = []) -> WorkFeedView.Row {
+        row(e, answer: e.kind == "consult" ? WorkConsult.answer(to: e, in: entries) : nil)
+    }
+
+    /// The row for `e`, where `answer` is the master's reply when `e` is a consult (see `WorkConsult.answers(in:)`).
+    public static func row(_ e: WorkEntry, answer: WorkEntry?) -> WorkFeedView.Row {
         let d = e.data
         switch e.kind {
         case "checkpoint" where e.isCompletion:
@@ -279,10 +270,9 @@ public enum ActivityText {
         case "planner_reply":
             return WorkFeedView.Row(symbol: "text.bubble", headline: "The master replied" + suffix(plain(e.body.isEmpty ? e.title : e.body)), detail: "")
         case "consult":
-            let reply = WorkConsult.answer(to: e, in: entries)
             return WorkFeedView.Row(symbol: "bubble.left.and.bubble.right", headline: "The builder asked the master" + suffix(e.consultQuestion),
-                                    detail: reply.map { "Master answered: " + $0.body } ?? d.str("context"),
-                                    chip: WorkConsult.kindLabel(e.consultKind), state: reply == nil ? "Waiting" : "Answered")
+                                    detail: answer.map { "Master answered: " + $0.body } ?? d.str("context"),
+                                    chip: WorkConsult.kindLabel(e.consultKind), state: answer == nil ? "Waiting" : "Answered")
         case "consult_answer":
             return WorkFeedView.Row(symbol: "arrowshape.turn.up.left", headline: "The master answered the builder", detail: e.body)
         case "worker_idle":
@@ -318,9 +308,10 @@ public enum ActivityText {
 
     /// One line for the newest thing that happened, for a request card: nil when nothing is worth saying.
     public static func lastLine(_ entries: [WorkEntry]) -> String? {
+        let answers = WorkConsult.answers(in: entries)
         for e in entries.sorted(by: { $0.id > $1.id }) {
             if WorkFeedView.isQuiet(e) { continue }
-            let r = row(e, entries: entries)
+            let r = row(e, answer: answers[e.id])
             if r.quiet { continue }
             return r.headline
         }
@@ -337,54 +328,6 @@ public enum ActivityText {
             out = out.replacingOccurrences(of: from, with: to)
         }
         return out
-    }
-}
-
-// MARK: Decisions
-
-/// One thing waiting on the owner, as Home and Needs you list it.
-public struct DecisionItem: Identifiable, Equatable, Sendable {
-    public let workID: String
-    public let workTitle: String
-    public let project: String
-    public let entryID: Int64
-    public let kind: String
-    public let headline: String
-    public var id: String { "\(workID)/\(entryID)" }
-}
-
-public enum DecisionText {
-    /// What a waiting item asks, in a few plain words.
-    public static func headline(_ e: WorkEntry) -> String {
-        if e.isBudgetRequest { return e.isCostCapRequest ? "Raise the budget?" : "Approve going over budget?" }
-        if e.isErrandRequest { return "Start an errand: \(e.errandTitle)?" }
-        if e.isSessionClosed { return "Something stopped. Resume it?" }
-        if e.isLoopGuard { return "Work is going in circles. How to go on?" }
-        if e.kind == "approval_request" { return e.approvalKind == "plan_revision" ? "Approve a change to the plan?" : "Approve the plan?" }
-        if let h = PieceDecisions.headline(e) { return h }
-        let first = e.questions.first?.question ?? ""
-        if !first.isEmpty { return first }
-        return e.context.isEmpty ? (e.title.isEmpty ? "A question for you" : e.title) : e.context
-    }
-
-    /// The label of the decision's kind, for a small tag.
-    public static func kindLabel(_ e: WorkEntry) -> String {
-        if e.isBudgetRequest { return "Budget" }
-        if e.kind == "approval_request" { return "Approval" }
-        if let k = PieceDecisions.kindLabel(e) { return k }
-        return "Decision"
-    }
-
-    /// Every decision waiting across requests, oldest first. A closed or cancelled request waits on nobody.
-    public static func collect(_ requests: [(work: WorkItem, open: [WorkEntry])]) -> [DecisionItem] {
-        var out: [(Int64, DecisionItem)] = []
-        for r in requests where !r.work.isReadOnly {
-            for e in WorkNeeds.items(r.open) {
-                out.append((e.id, DecisionItem(workID: r.work.id, workTitle: r.work.title, project: r.work.repo, entryID: e.id,
-                                               kind: kindLabel(e), headline: headline(e))))
-            }
-        }
-        return out.sorted { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1.workID < $1.1.workID }.map(\.1)
     }
 }
 

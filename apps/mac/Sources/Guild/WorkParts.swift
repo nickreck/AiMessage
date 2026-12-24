@@ -169,9 +169,9 @@ struct SpendCard: View {
     @Environment(\.appTheme) private var theme
     @ObservedObject var controller: WorkController
     let detail: WorkDetail
+    let summary: RequestSummary
 
     var body: some View {
-        let summary = RequestSummaries.make(work: detail.work, detail: detail)
         WorkSection(title: "Spend", trailing: {
             if !detail.work.isReadOnly {
                 Button(detail.capMicros == nil ? "Set a budget…" : "Change budget…") { BudgetPrompt.ask(model, detail.work) }

@@ -29,6 +29,16 @@ final class PinnedActivityTests: XCTestCase {
         XCTAssertEqual(Set(ChatActivity.pinned(items, settled: ["fg"]).map(\.id)), ["fg", "bg", "sub"])
     }
 
+    func testAnIgnoredToolWithAMalformedInputChangesNothing() {
+        let calls = [
+            call("fg", "Bash", input: #"{"command":"ls"}"#),
+            call("bg", "Bash", input: #"{"command":"sleep 99","run_in_background":true}"#),
+            call("sub", "Agent", input: #"{"description":"look"}"#),
+        ]
+        let read = call("r", "Read", input: #"{"file_path": "/a", not json"#)
+        XCTAssertEqual(ChatActivity.running(in: message(calls + [read]), working: true), running())
+    }
+
     func testAnimationKeyIgnoresACallJoiningAGroupButNotNewText() throws {
         func parts(_ json: String) -> [ChatPart] {
             (try! JSONSerialization.jsonObject(with: Data(json.utf8)) as! [JSON]).map(ChatPart.init)

@@ -2,6 +2,7 @@ package memory
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -27,10 +28,17 @@ func (s *Service) entityClusters() ([]mergeGroup, error) {
 		var id int64
 		var label, name string
 		var d int
-		_ = rows.Scan(&id, &label, &name, &d)
+		if err := rows.Scan(&id, &label, &name, &d); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("reading entities: %w", err)
+		}
 		deg[id], names[id] = d, label+":"+name
 	}
+	err = rowsDone(rows, "entities")
 	rows.Close()
+	if err != nil {
+		return nil, err
+	}
 	parent := map[int64]int64{}
 	var find func(int64) int64
 	find = func(i int64) int64 {
@@ -51,12 +59,19 @@ func (s *Service) entityClusters() ([]mergeGroup, error) {
 	for arows.Next() {
 		var a string
 		var id int64
-		_ = arows.Scan(&a, &id)
+		if err := arows.Scan(&a, &id); err != nil {
+			arows.Close()
+			return nil, fmt.Errorf("reading aliases: %w", err)
+		}
 		if _, ok := deg[id]; ok {
 			byAlias[a] = append(byAlias[a], id)
 		}
 	}
+	err = rowsDone(arows, "aliases")
 	arows.Close()
+	if err != nil {
+		return nil, err
+	}
 	for _, ids := range byAlias {
 		for _, o := range ids[1:] {
 			parent[find(o)] = find(ids[0])
@@ -158,13 +173,20 @@ func (s *Service) nearDuplicates() ([]nearDup, error) {
 	for rows.Next() {
 		var id int64
 		var label, scope, project, text string
-		_ = rows.Scan(&id, &label, &scope, &project, &text)
+		if err := rows.Scan(&id, &label, &scope, &project, &text); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("reading records: %w", err)
+		}
 		k := label + "|" + scope + "|" + project
 		if len(groups[k]) < 400 {
 			groups[k] = append(groups[k], item{id, tokenSet(text)})
 		}
 	}
+	err = rowsDone(rows, "records")
 	rows.Close()
+	if err != nil {
+		return nil, err
+	}
 	var out []nearDup
 	gone := map[int64]bool{}
 	for _, g := range groups {
@@ -190,29 +212,6 @@ type vagueEdge struct {
 	swap         bool
 }
 
-func (s *Service) vagueRelations() []vagueEdge {
-	rows, err := s.db.Query(`SELECT id, src, dst, props FROM edges WHERE type='RELATED_TO' AND active=1`)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var out []vagueEdge
-	for rows.Next() {
-		var v vagueEdge
-		var props string
-		_ = rows.Scan(&v.id, &v.src, &v.dst, &props)
-		said, _ := jsonMap(props)["predicate_text"].(string)
-		if said == "" {
-			continue
-		}
-		if t, sw := normalizePredicate(said); t != "RELATED_TO" {
-			v.typ, v.swap = t, sw
-			out = append(out, v)
-		}
-	}
-	return out
-}
-
 // Tidy cleans up the graph: merges entities that share a name or alias,
 // remaps vague RELATED_TO relations whose phrase has a canonical predicate,
 // drops self-loops, supersedes near-duplicate records and queues
@@ -227,7 +226,7 @@ func (s *Service) Tidy(apply bool) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	vague := s.vagueRelations()
+	vague := s.vagueRelationsTx(&s.db)
 	var loops int
 	_ = s.db.QueryRow(`SELECT COUNT(*) FROM edges WHERE src=dst`).Scan(&loops)
 	var lowConf int
@@ -308,13 +307,19 @@ func (s *Service) vagueRelationsTx(q dbq) []vagueEdge {
 	for rows.Next() {
 		var v vagueEdge
 		var props string
-		_ = rows.Scan(&v.id, &v.src, &v.dst, &props)
+		if err := rows.Scan(&v.id, &v.src, &v.dst, &props); err != nil {
+			warnSkippedRow("vague relations", err)
+			continue
+		}
 		if said, _ := jsonMap(props)["predicate_text"].(string); said != "" {
 			if t, sw := normalizePredicate(said); t != "RELATED_TO" {
 				v.typ, v.swap = t, sw
 				out = append(out, v)
 			}
 		}
+	}
+	if err := rowsDone(rows, "vague relations"); err != nil {
+		slog.Warn("memory: tidy leaves some vague relations for the next run", "err", err)
 	}
 	return out
 }

@@ -119,10 +119,20 @@ func (s *Server) overlapLoop(every, settle time.Duration) {
 // scanAllOverlaps scans every open work item, caches what it finds and tells the app about an item
 // whose overlaps changed. A failed scan keeps the item's previous overlaps.
 func (s *Server) scanAllOverlaps() {
+	s.scanOverlapPass(s.commissionActivity)
+}
+
+// scanOverlapPass is scanAllOverlaps with each commission's activity gathered by activityOf, once
+// for the whole pass rather than once per item that compares with it.
+func (s *Server) scanOverlapPass(activityOf commissionActivityFunc) {
 	items, err := s.store.ListWork(false)
 	if err != nil {
 		slog.Warn("work: listing work items for the overlap scan", "err", err)
 		return
+	}
+	pass, passErr := s.gatherPass(items, activityOf)
+	gather := func(w store.Work) (work.Activity, []work.Activity, error) {
+		return s.activityIn(pass, passErr, w, activityOf)
 	}
 	open := map[string]bool{}
 	for _, wk := range items {
@@ -132,7 +142,7 @@ func (s *Server) scanAllOverlaps() {
 		default:
 		}
 		open[wk.ID] = true
-		ovs, err := s.workSvc().ScanOverlaps(wk.ID)
+		ovs, err := s.workSvc().ScanOverlapsWith(wk.ID, gather)
 		if err != nil {
 			slog.Warn("work: scanning for overlapping work", "work", wk.ID, "err", err)
 			continue
@@ -174,37 +184,108 @@ func canonPath(p string) string {
 // the other open commissions and running errands in its repo. A git failure leaves that activity's
 // changed files partial; it never fails the whole call.
 func (s *Server) workActivity(w store.Work) (work.Activity, []work.Activity, error) {
+	return s.workActivityBy(w, s.commissionActivity)
+}
+
+// workActivityBy is workActivity with each commission's activity gathered by activityOf.
+func (s *Server) workActivityBy(w store.Work, activityOf commissionActivityFunc) (work.Activity, []work.Activity, error) {
 	key := s.workRepoKey(w)
-	self := s.commissionActivity(w, key.path)
 	items, err := s.store.ListWork(false)
 	if err != nil {
-		return self, nil, err
+		return activityOf(w, key.path), nil, err
 	}
-	others := []work.Activity{}
+	p := activityPass{commissions: s.commissionActivities(items, key.matches, activityOf)}
+	p.errands, err = s.errandActivities(key.matches)
+	return s.activityIn(p, err, w, activityOf)
+}
+
+// commissionActivityFunc gathers what a commission is doing in repo (see commissionActivity).
+type commissionActivityFunc func(w store.Work, repo string) work.Activity
+
+// repoActivity is an activity with the repo it is in.
+type repoActivity struct {
+	key      repoKey
+	activity work.Activity
+}
+
+// activityPass is what the open commissions and running errands are doing, each gathered once.
+type activityPass struct {
+	commissions []repoActivity
+	errands     []repoActivity
+}
+
+// gatherPass gathers the activity of every open commission in items, by activityOf, and of every
+// running errand in a repo one of them is in. An error reading the sessions leaves the errands out.
+func (s *Server) gatherPass(items []store.Work, activityOf commissionActivityFunc) (activityPass, error) {
+	p := activityPass{commissions: s.commissionActivities(items, func(repoKey) bool { return true }, activityOf)}
+	var err error
+	p.errands, err = s.errandActivities(func(k repoKey) bool {
+		return slices.ContainsFunc(p.commissions, func(c repoActivity) bool { return c.key.matches(k) })
+	})
+	return p, err
+}
+
+// commissionActivities is the activity, by activityOf, of each commission in items that is not
+// cancelled and whose repo keep accepts.
+func (s *Server) commissionActivities(items []store.Work, keep func(repoKey) bool, activityOf commissionActivityFunc) []repoActivity {
+	var out []repoActivity
 	for _, o := range items {
-		if o.ID == w.ID || o.Phase == work.PhaseCancelled {
+		if o.Phase == work.PhaseCancelled {
 			continue
 		}
-		ok := s.workRepoKey(o)
-		if !key.matches(ok) {
-			continue
+		if k := s.workRepoKey(o); keep(k) {
+			out = append(out, repoActivity{key: k, activity: activityOf(o, k.path)})
 		}
-		others = append(others, s.commissionActivity(o, ok.path))
 	}
+	return out
+}
+
+// errandActivities is the activity of each running errand whose worktree is there and whose repo
+// keep accepts.
+func (s *Server) errandActivities(keep func(repoKey) bool) ([]repoActivity, error) {
 	recs, err := s.store.ListSessions(false)
 	if err != nil {
-		return self, others, err
+		return nil, err
 	}
+	var out []repoActivity
 	for _, rec := range recs {
-		if !isErrand(rec) || !key.matches(repoKey{name: rec.Repo, path: canonPath(rec.RepoPath)}) {
+		if !isErrand(rec) {
+			continue
+		}
+		k := repoKey{name: rec.Repo, path: canonPath(rec.RepoPath)}
+		if !keep(k) {
 			continue
 		}
 		if _, err := os.Stat(rec.Worktree); err != nil {
 			continue // a worktree that is gone has nothing unmerged to compare
 		}
-		others = append(others, errandActivity(rec))
+		out = append(out, repoActivity{key: k, activity: errandActivity(rec)})
 	}
-	return self, others, nil
+	return out, nil
+}
+
+// activityIn is what workActivity answers for w from the pass: its own activity (gathered now when
+// the pass lacks it), the others in its repo, commissions then errands, and passErr.
+func (s *Server) activityIn(p activityPass, passErr error, w store.Work, activityOf commissionActivityFunc) (work.Activity, []work.Activity, error) {
+	var self repoActivity
+	if i := slices.IndexFunc(p.commissions, func(c repoActivity) bool { return c.activity.ID == w.ID }); i >= 0 {
+		self = p.commissions[i]
+	} else {
+		self.key = s.workRepoKey(w)
+		self.activity = activityOf(w, self.key.path)
+	}
+	others := []work.Activity{}
+	for _, c := range p.commissions {
+		if c.activity.ID != w.ID && self.key.matches(c.key) {
+			others = append(others, c.activity)
+		}
+	}
+	for _, e := range p.errands {
+		if self.key.matches(e.key) {
+			others = append(others, e.activity)
+		}
+	}
+	return self.activity, others, passErr
 }
 
 // isErrand reports whether the session is a live errand with a worktree of its own: not part of a

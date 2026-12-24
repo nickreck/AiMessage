@@ -114,8 +114,6 @@ final class SkillsAndRubricsTests: XCTestCase {
         XCTAssertNotNil(SkillRefs.nameProblem("1ABC"))
         XCTAssertNotNil(SkillRefs.nameProblem(" "))
         XCTAssertEqual(SkillRefs.keychainRef("X"), "keychain:X")
-        XCTAssertTrue(SkillRefs.isReference("env:X"))
-        XCTAssertFalse(SkillRefs.isReference("plain"))
     }
 
     func testPathsAndFailures() {

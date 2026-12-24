@@ -156,20 +156,82 @@ func (s *Service) Graph(workID string) (*GraphView, error) {
 	return s.graphView(w, 0)
 }
 
+// GraphReads is a work item's newest stored graph and the graph it executes (see ExecGraph), read
+// together so that a stored graph that is both is loaded once. Each keeps its own error, as when
+// the two are read apart.
+type GraphReads struct {
+	work      store.Work
+	latest    store.WorkGraph
+	hasLatest bool
+	latestErr error
+	exec      *ExecGraph
+	execErr   error
+}
+
+// ReadGraphs reads the newest and the executed graph of w.
+func (s *Service) ReadGraphs(w store.Work) GraphReads {
+	r := GraphReads{work: w}
+	r.latest, r.hasLatest, r.latestErr = s.Store.LatestGraph(w.ID, 0)
+	switch {
+	case !executesGraph(w):
+	case r.latestErr != nil:
+		r.exec, r.execErr = s.ExecGraph(w)
+	case !r.hasLatest: // no graph is stored, so none is executed
+	case r.latest.Version <= w.ApprovedVersion:
+		r.exec, r.execErr = s.execGraphOf(w, r.latest)
+	default:
+		r.exec, r.execErr = s.ExecGraph(w)
+	}
+	return r
+}
+
+// PieceRows is what Service.PieceRows returns: every piece of the executed graph.
+func (r GraphReads) PieceRows() ([]store.WorkPiece, error) {
+	if r.exec == nil {
+		return nil, r.execErr
+	}
+	return r.exec.Rows, nil
+}
+
+// PlanGrade is the newest graph's plan grade, 0 when there is none or it cannot be read.
+func (r GraphReads) PlanGrade() int {
+	if r.latestErr != nil || !r.hasLatest {
+		return 0
+	}
+	return r.latest.PlanGrade
+}
+
+// GraphOf is what Graph returns for the work item r was read for, without reading its newest
+// graph again.
+func (s *Service) GraphOf(r GraphReads) (*GraphView, error) {
+	if r.latestErr != nil || !r.hasLatest {
+		return nil, r.latestErr
+	}
+	if r.exec != nil && r.exec.Version == r.latest.Version {
+		return s.viewOf(r.work, r.latest, r.exec.Graph, r.exec.Rows), nil
+	}
+	graph, rows, err := s.loadGraph(r.work, r.latest)
+	if err != nil {
+		return nil, err
+	}
+	return s.viewOf(r.work, r.latest, graph, rows), nil
+}
+
 // graphView builds the view of the newest graph at or below maxVersion (0 means any).
 func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 	g, ok, err := s.Store.LatestGraph(w.ID, maxVersion)
 	if err != nil || !ok {
 		return nil, err
 	}
-	var graph factory.Graph
-	if err := json.Unmarshal([]byte(g.GraphJSON), &graph); err != nil {
-		return nil, fmt.Errorf("stored graph of %s is damaged: %w", w.ID, err)
-	}
-	rows, err := s.Store.Pieces(w.ID, g.Version)
+	graph, rows, err := s.loadGraph(w, g)
 	if err != nil {
 		return nil, err
 	}
+	return s.viewOf(w, g, graph, rows), nil
+}
+
+// viewOf builds the view of the stored graph g, decoded as graph, whose pieces are rows.
+func (s *Service) viewOf(w store.Work, g store.WorkGraph, graph factory.Graph, rows []store.WorkPiece) *GraphView {
 	byID := map[string]store.WorkPiece{}
 	for _, r := range rows {
 		byID[r.ID] = r
@@ -218,7 +280,7 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 		s.forecast(w, graph, byID, final, finished, v)
 	}
 	v.EstLowUSD, v.EstHighUSD = usdOf(v.EstLowMicros), usdOf(v.EstHighMicros)
-	return v, nil
+	return v
 }
 
 // forecast puts the cost and time forecast of a graph into its view: the cost of building all its

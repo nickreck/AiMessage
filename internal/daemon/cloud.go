@@ -19,6 +19,7 @@ import (
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/cloudsync"
+	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/sessions"
 	"github.com/nickreck/guild/internal/ship"
 	"github.com/nickreck/guild/internal/store"
@@ -45,24 +46,35 @@ const cloudClosedKept = 50
 // left out, chat and all.
 func (l cloudLocal) Snapshots(r cloudsync.Repo) ([]cloudsync.Snapshot, error) {
 	st := l.s.store
-	events, err := st.ListUsage("", time.Time{})
-	if err != nil {
-		return nil, fmt.Errorf("reading usage: %w", err)
-	}
-	spent := groupUsage(events)
 	items, err := st.ListWork(true)
 	if err != nil {
 		return nil, fmt.Errorf("listing commissions: %w", err)
 	}
+	published := publishedWork(r, items)
+	pricing := make([]workPricing, len(published))
+	var ids []string
+	for i, wk := range published {
+		pricing[i] = l.s.workPricingOf(wk)
+		ids = append(ids, pricing[i].ids()...)
+	}
+	workSpent, err := l.s.usageOf(ids)
+	if err != nil {
+		return nil, err
+	}
+	cfg := configOf(st)
 	var out []cloudsync.Snapshot
-	for _, wk := range publishedWork(r, items) {
-		snap, err := l.workSnapshot(r, wk, spent)
+	for i, wk := range published {
+		snap, err := l.workSnapshot(r, wk, pricing[i], workSpent, cfg)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, snap)
 	}
 	rows, err := l.publishedSessions(r)
+	if err != nil {
+		return nil, err
+	}
+	spent, err := l.s.usageOf(rowIDs(rows))
 	if err != nil {
 		return nil, err
 	}
@@ -121,10 +133,11 @@ func newestKept[T any](items []T, at func(T) time.Time) []T {
 }
 
 // workSnapshot is the record of a commission: what its page on the Mac shows, read from the same
-// overview as GET /v1/work/{id}, its costs summed from the usage events.
-func (l cloudLocal) workSnapshot(r cloudsync.Repo, wk store.Work, spent usageBySession) (cloudsync.Snapshot, error) {
+// overview as GET /v1/work/{id}, its costs summed over p from usage that is already loaded and
+// capped by the settings cfg.
+func (l cloudLocal) workSnapshot(r cloudsync.Repo, wk store.Work, p workPricing, spent usageBySession, cfg config.Config) (cloudsync.Snapshot, error) {
 	st, svc := l.s.store, l.s.workSvc()
-	ov := l.s.workOverview(wk, spent)
+	ov := l.s.workOverview(wk, p, spent, cfg)
 	in := cloudsync.WorkWith{Work: wk, CapUSD: float64(ov.Cost.CapMicros) / 1e6, PiecesDone: ov.PiecesDone, PiecesTotal: ov.PiecesTotal,
 		Deliverables: ov.Deliverables, PR: l.s.prState(wk.ID), Overlaps: ov.Overlaps, Consults: ov.OpenConsults, Health: ov.Health,
 		Report: svc.CompletionReport(wk.ID)}
