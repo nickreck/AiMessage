@@ -177,6 +177,38 @@ final class LogicTests: XCTestCase {
         XCTAssertNil(SessionOrder.date("nope"))
     }
 
+    func testSessionOrderDateTable() {
+        let cases: [(String, TimeInterval?)] = [
+            ("2026-12-13T20:42:42Z", 1_797_194_562),
+            ("2026-12-13T20:42:42.5Z", 1_797_194_562.5),
+            ("2026-12-13T20:42:42.659-05:00", 1_797_212_562.659),
+            ("2026-12-13T20:42:42.659662-05:00", 1_797_212_562.659),
+            ("2026-12-13T20:42:42+02:00", 1_797_187_362),
+            ("0001-01-01T00:00:00Z", -62_135_769_600),
+            ("", nil),
+            ("nope", nil),
+            ("2026-12-13", nil),
+            ("2026-12-13T20:42:42", nil),
+        ]
+        for (text, want) in cases {
+            let got = SessionOrder.date(text)?.timeIntervalSince1970
+            if let want {
+                XCTAssertEqual(got ?? .nan, want, accuracy: 0.001, text)
+            } else {
+                XCTAssertNil(got, text)
+            }
+            XCTAssertEqual(got, oneOffDate(text)?.timeIntervalSince1970, "same as formatters built per call: \(text)")
+        }
+    }
+
+    /// How `SessionOrder.date` parsed before it shared its formatters.
+    private func oneOffDate(_ iso: String) -> Date? {
+        if iso.isEmpty { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+    }
+
     func testTodoCanSaveNeedsADescription() {
         XCTAssertTrue(TodoStyle.canSave(original: "", description: "make search faster"))
         XCTAssertFalse(TodoStyle.canSave(original: "old", description: " \n"))
