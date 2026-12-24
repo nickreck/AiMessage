@@ -483,8 +483,11 @@ func (s *Store) LastEntries(workID string, n int) ([]WorkEntry, error) {
 
 // PendingDelivery returns the entries addressed to a role that have not been delivered, oldest first.
 func (s *Store) PendingDelivery(workID, toRole string) ([]WorkEntry, error) {
-	return s.queryEntries(`SELECT `+entryCols+` FROM work_entries WHERE work_id = ? AND to_role = ? AND delivered_at IS NULL ORDER BY id`, workID, toRole)
+	return s.queryEntries(pendingDeliveryQuery, workID, toRole)
 }
+
+// pendingDeliveryQuery reads a role's undelivered entries through the work_entries_undelivered index.
+const pendingDeliveryQuery = `SELECT ` + entryCols + ` FROM work_entries WHERE work_id = ? AND to_role = ? AND delivered_at IS NULL ORDER BY id`
 
 // OwnerItems are the open entries that need the owner: unresolved questions and approval requests.
 func (s *Store) OwnerItems(workID string) ([]WorkEntry, error) {

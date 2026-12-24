@@ -49,6 +49,7 @@ type Mock struct {
 	CloudSeqFunc               func(repo string) (int64, error)
 	CloudStartedFunc           func(commandID string) (bool, error)
 	ConfirmLinkFunc            func(id string, at time.Time) (store.ItemLink, bool, error)
+	CostBySessionFunc          func(ids []string) (map[string]int64, error)
 	DeleteLinkFunc             func(id string) error
 	DeleteLinksOfFunc          func(itemID string) error
 	DeletePromptFunc           func(id string) error
@@ -79,6 +80,7 @@ type Mock struct {
 	KVGetFunc                  func(key string) (string, bool, error)
 	KVSetFunc                  func(key string, value string) error
 	LastEntriesFunc            func(workID string, n int) ([]store.WorkEntry, error)
+	LastUsageSessionFunc       func() (string, error)
 	LatestGraphFunc            func(workID string, maxVersion int) (store.WorkGraph, bool, error)
 	LinksOfFunc                func(itemID string) ([]store.ItemLink, error)
 	ListActivityFunc           func(from time.Time, to time.Time) ([]store.Activity, error)
@@ -150,6 +152,8 @@ type Mock struct {
 	UpdateBugFunc              func(id string, fn func(*store.Bug) ([]store.BugNote, error)) (store.Bug, error)
 	UpdatePieceFunc            func(p store.WorkPiece) error
 	UpdateWorkFunc             func(id string, fn func(*store.Work) error) (store.Work, error)
+	UsageOfSessionsFunc        func(ids []string) ([]store.Usage, error)
+	UsageOfSourceFunc          func(source string) ([]store.Usage, error)
 	WorkByClientKeyFunc        func(key string) (store.Work, error)
 	WorkOfSessionFunc          func(session string) (store.Work, error)
 	WorkSessionsOfRoleFunc     func(workID string, role string) ([]store.RoleSession, error)
@@ -435,6 +439,14 @@ func (m *Mock) ConfirmLink(a0 string, a1 time.Time) (r0 store.ItemLink, r1 bool,
 	return
 }
 
+func (m *Mock) CostBySession(a0 []string) (r0 map[string]int64, r1 error) {
+	m.record("CostBySession", a0)
+	if m.CostBySessionFunc != nil {
+		return m.CostBySessionFunc(a0)
+	}
+	return
+}
+
 func (m *Mock) DeleteLink(a0 string) (r0 error) {
 	m.record("DeleteLink", a0)
 	if m.DeleteLinkFunc != nil {
@@ -671,6 +683,14 @@ func (m *Mock) LastEntries(a0 string, a1 int) (r0 []store.WorkEntry, r1 error) {
 	m.record("LastEntries", a0, a1)
 	if m.LastEntriesFunc != nil {
 		return m.LastEntriesFunc(a0, a1)
+	}
+	return
+}
+
+func (m *Mock) LastUsageSession() (r0 string, r1 error) {
+	m.record("LastUsageSession")
+	if m.LastUsageSessionFunc != nil {
+		return m.LastUsageSessionFunc()
 	}
 	return
 }
@@ -1239,6 +1259,22 @@ func (m *Mock) UpdateWork(a0 string, a1 func(*store.Work) error) (r0 store.Work,
 	m.record("UpdateWork", a0, a1)
 	if m.UpdateWorkFunc != nil {
 		return m.UpdateWorkFunc(a0, a1)
+	}
+	return
+}
+
+func (m *Mock) UsageOfSessions(a0 []string) (r0 []store.Usage, r1 error) {
+	m.record("UsageOfSessions", a0)
+	if m.UsageOfSessionsFunc != nil {
+		return m.UsageOfSessionsFunc(a0)
+	}
+	return
+}
+
+func (m *Mock) UsageOfSource(a0 string) (r0 []store.Usage, r1 error) {
+	m.record("UsageOfSource", a0)
+	if m.UsageOfSourceFunc != nil {
+		return m.UsageOfSourceFunc(a0)
 	}
 	return
 }

@@ -26,17 +26,22 @@ type UsageIngestReply struct {
 // cost reports one session's tokens by kind and list-price cost. Without a
 // session it picks the one that most recently had usage.
 func (s *Server) cost(w http.ResponseWriter, r *http.Request) {
-	events, err := s.store.ListUsage("", time.Time{})
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
 	id := r.URL.Query().Get("session")
 	if id == "" {
-		id = usage.LastSession(events)
+		last, err := s.store.LastUsageSession()
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		id = last
 	}
 	if id == "" {
 		writeJSON(w, http.StatusOK, usage.Session("", nil))
+		return
+	}
+	events, err := s.store.ListUsage(id, time.Time{})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, usage.Session(id, events))

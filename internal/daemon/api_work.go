@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/factory"
@@ -290,10 +289,18 @@ func (s *Server) listWork(w http.ResponseWriter, r *http.Request) {
 	if len(items) > limit { // newest first
 		items = items[:limit]
 	}
-	events, _ := s.store.ListUsage("", time.Time{})
-	spent := groupUsage(events)
+	rowsOf := make([][]sessions.Row, len(items))
+	var ids []string
+	for i, it := range items {
+		rowsOf[i] = s.workSessions(it.ID)
+		ids = append(ids, rowIDs(rowsOf[i])...)
+	}
+	spent, err := s.usageOf(ids)
+	if err != nil {
+		slog.Warn("the commissions' costs are unavailable: their usage cannot be read", "err", err)
+	}
 	out := make([]WorkSummary, 0, len(items))
-	for _, it := range items {
+	for i, it := range items {
 		open, _ := s.store.OwnerItems(it.ID)
 		sum := WorkSummary{Work: it, NeedsYou: len(open), ChatUnread: s.workSvc().ChatUnread(it.ID), Deliverables: []work.Deliverable{}}
 		if it.ManagerSession != "" {
@@ -302,7 +309,7 @@ func (s *Server) listWork(w http.ResponseWriter, r *http.Request) {
 				sum.PlannerModel, sum.PlannerEffort = rec.Model, rec.Effort
 			}
 		}
-		rows := s.workSessions(it.ID)
+		rows := rowsOf[i]
 		if c := workCostFrom(spent, rows); c.CostMicros != nil {
 			sum.CostMicros, sum.CostUSD = *c.CostMicros, float64(*c.CostMicros)/1e6
 		}
@@ -344,15 +351,33 @@ func (s *Server) workSessions(workID string) []sessions.Row {
 }
 
 func (s *Server) workCost(rows []sessions.Row) WorkCost {
-	events, err := s.store.ListUsage("", time.Time{})
+	spent, err := s.usageOf(rowIDs(rows))
 	if err != nil {
 		return WorkCost{Cost: "unavailable"}
 	}
-	return workCostFrom(groupUsage(events), rows)
+	return workCostFrom(spent, rows)
+}
+
+// rowIDs are the ids of the sessions.
+func rowIDs(rows []sessions.Row) []string {
+	ids := make([]string, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	return ids
 }
 
 // usageBySession is the usage events grouped by session, so a session's cost reads only its own.
 type usageBySession map[string][]store.Usage
+
+// usageOf reads the usage of the sessions only, grouped by session.
+func (s *Server) usageOf(ids []string) (usageBySession, error) {
+	events, err := s.store.UsageOfSessions(ids)
+	if err != nil {
+		return usageBySession{}, fmt.Errorf("reading usage: %w", err)
+	}
+	return groupUsage(events), nil
+}
 
 // groupUsage groups the events by session, each session's in the order they came.
 func groupUsage(events []store.Usage) usageBySession {
@@ -399,11 +424,7 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 	d.OpenItems, _ = s.store.OwnerItems(wk.ID)
 	d.NeedsYou = len(d.OpenItems)
 	d.ChatUnread = s.workSvc().ChatUnread(wk.ID)
-	events, err := s.store.ListUsage("", time.Time{})
-	if err != nil {
-		slog.Warn("a commission's cost is unavailable: its usage cannot be read", "work", wk.ID, "err", err)
-	}
-	ov := s.workOverview(wk, groupUsage(events))
+	ov := s.workOverview(wk)
 	d.OpenConsults, d.Sessions, d.Cost, d.Health, d.PieceCounts = ov.OpenConsults, ov.Sessions, ov.Cost, ov.Health, ov.PieceCounts
 	d.Deliverables, d.Overlaps = ov.Deliverables, ov.Overlaps
 	if rec, err := s.store.GetSession(wk.ManagerSession); err == nil {
@@ -445,17 +466,23 @@ type workOverview struct {
 	Overlaps                []work.Overlap
 }
 
-// workOverview reads a commission's overview, its costs summed from the usage events (none when
-// they could not be read, which leaves the cost unavailable).
-func (s *Server) workOverview(wk store.Work, spent usageBySession) workOverview {
+// workOverview reads a commission's overview, its costs summed from the usage events of its
+// sessions and its pieces' sessions (none when they could not be read, which leaves the cost
+// unavailable).
+func (s *Server) workOverview(wk store.Work) workOverview {
 	ov := workOverview{Sessions: s.workSessions(wk.ID), Health: s.workHealth(wk), Overlaps: s.overlaps.get(wk.ID)}
 	var err error
 	if ov.OpenConsults, err = s.store.OpenConsults(wk.ID); err != nil {
 		slog.Warn("a commission's open consults are left out: they cannot be read", "work", wk.ID, "err", err)
 	}
+	byPiece := s.pieceSessions(wk.ID)
+	spent, err := s.usageOf(append(rowIDs(ov.Sessions), pieceSessionIDs(byPiece)...))
+	if err != nil {
+		slog.Warn("a commission's cost is unavailable: its usage cannot be read", "work", wk.ID, "err", err)
+	}
 	ov.Cost = s.cappedCost(wk, workCostFrom(spent, ov.Sessions))
 	if g, err := s.workSvc().Graph(wk.ID); err == nil && g != nil {
-		fillPieceCosts(g, s.pieceCostsFrom(wk.ID, spent))
+		fillPieceCosts(g, pieceCostsFrom(byPiece, spent))
 		ov.Graph = g
 	}
 	if rows, err := s.workSvc().PieceRows(wk); err == nil {

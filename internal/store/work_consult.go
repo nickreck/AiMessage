@@ -40,9 +40,14 @@ func (s *Store) AbandonWait(consultID int64, at time.Time) (bool, error) {
 	return s.ResolveEntry(consultID, at)
 }
 
+// answerOfQuery finds a consult's answer through the work_entries_reply index, which covers only
+// replies (reply_to != 0).
+const answerOfQuery = `SELECT ` + entryCols + ` FROM work_entries
+	WHERE reply_to != 0 AND reply_to = ? AND kind = 'consult_answer' ORDER BY id LIMIT 1`
+
 // AnswerOf is the consult_answer entry that replies to a consult.
 func (s *Store) AnswerOf(consultID int64) (WorkEntry, bool, error) {
-	e, err := scanEntry(s.DB.QueryRow(`SELECT `+entryCols+` FROM work_entries WHERE kind = 'consult_answer' AND reply_to = ? ORDER BY id LIMIT 1`, consultID))
+	e, err := scanEntry(s.DB.QueryRow(answerOfQuery, consultID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkEntry{}, false, nil
 	}
@@ -65,6 +70,9 @@ func (s *Store) RecentConsults(limit int) ([]WorkEntry, error) {
 
 // OpenConsults are the consults that have no answer yet, oldest first.
 func (s *Store) OpenConsults(workID string) ([]WorkEntry, error) {
-	return s.queryEntries(`SELECT `+entryCols+` FROM work_entries c WHERE c.work_id = ? AND c.kind = 'consult'
-		AND NOT EXISTS (SELECT 1 FROM work_entries a WHERE a.kind = 'consult_answer' AND a.reply_to = c.id) ORDER BY c.id`, workID)
+	return s.queryEntries(openConsultsQuery, workID)
 }
+
+// openConsultsQuery looks for each consult's answer through the work_entries_reply index.
+const openConsultsQuery = `SELECT ` + entryCols + ` FROM work_entries c WHERE c.work_id = ? AND c.kind = 'consult'
+	AND NOT EXISTS (SELECT 1 FROM work_entries a WHERE a.reply_to != 0 AND a.reply_to = c.id AND a.kind = 'consult_answer') ORDER BY c.id`
