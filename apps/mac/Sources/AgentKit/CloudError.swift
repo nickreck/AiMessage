@@ -33,7 +33,7 @@ public enum CloudError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .signInAgain: return "Sign in with GitHub again."
-        case .noRepoAccess: return "Your GitHub account can't do this in that repo."
+        case .noRepoAccess: return "Your GitHub account can't do this in that repo. If it is private, install the Guild app on it in GitHub, then try again."
         case .machineRefused(let message): return message.isEmpty ? "That Mac can't take this." : message
         case .githubUnreachable: return "Guild cloud can't reach GitHub right now."
         case .ownerOnly: return "Only the commission's owner can skip a piece."

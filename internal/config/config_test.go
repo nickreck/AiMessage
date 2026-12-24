@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/nickreck/guild/cloudapi/ghauth"
 )
 
 func TestSetKey(t *testing.T) {
@@ -222,7 +224,7 @@ func TestCloudDefaults(t *testing.T) {
 	if c.CloudURL != "" {
 		t.Errorf("cloud_url defaults to %q, want empty (sync off)", c.CloudURL)
 	}
-	if c.CloudGitHubClientID != "Ov23liOfjQH7D9QrL8J9" || c.CloudClientID() != "Ov23liOfjQH7D9QrL8J9" {
+	if c.CloudGitHubClientID != DefaultCloudGitHubClientID || c.CloudClientID() != DefaultCloudGitHubClientID {
 		t.Errorf("client id %q / %q", c.CloudGitHubClientID, c.CloudClientID())
 	}
 	if c.CloudRepos == nil || len(c.CloudRepos) != 0 {
@@ -325,7 +327,7 @@ func TestCloudSettingsRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range []string{`"cloud_url":"https://d1.cloudfront.net"`, `"cloud_github_client_id":"Ov23liOfjQH7D9QrL8J9"`, `"cloud_repos":["app"]`} {
+	for _, key := range []string{`"cloud_url":"https://d1.cloudfront.net"`, `"cloud_github_client_id":"` + DefaultCloudGitHubClientID + `"`, `"cloud_repos":["app"]`} {
 		if !strings.Contains(string(raw), key) {
 			t.Errorf("saved config lacks %s", key)
 		}
@@ -377,6 +379,18 @@ func TestShippedCloudAddressIsValid(t *testing.T) {
 
 // Sign-in must not use the release automation app of the workflows: its tokens can push to master,
 // and every signed-in person's token would inherit that.
+// Settings written before the switch to the GitHub App name the old OAuth app, which cannot see
+// private repos; they sign in with the GitHub App.
+func TestLegacyOAuthClientIDSignsInWithTheGitHubApp(t *testing.T) {
+	c := Config{CloudGitHubClientID: ghauth.LegacyOAuthClientID}
+	if c.CloudClientID() != DefaultCloudGitHubClientID {
+		t.Errorf("legacy id resolves to %q, want %q", c.CloudClientID(), DefaultCloudGitHubClientID)
+	}
+	if got := (Config{CloudGitHubClientID: "Iv23custom"}).CloudClientID(); got != "Iv23custom" {
+		t.Errorf("a custom id resolves to %q", got)
+	}
+}
+
 func TestSignInAppIsNotTheReleaseApp(t *testing.T) {
 	raw, err := os.ReadFile("../../.github/workflows/release.yml")
 	if err != nil {

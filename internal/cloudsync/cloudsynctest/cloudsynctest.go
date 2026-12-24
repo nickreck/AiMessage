@@ -14,11 +14,12 @@ import (
 	"time"
 
 	"github.com/nickreck/guild/cloudapi/cloudtest"
+	"github.com/nickreck/guild/cloudapi/ghauth"
 	"github.com/nickreck/guild/cloudapi/wire"
 )
 
 // ClientID is the client id the fake OAuth expects.
-const ClientID = "Ov23liOfjQH7D9QrL8J9"
+const ClientID = ghauth.GuildClientID
 
 // Cloud is a fake Guild cloud service on httptest, checking tokens with a fake GitHub API.
 // Everything it started stops when the test ends.
