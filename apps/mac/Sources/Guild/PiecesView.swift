@@ -34,8 +34,8 @@ struct PiecesCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // The skill chips need the library's names; it is read once, here where they show.
-        .task {
+        // The skill chips need the library's names; it is read here, where they show, once pieces have skills.
+        .task(id: board.pieces.contains { !$0.skills.isEmpty }) {
             if model.skillLibrary.isEmpty, board.pieces.contains(where: { !$0.skills.isEmpty }) { await model.reloadSkills() }
         }
         .confirmationDialog(skipping.map { "Skip \u{201C}\($0.title)\u{201D}?" } ?? "Skip this piece?", isPresented: Binding(

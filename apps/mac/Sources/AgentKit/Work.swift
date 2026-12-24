@@ -386,7 +386,12 @@ public struct WorkDetail: Sendable, Equatable {
     public let deliverables: [DeliverableInfo]
     /// Other work in the same repo that touches the same files; empty from an older daemon.
     public let overlaps: [WorkOverlap]
-    private let source: SessionRow
+    private let source: Source
+
+    /// The detail's JSON as the daemon sent it, kept for equality.
+    private struct Source: @unchecked Sendable {
+        let json: JSON
+    }
 
     /// A session row kept as the daemon sent it.
     public struct SessionRow: @unchecked Sendable {
@@ -424,7 +429,7 @@ public struct WorkDetail: Sendable, Equatable {
         planningEstimate = PlanningEstimate(j.obj("planning_estimate"))
         deliverables = DeliverableInfo.list(j)
         overlaps = WorkOverlap.list(j)
-        source = SessionRow(json: j)
+        source = Source(json: j)
     }
 
     /// The same detail with every planner message read, so the badge clears before the daemon answers.

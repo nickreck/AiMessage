@@ -2,60 +2,6 @@ import AgentKit
 import OSLog
 import SwiftUI
 
-// MARK: - Sidebar rows
-
-/// One row of the sidebar: a work item, or a session. A session that belongs to an open work item is
-/// listed under it (depth 1) and nowhere else.
-struct SidebarEntry: Identifiable {
-    enum Row {
-        case work(WorkItem)
-        case session(Session)
-    }
-
-    let id: String
-    let row: Row
-    let depth: Int
-
-    static func build(sessions: [Session], works: [WorkItem], query: String) -> [SidebarEntry] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let open = Set(works.map(\.id))
-        var top: [Session] = []
-        var kids: [String: [Session]] = [:]
-        for s in sessions {
-            if !s.workID.isEmpty, open.contains(s.workID) { kids[s.workID, default: []].append(s) } else { top.append(s) }
-        }
-        // The manager first, then the worker, then sessions started from the plan.
-        for (id, list) in kids { kids[id] = WorkOrder.sortedChildren(list, role: \.role) }
-        let matches: (Session) -> Bool = { q.isEmpty || $0.searchText.contains(q) }
-        let shownWorks = works.filter { w in
-            q.isEmpty || w.searchText.contains(q) || (kids[w.id] ?? []).contains(where: matches)
-        }
-        let shownTop = top.filter(matches)
-
-        var keys = shownTop.map {
-            SidebarKey(id: $0.id, pinned: $0.pinned, rank: SessionOrder.rank($0.status), recency: $0.lastPromptAt)
-        }
-        keys += shownWorks.map {
-            SidebarKey(id: SidebarID.work($0.id), pinned: false, rank: WorkOrder.rank($0), recency: SessionOrder.date($0.updatedAt))
-        }
-        let byID = Dictionary(uniqueKeysWithValues: shownTop.map { ($0.id, $0) })
-        let workByID = Dictionary(uniqueKeysWithValues: shownWorks.map { (SidebarID.work($0.id), $0) })
-
-        var out: [SidebarEntry] = []
-        for id in WorkOrder.order(keys) {
-            if let w = workByID[id] {
-                out.append(SidebarEntry(id: id, row: .work(w), depth: 0))
-                let all = kids[w.id] ?? []
-                let shown = q.isEmpty || w.searchText.contains(q) ? all : all.filter(matches)
-                out += shown.map { SidebarEntry(id: $0.id, row: .session($0), depth: 1) }
-            } else if let s = byID[id] {
-                out.append(SidebarEntry(id: id, row: .session(s), depth: 0))
-            }
-        }
-        return out
-    }
-}
-
 // MARK: - One work item
 
 /// A work item as the app holds it: its detail, its ledger (merged by cursor), and its plan versions.
@@ -64,8 +10,9 @@ struct SidebarEntry: Identifiable {
 /// (`WorkRefresh`), and publishes only what changed.
 @MainActor
 final class WorkController: ObservableObject {
-    @Published private(set) var detail: WorkDetail? { didSet { summarize() } }
-    @Published private(set) var feed = WorkFeed() { didSet { summarize() } }
+    /// The detail and the summary the header and spend card draw from it and the ledger, set together.
+    @Published private(set) var current: (detail: WorkDetail, summary: RequestSummary)? = nil
+    @Published private(set) var feed = WorkFeed() { didSet { if let detail { summarize(detail) } } }
     @Published private(set) var plans: [WorkPlan] = []
     @Published private(set) var loadError: String?
     @Published private(set) var loaded = false
@@ -91,8 +38,7 @@ final class WorkController: ObservableObject {
     }
     /// Whether the page shows the chat drawer, as WorkView tells it, so a refresh fetches the chat only then.
     var chatOpen = false
-    /// The header's and the spend card's summary of the detail and the ledger, made again only when either changes.
-    private(set) var summary: RequestSummary?
+    var detail: WorkDetail? { current?.detail }
 
     private static let log = Logger(subsystem: "com.nickreck.guild", category: "work-pull-request")
 
@@ -145,7 +91,7 @@ final class WorkController: ObservableObject {
     private func fetch() async {
         do {
             let obj = try await client.json("GET", "/v1/work/\(workID)") as? JSON ?? [:]
-            if let d = WorkDetail(obj), d != detail { detail = d }
+            if let d = WorkDetail(obj), d != detail { summarize(d) }
             setLoadError(detail == nil ? "The daemon sent no work item" : nil)
             try await fetchEntries()
             let wanted = WorkRefresh.resources(page: shownPage, chatOpen: chatOpen, hasPullRequest: hasPullRequest)
@@ -185,8 +131,8 @@ final class WorkController: ObservableObject {
         if text != loadError { loadError = text }
     }
 
-    private func summarize() {
-        summary = detail.map { RequestSummaries.make(work: $0.work, detail: $0, entries: feed.entries) }
+    private func summarize(_ d: WorkDetail) {
+        current = (d, RequestSummaries.make(work: d.work, detail: d, entries: feed.entries))
     }
 
     /// Reads the pull request. The daemon answers from its own poll; `force` asks it to read GitHub now. A failed
@@ -242,7 +188,7 @@ final class WorkController: ObservableObject {
         let newest = chat.newestID
         guard newest > 0, chat.unread > 0 || chat.lastRead < newest else { return }
         chat = chat.markedRead()
-        if let read = detail?.chatRead(), read != detail { detail = read }
+        if let read = detail?.chatRead(), read != detail { summarize(read) }
         if let obj = try? await client.json("POST", "/v1/work/\(workID)/chat/read", ["up_to": newest] as JSON) as? JSON {
             let next = PlannerChat(obj)
             if !next.items.isEmpty { chat = next }
@@ -263,7 +209,7 @@ final class WorkController: ObservableObject {
 
     /// An action answered with the new detail: show it at once, then catch up on the ledger.
     func apply(_ d: WorkDetail) {
-        if d != detail { detail = d }
+        if d != detail { summarize(d) }
         setLoadError(nil)
         if !loaded { loaded = true }
         receive()
@@ -271,12 +217,12 @@ final class WorkController: ObservableObject {
 
     /// Fills the controller from fixed data, for the preview-only snapshot page (SnapshotFixture).
     func seed(detail d: JSON, entries: [JSON], questions q: JSON, chat c: JSON = [:], pullRequest pr: JSON? = nil, bugs b: JSON = [:]) {
-        detail = WorkDetail(d)
         pullRequest = pr.flatMap(PullRequestPage.init)
         chat = PlannerChat(c)
         bugs = BugList(b)
         feed.merge(page: ["entries": entries, "last": Int64(entries.count)])
         questions = QuestionList(q)
+        if let d = WorkDetail(d) { summarize(d) }
         loadError = nil
         loaded = true
     }

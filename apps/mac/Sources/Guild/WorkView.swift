@@ -18,8 +18,8 @@ struct WorkView: View {
 
     var body: some View {
         Group {
-            if let detail = controller.detail {
-                loaded(detail)
+            if let current = controller.current {
+                loaded(current.detail, summary: current.summary)
             } else {
                 ScrollView {
                     Group {
@@ -40,15 +40,17 @@ struct WorkView: View {
             await controller.refresh()
         }
         .onChange(of: chatOpen, initial: true) { _, open in controller.chatOpen = open }
+        // The controller outlives the page: a drawer left open must not keep fetching the chat off screen.
+        .onDisappear { controller.chatOpen = false }
         .overlay(alignment: .trailing) { drawer }
     }
 
-    private func loaded(_ detail: WorkDetail) -> some View {
+    private func loaded(_ detail: WorkDetail, summary: RequestSummary) -> some View {
         let pages = controller.pages
         let shown = controller.shownPage
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
-                header(detail)
+                header(detail, summary: summary)
                 if detail.work.isReadOnly { ReadOnlyBanner(work: detail.work) }
                 WorkPagerStrip(pages: pages, board: detail.board, selected: shown) { controller.page = $0 }
             }
@@ -56,7 +58,7 @@ struct WorkView: View {
             .readableColumn(760, fraction: 0.55, growth: 1.7)
             .frame(maxWidth: .infinity, alignment: .top)
             ScrollView {
-                content(shown, detail: detail)
+                content(shown, detail: detail, summary: summary)
                     .id(shown)
                     .padding(.horizontal, AppSpacing.wide).padding(.vertical, AppSpacing.xl)
                     .readableColumn(760, fraction: 0.55, growth: 1.7)
@@ -71,9 +73,9 @@ struct WorkView: View {
     }
 
     @ViewBuilder
-    private func content(_ shown: WorkPage, detail: WorkDetail) -> some View {
+    private func content(_ shown: WorkPage, detail: WorkDetail, summary: RequestSummary) -> some View {
         switch shown {
-        case .overview: WorkOverviewPage(controller: controller, detail: detail)
+        case .overview: WorkOverviewPage(controller: controller, detail: detail, summary: summary)
         case .master: WorkMasterPage(controller: controller, detail: detail)
         case .piece(let id): WorkBuilderPage(controller: controller, detail: detail, pieceID: id, openChat: { setChat(true) })
         case .worker: WorkBuilderPage(controller: controller, detail: detail, pieceID: nil, openChat: { setChat(true) })
@@ -106,9 +108,8 @@ struct WorkView: View {
 
     // MARK: Header
 
-    private func header(_ detail: WorkDetail) -> some View {
+    private func header(_ detail: WorkDetail, summary: RequestSummary) -> some View {
         let w = detail.work
-        let summary = controller.summary ?? RequestSummaries.make(work: w, detail: detail)
         return HStack(alignment: .center, spacing: AppSpacing.xxl) {
             ZStack {
                 RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).fill(theme.accent.opacity(0.16))
