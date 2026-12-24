@@ -5,13 +5,15 @@ extension AppModel {
     /// Starts a quick fix: no planning, one cheap builder, in the background. On success it
     /// remembers the project and tells the owner where it shows. Conflicts, budget warnings and
     /// failures come back for the caller to show.
-    func startFast(repo: String, text: String, model chosen: String = "", confirmBudget: Bool = false, attachments: [DraftAttachment] = []) async -> CreateOutcome {
+    func startFast(repo: String, text: String, model chosen: String = "", confirmBudget: Bool = false, attachments: [DraftAttachment] = [],
+                   extraRepos: [String] = []) async -> CreateOutcome {
         let models = (try? await getJSON("/v1/models").list("models")) ?? []
         let builder = chosen.isEmpty ? PlannerChoices.fastLaneModel(models) : chosen
         let tool = builder.isEmpty ? "claude" : (models.first { $0.str("id") == builder }?.str("tool") ?? "claude")
         let outcome = await create(
             repo: repo, model: builder, tool: tool, name: FastStart.title(text),
-            prompt: text, background: true, compare: false, confirmBudget: confirmBudget, role: "quick", attachments: attachments)
+            prompt: text, background: true, compare: false, confirmBudget: confirmBudget, role: "quick", attachments: attachments,
+            extraRepos: extraRepos)
         if case .started = outcome {
             FastStartMemory.remember(project: repo)
             toast = "Errand started. It is in the work list."

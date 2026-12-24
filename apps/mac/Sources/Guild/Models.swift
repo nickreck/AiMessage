@@ -15,6 +15,8 @@ struct Session: Identifiable, Hashable {
     let status: String
     let activity: String
     let worktree: String
+    /// The errand's other projects, each with its own branch and folder; empty for a one-project session or an older daemon.
+    let extraWorktrees: [SessionWorktree]
     let prompt: String
     let prNumber: Int64
     let prURL: String
@@ -56,6 +58,7 @@ struct Session: Identifiable, Hashable {
         status = row.str("status")
         activity = row.str("activity")
         worktree = row.str("worktree")
+        extraWorktrees = SessionWorktree.list(from: row)
         prompt = row.str("prompt")
         prNumber = row.int("pr_number") ?? 0
         prURL = row.str("pr_url")

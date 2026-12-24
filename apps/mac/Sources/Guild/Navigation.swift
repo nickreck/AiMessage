@@ -8,8 +8,8 @@ import SwiftUI
 extension NavEntry {
     /// A task: a session sent straight to an agent. Open, it is working or needs you (a question, or a result to review); closed
     /// (its pull request merged, or closed by hand) it is Done.
-    init(session s: Session) {
-        self.init(taskID: s.id, title: s.name, subtitle: [s.repo, s.model].filter { !$0.isEmpty }.joined(separator: " · "),
+    init(session s: Session, titles: [String: String] = [:]) {
+        self.init(taskID: s.id, title: s.name, subtitle: [ProjectNames.joined(main: s.repo, extras: s.extraWorktrees, titles: titles), s.model].filter { !$0.isEmpty }.joined(separator: " · "),
                   status: s.status, exited: s.exited, closed: s.closed, prState: s.prState, repo: s.repo, workAgent: s.isWorkAgent,
                   updated: s.lastPromptAt ?? SessionOrder.date(s.startedAt))
     }
@@ -69,7 +69,7 @@ extension AppModel {
     /// A job as an entry.
     private static func jobEntry(_ work: WorkItem, seen: Set<String>, titles: [String: String]) -> (item: RequestItem, entry: NavEntry) {
         let item = RequestList.item(work: work)
-        let title = item.project.isEmpty ? "" : ProjectNames.title(item.project, titles: titles)
+        let title = ProjectNames.joined([item.project] + item.extraProjects, titles: titles)
         return (item, NavEntry(request: item, projectTitle: title, seen: seen))
     }
 
@@ -99,7 +99,7 @@ extension AppModel {
             }
         } else {
             for s in inputs.sessions.filter(isTask) + inputs.closedTasks {
-                let entry = NavEntry(session: s)
+                let entry = NavEntry(session: s, titles: titles)
                 all.append(entry)
                 if q.isEmpty || s.searchText.contains(q) { searched.append(entry) }
             }
@@ -142,7 +142,7 @@ extension AppModel {
     var navCurrent: NavEntry? {
         guard let id = navCurrentID else { return nil }
         if let workID = SidebarID.workID(id) { return workItem(workID).map { Self.jobEntry($0, seen: seenResults, titles: projectTitles).entry } }
-        return (session(id) ?? closedTask(id)).map { NavEntry(session: $0) }
+        return (session(id) ?? closedTask(id)).map { NavEntry(session: $0, titles: projectTitles) }
     }
 
     /// What the page and the bar call everything: jobs and tasks together.

@@ -75,7 +75,7 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/rubrics"), ("POST", "/v1/rubrics/{use}"), ("PUT", "/v1/rubrics/{use}/{file}"), ("DELETE", "/v1/rubrics/{use}/{file}"), ("PUT", "/v1/rubrics/{use}/{file}/enabled"),
         ("GET", "/v1/analytics/business"),
         ("GET", "/v1/analytics/delivery"),
-        ("GET", "/v1/work/{id}/pr"), ("POST", "/v1/work/{id}/pr/ready"), ("POST", "/v1/work/{id}/pr/merge"),
+        ("GET", "/v1/work/{id}/pr"), ("GET", "/v1/work/{id}/prs"), ("POST", "/v1/work/{id}/pr/ready"), ("POST", "/v1/work/{id}/pr/merge"),
         ("POST", "/v1/work/{id}/pr/merge/cancel"), ("POST", "/v1/work/{id}/mend"), ("POST", "/v1/mend"),
         ("GET", "/v1/work/{id}/bugs"), ("POST", "/v1/work/{id}/bugs"), ("PATCH", "/v1/bugs/{id}"),
         ("POST", "/v1/bugs/{id}/start"), ("POST", "/v1/bugs/{id}/reopen"), ("POST", "/v1/bugs/{id}/deployed"),

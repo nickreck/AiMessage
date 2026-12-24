@@ -42,6 +42,8 @@ public struct RequestItem: Identifiable, Equatable, Sendable {
     public let title: String
     /// The project's name (its identifier); the view shows its display title.
     public let project: String
+    /// The other projects it changes, after `project`.
+    public var extraProjects: [String] = []
     /// Where it stands, in words: "Building · 2 of 5 tasks", "Waiting for you", "Delivered".
     public let status: String
     /// How far along, 0 to 1; nil when there is nothing to measure (a quick fix).
@@ -87,10 +89,12 @@ public enum RequestList {
         let kind = RequestGrouping.kind(of: w)
         let finished = kind == .delivered || kind == .cancelled
         let needs = finished ? 0 : w.needsYou
-        return RequestItem(id: SidebarID.work(w.id), title: w.title, project: w.repo, status: status(work: w, kind: kind, needs: needs),
+        var item = RequestItem(id: SidebarID.work(w.id), title: w.title, project: w.repo, status: status(work: w, kind: kind, needs: needs),
                            progress: fraction(phase: w.phase, pieces: w.pieces), needsYou: needs,
                            isFast: false, isFinished: finished, updatedAt: SessionOrder.date(w.updatedAt),
                            isDelivered: kind == .delivered, mark: mark(phase: w.phase, closed: w.closed))
+        item.extraProjects = w.extraRepos
+        return item
     }
 
     public static func item(fast f: FastLaneItem) -> RequestItem {

@@ -13,6 +13,10 @@ struct RequestComposer: View {
 
     @Binding var objective: String
     @Binding var project: String
+    /// The projects picked after the main one.
+    @Binding var extraProjects: [String]
+    /// Why more projects cannot be picked now; nil when they can.
+    var extraUnavailable: String?
     @Binding var attachments: [DraftAttachment]
     let names: [String]
     /// Display names by project name; a project without one is shown by its name.
@@ -66,11 +70,12 @@ struct RequestComposer: View {
                 .help("Attach screenshots, logs or a screen recording, or paste or drop them here")
                 .accessibilityLabel("Attach")
                 PickerChip(text: project.isEmpty ? "Choose a project" : ProjectNames.title(project, titles: titles), symbol: "folder", help: "Choose the project") {
-                    ForEach(names, id: \.self) { name in Button(ProjectNames.title(name, titles: titles)) { project = name } }
+                    ForEach(names, id: \.self) { name in Button(ProjectNames.title(name, titles: titles)) { project = name; extraProjects.removeAll { $0 == name } } }
                     if !names.isEmpty { Divider() }
                     Button("Add a project…") { onAddFolder() }
                     Button("Copy from a web address…") { onAddURL() }
                 }
+                ExtraProjectsMenu(picked: $extraProjects, main: project, names: names, titles: titles, unavailable: extraUnavailable)
                 chips
                 if extracting { ProgressView().controlSize(.small) }
                 Spacer()
