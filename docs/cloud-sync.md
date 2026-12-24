@@ -71,7 +71,7 @@ Guild signs in through a GitHub App the project owner registered. It is already 
 - **diffs and code.** An errand's changes stay on the Mac. A phone's Ship sheet asks the Mac to write the commit and pull request text, and never shows a diff.
 - **private sessions.** Mark a session private in Settings > Cloud sync and it is never uploaded;
 - global memory (only project memory syncs);
-- analytics, usage, terminals, shell history and meetings. A phone's Analytics answer goes only to your personal space. The only exception is the few counts listed in [Usage statistics](#usage-statistics), which a signed-in Mac sends whether or not any project syncs;
+- analytics, usage, terminals, shell history and meetings. A phone's Analytics answer goes only to your personal space. The only exceptions are the few counts listed in [Usage statistics](#usage-statistics) and the numbers listed in [Cost history](#cost-history), which a signed-in Mac sends whether or not any project syncs;
 - secrets, Keychain values and tokens;
 - local file paths. The repo, worktree, Guild and home folders are replaced with placeholders, and paths inside tool summaries become file names.
 
@@ -168,6 +168,61 @@ The service adds the GitHub account the report came from (login and numeric id, 
 **Never sent:** project or repo names, file paths, file names, prompts, chat, code, commission or session titles, tokens, secrets and Keychain values. A report holds counts, names of agent tools, version numbers and cost estimates only.
 
 **Who can read it:** only GitHub accounts with **admin** access to the `nickreck/guild` repo. Everyone else, signed in or not, is refused and sees none of it. Admins see the totals and one row per account: its GitHub login, how many machines it has, the version and time of its latest report, its projects and this month's estimated spend.
+
+## Cost history
+
+While your Mac is signed in to the Guild cloud, it also sends **the cost history of its commissions**: one record per finished piece and one per commission, with numbers, ids and fixed words only. The Guild cloud pools the records of every signed-in account and fits on them the model that estimates what a commission will cost and how long it will take. Every signed-in Mac then estimates with that model. Signing in is the opt-in, as for the usage report. **Signing out stops it.** It is sent whether or not any project syncs.
+
+**When.** With the usage report, every 5 minutes, and only the records that changed since the cloud last took them. After the daemon starts, every record is sent once more, at most 100 pieces and 100 commissions per request. That is also how the history you already have is sent the first time you sign in.
+
+**Pieces** (`PUT /v1/estimates/records`, `pieces`; a piece that is merged, failed or skipped):
+
+| Field | What it is |
+| --- | --- |
+| `work_id`, `piece_id` | The commission's and the piece's ids |
+| `status` | How it ended: `merged`, `failed` or `skipped` |
+| `kind` | The kind of piece, such as `backend`, `ui` or `docs` |
+| `grade`, `computed_grade`, `floor_grade`, `grade_mean` | Its final grade (1 to 5), the grade the scores gave, the lowest grade its facts allowed, and the mean of its scores (0 when unknown) |
+| `tier`, `risk`, `context` | The routing tier it got, and the grade's risk and context words |
+| `categories` | The score (1 to 5) of each category of the grade, by category id |
+| `true_facts` | The ids of the grade's facts that were true |
+| `yes`, `blast`, `specificity` | How many facts the planner answered yes, the blast radius score, and how pinned down the piece was (0 to 1) |
+| `scope_entries`, `acceptance`, `depends_on` | How many scope entries, acceptance criteria and dependencies it had |
+| `builder`, `builder_effort`, `reviewer`, `reviewer_effort` | The models its builder and reviewer ran on, and their effort |
+| `builder_ratio`, `reviewer_ratio` | What those models cost against the estimate's reference model |
+| `est_low_micros`, `est_high_micros` | The cost range Guild estimated for it before it ran |
+| `builder_micros`, `reviewer_micros` | What its builders and reviewers cost, in millionths of a dollar |
+| `duration_sec` | Seconds from its first start to its merge (0 when it was not merged) |
+| `attempts`, `rejections`, `review_rounds`, `merge_attempts`, `consults`, `failures` | How many builder attempts, review rejections, review rounds, merge attempts, questions to the planner and failures it took |
+| `builder_usage`, `reviewer_usage` | What its builder and reviewer sessions used: `input`, `output`, `cache_read` and `cache_write` tokens, `requests`, `turns`, `tool_calls`, `tool_errors`, `lines_added`, `lines_removed` and `compactions` |
+| `finished_at` | When it finished |
+
+**Commissions** (`commissions`):
+
+| Field | What it is |
+| --- | --- |
+| `work_id` | The commission's id |
+| `phase`, `finished` | Its phase, and whether it is done (merged or not) |
+| `pieces`, `guess_pieces`, `repos` | How many pieces its plan has, how many were guessed before planning, and how many repos it touches |
+| `planner`, `planner_ratio` | The planner's model, and what it costs against the reference model |
+| `plan_grade`, `autonomy` | The plan's grade and the autonomy level it ran at |
+| `plan_micros`, `master_micros`, `total_micros` | What planning cost, what the planner cost after that, and what the whole commission cost |
+| `plan_sec`, `build_sec` | Seconds from its creation to the end of planning, and from the plan's approval to its last piece merged (0 while building) |
+| `forecast_p50_micros`, `forecast_low_micros`, `forecast_high_micros`, `forecast_p50_sec`, `forecast_p85_sec`, `forecast_basis` | The cost and time estimate the plan was approved with, and what it was based on |
+| `planning_p50_micros`, `planning_low_micros`, `planning_high_micros`, `planning_p50_sec`, `planning_p85_sec` | The estimate of planning made when it started |
+| `review_rounds`, `consults`, `owner_questions`, `tweak_rounds` | How many review rounds, questions to the planner, questions to you and tweak rounds it had |
+| `additions`, `deletions`, `changed_files` | The size of its pull request |
+| `created_at`, `finished_at` | When it was created and when it finished |
+
+Each request also carries the Mac's `machine_id`, as the usage report does.
+
+**Never sent:** titles, objectives, plans, names of people, projects or repos, file paths, file names, prompts, chat, code, review text, tokens, secrets and Keychain values. Errands are not recorded.
+
+**What the cloud does with it.** It keeps each record by its ids, replacing it when it is sent again, and fits the shared estimate on the newest of them. A Mac fetches that estimate after sending, keeps the last one it got, and uses it until it gets a newer one, also after a restart. Before it has one, or when the cloud has too few records, it uses the starting point that ships with Guild. Nothing is fitted on the Mac.
+
+**Kept.** Records already sent stay in the cloud after you sign out; signing out only stops new ones.
+
+**You can see exactly what your Mac would send:** Settings > Cloud sync and the setup wizard show how many records it would send and where its estimates come from, and engineers can read an example of each record from the daemon at `GET /v1/cloud/telemetry` (`estimates`).
 
 ## Security model
 

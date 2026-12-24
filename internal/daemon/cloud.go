@@ -772,14 +772,16 @@ func (r *recorder) Write(p []byte) (int, error) {
 // commands from this server. The caller sets o.DefaultURL: the daemon ships config.DefaultCloudURL,
 // and a test leaves it empty so it never connects to the real service.
 func (s *Server) newCloudAgent(o cloudsync.Options) *cloudsync.Agent {
-	o.Store, o.Bus, o.Local = s.store, s.bus, cloudLocal{s: s}
+	o.Store, o.Bus, o.Local, o.Estimates = s.store, s.bus, cloudLocal{s: s}, cloudLocal{s: s}
 	if s.mem != nil {
 		o.Memory = s.mem
 	}
 	if o.Tokens == nil {
 		o.Tokens = cloudsync.KeychainTokens()
 	}
-	return cloudsync.New(o)
+	a := cloudsync.New(o)
+	s.forecastAgent.Store(a)
+	return a
 }
 
 // CloudRepoRequest is POST /v1/cloud/repos.
