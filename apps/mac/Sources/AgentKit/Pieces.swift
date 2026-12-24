@@ -303,7 +303,7 @@ public struct PieceBoard: Equatable, Sendable {
     /// The likely cost (p50) of building and reviewing the graph, in micro-dollars; 0 from a daemon that sends no forecast.
     public let estLikelyMicros: Int64
     /// How long the graph is likely (p50) and at the latest expected (p85) to take once approved, in
-    /// seconds, and whether that comes from this Mac's history or the shipped defaults. All zero or
+    /// seconds, and whether that comes from the Guild cloud's fitted model (history) or the shipped defaults. All zero or
     /// empty on a daemon that does not estimate time.
     public let estP50Sec: Int64
     public let estP85Sec: Int64

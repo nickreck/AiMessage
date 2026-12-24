@@ -17,14 +17,20 @@ public struct UsageReportPreview: Equatable, Sendable {
     public let report: UsageReport
     /// The report exactly as the daemon gave it, as indented JSON with sorted keys.
     public let exactReport: String
+    /// The cost history sent with the report; nil from a daemon that does not send it yet.
+    public let costHistory: CostHistoryPreview?
+    /// The newest piece record exactly as the daemon gave it, as indented JSON with sorted keys; nil when there is none.
+    public let exampleCostRecord: String?
 
     private struct Envelope: Decodable {
         let signedIn: Bool
         let lastSentAt: Date?
         let report: UsageReport
+        let costHistory: CostHistoryPreview?
 
         enum CodingKeys: String, CodingKey {
             case report
+            case costHistory = "estimates"
             case signedIn = "signed_in"
             case lastSentAt = "last_sent_at"
         }
@@ -34,6 +40,7 @@ public struct UsageReportPreview: Equatable, Sendable {
             signedIn = try c.lenient(.signedIn, false)
             lastSentAt = try c.time(.lastSentAt)
             report = try c.decode(UsageReport.self, forKey: .report)
+            costHistory = try c.decodeIfPresent(CostHistoryPreview.self, forKey: .costHistory)
         }
     }
 
@@ -43,9 +50,15 @@ public struct UsageReportPreview: Equatable, Sendable {
         signedIn = envelope.signedIn
         lastSentAt = envelope.lastSentAt
         report = envelope.report
-        let raw = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["report"] ?? [:]
-        let exact = try JSONSerialization.data(withJSONObject: raw, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        exactReport = String(decoding: exact, as: UTF8.self)
+        costHistory = envelope.costHistory
+        let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        exactReport = try Self.exactJSON(root?["report"] ?? [:])
+        exampleCostRecord = try (root?["estimates"] as? [String: Any])?["example_piece"].map(Self.exactJSON)
+    }
+
+    private static func exactJSON(_ object: Any) throws -> String {
+        let data = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// Asks the daemon. It answers whether or not this Mac is signed in, and never calls the cloud to do it.
@@ -55,7 +68,10 @@ public struct UsageReportPreview: Equatable, Sendable {
 
     /// What to show besides the rows, to `audience`.
     public func sections(audience: UserAudience) -> UsageReportSections {
-        UsageReportSections(showsLastSent: signedIn, showsExactReport: audience == .engineer)
+        UsageReportSections(
+            showsLastSent: signedIn,
+            showsExactReport: audience == .engineer,
+            showsExampleCostRecord: audience == .engineer && exampleCostRecord != nil)
     }
 
     /// When the cloud last took a report, in words.
@@ -71,6 +87,46 @@ public struct UsageReportSections: Equatable, Sendable {
     public let showsLastSent: Bool
     /// The report as exact JSON: for engineers only.
     public let showsExactReport: Bool
+    /// An example cost record as exact JSON: for engineers only, and only when this Mac has one.
+    public let showsExampleCostRecord: Bool
+}
+
+/// The `estimates` part of GET /v1/cloud/telemetry: the cost history this Mac would send and where its estimates come from.
+public struct CostHistoryPreview: Decodable, Equatable, Sendable {
+    public let pieces: Int
+    public let commissions: Int
+    /// When the cloud fitted the model this Mac estimates with; nil when it holds none or the cloud served the built-in one.
+    public let modelFittedAt: Date?
+    /// "history" when the model was fitted on records, else "defaults".
+    public let modelBasis: String
+
+    enum CodingKeys: String, CodingKey {
+        case pieces, commissions
+        case modelFittedAt = "model_fitted_at"
+        case modelBasis = "model_basis"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        pieces = try c.lenient(.pieces, 0)
+        commissions = try c.lenient(.commissions, 0)
+        modelFittedAt = try c.time(.modelFittedAt)
+        modelBasis = try c.lenient(.modelBasis, "")
+    }
+
+    /// The two rows under the usage report; the date is written in `locale`.
+    public func rows(locale: Locale = .current) -> [UsageReportRow] {
+        [
+            UsageReportRow("Cost history", "\(pieces) finished pieces and \(commissions) requests, with their grades, models, cost and time"),
+            UsageReportRow("Estimates learnt from", learntFromText(locale: locale)),
+        ]
+    }
+
+    private func learntFromText(locale: Locale) -> String {
+        guard modelBasis == "history", let modelFittedAt else { return "Guild's built-in starting point" }
+        let date = modelFittedAt.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale))
+        return "the Guild cloud, \(date)"
+    }
 }
 
 /// The body of PUT /v1/telemetry (wire.Telemetry): counts, names of agent tools, version numbers and cost estimates.
