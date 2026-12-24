@@ -553,4 +553,12 @@ var migrations = []string{
 	// A work item's sessions, open first and newest first (SessionsOfWork), read for every synced
 	// commission on each cloud sync pass.
 	`CREATE INDEX IF NOT EXISTS sessions_work_id ON sessions(work_id, closed, started_at DESC)`,
+	// Usage read by session (a commission's cost, the session list) or by time (the month's budget,
+	// the latest session), a consult's answer found from the consult (polled while a builder waits;
+	// the queries repeat the reply_to != 0 term so the partial index applies), and a role's
+	// undelivered messages.
+	`CREATE INDEX IF NOT EXISTS usage_events_session_at ON usage_events(session_id, at);
+	 CREATE INDEX IF NOT EXISTS usage_events_at ON usage_events(at);
+	 CREATE INDEX IF NOT EXISTS work_entries_reply ON work_entries(reply_to, kind) WHERE reply_to != 0;
+	 CREATE INDEX IF NOT EXISTS work_entries_undelivered ON work_entries(work_id, to_role) WHERE delivered_at IS NULL`,
 }

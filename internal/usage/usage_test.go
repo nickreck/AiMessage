@@ -3,6 +3,7 @@ package usage
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -185,9 +186,6 @@ func TestSessionCostTotalsAndLastRequest(t *testing.T) {
 		{SessionID: "S", Tool: "claude", Model: "mystery", At: t0.Add(time.Minute), InputTokens: n64(7), OutputTokens: n64(3)},
 		{SessionID: "other", Tool: "claude", Model: "x", At: t0.Add(time.Hour), InputTokens: n64(1), CostMicros: n64(1)},
 	}
-	if got := LastSession(rows); got != "other" {
-		t.Errorf("last session %q", got)
-	}
 	sc := Session("S", rows)
 	if sc.Events != 2 || sc.Tokens.Input != 107 || sc.Tokens.CacheRead != 30 || sc.Tokens.CacheWrite5m != 15 || sc.Tokens.CacheWrite1h != 5 || sc.Tokens.Total != 170 {
 		t.Errorf("%+v", sc)
@@ -242,5 +240,43 @@ func TestSmallRealCostIsNeverShownAsZero(t *testing.T) {
 	}
 	if sc := Session("S", []store.Usage{{SessionID: "S", At: now, InputTokens: n64(2), CostMicros: n64(512)}}); sc.Cost != "<$0.01" {
 		t.Errorf("session cost %q", sc.Cost)
+	}
+}
+
+// Summarize over the usage from SummarizeFrom on is Summarize over all of it, early in a month
+// (when the weekly window reaches into last month) and late in one, in both modes.
+func TestSummarizeFromKeepsEveryFigure(t *testing.T) {
+	for _, now := range []time.Time{
+		time.Date(2026, 12, 2, 3, 0, 0, 0, time.UTC),
+		time.Date(2026, 12, 20, 3, 0, 0, 0, time.UTC),
+		time.Date(2026, 12, 2, 3, 0, 0, 0, time.FixedZone("PST", -8*3600)),
+	} {
+		var events []store.Usage
+		for h := -24 * 40; h <= 24; h += 7 {
+			events = append(events, store.Usage{Tool: "claude", Model: "claude-opus-5-5", At: now.Add(time.Duration(h) * time.Hour),
+				InputTokens: n64(int64(100 + h)), OutputTokens: n64(10), CachedTokens: n64(5), CostMicros: n64(int64(1000 + h))})
+		}
+		from := SummarizeFrom(now)
+		if want := now.AddDate(0, 0, -7); now.Day() < 8 && !from.Equal(want) {
+			t.Errorf("at %v SummarizeFrom is %v, want a week back %v", now, from, want)
+		}
+		var since []store.Usage
+		for _, e := range events {
+			if e.At.Unix() >= from.Unix() {
+				since = append(since, e)
+			}
+		}
+		for _, mode := range []string{"cost", "tokens"} {
+			cfg := config.Default()
+			cfg.UsageMode = mode
+			cfg.WindowTokenBudget["claude_week"] = 100_000
+			all, part := Summarize(events, cfg, now), Summarize(since, cfg, now)
+			if !reflect.DeepEqual(all, part) {
+				t.Errorf("at %v in %s mode:\nall usage   %+v\nfrom %v %+v", now, mode, all, from, part)
+			}
+			if mode == "tokens" && (len(all.Tools) != 1 || len(all.Tools[0].Windows) != 2 || all.Tools[0].Windows[1].TotalTokens == 0) {
+				t.Fatalf("the fixture has no weekly window: %+v", all.Tools)
+			}
+		}
 	}
 }

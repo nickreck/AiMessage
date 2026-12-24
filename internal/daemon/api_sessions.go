@@ -561,8 +561,11 @@ func (s *Server) budgetWarning() string {
 
 func (s *Server) month() usage.MonthReport {
 	cfg, _ := s.store.LoadConfig()
-	events, _ := s.store.ListUsage("", time.Time{})
 	now := time.Now()
+	events, err := s.store.ListUsage("", usage.SummarizeFrom(now))
+	if err != nil {
+		slog.Warn("the month's usage is left out of the budget: it cannot be read", "err", err)
+	}
 	rep := usage.Summarize(events, cfg, now)
 	usage.ApplyLimits(&rep, s.limits.get(), now)
 	return rep
@@ -1278,14 +1281,10 @@ func (s *Server) sessionListStats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	events, err := s.store.ListUsage("", time.Time{})
+	byID, err := s.usageOf(rowIDs(rows))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
-	}
-	byID := map[string][]store.Usage{}
-	for _, e := range events {
-		byID[e.SessionID] = append(byID[e.SessionID], e)
 	}
 	out := SessionListStats{Sessions: map[string]SessionListStat{}}
 	for _, row := range rows {

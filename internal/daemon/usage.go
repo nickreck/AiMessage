@@ -74,7 +74,7 @@ func (s *Server) collectUsage(force bool) {
 		p.reader = spend.NewReader(pricing.MustDefault())
 		// A restarted daemon measures Grok's next snapshot against the rows
 		// it already stored, so the session total is not counted again.
-		if rows, err := s.store.ListUsage("", time.Time{}); err == nil {
+		if rows, err := s.store.UsageOfSource(spend.SnapshotSource); err == nil {
 			p.reader.Seed(rows)
 		}
 	}

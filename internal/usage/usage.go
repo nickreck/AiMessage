@@ -136,7 +136,7 @@ type MonthReport struct {
 // Summarize folds usage events into the current month and applies budgets.
 // Keys in the budget maps are tool names. The key "all" caps the combined total.
 func Summarize(events []store.Usage, cfg config.Config, now time.Time) MonthReport {
-	from := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	from := monthStart(now)
 	to := from.AddDate(0, 1, 0)
 	by := map[string]*ToolMonth{}
 	for _, e := range events {
@@ -231,6 +231,22 @@ func Summarize(events []store.Usage, cfg config.Config, now time.Time) MonthRepo
 		rep.Mode = "cost"
 	}
 	return rep
+}
+
+// SummarizeFrom is the oldest instant Summarize reads at now: the start of the month, or the
+// start of the longest rolling window when that is earlier.
+func SummarizeFrom(now time.Time) time.Time {
+	from := monthStart(now)
+	for _, def := range claudeWindows {
+		if w := now.Add(-def.span); w.Before(from) {
+			from = w
+		}
+	}
+	return from
+}
+
+func monthStart(now time.Time) time.Time {
+	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
 }
 
 // Rolling windows Claude's limits are counted over.

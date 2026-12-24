@@ -266,11 +266,11 @@ func TestPieceCostsFromAgreesWithPieceCosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	loaded, from := h.srv.pieceCosts(wk.ID), h.srv.pieceCostsFrom(wk.ID, groupUsage(events))
+	loaded, from := h.srv.pieceCosts(wk.ID), pieceCostsFrom(h.srv.pieceSessions(wk.ID), groupUsage(events))
 	if !maps.Equal(loaded, from) || from["p1"] != 1_500_000 {
-		t.Errorf("pieceCosts %v, pieceCostsFrom %v", loaded, from)
+		t.Errorf("pieceCosts %v, pieceCostsFrom every event %v", loaded, from)
 	}
-	if none := h.srv.pieceCostsFrom("nope", groupUsage(events)); len(none) != 0 {
+	if none := h.srv.pieceCosts("nope"); len(none) != 0 {
 		t.Errorf("a commission with no pieces started: %v", none)
 	}
 }

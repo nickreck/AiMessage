@@ -185,6 +185,7 @@ func (s *Service) mergedSamples(w store.Work) []pieceSample {
 			reviewerModel[r.ID] = r.Model
 		}
 	}
+	cost := s.sessionCosts(w, builders, reviews)
 	var out []pieceSample
 	for _, e := range merged {
 		id, _ := e.Data["piece"].(string)
@@ -195,14 +196,45 @@ func (s *Service) mergedSamples(w store.Work) []pieceSample {
 			continue
 		}
 		sm := factory.PieceSample{PieceTraits: traitsOf(graph[id], row), Builder: row.Model, Duration: d}
-		sm.BuilderMicros, _ = s.Store.SessionsCostMicros(builders[id], time.Time{})
-		sm.ReviewMicros, _ = s.Store.SessionsCostMicros(reviews[id], time.Time{})
+		sm.BuilderMicros, sm.ReviewMicros = cost.of(builders[id]), cost.of(reviews[id])
 		if r := reviews[id]; len(r) > 0 {
 			sm.Reviewer = reviewerModel[r[0]]
 		}
 		out = append(out, pieceSample{PieceSample: sm, mergedAt: e.At})
 	}
 	return out
+}
+
+// sessionCosts reads, in one query, what every builder and reviewer session of a work item cost.
+// When they cannot be read every piece costs nothing (and it is logged).
+func (s *Service) sessionCosts(w store.Work, sessionMaps ...map[string][]string) sessionCost {
+	var ids []string
+	for _, m := range sessionMaps {
+		for _, sess := range m {
+			ids = append(ids, sess...)
+		}
+	}
+	cost, err := s.Store.CostBySession(ids)
+	if err != nil {
+		slog.Warn("forecast: could not read what the pieces cost", "work", w.ID, "error", err)
+	}
+	return cost
+}
+
+// sessionCost is what each session cost, in micro-dollars, by session id.
+type sessionCost map[string]int64
+
+// of is what the sessions cost together, each counted once.
+func (c sessionCost) of(ids []string) int64 {
+	var total int64
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			total += c[id]
+		}
+	}
+	return total
 }
 
 // planningEnd is when a work item's planning ended: its first handoff approval request, else its

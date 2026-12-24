@@ -114,17 +114,6 @@ func USD(v float64, decimals int) string {
 	return out
 }
 
-// LastSession is the session that most recently had usage, or "".
-func LastSession(events []store.Usage) string {
-	var best store.Usage
-	for _, e := range events {
-		if e.SessionID != "" && !e.At.Before(best.At) {
-			best = e
-		}
-	}
-	return best.SessionID
-}
-
 // Session totals one session's usage rows. A row with tokens and no cost adds
 // its model to UnpricedModels instead of adding zero dollars.
 func Session(sessionID string, events []store.Usage) SessionCost {

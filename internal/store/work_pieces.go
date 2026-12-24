@@ -285,6 +285,34 @@ func (s *Store) SessionsCostMicros(ids []string, before time.Time) (int64, error
 	return n, err
 }
 
+// CostBySession is what each of the sessions cost at list price, in micro-dollars, read in one
+// query. A session with no priced usage is left out.
+func (s *Store) CostBySession(ids []string) (map[string]int64, error) {
+	out := map[string]int64{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	list, err := jsonList(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.Query(`SELECT session_id, SUM(cost_micros) FROM usage_events
+		WHERE session_id IN (SELECT value FROM json_each(?)) AND cost_micros IS NOT NULL GROUP BY session_id`, list)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var n int64
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		out[id] = n
+	}
+	return out, rows.Err()
+}
+
 // RoleSession is one of a work item's sessions: its id and the model it runs on.
 type RoleSession struct {
 	ID    string

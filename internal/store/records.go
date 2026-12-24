@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -159,24 +160,72 @@ func nullInt(p *int64) any {
 	return *p
 }
 
+const usageCols = `session_id, tool, model, input_tokens, output_tokens, cached_tokens, cost_micros,
+		classification, pricing_version, source, dedupe_key, at,
+		cache_read_tokens, cache_5m_tokens, cache_1h_tokens, scope, method, plan, basis, tier`
+
 // ListUsage returns usage events since a time, optionally for one session.
 func (s *Store) ListUsage(sessionID string, since time.Time) ([]Usage, error) {
-	q := `SELECT session_id, tool, model, input_tokens, output_tokens, cached_tokens, cost_micros,
-		classification, pricing_version, source, dedupe_key, at,
-		cache_read_tokens, cache_5m_tokens, cache_1h_tokens, scope, method, plan, basis, tier
-		FROM usage_events WHERE at >= ?`
+	q := `SELECT ` + usageCols + ` FROM usage_events WHERE at >= ?`
 	args := []any{since.Unix()}
 	if sessionID != "" {
 		q += ` AND session_id = ?`
 		args = append(args, sessionID)
 	}
-	q += ` ORDER BY at, id`
+	return s.queryUsage(q+` ORDER BY at, id`, args...)
+}
+
+// UsageOfSessions returns every usage event of the named sessions, oldest first, in one query
+// whatever the number of ids (they travel as one JSON array, so SQLite's cap on bound parameters
+// does not apply).
+func (s *Store) UsageOfSessions(ids []string) ([]Usage, error) {
+	if len(ids) == 0 {
+		return []Usage{}, nil
+	}
+	list, err := jsonList(ids)
+	if err != nil {
+		return nil, err
+	}
+	return s.queryUsage(usageOfSessionsQuery, list)
+}
+
+// usageOfSessionsQuery reads the usage of the sessions named in a JSON array, through the
+// usage_events_session_at index.
+const usageOfSessionsQuery = `SELECT ` + usageCols + ` FROM usage_events
+	WHERE session_id IN (SELECT value FROM json_each(?)) ORDER BY at, id`
+
+// jsonList is ids as one JSON array, bound as a single parameter and read back with json_each.
+func jsonList(ids []string) (string, error) {
+	b, err := json.Marshal(ids)
+	if err != nil {
+		return "", fmt.Errorf("encoding ids: %w", err)
+	}
+	return string(b), nil
+}
+
+// UsageOfSource returns every usage event read by one source, oldest first.
+func (s *Store) UsageOfSource(source string) ([]Usage, error) {
+	return s.queryUsage(`SELECT `+usageCols+` FROM usage_events WHERE source = ? ORDER BY at, id`, source)
+}
+
+// LastUsageSession is the session of the newest usage event that names one (of events stamped
+// the same second, the one stored last), or "" when there is none.
+func (s *Store) LastUsageSession() (string, error) {
+	var id string
+	err := s.DB.QueryRow(`SELECT session_id FROM usage_events WHERE session_id != '' ORDER BY at DESC, id DESC LIMIT 1`).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+func (s *Store) queryUsage(q string, args ...any) ([]Usage, error) {
 	rows, err := s.DB.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Usage
+	out := []Usage{}
 	for rows.Next() {
 		var u Usage
 		var in, outT, cached, cost, cRead, c5, c1 sql.NullInt64
@@ -192,9 +241,6 @@ func (s *Store) ListUsage(sessionID string, since time.Time) ([]Usage, error) {
 		u.CacheReadTokens, u.Cache5mTokens, u.Cache1hTokens = ptrNull(cRead), ptrNull(c5), ptrNull(c1)
 		u.At = time.Unix(at, 0)
 		out = append(out, u)
-	}
-	if out == nil {
-		out = []Usage{}
 	}
 	return out, rows.Err()
 }
