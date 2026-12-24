@@ -337,7 +337,7 @@ A notice already on screen turns into a Closed one when its commission closes, a
 
 **Projects.** Settings > Projects lists the repositories. **Add a project** takes a folder or a web address and asks for a name; the pencil renames a project and the bin removes it from the list (its folder and requests stay).
 
-**Budget.** The Spend card and the request menu set this request's own budget (0 removes it, so the Settings default applies); Settings, General, Requests has the defaults (master, builder, involvement, rounds before the loop guard pauses `work_loop_rounds`, and the budget `work_cost_cap_usd`).
+**Budget.** The Spend card and the request menu set this request's own budget (0 removes it, so the Settings default applies); the defaults are settings you change with `guild config set` (the master `work_planner_model`, the builder `work_worker_model`, involvement `work_autonomy`, rounds before the loop guard pauses `work_loop_rounds`, and the budget `work_cost_cap_usd`).
 
 **Cost.** The request page, its card on the work page and [Analytics](analytics.md) all count the master and builder together. In Analytics, group `activity` or `sessions` by `work` for a request's spend and time, and by `role` to compare the masters, builders, reviewers and errands (the table reads Master, Builder, Reviewer and Errand; the stored role values stay `manager`, `worker`, `reviewer` and `quick`).
 
