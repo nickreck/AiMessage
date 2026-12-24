@@ -561,4 +561,70 @@ var migrations = []string{
 	 CREATE INDEX IF NOT EXISTS usage_events_at ON usage_events(at);
 	 CREATE INDEX IF NOT EXISTS work_entries_reply ON work_entries(reply_to, kind) WHERE reply_to != 0;
 	 CREATE INDEX IF NOT EXISTS work_entries_undelivered ON work_entries(work_id, to_role) WHERE delivered_at IS NULL`,
+	// A commission's projects besides its primary one: a JSON array of WorkRepo, '' for none.
+	`ALTER TABLE work ADD COLUMN extra_repos TEXT NOT NULL DEFAULT ''`,
+	// A session's worktrees in projects besides its primary one: a JSON array of SessionWorktree,
+	// '' for none.
+	`ALTER TABLE sessions ADD COLUMN extra_worktrees TEXT NOT NULL DEFAULT ''`,
+	// The project a piece changes: '' for the commission's primary one.
+	`ALTER TABLE work_pieces ADD COLUMN repo TEXT NOT NULL DEFAULT ''`,
+	// A session's pull requests and their comments are keyed by repository too (the lower-cased
+	// owner/name of the pull request's URL), so two projects' pull requests with the same number
+	// are both kept. Existing rows get the repository of their URL as PRRepo reads it (the URL is
+	// copied into repo, then cut down to owner/name), or '' when it has none.
+	`CREATE TABLE session_prs_by_repo (
+	   session_id TEXT NOT NULL,
+	   repo TEXT NOT NULL DEFAULT '',
+	   number INTEGER NOT NULL,
+	   url TEXT NOT NULL DEFAULT '',
+	   title TEXT NOT NULL DEFAULT '',
+	   state TEXT NOT NULL DEFAULT '',
+	   base TEXT NOT NULL DEFAULT '',
+	   head TEXT NOT NULL DEFAULT '',
+	   draft INTEGER NOT NULL DEFAULT 0,
+	   review TEXT NOT NULL DEFAULT '',
+	   ci_state TEXT NOT NULL DEFAULT '',
+	   checks TEXT NOT NULL DEFAULT '[]',
+	   updated_at INTEGER NOT NULL DEFAULT 0,
+	   created_at INTEGER NOT NULL DEFAULT 0,
+	   merged_at INTEGER NOT NULL DEFAULT 0,
+	   closed_at INTEGER NOT NULL DEFAULT 0,
+	   additions INTEGER NOT NULL DEFAULT 0,
+	   deletions INTEGER NOT NULL DEFAULT 0,
+	   changed_files INTEGER NOT NULL DEFAULT 0,
+	   commit_count INTEGER NOT NULL DEFAULT 0,
+	   author TEXT NOT NULL DEFAULT '',
+	   labels TEXT NOT NULL DEFAULT '',
+	   PRIMARY KEY (session_id, repo, number)
+	 );
+	 INSERT INTO session_prs_by_repo(session_id, repo, number, url, title, state, base, head, draft, review, ci_state, checks,
+	   updated_at, created_at, merged_at, closed_at, additions, deletions, changed_files, commit_count, author, labels)
+	 SELECT session_id, url, number, url, title, state, base, head, draft, review, ci_state, checks,
+	   updated_at, created_at, merged_at, closed_at, additions, deletions, changed_files, commit_count, author, labels
+	 FROM session_prs;
+	 UPDATE session_prs_by_repo SET repo = substr(repo, instr(repo, '://') + 3) WHERE instr(repo, '://') > 0;
+	 UPDATE session_prs_by_repo SET repo = substr(repo, instr(repo, '/') + 1);
+	 UPDATE session_prs_by_repo SET repo = CASE
+	   WHEN instr(repo, '/pull/') > 1 AND instr(substr(repo, 1, instr(repo, '/pull/') - 1), '/') > 0
+	   THEN lower(substr(repo, 1, instr(repo, '/pull/') - 1)) ELSE '' END;
+	 CREATE TABLE pr_comments_by_repo (
+	   session_id TEXT NOT NULL,
+	   repo TEXT NOT NULL DEFAULT '',
+	   pr_number INTEGER NOT NULL,
+	   id TEXT NOT NULL,
+	   author TEXT NOT NULL DEFAULT '',
+	   kind TEXT NOT NULL DEFAULT '',
+	   body TEXT NOT NULL DEFAULT '',
+	   path TEXT NOT NULL DEFAULT '',
+	   url TEXT NOT NULL DEFAULT '',
+	   at INTEGER NOT NULL DEFAULT 0,
+	   PRIMARY KEY (session_id, repo, pr_number, id)
+	 );
+	 INSERT INTO pr_comments_by_repo(session_id, repo, pr_number, id, author, kind, body, path, url, at)
+	 SELECT c.session_id, COALESCE(p.repo, ''), c.pr_number, c.id, c.author, c.kind, c.body, c.path, c.url, c.at
+	 FROM pr_comments c LEFT JOIN session_prs_by_repo p ON p.session_id = c.session_id AND p.number = c.pr_number;
+	 DROP TABLE session_prs;
+	 DROP TABLE pr_comments;
+	 ALTER TABLE session_prs_by_repo RENAME TO session_prs;
+	 ALTER TABLE pr_comments_by_repo RENAME TO pr_comments`,
 }

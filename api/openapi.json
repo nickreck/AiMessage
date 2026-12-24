@@ -7071,6 +7071,9 @@
           "number": {
             "type": "integer"
           },
+          "repo": {
+            "type": "string"
+          },
           "review": {
             "type": "string"
           },
@@ -7151,6 +7154,29 @@
         ],
         "type": "object"
       },
+      "SessionWorktree": {
+        "properties": {
+          "base_branch": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "repo_path": {
+            "type": "string"
+          },
+          "worktree": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo"
+        ],
+        "type": "object"
+      },
       "SessionsRow": {
         "properties": {
           "actions": {
@@ -7185,6 +7211,12 @@
           },
           "exited": {
             "type": "boolean"
+          },
+          "extra_worktrees": {
+            "items": {
+              "$ref": "#/components/schemas/SessionWorktree"
+            },
+            "type": "array"
           },
           "fallback_model": {
             "type": "string"
@@ -9103,6 +9135,12 @@
             "format": "date-time",
             "type": "string"
           },
+          "extra_repos": {
+            "items": {
+              "$ref": "#/components/schemas/WorkRepo"
+            },
+            "type": "array"
+          },
           "id": {
             "type": "string"
           },
@@ -9762,6 +9800,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "repo": {
+            "type": "string"
+          },
           "review": {
             "type": "string"
           },
@@ -9927,6 +9968,20 @@
         ],
         "type": "object"
       },
+      "WorkRepo": {
+        "properties": {
+          "base": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "repo"
+        ],
+        "type": "object"
+      },
       "WorkRubrics": {
         "properties": {
           "current_hash": {
@@ -9986,6 +10041,12 @@
           "deliverables": {
             "items": {
               "$ref": "#/components/schemas/Deliverable"
+            },
+            "type": "array"
+          },
+          "extra_repos": {
+            "items": {
+              "$ref": "#/components/schemas/WorkRepo"
             },
             "type": "array"
           },

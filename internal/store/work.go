@@ -69,6 +69,79 @@ type Work struct {
 	// work_review_rounds / work_consult_limit setting applies.
 	ReviewRounds int `json:"review_rounds,omitempty"`
 	ConsultLimit int `json:"consult_limit,omitempty"`
+	// ExtraRepos are the projects the item changes besides its primary one (Repo), in the order
+	// they were picked, each with the rubrics in force when the item was created. Empty for an
+	// item that changes one project.
+	ExtraRepos []WorkRepo `json:"extra_repos,omitempty"`
+}
+
+// WorkRepo is one project a work item changes: its repository, the base branch the change
+// starts from, and the rubrics recorded for it at creation (see Work.RubricsJSON).
+type WorkRepo struct {
+	Repo        string `json:"repo"`
+	Base        string `json:"base,omitempty"`
+	RubricsJSON string `json:"-"`
+	RubricsHash string `json:"-"`
+}
+
+// workRepoRow is the stored form of a WorkRepo, rubrics included.
+type workRepoRow struct {
+	Repo        string `json:"repo"`
+	Base        string `json:"base,omitempty"`
+	RubricsJSON string `json:"rubrics_json,omitempty"`
+	RubricsHash string `json:"rubrics_hash,omitempty"`
+}
+
+// Repos is every project the item changes, the primary one first.
+func (w Work) Repos() []WorkRepo {
+	primary := WorkRepo{Repo: w.Repo, Base: w.Base, RubricsJSON: w.RubricsJSON, RubricsHash: w.RubricsHash}
+	return append([]WorkRepo{primary}, w.ExtraRepos...)
+}
+
+// RepoNamed is the item's project of that repository; an empty name is the primary one. ok is
+// false for a repository the item does not change.
+func (w Work) RepoNamed(name string) (repo WorkRepo, ok bool) {
+	if name == "" {
+		name = w.Repo
+	}
+	for _, r := range w.Repos() {
+		if r.Repo == name {
+			return r, true
+		}
+	}
+	return WorkRepo{}, false
+}
+
+// extraReposJSON is the stored form of a work item's extra projects: a JSON array, or "" for none.
+func extraReposJSON(repos []WorkRepo) (string, error) {
+	if len(repos) == 0 {
+		return "", nil
+	}
+	rows := make([]workRepoRow, len(repos))
+	for i, r := range repos {
+		rows[i] = workRepoRow(r)
+	}
+	raw, err := json.Marshal(rows)
+	if err != nil {
+		return "", fmt.Errorf("encoding the work item's projects: %w", err)
+	}
+	return string(raw), nil
+}
+
+// parseExtraRepos reads the stored form of a work item's extra projects.
+func parseExtraRepos(raw string) ([]WorkRepo, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var rows []workRepoRow
+	if err := json.Unmarshal([]byte(raw), &rows); err != nil {
+		return nil, fmt.Errorf("reading the work item's projects: %w", err)
+	}
+	repos := make([]WorkRepo, len(rows))
+	for i, r := range rows {
+		repos[i] = WorkRepo(r)
+	}
+	return repos, nil
 }
 
 // Plan states.
@@ -118,18 +191,24 @@ var ErrNoWork = errors.New("no such work item")
 const workCols = `id, title, repo, base, objective, shape, autonomy, policy_json, phase, paused, manager_session,
 	worker_session, plan_version, approved_version, created_at, updated_at, closed, cost_cap_micros, loop_state,
 	integration_branch, integration_worktree, integration_reviewer, rubrics_json, rubrics_hash,
-	type, type_source, type_reason, client_key, review_rounds, consult_limit`
+	type, type_source, type_reason, client_key, review_rounds, consult_limit, extra_repos`
 
 func scanWork(sc rowScanner) (Work, error) {
 	var w Work
 	var paused, closed int
 	var created, updated int64
+	var extras string
 	if err := sc.Scan(&w.ID, &w.Title, &w.Repo, &w.Base, &w.Objective, &w.Shape, &w.Autonomy, &w.PolicyJSON, &w.Phase,
 		&paused, &w.ManagerSession, &w.WorkerSession, &w.PlanVersion, &w.ApprovedVersion, &created, &updated, &closed, &w.CostCapMicros, &w.LoopState,
 		&w.IntegrationBranch, &w.IntegrationWorktree, &w.IntegrationReviewer, &w.RubricsJSON, &w.RubricsHash,
-		&w.Type, &w.TypeSource, &w.TypeReason, &w.ClientKey, &w.ReviewRounds, &w.ConsultLimit); err != nil {
+		&w.Type, &w.TypeSource, &w.TypeReason, &w.ClientKey, &w.ReviewRounds, &w.ConsultLimit, &extras); err != nil {
 		return Work{}, err
 	}
+	extraRepos, err := parseExtraRepos(extras)
+	if err != nil {
+		return Work{}, fmt.Errorf("work item %s: %w", w.ID, err)
+	}
+	w.ExtraRepos = extraRepos
 	w.Paused, w.Closed = paused != 0, closed != 0
 	w.TypeLabel = WorkTypeLabel(w.Type)
 	w.CreatedAt, w.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
@@ -144,7 +223,11 @@ func (s *Store) SaveWork(w Work) error {
 	if w.CreatedAt.IsZero() {
 		w.CreatedAt = w.UpdatedAt
 	}
-	_, err := s.DB.Exec(`INSERT INTO work(`+workCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	extras, err := extraReposJSON(w.ExtraRepos)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`INSERT INTO work(`+workCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 integration_branch=excluded.integration_branch, integration_worktree=excluded.integration_worktree, integration_reviewer=excluded.integration_reviewer,
 		 type=excluded.type, type_source=excluded.type_source, type_reason=excluded.type_reason,
@@ -152,11 +235,12 @@ func (s *Store) SaveWork(w Work) error {
 		 autonomy=excluded.autonomy, policy_json=excluded.policy_json, phase=excluded.phase, paused=excluded.paused,
 		 manager_session=excluded.manager_session, worker_session=excluded.worker_session,
 		 plan_version=excluded.plan_version, approved_version=excluded.approved_version,
-		 updated_at=excluded.updated_at, closed=excluded.closed, cost_cap_micros=excluded.cost_cap_micros, loop_state=excluded.loop_state`,
+		 updated_at=excluded.updated_at, closed=excluded.closed, cost_cap_micros=excluded.cost_cap_micros, loop_state=excluded.loop_state,
+		 extra_repos=excluded.extra_repos`,
 		w.ID, w.Title, w.Repo, w.Base, w.Objective, w.Shape, w.Autonomy, w.PolicyJSON, w.Phase, b2i(w.Paused),
 		w.ManagerSession, w.WorkerSession, w.PlanVersion, w.ApprovedVersion, w.CreatedAt.UnixMilli(), w.UpdatedAt.UnixMilli(), b2i(w.Closed), w.CostCapMicros, w.LoopState,
 		w.IntegrationBranch, w.IntegrationWorktree, w.IntegrationReviewer, w.RubricsJSON, w.RubricsHash,
-		w.Type, w.TypeSource, w.TypeReason, w.ClientKey, w.ReviewRounds, w.ConsultLimit)
+		w.Type, w.TypeSource, w.TypeReason, w.ClientKey, w.ReviewRounds, w.ConsultLimit, extras)
 	return err
 }
 
@@ -234,12 +318,16 @@ func txWork(tx *sql.Tx, id string) (Work, error) {
 }
 
 func txSaveWork(tx *sql.Tx, w Work) error {
-	_, err := tx.Exec(`UPDATE work SET title=?, repo=?, base=?, objective=?, shape=?, autonomy=?, policy_json=?, phase=?, paused=?,
+	extras, err := extraReposJSON(w.ExtraRepos)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE work SET title=?, repo=?, base=?, objective=?, shape=?, autonomy=?, policy_json=?, phase=?, paused=?,
 		manager_session=?, worker_session=?, plan_version=?, approved_version=?, updated_at=?, closed=?, cost_cap_micros=?, loop_state=?,
-		integration_branch=?, integration_worktree=?, integration_reviewer=?, type=?, type_source=?, type_reason=? WHERE id = ?`,
+		integration_branch=?, integration_worktree=?, integration_reviewer=?, type=?, type_source=?, type_reason=?, extra_repos=? WHERE id = ?`,
 		w.Title, w.Repo, w.Base, w.Objective, w.Shape, w.Autonomy, w.PolicyJSON, w.Phase, b2i(w.Paused),
 		w.ManagerSession, w.WorkerSession, w.PlanVersion, w.ApprovedVersion, w.UpdatedAt.UnixMilli(), b2i(w.Closed), w.CostCapMicros, w.LoopState,
-		w.IntegrationBranch, w.IntegrationWorktree, w.IntegrationReviewer, w.Type, w.TypeSource, w.TypeReason, w.ID)
+		w.IntegrationBranch, w.IntegrationWorktree, w.IntegrationReviewer, w.Type, w.TypeSource, w.TypeReason, extras, w.ID)
 	return err
 }
 
