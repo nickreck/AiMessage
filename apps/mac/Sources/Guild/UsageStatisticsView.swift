@@ -8,7 +8,7 @@ struct UsageStatisticsView: View {
     /// Whose eyes: an engineer also gets the exact report.
     let audience: UserAudience
     /// What is sent, when, why, and what never is: the text around the view.
-    static let explanation = "While you are signed in, this Mac sends the Guild project a few facts about how you use Guild every 5 minutes: counts, version numbers, the agents you use and estimated spend, as listed here. It also sends the grade, model, cost and time of each piece you finish, so the Guild cloud can learn better estimates for everyone. They show how many people use Guild, which versions they run and roughly what it costs. Nothing you write, no names, no project or file names, no code and no secrets. Signing out stops it."
+    static let explanation = "While you are signed in, this Mac sends the Guild project a few facts about how you use Guild every 5 minutes: counts, version numbers, the agents you use and estimated spend, as listed here. They show how many people use Guild, which versions they run and roughly what it costs. It also sends the grade, model, cost and time of each piece of work you finish, so the Guild cloud can learn better estimates for everyone. Nothing you write, no project or file names, no code and no secrets. Signing out stops it."
     @EnvironmentObject var model: AppModel
     @ObservedObject private var cloud = AppModel.shared.cloudSync
     @State private var preview: UsageReportPreview?
