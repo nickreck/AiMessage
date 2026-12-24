@@ -39,7 +39,7 @@ Projects are managed in **Settings > Projects**: **Add a project** takes a folde
 
 ## Talk to an agent
 
-An errand opens as a conversation drawn like a text thread: your messages on the right, the agent's replies on the left, tool calls as small rows you can expand. When a tool call needs approval you get an Allow or Deny card. The strip at the top shows the model, permission mode, cost, tokens, context left, branch and pull request.
+An errand opens as a conversation drawn like a text thread: your messages on the right, the agent's replies on the left, the tool calls between replies folded into one closed Tools dropdown (moving dots while calls are still coming in) that you open to see each call and expand it. When a tool call needs approval you get an Allow or Deny card. The strip at the top shows the model, permission mode, cost, tokens, context left, branch and pull request.
 
 ![A Quick errand started from the work page, then its chat while the agent works](https://raw.githubusercontent.com/nickreck/Guild/master/assets/errand.gif)
 

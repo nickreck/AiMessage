@@ -27,6 +27,13 @@ final class ToolGroupTests: XCTestCase {
         XCTAssertEqual(groups(blocks)[1].calls.map(\.toolID), ["t3"])
     }
 
+    func testCountLabelSaysHowManyCalls() {
+        let one = groups(MessageBlock.blocks(in: parts("[\(call("t1", "Read"))]")))[0]
+        let three = groups(MessageBlock.blocks(in: parts("[\(call("t1", "Read")),\(call("t2", "Bash")),\(call("t3", "Grep"))]")))[0]
+        XCTAssertEqual(one.countLabel, "1 call")
+        XCTAssertEqual(three.countLabel, "3 calls")
+    }
+
     func testHiddenReasoningAndEmptyTextDoNotBreakARun() {
         let p = parts(#"""
         [{"type":"tool","tool_id":"t1","tool":"Read","input":"{}","done":true},

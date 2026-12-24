@@ -798,11 +798,14 @@ private struct BubbleLayout: Layout {
     }
 }
 
-private struct ToolRow: View {
+private struct ToolRow: View, Equatable {
     @Environment(\.appTheme) private var theme
     let part: ChatPart
     @State private var open = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// A row redraws only when its own call changes, so a call joining the group does not re-parse the others.
+    nonisolated static func == (a: ToolRow, b: ToolRow) -> Bool { a.part == b.part }
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
@@ -888,46 +891,40 @@ private struct ToolRow: View {
     }
 }
 
-/// Consecutive tool calls as one unit. Two or more get a header with the summary, the overall state and
-/// a toggle; the calls sit under it, indented. A lone call is just its row. The list is open by default
-/// and the header only appears with the second call, so a group that is streaming in never flips
-/// between hidden and shown.
+/// The tool calls between two messages as one closed "Tools" dropdown. While calls are still coming in it
+/// shows moving dots; open it for the chain of calls. A closed group draws no rows, so a long run of
+/// calls costs one header, not a parsed row per call.
 private struct ToolGroupView: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let group: ToolGroup
-    @State private var collapsed = false
-
-    private var nested: Bool { group.calls.count > 1 }
+    @State private var open = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            if nested { header }
-            if !nested || !collapsed {
+            header
+            if open {
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
                     ForEach(Array(group.calls.enumerated()), id: \.offset) { _, call in
-                        ToolRow(part: call)
+                        ToolRow(part: call).equatable()
                     }
                 }
-                .padding(.leading, nested ? 14 : 0)
+                .padding(.leading, 14)
             }
         }
     }
 
     private var header: some View {
-        Button { withAnimation(ChatMotion.play(ChatMotion.soft, reduceMotion)) { collapsed.toggle() } } label: {
+        Button { withAnimation(ChatMotion.play(ChatMotion.soft, reduceMotion)) { open.toggle() } } label: {
             HStack(spacing: AppSpacing.sm) {
                 statusIcon
-                Text(group.summary).fontWeight(.semibold).lineLimit(1)
-                Text("\(group.calls.count) operations").font(AppFont.meta).foregroundStyle(theme.muted)
-                    .lineLimit(1)
-                if group.runningCount > 0 {
-                    Text("\(group.runningCount) running").font(AppFont.meta).foregroundStyle(theme.muted)
-                }
+                Text("Tools").fontWeight(.semibold)
+                Text(group.summary).font(AppFont.meta).foregroundStyle(theme.muted).lineLimit(1)
+                Text(group.countLabel).font(AppFont.meta).foregroundStyle(theme.muted).lineLimit(1)
                 if group.failedCount > 0 {
                     Text("\(group.failedCount) failed").font(AppFont.meta).foregroundStyle(theme.bad)
                 }
-                Image(systemName: collapsed ? "chevron.down" : "chevron.up").font(AppFont.note).foregroundStyle(.tertiary)
+                Image(systemName: open ? "chevron.up" : "chevron.down").font(AppFont.note).foregroundStyle(.tertiary)
             }
             .font(AppFont.meta)
             .padding(.horizontal, AppSpacing.lg)
@@ -935,21 +932,42 @@ private struct ToolGroupView: View {
             .background(theme.text.opacity(0.07), in: Capsule())
         }
         .buttonStyle(.plain)
-        .help(collapsed ? "Show the \(group.calls.count) tool calls" : "Hide the tool calls")
-        .accessibilityLabel("\(group.summary), \(group.calls.count) operations")
-        .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
+        .help(open ? "Hide the tool calls" : "Show the tool calls")
+        .accessibilityLabel("Tools, \(group.summary), \(group.countLabel)")
+        .accessibilityValue(open ? "Expanded" : "Collapsed")
     }
 
-    /// The overall state: a spinner while any call runs, else a red cross when one failed, else a green tick.
+    /// Moving dots while any call runs, else a red cross when one failed, else a green tick.
     @ViewBuilder
     private var statusIcon: some View {
         switch group.state {
         case .running:
-            ChatSpinner(color: theme.muted)
+            ChatDots(color: theme.muted, size: 4)
         case .failed:
             Image(systemName: "xmark.circle.fill").foregroundStyle(theme.bad)
         case .completed:
             Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.good)
+        }
+    }
+}
+
+/// Three dots that rise and fall in turn: the agent is working. Used by the typing bubble and the Tools header.
+struct ChatDots: View {
+    var color: Color
+    var size: CGFloat = 8
+    /// The dots' strength at their dimmest and brightest, so the bubble and the header can differ.
+    var base: Double = 0.35
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 0.12)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: size * 0.6) {
+                ForEach(0..<3, id: \.self) { i in
+                    Circle()
+                        .fill(color.opacity(base + 0.35 * max(0, sin(t * 5 - Double(i) * 0.9))))
+                        .frame(width: size, height: size)
+                }
+            }
         }
     }
 }
@@ -980,21 +998,12 @@ struct TypingBubble: View {
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.12)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 5) {
-                ForEach(0..<3, id: \.self) { i in
-                    Circle()
-                        .fill(theme.text.opacity(0.35 + 0.35 * max(0, sin(t * 5 - Double(i) * 0.9))))
-                        .frame(width: 8, height: 8)
-                }
-            }
+        ChatDots(color: theme.text, size: 8)
             .padding(.horizontal, AppSpacing.xxl)
             .padding(.vertical, AppSpacing.xl)
             .background(
                 UnevenRoundedRectangle(topLeadingRadius: ChatMetrics.radius, bottomLeadingRadius: 4, bottomTrailingRadius: ChatMetrics.radius, topTrailingRadius: ChatMetrics.radius, style: .continuous)
                     .fill(theme.text.opacity(0.1)))
-        }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
