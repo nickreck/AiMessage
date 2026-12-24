@@ -1,35 +1,59 @@
 import AgentKit
 import SwiftUI
 
-/// The commission's pull request: what GitHub shows of it, and what the owner may do next (Mend, ready for review, merge).
+/// The commission's pull requests, one section per project, headed by the projects when there are several.
 struct WorkPullRequestPage: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
     let detail: WorkDetail
+
+    var body: some View {
+        if controller.pullRequests.isEmpty {
+            // Before the daemon has answered, or when it cannot: the link the ledger recorded.
+            DeliverableCard(controller: controller, detail: detail)
+        } else {
+            VStack(alignment: .leading, spacing: AppSpacing.section) {
+                if controller.pullRequests.count > 1 {
+                    Text("Projects: " + ProjectNames.joined(controller.pullRequests.map(\.project), titles: model.projectTitles))
+                        .font(AppFont.body).foregroundStyle(.secondary)
+                }
+                ForEach(controller.pullRequests, id: \.project) { pr in
+                    WorkProjectPullRequest(controller: controller, pr: pr, several: controller.pullRequests.count > 1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// One project's pull request: what GitHub shows of it, and what the owner may do next (Mend, ready for review, merge).
+private struct WorkProjectPullRequest: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var controller: WorkController
+    let pr: PullRequestPage
+    /// Whether the commission has more than one pull request, so each section names its project.
+    let several: Bool
     @State private var confirmReady = false
     @State private var confirmMerge = false
     @State private var mending = false
     @State private var busy = false
 
     var body: some View {
-        if let pr = controller.pullRequest {
-            VStack(alignment: .leading, spacing: AppSpacing.section) {
-                summary(pr)
-                description(pr)
-                actions(pr)
-                mendRuns(pr)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } else {
-            // Before the daemon has answered, or when it cannot: the link the ledger recorded.
-            DeliverableCard(controller: controller, detail: detail)
+        VStack(alignment: .leading, spacing: AppSpacing.section) {
+            summary(pr)
+            description(pr)
+            actions(pr)
+            mendRuns(pr)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    private var projectSuffix: String { several ? " · " + model.projectTitle(pr.project) : "" }
 
     // MARK: Summary
 
     private func summary(_ pr: PullRequestPage) -> some View {
-        WorkSection(title: "Pull request", trailing: { refreshControls }) {
+        WorkSection(title: "Pull request" + projectSuffix, trailing: { refreshControls }) {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
                 PRRow(pr: pr.json, detailed: true)
                 if let note = pr.refreshNote {
@@ -54,7 +78,7 @@ struct WorkPullRequestPage: View {
     }
 
     private func description(_ pr: PullRequestPage) -> some View {
-        WorkSection(title: "Description") {
+        WorkSection(title: "Description" + projectSuffix) {
             Group {
                 if pr.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text("The pull request has no description.").foregroundStyle(.secondary)
@@ -74,7 +98,7 @@ struct WorkPullRequestPage: View {
     @ViewBuilder
     private func actions(_ pr: PullRequestPage) -> some View {
         if pr.canMarkReady || pr.canMerge || pr.merge != nil || pr.tweakBlockedText != nil {
-            WorkSection(title: "Next step") {
+            WorkSection(title: "Next step" + projectSuffix) {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     if pr.canMarkReady { readyRow(pr) }
                     if pr.canMerge { mergeRow(pr) }
@@ -93,14 +117,14 @@ struct WorkPullRequestPage: View {
                 .font(AppFont.body).foregroundStyle(.secondary)
             HStack {
                 Button("Mark ready for review") {
-                    if pr.readyWarning == nil { run { await model.markPullRequestReady(controller.workID) } } else { confirmReady = true }
+                    if pr.readyWarning == nil { run { await model.markPullRequestReady(controller.workID, project: pr.project) } } else { confirmReady = true }
                 }
                 .disabled(busy)
                 if busy { ProgressView().controlSize(.small) }
             }
         }
         .confirmationDialog(pr.readyWarning ?? "", isPresented: $confirmReady, titleVisibility: .visible) {
-            Button("Mark ready anyway") { run { await model.markPullRequestReady(controller.workID) } }
+            Button("Mark ready anyway") { run { await model.markPullRequestReady(controller.workID, project: pr.project) } }
             Button("Cancel", role: .cancel) {}
         }
     }
@@ -123,7 +147,7 @@ struct WorkPullRequestPage: View {
         }
         .confirmationDialog("Merge pull request #\(pr.number)? Guild merges it as soon as GitHub allows.",
                             isPresented: $confirmMerge, titleVisibility: .visible) {
-            Button("Merge") { run { await model.mergePullRequest(controller.workID) } }
+            Button("Merge") { run { await model.mergePullRequest(controller.workID, project: pr.project) } }
             Button("Cancel", role: .cancel) {}
         }
     }
@@ -133,7 +157,7 @@ struct WorkPullRequestPage: View {
             Label(merge.line, systemImage: "hourglass").font(AppFont.body)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button("Cancel merge") { run { await model.cancelPullRequestMerge(controller.workID) } }
+            Button("Cancel merge") { run { await model.cancelPullRequestMerge(controller.workID, project: pr.project) } }
                 .disabled(busy)
         }
     }
@@ -149,7 +173,7 @@ struct WorkPullRequestPage: View {
     // MARK: Mend
 
     private func mendRuns(_ pr: PullRequestPage) -> some View {
-        WorkSection(title: "Mend", trailing: {
+        WorkSection(title: "Mend" + projectSuffix, trailing: {
             Button("Mend…") { mending = true }
                 .disabled(!pr.canMend)
                 .help(pr.mendBlockedText ?? "An agent fixes failing checks or review comments on the pull request's branch")
@@ -166,7 +190,7 @@ struct WorkPullRequestPage: View {
             }
         }
         .sheet(isPresented: $mending) {
-            MendRunSheet(workID: controller.workID, pr: pr) { mending = false }
+            MendRunSheet(workID: controller.workID, project: pr.project, pr: pr) { mending = false }
         }
     }
 
@@ -190,6 +214,7 @@ struct WorkPullRequestPage: View {
 private struct MendRunSheet: View {
     @EnvironmentObject var model: AppModel
     let workID: String
+    let project: String
     let pr: PullRequestPage
     let close: () -> Void
     @StateObject private var catalog = ModelCatalog()
@@ -200,8 +225,9 @@ private struct MendRunSheet: View {
     @State private var error = ""
     @State private var budgetWarning = ""
 
-    init(workID: String, pr: PullRequestPage, close: @escaping () -> Void) {
+    init(workID: String, project: String, pr: PullRequestPage, close: @escaping () -> Void) {
         self.workID = workID
+        self.project = project
         self.pr = pr
         self.close = close
         _fix = State(initialValue: MendStatus.defaultFix(ci: pr.ci, review: pr.json.str("review")))
@@ -251,7 +277,7 @@ private struct MendRunSheet: View {
         busy = true
         error = ""
         defer { busy = false }
-        switch await model.startMend(workID: workID, model: modelID, fix: fix, note: note, confirmBudget: confirmBudget) {
+        switch await model.startMend(workID: workID, project: project, model: modelID, fix: fix, note: note, confirmBudget: confirmBudget) {
         case .started:
             model.toast = "Mending PR #\(pr.number). It is in the work list."
             close()

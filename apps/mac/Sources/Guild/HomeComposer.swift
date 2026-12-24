@@ -30,6 +30,13 @@ struct HomeComposer: View {
 
     private var names: [String] { projects.map { $0.str("name") } }
 
+    /// A quick errand in several projects needs Claude; the chip says so when the builder is another tool.
+    private var extraUnavailable: String? {
+        guard mode == .quick else { return nil }
+        let tool = choices.first { $0.str("id") == builderID }?.str("tool") ?? ""
+        return ErrandBody.supportsExtraProjects(tool: tool) ? nil : "Several projects need Claude. Pick a Claude model to change more than one project."
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             if loaded && projects.isEmpty { addProject } else { box }
@@ -59,7 +66,8 @@ struct HomeComposer: View {
     // MARK: The box
 
     private var box: some View {
-        RequestComposer(objective: $draft.objective, project: $draft.project, attachments: $attachments,
+        RequestComposer(objective: $draft.objective, project: $draft.project, extraProjects: $draft.extraProjects,
+                        extraUnavailable: extraUnavailable, attachments: $attachments,
                         names: names, titles: model.projectTitles, busy: busy, canStart: draft.canStart, minLines: minLines,
                         placeholder: mode.placeholder, sendHelp: mode.sendHelp,
                         chips: AnyView(HStack(spacing: AppSpacing.xs) { modeChip; modelChip }), focusTrigger: focusTrigger,
@@ -226,7 +234,7 @@ struct HomeComposer: View {
                 repo: draft.project, objective: text,
                 autonomy: draft.level, managerModel: draft.plannerModel, managerEffort: draft.plannerEffort,
                 attachments: attachments, costCapUSD: draft.budgetUSD, confirmBudget: confirm,
-                dials: draft.dials)
+                dials: draft.dials, extraRepos: draft.extraProjects)
             switch outcome {
             case .created(let id):
                 JobFormMemory.remember(draft, policySet: model.policySet, to: .standard)
@@ -236,7 +244,8 @@ struct HomeComposer: View {
             case .failed(let msg): error = msg
             }
         case .quick:
-            switch await model.startFast(repo: draft.project, text: text, model: builderID, confirmBudget: confirm, attachments: attachments) {
+            switch await model.startFast(repo: draft.project, text: text, model: builderID, confirmBudget: confirm, attachments: attachments,
+                                           extraRepos: extraUnavailable == nil ? draft.extraProjects : []) {
             case .started: finish()
             case .conflicts(let list): error = list.joined(separator: "\n")
             case .budgetWarning(let msg): budgetWarning = msg; showBudget = true
@@ -249,6 +258,7 @@ struct HomeComposer: View {
     private func finish() {
         FastStartMemory.remember(project: draft.project)
         draft.objective = ""
+        draft.extraProjects = []
         attachments = []
         mode = .plan
     }

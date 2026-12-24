@@ -36,6 +36,7 @@ struct ActivitySection: View {
                     .padding(.vertical, AppSpacing.section)
                 }
             }
+            if !session.extraWorktrees.isEmpty { OverviewCard { projectList } }
             if !prs.isEmpty { OverviewCard { pullRequestList } }
             if !commits.isEmpty { OverviewCard { commitList } }
         }
@@ -110,13 +111,34 @@ struct ActivitySection: View {
         return parts.joined(separator: " · ")
     }
 
+    /// The errand's projects, each with the branch it works on; the pull requests below say which repository they are in.
+    private var projectList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            let rows = [(session.repo, session.branch)] + session.extraWorktrees.map { ($0.repo, $0.branch) }
+            ForEach(rows.indices, id: \.self) { i in
+                if i > 0 { Divider() }
+                HStack(spacing: AppSpacing.lg) {
+                    Label(model.projectTitle(rows[i].0), systemImage: "folder").font(AppFont.body)
+                    Spacer(minLength: 0)
+                    Text(rows[i].1).font(AppFont.code).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+                .padding(AppSpacing.xl)
+            }
+        }
+    }
+
     /// Pull requests as a hairline-separated list rather than a box per PR, so the section reads as one unit.
     private var pullRequestList: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(prs.indices, id: \.self) { i in
                 if i > 0 { Divider() }
-                PRRow(pr: prs[i]).environmentObject(model)
-                    .padding(AppSpacing.xl)
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    if !session.extraWorktrees.isEmpty, !prs[i].str("repo").isEmpty {
+                        Text(prs[i].str("repo")).font(AppFont.meta).foregroundStyle(.secondary)
+                    }
+                    PRRow(pr: prs[i]).environmentObject(model)
+                }
+                .padding(AppSpacing.xl)
             }
         }
     }

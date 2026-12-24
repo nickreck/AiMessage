@@ -123,6 +123,8 @@ public struct RequestDraft: Equatable, Sendable {
     public var title = ""
     /// The fine-tuned dials (`WorkDials`); nil follows the preset of `level`. Only custom dials are sent.
     public var dials: WorkDials?
+    /// Further projects the request also changes, after `project`; empty for the usual one-project request.
+    public var extraProjects: [String] = []
 
     public init() {}
 
@@ -157,13 +159,42 @@ public struct RequestDraft: Equatable, Sendable {
     }
 }
 
+/// The `extra_repos` field both start routes (POST /v1/work and POST /v1/sessions) take.
+public enum ExtraRepos {
+    /// Added to `body` only when some projects are picked, so a one-project request is sent as before.
+    public static func add(_ names: [String], to body: inout JSON) {
+        let picked = names.filter { !$0.isEmpty }
+        if !picked.isEmpty { body["extra_repos"] = picked.map { ["repo": $0] as JSON } }
+    }
+}
+
+/// The body of POST /v1/sessions and /v1/sessions/preflight.
+public enum ErrandBody {
+    /// Several projects need Claude: the daemon refuses any other tool with them, so they are left out for another one.
+    public static func make(repo: String, extraRepos: [String] = [], model: String, tool: String, effort: String, name: String,
+                            prompt: String, base: String, branch: String, newBranch: Bool, mode: String, role: String,
+                            confirmBudget: Bool) -> JSON {
+        var body: JSON = [
+            "repo": repo, "model": model, "tool": tool, "effort": effort, "name": name, "prompt": prompt,
+            "base": base, "branch": branch, "new_branch": newBranch, "no_repo": repo.isEmpty,
+            "mode": mode, "role": role, "confirm_budget": confirmBudget,
+        ]
+        if supportsExtraProjects(tool: tool) { ExtraRepos.add(extraRepos, to: &body) }
+        return body
+    }
+
+    /// Only Claude can work in several project folders; "auto" and an empty tool resolve to Claude.
+    public static func supportsExtraProjects(tool: String) -> Bool { ["claude", "auto", ""].contains(tool) }
+}
+
 public enum WorkCreateBody {
     /// The body of POST /v1/work. Empty optional fields are sent empty, as the daemon takes them.
     /// The two review limits are sent only when set (above 0); otherwise the Settings values apply.
     public static func make(repo: String, objective: String, title: String = "", base: String = "", branch: String = "",
                             autonomy: Int, managerModel: String = "", managerEffort: String = "",
                             attachments: [[String: String]] = [], costCapUSD: Double? = nil, confirmBudget: Bool = false,
-                            reviewRounds: Int = 0, consultLimit: Int = 0, dials: WorkDials? = nil) -> JSON {
+                            reviewRounds: Int = 0, consultLimit: Int = 0, dials: WorkDials? = nil,
+                            extraRepos: [String] = []) -> JSON {
         var body: JSON = [
             "repo": repo, "objective": objective, "title": title, "base": base, "branch": branch,
             "autonomy": autonomy, "manager_model": managerModel, "manager_effort": managerEffort,
@@ -174,6 +205,7 @@ public enum WorkCreateBody {
         if consultLimit > 0 { body["consult_limit"] = consultLimit }
         if let dials { body["dials"] = dials.json }
         if !attachments.isEmpty { body["attachments"] = attachments }
+        ExtraRepos.add(extraRepos, to: &body)
         return body
     }
 }

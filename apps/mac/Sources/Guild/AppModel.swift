@@ -1241,7 +1241,8 @@ final class AppModel: ObservableObject {
     func create(repo: String, model: String, tool: String, name: String, prompt: String, base: String = "", branch: String = "",
                 background: Bool, compare: Bool, compareModels: [String: String]? = nil,
                 effort: String = "", compareEfforts: [String: String]? = nil,
-                confirmBudget: Bool = false, role: String = "", attachments: [DraftAttachment] = []) async -> CreateOutcome {
+                confirmBudget: Bool = false, role: String = "", attachments: [DraftAttachment] = [],
+                extraRepos: [String] = []) async -> CreateOutcome {
         let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if compare && trimmedPrompt.isEmpty {
             let msg = "Compare needs a prompt so both agents get the same errand."
@@ -1249,24 +1250,17 @@ final class AppModel: ObservableObject {
             return .failed(msg)
         }
         let requests: [JSON] = (compare ? Compare.tools : [tool]).map { t in
-            [
-                "repo": repo,
-                "model": compare ? (compareModels?[t] ?? Compare.model(model, for: t)) : model,
-                "tool": t,
-                "effort": compare ? (compareEfforts?[t] ?? "") : effort,
-                "name": compare ? Compare.name(name, tool: t) : name,
-                "prompt": trimmedPrompt,
-                "base": compare && !branch.isEmpty ? branch : base,
+            ErrandBody.make(
+                repo: repo, extraRepos: compare ? [] : extraRepos,
+                model: compare ? (compareModels?[t] ?? Compare.model(model, for: t)) : model, tool: t,
+                effort: compare ? (compareEfforts?[t] ?? "") : effort,
+                name: compare ? Compare.name(name, tool: t) : name, prompt: trimmedPrompt,
+                base: compare && !branch.isEmpty ? branch : base,
                 // Two compared agents cannot share a branch, so each gets its own, starting from the PR's.
-                "branch": compare ? "" : branch,
-                "new_branch": compare || branch.isEmpty,
-                "no_repo": repo.isEmpty,
+                branch: compare ? "" : branch, newBranch: compare || branch.isEmpty,
                 // Compare shows both agents side by side as terminals; otherwise the daemon's default view applies.
                 // A quick session is always a chat, so its attachments and question limit apply.
-                "mode": compare ? "terminal" : (role == "quick" ? "chat" : ""),
-                "role": role,
-                "confirm_budget": confirmBudget,
-            ] as JSON
+                mode: compare ? "terminal" : (role == "quick" ? "chat" : ""), role: role, confirmBudget: confirmBudget)
         }
         do {
             var conflicts: [String] = []

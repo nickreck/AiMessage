@@ -156,6 +156,25 @@ public enum RequestSummaries {
 
 // MARK: Projects
 
+/// One more project folder of an errand: its own branch and worktree, from `extra_worktrees` of a session row.
+public struct SessionWorktree: Identifiable, Equatable, Hashable, Sendable {
+    public let repo: String
+    public let repoPath: String
+    public let branch: String
+    public let baseBranch: String
+    public let worktree: String
+    public var id: String { repo }
+
+    public init?(_ j: JSON) {
+        repo = j.str("repo")
+        guard !repo.isEmpty else { return nil }
+        repoPath = j.str("repo_path")
+        branch = j.str("branch")
+        baseBranch = j.str("base_branch")
+        worktree = j.str("worktree")
+    }
+}
+
 /// A project's display name. The name (the repo's identifier) is what requests and sessions store; the title is only
 /// what the app shows, and is empty when the owner has not given one.
 public enum ProjectNames {
@@ -165,6 +184,16 @@ public enum ProjectNames {
     public static func title(_ name: String, titles: [String: String]) -> String {
         let t = (titles[name] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? name : t
+    }
+
+    /// Every project of a request, titles joined with " + " ("Guild + Guild mobile"); the main project comes first.
+    public static func joined(_ names: [String], titles: [String: String]) -> String {
+        names.filter { !$0.isEmpty }.map { title($0, titles: titles) }.joined(separator: " + ")
+    }
+
+    /// The projects that can still be added as extras: not the main project, not already picked.
+    public static func addable(_ names: [String], main: String, picked: [String]) -> [String] {
+        names.filter { $0 != main && !picked.contains($0) }
     }
 
     /// name to title, for the repos that have a title, from GET /v1/repos.

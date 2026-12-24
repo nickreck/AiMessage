@@ -77,7 +77,7 @@ struct NewRequestSheet: View {
             // Only the form scrolls: the title stays put, and every row stays reachable when the dials are open.
             FitScrollView(maxHeight: Self.maxFormHeight) {
                 VStack(alignment: .leading, spacing: AppSpacing.xxl) {
-                    RequestComposer(objective: $draft.objective, project: $draft.project, attachments: $attachments,
+                    RequestComposer(objective: $draft.objective, project: $draft.project, extraProjects: $draft.extraProjects, attachments: $attachments,
                                     names: projects.map { $0.str("name") }, titles: model.projectTitles, busy: busy, canStart: draft.canStart,
                                     minLines: 5, maxLines: 14, autofocus: true,
                                     onStart: { Task { await start(confirm: false) } },
@@ -171,7 +171,7 @@ struct NewRequestSheet: View {
             title: draft.title.trimmingCharacters(in: .whitespaces),
             autonomy: draft.level, managerModel: draft.plannerModel, managerEffort: draft.plannerEffort,
             attachments: attachments, costCapUSD: draft.budgetUSD, confirmBudget: confirm,
-            dials: draft.dials)
+            dials: draft.dials, extraRepos: draft.extraProjects)
         switch outcome {
         case .created(let id):
             await onCreated?(id)

@@ -14,6 +14,8 @@ struct StartBar: View {
     @AppStorage(QuickStartMemory.repoKey) private var repo = ""
     @AppStorage(QuickStartMemory.modelKey) private var modelID = ""
     @State private var repos: [String] = []
+    /// The projects picked after the main one for the errand.
+    @State private var extraRepos: [String] = []
     @State private var models: [JSON] = []
     @State private var open = false
     @State private var mendOpen = false
@@ -107,6 +109,12 @@ struct StartBar: View {
         if mendRequest.pending.take() { mendOpen = true }
     }
 
+    private var errandTool: String { models.first { $0.str("id") == modelID }?.str("tool") ?? Compare.modelTool(modelID) }
+
+    private var extraUnavailable: String? {
+        ErrandBody.supportsExtraProjects(tool: errandTool) ? nil : "Several projects need Claude. Pick a Claude model to change more than one project."
+    }
+
     private var promptPanel: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             Text("Quick errand").font(AppFont.section)
@@ -128,6 +136,7 @@ struct StartBar: View {
                 if extracting { ProgressView().controlSize(.small) }
             }
             ProjectModelPickers(repo: $repo, modelID: $modelID, repos: repos, models: models, purpose: "the quick errand")
+            ExtraProjectsMenu(picked: $extraRepos, main: repo, names: repos, titles: model.projectTitles, unavailable: extraUnavailable)
             Text("Runs in the background")
                 .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
             ErrorLine(text: error)
@@ -186,13 +195,15 @@ struct StartBar: View {
         busy = true
         error = ""
         defer { busy = false }
-        let tool = models.first { $0.str("id") == modelID }?.str("tool") ?? Compare.modelTool(modelID)
+        let tool = errandTool
         let outcome = await model.create(
             repo: repo, model: modelID, tool: tool.isEmpty ? "auto" : tool, name: "", prompt: prompt,
-            background: true, compare: false, role: "quick", attachments: attachments)
+            background: true, compare: false, role: "quick", attachments: attachments,
+            extraRepos: extraUnavailable == nil ? extraRepos.filter { $0 != repo } : [])
         switch outcome {
         case .started:
             prompt = ""
+            extraRepos = []
             attachments = []
             open = false
         case .conflicts(let list): error = list.joined(separator: "\n")

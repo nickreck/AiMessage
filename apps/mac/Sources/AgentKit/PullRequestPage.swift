@@ -55,8 +55,10 @@ public struct PullRequestPage: @unchecked Sendable {
     public let draft: Bool
     /// passing, failing, pending, none or empty.
     public let ci: String
-    /// The commission's phase.
+    /// The phase of this pull request (`pr_phase`), else the commission's: they are the same with one project.
     public let phase: String
+    /// The project it belongs to, as routes take it; empty from an older daemon, which has one pull request.
+    public let project: String
     public let labels: [String]
     /// The waiting merge, if there is one.
     public let merge: PullRequestMerge?
@@ -78,12 +80,21 @@ public struct PullRequestPage: @unchecked Sendable {
         state = j.str("state")
         draft = j.bool("draft")
         ci = j.str("ci")
-        phase = j.str("phase")
+        phase = j.str("pr_phase").isEmpty ? j.str("phase") : j.str("pr_phase")
+        project = j.str("project")
         labels = j.strings("labels")
         merge = (j["merge"] as? JSON).map(PullRequestMerge.init)
         mendRuns = j.list("mend_runs").map(PullRequestMendRun.init)
         readError = j.str("error")
         json = j
+    }
+
+    /// The pull requests of GET /v1/work/{id}/prs, in the order sent; those without a number are left out.
+    public static func list(_ j: JSON) -> [PullRequestPage] { j.list("prs").compactMap(PullRequestPage.init) }
+
+    /// "?repo=<project>" for the routes that act on one project's pull request; empty for the main one.
+    public static func repoQuery(_ project: String) -> String {
+        project.isEmpty ? "" : "?repo=" + (project.addingPercentEncoding(withAllowedCharacters: CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+#/?"))) ?? project)
     }
 
     private var isOpen: Bool { state.uppercased() == "OPEN" || state.isEmpty }
