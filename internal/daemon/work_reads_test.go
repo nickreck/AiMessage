@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -153,7 +154,16 @@ func newWorkReadsFixture(t *testing.T) *workReadsFixture {
 		}
 		return out, nil
 	}
-	m.ListPRsFunc = func(id string) ([]store.SessionPR, error) { return append([]store.SessionPR{}, prs[id]...), nil }
+	m.PRsOfSessionsFunc = func(ids []string) (map[string][]store.SessionPR, error) {
+		out := map[string][]store.SessionPR{}
+		for _, id := range ids {
+			for _, pr := range prs[id] {
+				pr.Comments = []store.PRComment{}
+				out[id] = append(out[id], pr)
+			}
+		}
+		return out, nil
+	}
 	m.LatestGraphFunc = func(workID string, maxVersion int) (store.WorkGraph, bool, error) {
 		list := graphs[workID]
 		for i := len(list) - 1; i >= 0; i-- {
@@ -277,5 +287,106 @@ func TestWorkListAndDetailJSONUnchanged(t *testing.T) {
 		if !bytes.Equal(got, want) {
 			t.Errorf("GET %s changed; got:\n%s\nwant (%s):\n%s", c.path, got, file, want)
 		}
+	}
+}
+
+// storeCalls is how many calls of each store method the mock answered, and in all.
+func storeCalls(m *storetest.Mock) (map[string]int, int) {
+	api := reflect.TypeOf((*store.API)(nil)).Elem()
+	by, total := map[string]int{}, 0
+	for i := range api.NumMethod() {
+		name := api.Method(i).Name
+		if n := len(m.Calls(name)); n > 0 {
+			by[name], total = n, total+n
+		}
+	}
+	return by, total
+}
+
+// The work list reads the same number of times and the same ledger entries however long the read
+// part of the ledgers is, reads every listed session's pull requests in one query, and never reads
+// again a session its commission's session list already gave.
+func TestListWorkReadsDoNotGrowWithTheLedger(t *testing.T) {
+	calls := func(extra int) (map[string]int, int, *storetest.Mock) {
+		f := newWorkReadsFixture(t)
+		read := map[string]string{}
+		for _, id := range []string{"w1", "w2"} {
+			last := f.entries[id][len(f.entries[id])-1].ID
+			for range extra {
+				last++
+				f.entries[id] = append(f.entries[id], store.WorkEntry{ID: last, WorkID: id, Kind: work.KindPlannerReply, FromRole: work.RoleManager, Body: "more"})
+			}
+			read["chatread:"+id] = strconv.FormatInt(last, 10)
+		}
+		f.m.KVGetFunc = func(key string) (string, bool, error) {
+			v, ok := read[key]
+			return v, ok, nil
+		}
+		entries, listEntries := 0, f.m.ListEntriesFunc
+		f.m.ListEntriesFunc = func(workID string, after int64, limit int) ([]store.WorkEntry, error) {
+			es, err := listEntries(workID, after, limit)
+			entries += len(es)
+			return es, err
+		}
+		f.get(t, f.server(), "/v1/work?all=1", f.server().listWork, "")
+		by, _ := storeCalls(f.m)
+		return by, entries, f.m
+	}
+	short, shortEntries, _ := calls(0)
+	long, longEntries, m := calls(500)
+	if !reflect.DeepEqual(short, long) {
+		t.Errorf("store calls grew with the ledger:\nshort %v\nlong  %v", short, long)
+	}
+	if shortEntries != longEntries {
+		t.Errorf("ledger entries read grew with the ledger: %d, then %d", shortEntries, longEntries)
+	}
+	if long["PRsOfSessions"] != 1 || long["ListPRs"] != 0 {
+		t.Errorf("pull requests read %d times in one query and %d one session at a time, want 1 and 0", long["PRsOfSessions"], long["ListPRs"])
+	}
+	listed := map[string]bool{}
+	for _, c := range m.Calls("SessionsOfWork") {
+		recs, _ := m.SessionsOfWorkFunc(c[0].(string))
+		for _, r := range recs {
+			listed[r.ID] = true
+		}
+	}
+	for _, c := range m.Calls("GetSession") {
+		if id := c[0].(string); listed[id] {
+			t.Errorf("session %s was read again after SessionsOfWork gave it", id)
+		}
+	}
+	if len(listed) == 0 {
+		t.Fatal("the fixture lists no sessions, so the test proves nothing")
+	}
+}
+
+// The work detail loads a stored graph that is both the newest and the executed one once, reads
+// the settings once on its own side, and reads no session its session list already gave.
+func TestWorkDetailReadsOnce(t *testing.T) {
+	for _, c := range []struct {
+		id                       string
+		latestGraph, pieces, cfg int
+	}{
+		// w3's newest graph is the one it executes; its forecast reads the settings twice more
+		// in the work service.
+		{id: "w3", latestGraph: 1, pieces: 1, cfg: 3},
+		// w2 has no graph, so only the detail itself reads the settings.
+		{id: "w2", latestGraph: 1, pieces: 0, cfg: 1},
+	} {
+		t.Run(c.id, func(t *testing.T) {
+			f := newWorkReadsFixture(t)
+			f.get(t, f.server(), "/v1/work/"+c.id, f.server().getWork, c.id)
+			by, _ := storeCalls(f.m)
+			if by["LatestGraph"] != c.latestGraph || by["Pieces"] != c.pieces {
+				t.Errorf("graph read %d times and pieces %d times, want %d and %d", by["LatestGraph"], by["Pieces"], c.latestGraph, c.pieces)
+			}
+			if by["LoadConfig"] != c.cfg {
+				t.Errorf("settings read %d times, want %d", by["LoadConfig"], c.cfg)
+			}
+			if by["GetSession"] != 0 || by["ListPRs"] != 0 || by["GetWork"] != 1 {
+				t.Errorf("sessions read again %d times, pull requests one session at a time %d times, the commission %d times; want 0, 0, 1",
+					by["GetSession"], by["ListPRs"], by["GetWork"])
+			}
+		})
 	}
 }

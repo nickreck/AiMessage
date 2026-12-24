@@ -80,22 +80,42 @@ func (g *ExecGraph) AllDone() bool {
 // ExecGraph loads the graph the work item executes, or nil when it has none (or already runs the
 // single worker of V1a, which finishes the way it started).
 func (s *Service) ExecGraph(w store.Work) (*ExecGraph, error) {
-	if w.ApprovedVersion == 0 || w.WorkerSession != "" {
+	if !executesGraph(w) {
 		return nil, nil
 	}
 	g, ok, err := s.Store.LatestGraph(w.ID, w.ApprovedVersion)
 	if err != nil || !ok {
 		return nil, err
 	}
-	var graph factory.Graph
-	if err := json.Unmarshal([]byte(g.GraphJSON), &graph); err != nil {
-		return nil, fmt.Errorf("stored graph of %s is damaged: %w", w.ID, err)
-	}
-	rows, err := s.Store.Pieces(w.ID, g.Version)
+	return s.execGraphOf(w, g)
+}
+
+// executesGraph reports whether the work item executes a graph: one is approved and the single
+// worker of V1a does not run it.
+func executesGraph(w store.Work) bool {
+	return w.ApprovedVersion != 0 && w.WorkerSession == ""
+}
+
+// execGraphOf is the executed graph from its stored graph g.
+func (s *Service) execGraphOf(w store.Work, g store.WorkGraph) (*ExecGraph, error) {
+	graph, rows, err := s.loadGraph(w, g)
 	if err != nil {
 		return nil, err
 	}
 	return &ExecGraph{Version: g.Version, Graph: graph, Rows: rows}, nil
+}
+
+// loadGraph decodes the stored graph g and reads its pieces.
+func (s *Service) loadGraph(w store.Work, g store.WorkGraph) (factory.Graph, []store.WorkPiece, error) {
+	var graph factory.Graph
+	if err := json.Unmarshal([]byte(g.GraphJSON), &graph); err != nil {
+		return factory.Graph{}, nil, fmt.Errorf("stored graph of %s is damaged: %w", w.ID, err)
+	}
+	rows, err := s.Store.Pieces(w.ID, g.Version)
+	if err != nil {
+		return factory.Graph{}, nil, err
+	}
+	return graph, rows, nil
 }
 
 // PieceCounts is how many pieces are in each status.

@@ -108,6 +108,7 @@ type Mock struct {
 	MergeEntryDataFunc         func(id int64, patch map[string]any) error
 	OpenConsultsFunc           func(workID string) ([]store.WorkEntry, error)
 	OwnerItemsFunc             func(workID string) ([]store.WorkEntry, error)
+	PRsOfSessionsFunc          func(ids []string) (map[string][]store.SessionPR, error)
 	PendingDeliveryFunc        func(workID string, toRole string) ([]store.WorkEntry, error)
 	PieceByReviewerFunc        func(workID string, session string) (store.WorkPiece, bool, error)
 	PieceBySessionFunc         func(workID string, session string) (store.WorkPiece, bool, error)
@@ -907,6 +908,14 @@ func (m *Mock) OwnerItems(a0 string) (r0 []store.WorkEntry, r1 error) {
 	m.record("OwnerItems", a0)
 	if m.OwnerItemsFunc != nil {
 		return m.OwnerItemsFunc(a0)
+	}
+	return
+}
+
+func (m *Mock) PRsOfSessions(a0 []string) (r0 map[string][]store.SessionPR, r1 error) {
+	m.record("PRsOfSessions", a0)
+	if m.PRsOfSessionsFunc != nil {
+		return m.PRsOfSessionsFunc(a0)
 	}
 	return
 }

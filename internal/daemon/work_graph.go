@@ -27,7 +27,12 @@ func (s *Server) workRepoPath(w store.Work) (string, error) { return s.repoPath(
 
 // repoPath is the checkout of a known repo, named by its name or path, or of any git repository path.
 func (s *Server) repoPath(repo string) (string, error) {
-	for _, r := range sessions.Repos(configOf(s.store)) {
+	return s.repoPathIn(configOf(s.store), repo)
+}
+
+// repoPathIn is repoPath with the settings cfg already read.
+func (s *Server) repoPathIn(cfg config.Config, repo string) (string, error) {
+	for _, r := range sessions.Repos(cfg) {
 		if r.Name == repo || r.Path == repo {
 			return r.Path, nil
 		}

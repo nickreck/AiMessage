@@ -1286,16 +1286,15 @@ func (s *Server) sessionListStats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	prs := s.prsOf(rowIDs(rows))
 	out := SessionListStats{Sessions: map[string]SessionListStat{}}
 	for _, row := range rows {
 		var st SessionListStat
-		if prs, err := s.store.ListPRs(row.ID); err == nil {
-			if pr, ok := currentPR(prs); ok {
-				st.PRNumber, st.PRState, st.CI, st.ChecksTotal = pr.Number, pr.State, pr.CI, len(pr.Checks)
-				for _, c := range pr.Checks {
-					if c.State == "passing" {
-						st.ChecksPassed++
-					}
+		if pr, ok := currentPR(prs[row.ID]); ok {
+			st.PRNumber, st.PRState, st.CI, st.ChecksTotal = pr.Number, pr.State, pr.CI, len(pr.Checks)
+			for _, c := range pr.Checks {
+				if c.State == "passing" {
+					st.ChecksPassed++
 				}
 			}
 		}

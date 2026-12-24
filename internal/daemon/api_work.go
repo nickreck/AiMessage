@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/gitx"
 	"github.com/nickreck/guild/internal/grokaccess"
@@ -299,30 +301,41 @@ func (s *Server) listWork(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("the commissions' costs are unavailable: their usage cannot be read", "err", err)
 	}
+	prs := s.prsOf(ids)
+	svc := s.workSvc()
 	out := make([]WorkSummary, 0, len(items))
 	for i, it := range items {
 		open, _ := s.store.OwnerItems(it.ID)
-		sum := WorkSummary{Work: it, NeedsYou: len(open), ChatUnread: s.workSvc().ChatUnread(it.ID), Deliverables: []work.Deliverable{}}
-		if it.ManagerSession != "" {
-			sum.ManagerStatus = s.sess.Liveness(it.ManagerSession).Status
-			if rec, err := s.store.GetSession(it.ManagerSession); err == nil {
-				sum.PlannerModel, sum.PlannerEffort = rec.Model, rec.Effort
-			}
-		}
+		sum := WorkSummary{Work: it, NeedsYou: len(open), ChatUnread: svc.ChatUnread(it.ID)}
 		rows := rowsOf[i]
+		if mgr, err := s.sessionOf(rows, it.ManagerSession); err == nil {
+			sum.ManagerStatus, sum.PlannerModel, sum.PlannerEffort = mgr.Status, mgr.Model, mgr.Effort
+		}
 		if c := workCostFrom(spent, rows); c.CostMicros != nil {
 			sum.CostMicros, sum.CostUSD = *c.CostMicros, float64(*c.CostMicros)/1e6
 		}
-		if pr, err := s.workSvc().PieceRows(it); err == nil {
+		graphs := svc.ReadGraphs(it)
+		if pr, err := graphs.PieceRows(); err == nil {
 			sum.PieceCounts, sum.PiecesDone, sum.PiecesTotal = piecesProgress(pr)
 		}
-		if g, ok, err := s.store.LatestGraph(it.ID, 0); err == nil && ok && g.PlanGrade > 0 {
-			sum.PlanGrade = g.PlanGrade
-		}
-		sum.Deliverables = s.workDeliverables(it, rows)
+		sum.PlanGrade = graphs.PlanGrade()
+		sum.Deliverables = s.workDeliverables(it, rows, prs)
 		out = append(out, sum)
 	}
 	writeJSON(w, http.StatusOK, WorkList{Work: out})
+}
+
+// sessionOf is session id as the session manager has it (live, else as stored): its row among
+// rows, so it is not read again, else asked for. No id is an error.
+func (s *Server) sessionOf(rows []sessions.Row, id string) (store.Session, error) {
+	if id == "" {
+		return store.Session{}, errors.New("no session")
+	}
+	if i := slices.IndexFunc(rows, func(row sessions.Row) bool { return row.ID == id }); i >= 0 {
+		return rows[i].Session, nil
+	}
+	row, err := s.sess.Get(id)
+	return row.Session, err
 }
 
 func (s *Server) workPolicy(w http.ResponseWriter, r *http.Request) {
@@ -343,9 +356,7 @@ func (s *Server) workSessions(workID string) []sessions.Row {
 		return out
 	}
 	for _, rec := range recs {
-		if row, err := s.sess.Get(rec.ID); err == nil {
-			out = append(out, row)
-		}
+		out = append(out, s.sess.RowOf(rec))
 	}
 	return out
 }
@@ -424,10 +435,11 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 	d.OpenItems, _ = s.store.OwnerItems(wk.ID)
 	d.NeedsYou = len(d.OpenItems)
 	d.ChatUnread = s.workSvc().ChatUnread(wk.ID)
-	ov := s.workOverviewAlone(wk)
+	cfg := configOf(s.store)
+	ov := s.workOverviewAlone(wk, cfg)
 	d.OpenConsults, d.Sessions, d.Cost, d.Health, d.PieceCounts = ov.OpenConsults, ov.Sessions, ov.Cost, ov.Health, ov.PieceCounts
 	d.Deliverables, d.Overlaps = ov.Deliverables, ov.Overlaps
-	if rec, err := s.store.GetSession(wk.ManagerSession); err == nil {
+	if rec, err := s.sessionOf(ov.Sessions, wk.ManagerSession); err == nil {
 		d.PlannerModel, d.PlannerEffort = rec.Model, rec.Effort
 	}
 	if ov.Graph != nil {
@@ -436,12 +448,12 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 	d.PlanningEstimate = s.workSvc().PlanningEstimateOf(wk.ID)
 	if wk.IntegrationBranch != "" {
 		in := &work.Integration{Branch: wk.IntegrationBranch, Worktree: wk.IntegrationWorktree}
-		if repo, err := s.workRepoPath(wk); err == nil {
+		if repo, err := s.repoPathIn(cfg, wk.Repo); err == nil {
 			in.Tip = gitx.BranchTip(repo, wk.IntegrationBranch)
 		}
 		d.Integration = in
 	}
-	d.Rubrics = WorkRubrics{Hash: work.RubricHashOf(wk), CurrentHash: s.workRubrics(configOf(s.store), wk.Repo).Hash()}
+	d.Rubrics = WorkRubrics{Hash: work.RubricHashOf(wk), CurrentHash: s.workRubrics(cfg, wk.Repo).Hash()}
 	d.Rubrics.Differs = d.Rubrics.Hash != d.Rubrics.CurrentHash
 	d.Rubrics.Shipped = d.Rubrics.Hash == factory.DefaultRubrics().Hash()
 	return d
@@ -485,32 +497,34 @@ func (p workPricing) ids() []string {
 
 // workOverviewAlone reads one commission's overview with its own usage (none when it cannot be
 // read, which leaves the cost unavailable).
-func (s *Server) workOverviewAlone(wk store.Work) workOverview {
+func (s *Server) workOverviewAlone(wk store.Work, cfg config.Config) workOverview {
 	p := s.workPricingOf(wk)
 	spent, err := s.usageOf(p.ids())
 	if err != nil {
 		slog.Warn("a commission's cost is unavailable: its usage cannot be read", "work", wk.ID, "err", err)
 	}
-	return s.workOverview(wk, p, spent)
+	return s.workOverview(wk, p, spent, cfg)
 }
 
 // workOverview reads a commission's overview, its costs summed over p from usage that is already
-// loaded.
-func (s *Server) workOverview(wk store.Work, p workPricing, spent usageBySession) workOverview {
+// loaded and capped by the settings cfg.
+func (s *Server) workOverview(wk store.Work, p workPricing, spent usageBySession, cfg config.Config) workOverview {
 	ov := workOverview{Sessions: p.sessions, Health: s.workHealth(wk), Overlaps: s.overlaps.get(wk.ID)}
 	var err error
 	if ov.OpenConsults, err = s.store.OpenConsults(wk.ID); err != nil {
 		slog.Warn("a commission's open consults are left out: they cannot be read", "work", wk.ID, "err", err)
 	}
-	ov.Cost = s.cappedCost(wk, workCostFrom(spent, ov.Sessions))
-	if g, err := s.workSvc().Graph(wk.ID); err == nil && g != nil {
+	ov.Cost = cappedCost(cfg, wk, workCostFrom(spent, ov.Sessions))
+	svc := s.workSvc()
+	graphs := svc.ReadGraphs(wk)
+	if g, err := svc.GraphOf(graphs); err == nil && g != nil {
 		fillPieceCosts(g, pieceCostsFrom(p.byPiece, spent))
 		ov.Graph = g
 	}
-	if rows, err := s.workSvc().PieceRows(wk); err == nil {
+	if rows, err := graphs.PieceRows(); err == nil {
 		ov.PieceCounts, ov.PiecesDone, ov.PiecesTotal = piecesProgress(rows)
 	}
-	ov.Deliverables = s.workDeliverables(wk, ov.Sessions)
+	ov.Deliverables = s.workDeliverables(wk, ov.Sessions, s.prsOf(rowIDs(ov.Sessions)))
 	return ov
 }
 
@@ -521,9 +535,10 @@ func piecesProgress(rows []store.WorkPiece) (counts work.PieceCounts, done, tota
 	return counts, counts.Merged + counts.Skipped, len(rows)
 }
 
-// cappedCost is the cost with the cap in force: the item's own, else the work_cost_cap_usd setting.
-func (s *Server) cappedCost(wk store.Work, c WorkCost) WorkCost {
-	limit := work.EffectiveCap(wk, work.MicrosOfUSD(configOf(s.store).WorkCostCapUSD))
+// cappedCost is the cost with the cap in force: the item's own, else the work_cost_cap_usd setting
+// of cfg.
+func cappedCost(cfg config.Config, wk store.Work, c WorkCost) WorkCost {
+	limit := work.EffectiveCap(wk, work.MicrosOfUSD(cfg.WorkCostCapUSD))
 	if limit <= 0 {
 		return c
 	}
@@ -562,7 +577,8 @@ func fillPieceCosts(g *work.GraphView, costs map[string]int64) {
 // item opened (builders, the single worker of a work item without a graph, a session started from
 // the plan), from the recorded session pull requests. A pull request is listed once, by its number:
 // Mend runs work on the commission's pull request's branch, so their sessions record it too.
-func (s *Server) workDeliverables(wk store.Work, rows []sessions.Row) []work.Deliverable {
+// prs holds the sessions' recorded pull requests by session (see prsOf).
+func (s *Server) workDeliverables(wk store.Work, rows []sessions.Row, prs map[string][]store.SessionPR) []work.Deliverable {
 	out := s.workSvc().Deliverables(wk.ID)
 	seen := map[string]bool{}
 	for _, d := range out {
@@ -572,11 +588,7 @@ func (s *Server) workDeliverables(wk store.Work, rows []sessions.Row) []work.Del
 		if row.Role == sessions.RoleManager {
 			continue
 		}
-		prs, err := s.store.ListPRs(row.ID)
-		if err != nil {
-			continue
-		}
-		for _, pr := range prs {
+		for _, pr := range prs[row.ID] {
 			k := deliverableKey(pr.Number, pr.URL)
 			if seen[k] {
 				continue
@@ -586,6 +598,17 @@ func (s *Server) workDeliverables(wk store.Work, rows []sessions.Row) []work.Del
 		}
 	}
 	return out
+}
+
+// prsOf is the pull requests the sessions recorded, by session, without their comments; none when
+// they cannot be read.
+func (s *Server) prsOf(ids []string) map[string][]store.SessionPR {
+	prs, err := s.store.PRsOfSessions(ids)
+	if err != nil {
+		slog.Warn("the sessions' pull requests are left out: they cannot be read", "err", err)
+		return map[string][]store.SessionPR{}
+	}
+	return prs
 }
 
 // deliverableKey tells pull requests apart: by number, else (none recorded) by link.
