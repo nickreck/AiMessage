@@ -36,7 +36,7 @@ func (s *Server) roleProfile(sess store.Session) agents.Profile {
 	case sessions.RoleWorker:
 		return s.workerProfile(sess)
 	case sessions.RoleQuick:
-		return agents.Profile{AppendSystemPrompt: work.QuickPrompt()}
+		return agents.Profile{AppendSystemPrompt: work.QuickPromptFor(sess)}
 	}
 	return agents.Profile{}
 }
