@@ -4,7 +4,6 @@ package work
 
 import (
 	"testing"
-	"time"
 
 	"github.com/nickreck/guild/cloudapi/forecast"
 	"github.com/nickreck/guild/internal/factory"
@@ -53,49 +52,6 @@ func TestAPlanningEstimateWithoutAGuessSaysNoModelSizedIt(t *testing.T) {
 	got := f.PlanningEstimateOf("w1")
 	if got == nil || got.Guess != 0 || got.SizedBy != "" || got.P50Micros <= 0 {
 		t.Fatalf("%+v", got)
-	}
-}
-
-// A commission's history sample is its planner's cost until the handoff approval request, and the
-// master's cost after that once building is over.
-func TestTheCommissionSampleSplitsPlanningFromTheRest(t *testing.T) {
-	f := newSvc(t, 5)
-	f.addPast(t, "p1", true, pastPiece{id: "a", grade: 2, started: historyBase.Add(time.Hour), merged: historyBase.Add(2 * time.Hour)})
-	if _, err := f.st.UpdateWork("p1", func(w *store.Work) error { w.Phase = PhaseMerged; return nil }); err != nil {
-		t.Fatal(err)
-	}
-	f.manager(t, "p1", "opus")
-	w, _ := f.st.GetWork("p1")
-	end := w.CreatedAt.Add(10 * time.Minute).Truncate(time.Second)
-	if _, _, err := f.st.AppendEntry(store.WorkEntry{WorkID: "p1", At: end, Kind: KindApprovalRequest, FromRole: RoleSystem, ToRole: RoleOwner,
-		Data: map[string]any{"kind": "handoff"}, IdemKey: "ar"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := f.st.AppendEntry(store.WorkEntry{WorkID: "p1", At: w.CreatedAt, Kind: KindPlanningEstimate, FromRole: RoleSystem,
-		Data: map[string]any{"guess_pieces": 4}, IdemKey: planningEstimateKey("p1")}); err != nil {
-		t.Fatal(err)
-	}
-	for i, u := range []struct {
-		micros int64
-		at     time.Time
-	}{{1_000_000, end.Add(-time.Minute)}, {500_000, end.Add(time.Minute)}} {
-		m := u.micros
-		if err := f.st.AddUsage(store.Usage{SessionID: "m-p1", Classification: "estimated", DedupeKey: string(rune('a' + i)), CostMicros: &m, At: u.at}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	c, ok := f.commissionSample(w)
-	want := forecast.CommissionSample{Pieces: 1, Guess: 4, PlannerRatio: ratioOf(catalogRatio(), "opus"), PlanMicros: 1_000_000, PlanTime: end.Sub(w.CreatedAt), MasterMicros: 500_000}
-	if !ok || c != want {
-		t.Fatalf("got %+v %v, want %+v", c, ok, want)
-	}
-}
-
-func TestACommissionStillPlanningIsNoSample(t *testing.T) {
-	f := newSvc(t, 5)
-	f.manager(t, "w1", "opus")
-	if _, ok := f.commissionSample(f.work(t)); ok {
-		t.Fatal("a commission still planning gave a sample")
 	}
 }
 

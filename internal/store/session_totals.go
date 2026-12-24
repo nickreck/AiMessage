@@ -57,13 +57,13 @@ func (s *Store) sumBySession(q, list string, out map[string]SessionTotals, field
 		if err := rows.Scan(append([]any{&id}, fields(&t)...)...); err != nil {
 			return err
 		}
-		out[id] = out[id].plus(t)
+		out[id] = out[id].Plus(t)
 	}
 	return rows.Err()
 }
 
-// plus is t and u added together.
-func (t SessionTotals) plus(u SessionTotals) SessionTotals {
+// Plus is t and u added together.
+func (t SessionTotals) Plus(u SessionTotals) SessionTotals {
 	return SessionTotals{Input: t.Input + u.Input, Output: t.Output + u.Output, CacheRead: t.CacheRead + u.CacheRead,
 		CacheWrite: t.CacheWrite + u.CacheWrite, Requests: t.Requests + u.Requests, Turns: t.Turns + u.Turns,
 		ToolCalls: t.ToolCalls + u.ToolCalls, ToolErrors: t.ToolErrors + u.ToolErrors, LinesAdded: t.LinesAdded + u.LinesAdded,

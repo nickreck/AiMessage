@@ -133,8 +133,8 @@ type GraphView struct {
 	Forecast *forecast.CostForecast `json:"forecast,omitempty"`
 	// EstP50Sec and EstP85Sec are how long building and reviewing what is left of the graph is
 	// likely (p50) and at the latest expected (p85) to take, in seconds, counting from approval
-	// (or from now once building has started); EstTimeBasis is "history" (fitted on this Mac's
-	// past pieces) or "defaults" (the shipped first cut). All are zero or empty once every piece
+	// (or from now once building has started); EstTimeBasis is "history" (fitted in the Guild cloud
+	// on recorded pieces) or "defaults" (the shipped first cut). All are zero or empty once every piece
 	// is finished.
 	EstP50Sec    int64       `json:"estimate_p50_sec"`
 	EstP85Sec    int64       `json:"estimate_p85_sec"`

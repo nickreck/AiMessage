@@ -1,0 +1,519 @@
+package work
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nickreck/guild/cloudapi/forecast"
+	"github.com/nickreck/guild/cloudapi/wire"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/store"
+)
+
+// maxPieceRecords is how many finished pieces EstimateRecords returns (the newest ones), and
+// maxCommissionRecords how many commissions.
+const (
+	maxPieceRecords      = 1000
+	maxCommissionRecords = 500
+)
+
+// KindPlanningEstimate is the ledger entry with the forecast of the planning phase, written once
+// when a commission starts.
+const KindPlanningEstimate = "planning_estimate"
+
+// kindPRSize is the size of a commission's pull request when it was merged; the daemon writes it.
+const kindPRSize = "pr_size"
+
+// recordKinds are the ledger entries a work item's cost records are read from.
+var recordKinds = []string{KindPieceStarted, KindPieceMerged, KindPieceFailed, KindReviewStarted, KindConsult,
+	KindApprovalRequest, KindApproval, KindPhase, KindOwnerQuestion, KindTweakStarted, kindPRSize}
+
+// recordCheckMachine stands in for the machine id when records are checked before they are sent.
+const recordCheckMachine = "record-check"
+
+// forecastModels are the forecast models the Guild cloud last served (Forecast), else the shipped
+// first cut, with list prices from the pricing catalog. Nothing is fitted on this Mac.
+func (s *Service) forecastModels() (forecast.Models, forecast.PriceRatio) {
+	if s.Forecast != nil {
+		if m, ok := s.Forecast(); ok {
+			return m, catalogRatio()
+		}
+	}
+	return forecast.DefaultModels(), catalogRatio()
+}
+
+// catalogRatio measures price ratios on the list prices of the pricing catalog.
+func catalogRatio() forecast.PriceRatio { return factory.RatioFrom(factory.CatalogPrices{}) }
+
+// ratioOf is what model costs against the reference model, or 0 when it is unknown or has no
+// price. The catalog prices the empty name as the default model, which a record must not claim.
+func ratioOf(ratio forecast.PriceRatio, model string) float64 {
+	if model == "" {
+		return 0
+	}
+	r, _ := ratio(model)
+	return r
+}
+
+// EstimateRecords are the cost records of this Mac's history, for the Guild cloud to fit the
+// shared estimate on: the newest maxPieceRecords finished (merged, failed or skipped) pieces and
+// the newest maxCommissionRecords commissions whose planning ended, newest first. They hold
+// numbers, ids and fixed words only. A work item that cannot be read adds nothing, and a record
+// the cloud would refuse is left out; both are logged.
+func (s *Service) EstimateRecords() ([]wire.PieceRecord, []wire.CommissionRecord, error) {
+	works, err := s.Store.ListWork(true)
+	if err != nil {
+		return nil, nil, fmt.Errorf("listing the work items: %w", err)
+	}
+	var pieces []wire.PieceRecord
+	var comms []wire.CommissionRecord
+	for _, w := range works {
+		if len(pieces) >= maxPieceRecords && len(comms) >= maxCommissionRecords {
+			break
+		}
+		l, ok := s.readLedger(w)
+		if !ok {
+			continue
+		}
+		if len(pieces) < maxPieceRecords {
+			pieces = append(pieces, l.pieceRecords()...)
+		}
+		if c, ok := s.commissionRecord(l); ok && len(comms) < maxCommissionRecords {
+			comms = append(comms, c)
+		}
+	}
+	slices.SortStableFunc(pieces, func(a, b wire.PieceRecord) int { return b.FinishedAt.Compare(a.FinishedAt) })
+	return pieces[:min(len(pieces), maxPieceRecords)], comms, nil
+}
+
+// workLedger is what one work item's cost records are built from, read once: the ledger entries
+// of recordKinds by kind, the pieces of its newest graph with their rows, its builder, reviewer
+// and master sessions, and what each of those cost and used.
+type workLedger struct {
+	w        store.Work
+	entries  map[string][]store.WorkEntry
+	pieces   []factory.Piece
+	rows     map[string]store.WorkPiece
+	builders map[string][]string
+	reviews  map[string][]string
+	managers []store.RoleSession
+	cost     sessionCost
+	usage    map[string]store.SessionTotals
+}
+
+// readLedger reads a work item's ledger. ok is false (and it is logged) when it cannot be read.
+func (s *Service) readLedger(w store.Work) (workLedger, bool) {
+	l := workLedger{w: w, entries: map[string][]store.WorkEntry{}}
+	for _, kind := range recordKinds {
+		es, err := s.Store.EntriesOfKind(w.ID, kind)
+		if err != nil {
+			slog.Warn("estimate records: could not read the ledger, leaving the work item out", "work", w.ID, "kind", kind, "error", err)
+			return l, false
+		}
+		l.entries[kind] = es
+	}
+	l.pieces, l.rows = s.latestPieces(w)
+	var err error
+	if l.builders, err = s.Store.PieceSessionMap(w.ID); err != nil {
+		slog.Warn("estimate records: could not read the builders' sessions", "work", w.ID, "error", err)
+	}
+	if l.reviews, err = s.Store.ReviewSessionMap(w.ID); err != nil {
+		slog.Warn("estimate records: could not read the reviewers' sessions", "work", w.ID, "error", err)
+	}
+	if l.managers, err = s.Store.WorkSessionsOfRole(w.ID, "manager"); err != nil {
+		slog.Warn("estimate records: could not read the master's sessions", "work", w.ID, "error", err)
+	}
+	ids := l.sessionIDs()
+	l.cost = s.sessionCosts(w, ids)
+	if l.usage, err = s.Store.SessionTotals(ids); err != nil {
+		slog.Warn("estimate records: could not read what the sessions used", "work", w.ID, "error", err)
+	}
+	return l, true
+}
+
+// sessionIDs are every builder, reviewer and master session of the work item.
+func (l workLedger) sessionIDs() []string {
+	ids := l.managerIDs()
+	for _, m := range []map[string][]string{l.builders, l.reviews} {
+		for _, sess := range m {
+			ids = append(ids, sess...)
+		}
+	}
+	return ids
+}
+
+func (l workLedger) managerIDs() []string {
+	ids := make([]string, len(l.managers))
+	for i, m := range l.managers {
+		ids[i] = m.ID
+	}
+	return ids
+}
+
+// latestPieces are the pieces of the newest graph of a work item with their stored rows. Pieces
+// that started carry over to every newer graph, so the newest one has all finished pieces.
+func (s *Service) latestPieces(w store.Work) ([]factory.Piece, map[string]store.WorkPiece) {
+	g, ok, err := s.Store.LatestGraph(w.ID, 0)
+	if err != nil || !ok {
+		return nil, nil
+	}
+	var graph factory.Graph
+	if err := json.Unmarshal([]byte(g.GraphJSON), &graph); err != nil {
+		slog.Warn("estimate records: a stored graph is damaged", "work", w.ID, "error", err)
+		return nil, nil
+	}
+	rows, err := s.Store.Pieces(w.ID, g.Version)
+	if err != nil {
+		slog.Warn("estimate records: could not read the pieces", "work", w.ID, "error", err)
+		return nil, nil
+	}
+	byID := make(map[string]store.WorkPiece, len(rows))
+	for _, r := range rows {
+		byID[r.ID] = r
+	}
+	return graph.Pieces, byID
+}
+
+// storedGrade is the grade breakdown stored on a piece's row, with the row's grade as its final grade
+// when the breakdown has none.
+func storedGrade(row store.WorkPiece) factory.Grade {
+	var g factory.Grade
+	if row.GradeJSON != "" {
+		if err := json.Unmarshal([]byte(row.GradeJSON), &g); err != nil {
+			slog.Warn("estimate records: a stored grade is damaged", "work", row.WorkID, "piece", row.ID, "error", err)
+		}
+	}
+	if g.Final == 0 {
+		g.Final = row.Grade
+	}
+	return g
+}
+
+// traitsOf are the traits of a stored piece: its graph piece with the grade and effort stored on
+// its row.
+func traitsOf(p factory.Piece, row store.WorkPiece) forecast.Traits {
+	return factory.TraitsOf(p, storedGrade(row), row.Effort)
+}
+
+// finishedStatus is the record status of each piece status that is finished.
+var finishedStatus = map[string]string{
+	store.PieceStatusMerged:  wire.PieceMerged,
+	store.PieceStatusFailed:  wire.PieceFailed,
+	store.PieceStatusSkipped: wire.PieceSkipped,
+}
+
+// pieceRecords are the records of the work item's finished pieces.
+func (l workLedger) pieceRecords() []wire.PieceRecord {
+	firstStart := firstByPiece(l.entries[KindPieceStarted])
+	merged := lastByPiece(l.entries[KindPieceMerged])
+	reviewer := lastByPiece(l.entries[KindReviewStarted])
+	consults, failures := countByPiece(l.entries[KindConsult]), countByPiece(l.entries[KindPieceFailed])
+	ratio := catalogRatio()
+	var out []wire.PieceRecord
+	for _, p := range l.pieces {
+		row := l.rows[p.ID]
+		status, ok := finishedStatus[row.Status]
+		if !ok {
+			continue
+		}
+		g := storedGrade(row)
+		t := factory.TraitsOf(p, g, row.Effort)
+		rev := reviewer[p.ID].Data
+		r := wire.PieceRecord{WorkID: l.w.ID, PieceID: p.ID, Status: status, Kind: clipText(t.Kind),
+			Grade: recordGrade(g.Final), ComputedGrade: recordGrade(g.Computed), FloorGrade: recordGrade(g.Floor), GradeMean: finite(g.Mean), Tier: recordGrade(row.Tier),
+			Risk: clipText(string(cmp.Or(g.Risk, p.Risk))), Context: clipText(string(cmp.Or(g.Context, p.EstContext))),
+			Categories: categoriesOf(t.Categories), TrueFacts: trueFacts(g), Yes: t.Yes, Blast: t.Blast, Specificity: min(finite(t.Specificity), 1),
+			ScopeEntries: len(p.Scope), Acceptance: len(p.Acceptance), DependsOn: len(p.DependsOn),
+			Builder: clipText(row.Model), BuilderEffort: clipText(row.Effort), Reviewer: clipText(dataStr(rev, "model")), ReviewerEffort: clipText(dataStr(rev, "effort")),
+			BuilderRatio: ratioOf(ratio, row.Model), ReviewerRatio: ratioOf(ratio, dataStr(rev, "model")),
+			EstLowMicros: max(row.EstLowMicros, 0), EstHighMicros: max(row.EstHighMicros, 0),
+			BuilderMicros: l.cost.of(l.builders[p.ID]), ReviewerMicros: l.cost.of(l.reviews[p.ID]),
+			Attempts: max(row.Attempts, 0), Rejections: max(row.Rejections, 0), ReviewRounds: max(row.ReviewRound, 0),
+			MergeAttempts: max(row.MergeAttempts, 0), Consults: consults[p.ID], Failures: failures[p.ID],
+			BuilderUsage: l.usageOf(l.builders[p.ID]), ReviewerUsage: l.usageOf(l.reviews[p.ID])}
+		if m, ok := merged[p.ID]; ok && status == wire.PieceMerged {
+			if start, ok := firstStart[p.ID]; ok && m.At.After(start.At) {
+				r.DurationSec = int64(m.At.Sub(start.At) / time.Second)
+			}
+			r.FinishedAt = m.At
+		}
+		if row.FinishedAt != nil {
+			r.FinishedAt = *row.FinishedAt
+		}
+		if cloudTakes(wire.EstimateRecords{Pieces: []wire.PieceRecord{r}}, "work", r.WorkID, "piece", r.PieceID) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// cloudTakes says whether the cloud would take a body of records, and logs it with what when not.
+// The body is checked with a stand-in machine id: the agent that sends it adds the real one.
+func cloudTakes(body wire.EstimateRecords, what ...any) bool {
+	body.MachineID = recordCheckMachine
+	err := wire.CheckEstimateRecords(body)
+	if err != nil {
+		slog.Warn("estimate records: leaving out a record the cloud would refuse", append(what, "error", err)...)
+	}
+	return err == nil
+}
+
+// usageOf is what the sessions used together, each counted once.
+func (l workLedger) usageOf(ids []string) wire.SessionUsage {
+	var t store.SessionTotals
+	for _, id := range uniq(ids) {
+		t = t.Plus(l.usage[id])
+	}
+	return wire.SessionUsage{Input: t.Input, Output: t.Output, CacheRead: t.CacheRead, CacheWrite: t.CacheWrite, Requests: t.Requests,
+		Turns: t.Turns, ToolCalls: t.ToolCalls, ToolErrors: t.ToolErrors, LinesAdded: t.LinesAdded, LinesRemoved: t.LinesRemoved,
+		Compactions: t.Compactions}
+}
+
+// categoriesOf are the category scores a record carries: the first wire.MaxRecordCategories by
+// id that score 1 to 5, with their ids clipped.
+func categoriesOf(cats map[string]int) map[string]int {
+	ids := slices.Sorted(func(yield func(string) bool) {
+		for id, score := range cats {
+			if score >= 1 && score <= 5 && !yield(id) {
+				return
+			}
+		}
+	})
+	out := make(map[string]int, min(len(ids), wire.MaxRecordCategories))
+	for _, id := range ids[:min(len(ids), wire.MaxRecordCategories)] {
+		out[clipText(id)] = cats[id]
+	}
+	return out
+}
+
+// trueFacts are the ids of a grade's true facts, at most wire.MaxRecordFacts, clipped.
+func trueFacts(g factory.Grade) []string {
+	out := make([]string, 0, min(len(g.Facts), wire.MaxRecordFacts))
+	for _, f := range g.Facts[:min(len(g.Facts), wire.MaxRecordFacts)] {
+		out = append(out, clipText(f.ID))
+	}
+	return out
+}
+
+// commissionRecord is the record of one commission: its size, planner, cost and time, the
+// forecasts it was given, and how much asking and reviewing it took. ok is false for a work item
+// still planning, or one without a graph or a master.
+func (s *Service) commissionRecord(l workLedger) (wire.CommissionRecord, bool) {
+	end, ok := l.planningEnd()
+	if !ok || len(l.managers) == 0 || len(l.pieces) == 0 {
+		return wire.CommissionRecord{}, false
+	}
+	w, planner := l.w, l.managers[0].Model
+	c := wire.CommissionRecord{WorkID: w.ID, Phase: clipText(w.Phase), Finished: finishedPhase(w.Phase),
+		Pieces: len(l.pieces), Repos: 1 + len(w.ExtraRepos), Planner: clipText(planner), PlannerRatio: ratioOf(catalogRatio(), planner),
+		Autonomy: strconv.Itoa(w.Autonomy), TotalMicros: l.cost.of(l.sessionIDs()), PlanSec: max(int64(end.Sub(w.CreatedAt)/time.Second), 0),
+		Consults: len(l.entries[KindConsult]), OwnerQuestions: len(l.entries[KindOwnerQuestion]), TweakRounds: len(l.entries[KindTweakStarted]),
+		CreatedAt: w.CreatedAt}
+	var err error
+	if c.PlanMicros, err = s.Store.SessionsCostMicros(l.managerIDs(), end); err != nil {
+		slog.Warn("estimate records: could not read what planning cost", "work", w.ID, "error", err)
+	}
+	for _, row := range l.rows {
+		c.ReviewRounds += max(row.ReviewRound, 0)
+	}
+	l.approvedForecast(&c)
+	if e := s.PlanningEstimateOf(w.ID); e != nil {
+		c.GuessPieces, c.PlanningP50Micros, c.PlanningLowMicros, c.PlanningHighMicros = max(e.Guess, 0), e.P50Micros, e.LowMicros, e.HighMicros
+		c.PlanningP50Sec, c.PlanningP85Sec = e.P50Sec, e.P85Sec
+	}
+	if size := newest(l.entries[kindPRSize]); size != nil {
+		c.Additions, c.Deletions, c.ChangedFiles = dataCount(size.Data, "additions"), dataCount(size.Data, "deletions"), dataCount(size.Data, "changed_files")
+	}
+	if c.Finished {
+		c.MasterMicros = max(l.cost.of(l.managerIDs())-c.PlanMicros, 0)
+		c.BuildSec = l.buildSec()
+		if last := newest(l.entries[KindPhase]); last != nil {
+			c.FinishedAt = last.At
+		}
+	}
+	return c, cloudTakes(wire.EstimateRecords{Commissions: []wire.CommissionRecord{c}}, "work", c.WorkID)
+}
+
+// finishedPhase says whether a commission in this phase is over: done, merged or not merged.
+func finishedPhase(phase string) bool {
+	return phase == PhaseDone || phase == PhaseMerged || phase == PhaseNotMerged
+}
+
+// approvedForecast puts into c the forecast of the newest handoff approval request: what the
+// owner approved the plan with.
+func (l workLedger) approvedForecast(c *wire.CommissionRecord) {
+	var req *store.WorkEntry
+	for i, e := range l.entries[KindApprovalRequest] {
+		if e.Data["kind"] == "handoff" {
+			req = &l.entries[KindApprovalRequest][i]
+		}
+	}
+	if req == nil {
+		return
+	}
+	d := req.Data
+	c.PlanGrade = recordGrade(dataCount(d, "plan_grade"))
+	c.ForecastP50Micros = int64(math.Round(finite(dataNum(d, "estimate_usd")) * 1e6))
+	c.ForecastLowMicros, c.ForecastHighMicros = int64(dataCount(d, "estimate_low_micros")), int64(dataCount(d, "estimate_high_micros"))
+	c.ForecastP50Sec, c.ForecastP85Sec = int64(dataCount(d, "estimate_p50_sec")), int64(dataCount(d, "estimate_p85_sec"))
+	c.ForecastBasis = clipText(dataStr(d, "estimate_time_basis"))
+}
+
+// buildSec is from the first approved handoff to the last piece merged, in seconds; 0 when
+// either is unknown.
+func (l workLedger) buildSec() int64 {
+	last := newest(l.entries[KindPieceMerged])
+	for _, e := range l.entries[KindApproval] {
+		if approved, _ := e.Data["approved"].(bool); approved && e.Data["kind"] == "handoff" && last != nil {
+			return max(int64(last.At.Sub(e.At)/time.Second), 0)
+		}
+	}
+	return 0
+}
+
+// planningEnd is when a work item's planning ended: its first handoff approval request, else its
+// first move out of planning. ok is false while it is still planning.
+func (l workLedger) planningEnd() (time.Time, bool) {
+	for _, e := range l.entries[KindApprovalRequest] {
+		if e.Data["kind"] == "handoff" {
+			return e.At, true
+		}
+	}
+	for _, e := range l.entries[KindPhase] {
+		if e.Data["from"] == PhasePlanning {
+			return e.At, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// sessionCosts reads, in one query, what the sessions of a work item cost. When they cannot be
+// read every session costs nothing (and it is logged).
+func (s *Service) sessionCosts(w store.Work, ids []string) sessionCost {
+	cost, err := s.Store.CostBySession(ids)
+	if err != nil {
+		slog.Warn("estimate records: could not read what the sessions cost", "work", w.ID, "error", err)
+	}
+	return cost
+}
+
+// sessionCost is what each session cost, in micro-dollars, by session id.
+type sessionCost map[string]int64
+
+// of is what the sessions cost together, each counted once.
+func (c sessionCost) of(ids []string) int64 {
+	var total int64
+	for _, id := range uniq(ids) {
+		total += c[id]
+	}
+	return total
+}
+
+// uniq is ids without repeats, in their first order.
+func uniq(ids []string) []string {
+	seen := make(map[string]bool, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// firstByPiece is the first entry of each piece (data.piece), lastByPiece the last, and
+// countByPiece how many each has. Entries come oldest first.
+func firstByPiece(es []store.WorkEntry) map[string]store.WorkEntry {
+	out := map[string]store.WorkEntry{}
+	for _, e := range es {
+		id := dataStr(e.Data, "piece")
+		if _, seen := out[id]; !seen {
+			out[id] = e
+		}
+	}
+	return out
+}
+
+func lastByPiece(es []store.WorkEntry) map[string]store.WorkEntry {
+	out := map[string]store.WorkEntry{}
+	for _, e := range es {
+		out[dataStr(e.Data, "piece")] = e
+	}
+	return out
+}
+
+func countByPiece(es []store.WorkEntry) map[string]int {
+	out := map[string]int{}
+	for _, e := range es {
+		out[dataStr(e.Data, "piece")]++
+	}
+	return out
+}
+
+// newest is the last of the entries, or nil.
+func newest(es []store.WorkEntry) *store.WorkEntry {
+	if len(es) == 0 {
+		return nil
+	}
+	return &es[len(es)-1]
+}
+
+// dataStr is a string of entry data, dataNum a number (0 when absent) and dataCount a number as a
+// count that is never negative.
+func dataStr(d map[string]any, k string) string {
+	v, _ := d[k].(string)
+	return v
+}
+
+func dataNum(d map[string]any, k string) float64 {
+	switch v := d[k].(type) {
+	case float64:
+		return v
+	case int:
+		return float64(v)
+	case int64:
+		return float64(v)
+	}
+	return 0
+}
+
+func dataCount(d map[string]any, k string) int {
+	return max(int(finite(dataNum(d, k))), 0)
+}
+
+// recordGrade is a grade or tier as a record carries it: 0 (unknown) to 5.
+func recordGrade(n int) int { return min(max(n, 0), 5) }
+
+// finite is f when it is a finite number not below 0, else 0.
+func finite(f float64) float64 {
+	if math.IsNaN(f) || math.IsInf(f, 0) || f < 0 {
+		return 0
+	}
+	return f
+}
+
+// clipText is s cut to the longest text a record carries.
+func clipText(s string) string {
+	if len(s) <= wire.MaxTelemetryText {
+		return s
+	}
+	return strings.ToValidUTF8(s[:wire.MaxTelemetryText], "")
+}
+
+// maxBuilders is work_max_builders with its default, as the orchestrator applies it.
+func (s *Service) maxBuilders() int {
+	cfg, err := s.Store.LoadConfig()
+	if err != nil {
+		return config.Default().MaxBuilders()
+	}
+	return cfg.MaxBuilders()
+}
