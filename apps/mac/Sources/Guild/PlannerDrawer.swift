@@ -100,35 +100,24 @@ struct PlannerDrawer: View {
 
     private var thread: some View {
         let rows = controller.chat.rows()
-        return ScrollView {
-            LazyVStack(spacing: 0) {
-                if rows.isEmpty { emptyThread }
-                ForEach(rows) { row in
-                    VStack(spacing: 0) {
-                        if let t = row.time { TimeLabel(date: t).padding(.top, AppSpacing.xl).padding(.bottom, AppSpacing.sm) }
-                        PlannerChatRow(controller: controller, item: row.item, tail: row.last)
-                            .padding(.top, row.first ? 8 : 2)
-                    }
-                    .transition(row.item.isMine ? PopTransition(anchor: .bottomTrailing, scale: 0.5, rise: 48)
-                                                : PopTransition(anchor: .bottomLeading, scale: 0.8, rise: 10))
+        return ChatThread(position: $position, rowsKey: rows.map { String($0.id) }, typing: plannerWorking, animated: animated,
+                          jumpToLatest: { scrollToNewest() }) {
+            if rows.isEmpty { emptyThread }
+            ForEach(rows) { row in
+                VStack(spacing: 0) {
+                    if let t = row.time { TimeLabel(date: t).padding(.top, AppSpacing.xl).padding(.bottom, AppSpacing.sm) }
+                    PlannerChatRow(controller: controller, item: row.item, tail: row.last)
+                        .padding(.top, row.first ? 8 : 2)
                 }
-                if plannerWorking {
-                    // The master is working, like the other person typing in Messages.
-                    TypingBubble().padding(.top, AppSpacing.lg)
-                        .transition(PopTransition(anchor: .bottomLeading, scale: 0.2))
-                        .accessibilityElement()
-                        .accessibilityLabel("The master is working")
-                }
+                .transition(row.item.isMine ? PopTransition(anchor: .bottomTrailing, scale: 0.5, rise: 48)
+                                            : PopTransition(anchor: .bottomLeading, scale: 0.8, rise: 10))
             }
-            .animation(animated ? ChatMotion.play(ChatMotion.pop, reduceMotion) : nil, value: rows.map(\.id))
-            .animation(animated ? ChatMotion.play(ChatMotion.pop, reduceMotion) : nil, value: plannerWorking)
-            .padding(.horizontal, AppSpacing.page)
-            .padding(.vertical, AppSpacing.xl)
         }
-        .defaultScrollAnchor(.bottom)
-        .scrollPosition($position)
-        .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: .infinity)
+    }
+
+    private func scrollToNewest() {
+        withAnimation(ChatMotion.play(ChatMotion.soft, reduceMotion)) { position.scrollTo(edge: .bottom) }
     }
 
     private var emptyThread: some View {
@@ -172,7 +161,7 @@ struct PlannerDrawer: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .inputSurface(focused: composing)
                     .onTapGesture { if !readOnly { composing = true } }
-                SendButton(enabled: canSend, busy: sending, help: model.tip("Send", literalKeys: "Return")) { send() }
+                SendButton(enabled: canSend, help: model.tip("Send", literalKeys: "Return")) { send() }
                     .accessibilityLabel("Send")
                     .padding(.bottom, (Self.fieldHeight - 26) / 2)
             }
@@ -185,15 +174,21 @@ struct PlannerDrawer: View {
         .padding(.horizontal, AppSpacing.page).padding(.vertical, AppSpacing.xl)
     }
 
+    /// Sends like a session chat does: the box empties at once and the thread scrolls to the newest line;
+    /// the text comes back if the master could not take it.
     private func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canSend, !sending else { return }
         sending = true
+        draft = ""
+        scrollToNewest()
         Task {
             if await model.messageManager(controller.workID, text: text) {
-                draft = ""
                 await controller.refreshChat()
                 await controller.markChatRead()
+                scrollToNewest()
+            } else if draft.isEmpty {
+                draft = text
             }
             sending = false
         }

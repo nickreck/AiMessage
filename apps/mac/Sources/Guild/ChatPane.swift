@@ -170,8 +170,6 @@ struct ChatScreen: View {
     @State private var animated = false
     /// Counts sends, to bounce the send arrow.
     @State private var sent = 0
-    /// True when the reader has scrolled well above the newest message.
-    @State private var awayFromBottom = false
     /// Foreground commands that have run long enough to be pinned in the activity bar.
     @State private var settled: Set<String> = []
 
@@ -213,7 +211,6 @@ struct ChatScreen: View {
     }
 
     private func motion(_ a: Animation) -> Animation? { ChatMotion.play(a, reduceMotion) }
-    private var threadMotion: Animation? { animated && !chat.paging ? motion(ChatMotion.pop) : nil }
 
     private var state: ChatState { chat.state }
     private var activity: [ChatActivity] { state.exited ? [] : ChatActivity.running(in: state.activityMessages, working: state.working) }
@@ -222,70 +219,31 @@ struct ChatScreen: View {
     // MARK: Thread
 
     private var thread: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                if !state.loaded {
-                    loadingOrFailed
-                } else if state.messages.isEmpty && !state.typing {
-                    emptyThread
-                }
-                if state.loaded && state.hasOlder {
-                    // Reaching the top loads the page before it.
-                    ChatSpinner(color: .secondary, size: 14).padding(.vertical, 12)
-                        .onAppear { Task { await pageOlder() } }
-                }
-                ForEach(Array(state.messages.enumerated()), id: \.element.id) { i, m in
-                    MessageRow(message: m, first: isFirstOfRun(i), last: isLastOfRun(i),
-                               showDelivered: state.deliveredID == m.id)
-                        .equatable()
-                        .padding(.top, isFirstOfRun(i) ? 10 : 2)
-                        // Yours floats up from the input box; theirs pops in at the left.
-                        .transition(m.role == .user
-                            ? PopTransition(anchor: .bottomTrailing, scale: 0.5, rise: 64)
-                            : PopTransition(anchor: .bottomLeading, scale: 0.8, rise: 12))
-                }
-                if state.hasNewer {
-                    ChatSpinner(color: .secondary, size: 14).padding(.vertical, 12)
-                        .onAppear { Task { await pageNewer() } }
-                }
-                if state.typing {
-                    // The typing bubble opens from its corner, and closes back into it.
-                    TypingBubble().padding(.top, AppSpacing.lg)
-                        .transition(PopTransition(anchor: .bottomLeading, scale: 0.2))
-                }
+        ChatThread(position: $position, rowsKey: state.messages.map(\.id), typing: state.typing, animated: animated,
+                   hasOlder: state.loaded && state.hasOlder, hasNewer: state.hasNewer, paging: chat.paging,
+                   loadOlder: { await pageOlder() }, loadNewer: { await pageNewer() },
+                   jumpToLatest: { jumpToLatest() }) {
+            if !state.loaded {
+                loadingOrFailed
+            } else if state.messages.isEmpty && !state.typing {
+                emptyThread
             }
-            .scrollTargetLayout()
-            .animation(threadMotion, value: state.messages.map(\.id))
-            .animation(threadMotion, value: state.typing)
-            .padding(.horizontal, 18)
-            .padding(.vertical, AppSpacing.xl)
-        }
-        // Start at the newest message and keep following it while it grows, but only for a
-        // reader who is already at the bottom: scrolling up to read is never undone.
-        .defaultScrollAnchor(.bottom)
-        .scrollPosition($position)
-        // A real scroll bar, and no rubber-banding when the thread is shorter than the pane.
-        .scrollIndicators(.visible)
-        .scrollBounceBehavior(.basedOnSize)
-        .onScrollGeometryChange(for: Bool.self) { g in
-            g.contentSize.height - (g.contentOffset.y + g.containerSize.height) > 160
-        } action: { _, away in
-            if away != awayFromBottom { withAnimation(motion(ChatMotion.quick)) { awayFromBottom = away } }
-        }
-        .overlay(alignment: .bottomTrailing) {
-            if awayFromBottom || state.hasNewer {
-                Button {
-                    jumpToLatest()
-                } label: {
-                    Image(systemName: "arrow.down")
-                        .font(AppFont.system(size: 13, weight: .semibold))
-                        .frame(width: 32, height: 32)
-                        .glassEffect(.regular.interactive(), in: .circle)
-                }
-                .buttonStyle(.plain)
-                .padding(AppSpacing.page)
-                .help("Jump to the latest message")
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
+            if state.loaded && state.hasOlder {
+                // Reaching the top loads the page before it, once the reader scrolls there (see ChatThread).
+                ChatSpinner(color: .secondary, size: 14).padding(.vertical, 12)
+            }
+            ForEach(Array(state.messages.enumerated()), id: \.element.id) { i, m in
+                MessageRow(message: m, first: isFirstOfRun(i), last: isLastOfRun(i),
+                           showDelivered: state.deliveredID == m.id)
+                    .equatable()
+                    .padding(.top, isFirstOfRun(i) ? 10 : 2)
+                    // Yours floats up from the input box; theirs pops in at the left.
+                    .transition(m.role == .user
+                        ? PopTransition(anchor: .bottomTrailing, scale: 0.5, rise: 64)
+                        : PopTransition(anchor: .bottomLeading, scale: 0.8, rise: 12))
+            }
+            if state.hasNewer {
+                ChatSpinner(color: .secondary, size: 14).padding(.vertical, 12)
             }
         }
     }
