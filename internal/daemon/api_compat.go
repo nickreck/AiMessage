@@ -39,6 +39,17 @@ func (s *Server) updateConfig(fn func(*config.Config) error) (config.Config, err
 	return cfg, nil
 }
 
+// loadSettings reads the settings for a handler that goes on to change something with them,
+// answering 500 itself when they cannot be read: the defaults must not stand in for them.
+func (s *Server) loadSettings(w http.ResponseWriter) (config.Config, bool) {
+	cfg, err := s.store.LoadConfig()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, (&settingsStoreErr{"loading", err}).Error())
+		return cfg, false
+	}
+	return cfg, true
+}
+
 // saveConfigWith updates the settings with fn, validated, and applies them. When the update fails
 // it answers the error itself: 500 when the settings cannot be loaded or saved, the httpErr's code
 // fn returns, or 400.

@@ -604,7 +604,10 @@ func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, terr.Error())
 		return
 	}
-	cfg, _ := s.store.LoadConfig()
+	cfg, ok := s.loadSettings(w)
+	if !ok {
+		return
+	}
 	path := body.Path
 	if body.URL != "" {
 		root := cfg.ReposDir
@@ -634,21 +637,22 @@ func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 	if body.Name == "" {
 		body.Name = filepath.Base(path)
 	}
-	for _, repo := range cfg.Repos {
-		if repo.Path == path {
-			writeJSON(w, http.StatusOK, RepoAddReply{Name: repo.Name, Path: repo.Path, Title: repo.Title})
-			return
-		}
-	}
-	name := body.Name
+	var added config.Repo
 	if _, ok := s.saveConfigWith(w, func(c *config.Config) error {
-		for i := 2; repoNamed(c.Repos, name); i++ {
-			name = body.Name + "-" + strconv.Itoa(i)
+		for _, repo := range c.Repos {
+			if repo.Path == path { // already listed, perhaps by an add that saved while this one cloned
+				added = repo
+				return nil
+			}
 		}
-		c.Repos = append(c.Repos, config.Repo{Name: name, Path: path, Title: title})
+		added = config.Repo{Name: body.Name, Path: path, Title: title}
+		for i := 2; repoNamed(c.Repos, added.Name); i++ {
+			added.Name = body.Name + "-" + strconv.Itoa(i)
+		}
+		c.Repos = append(c.Repos, added)
 		return nil
 	}); ok {
-		writeJSON(w, http.StatusOK, RepoAddReply{Name: name, Path: path, Title: title})
+		writeJSON(w, http.StatusOK, RepoAddReply{Name: added.Name, Path: added.Path, Title: added.Title})
 	}
 }
 

@@ -255,28 +255,39 @@ func (s *Server) importSkill(w http.ResponseWriter, r *http.Request) {
 	sk.Normalize()
 	s.skillsMu.Lock()
 	defer s.skillsMu.Unlock()
-	var got skills.Imported
-	importTried := false
+	cfg, ok := s.loadSettings(w)
+	if !ok {
+		return
+	}
+	if _, dup := cfg.Skill(id); dup {
+		writeErr(w, errSkillExists.code, errSkillExists.msg)
+		return
+	}
+	// Copying or unzipping can take a while, so it runs before the settings update, not inside it.
+	got, err := skills.Import(src, id, req.Description)
+	if err != nil {
+		removeImportedFiles(id)
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if _, ok := s.saveConfigWith(w, func(c *config.Config) error {
 		if _, dup := c.Skill(id); dup {
 			return errSkillExists
 		}
-		importTried = true
-		var err error
-		if got, err = skills.Import(src, id, req.Description); err != nil {
-			return err
-		}
 		c.Skills = append(c.Skills, sk)
 		return nil
 	}); !ok {
-		if importTried { // files a failed import or save left behind
-			if err := skills.RemoveFiles(id); err != nil {
-				slog.Warn("the files of a skill that failed to import stay", "skill", id, "err", err)
-			}
-		}
+		removeImportedFiles(id)
 		return
 	}
 	writeJSON(w, http.StatusOK, SkillImportReply{SkillView: s.skillView(sk), ImportedSkills: got.Skills})
+}
+
+// removeImportedFiles removes the files of a skill whose import failed, logging a failure to remove them.
+func removeImportedFiles(id string) {
+	if err := skills.RemoveFiles(id); err != nil {
+		slog.Warn("the files of a skill that failed to import stay", "skill", id, "err", err)
+	}
 }
 
 // keychainName checks that name is one of the skill's keychain: references.
@@ -366,9 +377,8 @@ func (s *Server) putSkillDoc(w http.ResponseWriter, r *http.Request) {
 	}
 	s.skillsMu.Lock()
 	defer s.skillsMu.Unlock()
-	cfg, err := s.store.LoadConfig()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, (&settingsStoreErr{"loading", err}).Error())
+	cfg, ok := s.loadSettings(w)
+	if !ok {
 		return
 	}
 	sk, ok := cfg.Skill(id)

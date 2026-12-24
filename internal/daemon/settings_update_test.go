@@ -273,3 +273,86 @@ func TestUpdateConfigSerializesUpdates(t *testing.T) {
 		t.Fatalf("stored repos %v, want first then second", names)
 	}
 }
+
+// Adding a repo by URL answers 500 when the settings cannot be read, before anything is cloned.
+func TestAddRepoClonesNothingWhenTheSettingsCannotBeRead(t *testing.T) {
+	cfg, home := settingsFixture(t)
+	m := storetest.New()
+	m.LoadConfigFunc = func() (config.Config, error) { return config.Config{}, errors.New("disk on fire") }
+	m.SaveConfigFunc = func(config.Config) error {
+		t.Fatal("saved the settings after a failed load")
+		return nil
+	}
+	c := settingsHandlerCase{handler: func(s *Server) http.HandlerFunc { return s.addRepo }, body: RepoAddRequest{URL: cfg.Repos[0].Path, Name: "cloned"}}
+	if rec := serveSettings(t, &Server{store: m}, c); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("got %d %s, want 500", rec.Code, rec.Body)
+	}
+	if _, err := os.Stat(filepath.Join(home, "src", "cloned")); !os.IsNotExist(err) {
+		t.Fatalf("the repo was cloned before the 500: %v", err)
+	}
+}
+
+// A path another add listed while this one was cloning is answered from that entry, not added twice.
+func TestAddRepoDoesNotListAPathTwice(t *testing.T) {
+	cfg, home := settingsFixture(t)
+	path := filepath.Join(home, "other")
+	if out, err := exec.Command("git", "init", "-q", path).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := cfg
+	listed.Repos = append(append([]config.Repo(nil), cfg.Repos...), config.Repo{Name: "theirs", Path: abs, Title: "Theirs"})
+	loads := 0
+	var saved *config.Config
+	m := storetest.New()
+	m.LoadConfigFunc = func() (config.Config, error) {
+		loads++
+		if loads == 1 { // the read before the clone; the other add saves after it
+			return cfg, nil
+		}
+		return listed, nil
+	}
+	m.SaveConfigFunc = func(c config.Config) error { saved = &c; return nil }
+	s := &Server{store: m}
+	c := settingsHandlerCase{handler: func(s *Server) http.HandlerFunc { return s.addRepo }, body: RepoAddRequest{Path: path, Name: "mine"}}
+	rec := serveSettings(t, s, c)
+	var reply RepoAddReply
+	if err := json.Unmarshal(rec.Body.Bytes(), &reply); err != nil || rec.Code != http.StatusOK || reply.Name != "theirs" {
+		t.Fatalf("got %d %s, want 200 with the entry already listed", rec.Code, rec.Body)
+	}
+	n := 0
+	for _, r := range saved.Repos {
+		if r.Path == abs {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("the path is listed %d times, want 1", n)
+	}
+}
+
+// An invalid choice in the setup wizard answers 400 having changed nothing: memory is not wired
+// and Claude's settings are not touched.
+func TestSetupFinishInvalidChangesNothing(t *testing.T) {
+	cfg, home := settingsFixture(t)
+	m := storetest.New()
+	m.LoadConfigFunc = func() (config.Config, error) { return cfg, nil }
+	m.SaveConfigFunc = func(config.Config) error {
+		t.Fatal("saved invalid settings")
+		return nil
+	}
+	on := true
+	c := settingsHandlerCase{handler: func(s *Server) http.HandlerFunc { return s.setupFinish },
+		body: SetupFinish{Tools: []string{"claude"}, Memory: true, Chrome: &on, UsageMode: "bogus"}}
+	if rec := serveSettings(t, &Server{store: m}, c); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "usage_mode") {
+		t.Fatalf("got %d %s, want 400 for the usage mode", rec.Code, rec.Body)
+	}
+	for _, p := range []string{".claude", ".claude.json", ".grok"} {
+		if _, err := os.Stat(filepath.Join(home, p)); !os.IsNotExist(err) {
+			t.Fatalf("%s was written by a setup that was refused: %v", p, err)
+		}
+	}
+}

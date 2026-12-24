@@ -246,7 +246,8 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// applySetup puts the wizard's choices in c and wires memory and the browser to match.
+// applySetup puts the wizard's choices in c and, once they are valid, wires memory and the browser
+// to match: an invalid choice changes nothing outside the settings.
 func applySetup(c *config.Config, req SetupFinish, audience string) error {
 	if audience != "" {
 		c.Audience = audience
@@ -262,13 +263,6 @@ func applySetup(c *config.Config, req SetupFinish, audience string) error {
 	}
 	if req.Chrome != nil {
 		c.ChromeDefault = *req.Chrome
-		// Always on: Claude Code's own settings turn it on too, so a plain `claude` in a
-		// terminal can use the browser. A preview build leaves the user's global files alone.
-		if exe, _ := wireExe(); !memory.IsPreview(exe) && memory.ClaudeChrome() != *req.Chrome {
-			if err := memory.SetClaudeChrome(*req.Chrome); err != nil {
-				return &httpErr{http.StatusInternalServerError, "claude chrome setting: " + err.Error()}
-			}
-		}
 	}
 	if model := strings.TrimSpace(req.Model); model != "" {
 		c.Model = model
@@ -278,7 +272,17 @@ func applySetup(c *config.Config, req SetupFinish, audience string) error {
 	}
 	c.MemoryEnabled = req.Memory
 	c.SetupComplete = true
+	if err := config.Validate(c); err != nil {
+		return err
+	}
 	exe, _ := wireExe()
+	// Always on: Claude Code's own settings turn it on too, so a plain `claude` in a
+	// terminal can use the browser. A preview build leaves the user's global files alone.
+	if req.Chrome != nil && !memory.IsPreview(exe) && memory.ClaudeChrome() != *req.Chrome {
+		if err := memory.SetClaudeChrome(*req.Chrome); err != nil {
+			return &httpErr{http.StatusInternalServerError, "claude chrome setting: " + err.Error()}
+		}
+	}
 	if req.Memory {
 		// Leave an existing, working wiring alone when the wizard is run again.
 		if !memory.Wired(exe) {
