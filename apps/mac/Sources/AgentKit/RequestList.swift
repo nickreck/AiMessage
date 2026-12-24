@@ -4,7 +4,7 @@ import Foundation
 // order, how far along each one is, what its status line says, and when it shows a dot, a Dock badge or a time.
 // Pure logic only; the views are in Sources/Guild.
 
-/// The colour of a full or dashed ring; the view maps each to a theme colour.
+/// The colour of a full or spinning ring; the view maps each to a theme colour.
 public enum RingColor: Sendable, Hashable {
     case accent, wait, good, muted
 }
@@ -15,8 +15,8 @@ public enum RingStyle: Sendable, Hashable {
     case progress
     /// A full ring.
     case full(RingColor)
-    /// A full ring made of dashes.
-    case dashed(RingColor)
+    /// A short arc turning round the ring: busy, nothing to measure.
+    case spinning(RingColor)
     /// The track only.
     case empty
 }
@@ -127,9 +127,9 @@ public enum RequestList {
         case .awaitingApproval: return RingMark(symbol: master, ring: .full(.wait))
         case .ready: return RingMark(symbol: master, ring: .full(.accent))
         case .implementing: return RingMark(symbol: builder, ring: .progress)
-        case .verifying: return RingMark(symbol: builder, ring: .dashed(.accent))
-        case .done: return RingMark(symbol: pull, ring: .dashed(.muted))
-        case .prOpen: return RingMark(symbol: pull, ring: .dashed(.accent))
+        case .verifying: return RingMark(symbol: builder, ring: .spinning(.accent))
+        case .done: return RingMark(symbol: pull, ring: .spinning(.muted))
+        case .prOpen: return RingMark(symbol: pull, ring: .spinning(.accent))
         case .tweaking: return RingMark(symbol: pull, ring: .progress)
         case .draftReady: return RingMark(symbol: pull, ring: .full(.accent))
         case .inReview: return RingMark(symbol: pull, ring: .full(.good))
