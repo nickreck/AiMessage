@@ -157,17 +157,35 @@ public struct PageSwipe: Sendable {
     /// How far (in scroll points) a swipe has to travel sideways before it counts.
     public static let threshold = 40.0
 
+    /// Which way a gesture has been decided to go. It is fixed over the first few points of travel and held until the
+    /// gesture ends, as Apple's own scroll views do, so a vertical scroll that drifts sideways never turns a page.
+    private enum Axis { case undecided, horizontal, vertical }
+
+    /// How far (in scroll points) a gesture travels before its direction is decided.
+    static let decide = 4.0
+
     private var travelled = 0.0
     private var spent = false
+    private var axis = Axis.undecided
+    private var seenX = 0.0
+    private var seenY = 0.0
 
     public init() {}
+
+    private mutating func reset() {
+        travelled = 0; spent = false; axis = .undecided; seenX = 0; seenY = 0
+    }
 
     /// Feeds one scroll event; returns +1 (next page), -1 (previous page) or nil. `dx` is the event's
     /// horizontal delta, positive when the content moves right (a swipe towards the previous page).
     public mutating func feed(dx: Double, dy: Double, began: Bool, ended: Bool) -> Int? {
-        if began { travelled = 0; spent = false }
-        defer { if ended { travelled = 0; spent = false } }
-        guard !spent, abs(dx) > abs(dy) else { return nil }
+        if began { reset() }
+        defer { if ended { reset() } }
+        if axis == .undecided {
+            seenX += abs(dx); seenY += abs(dy)
+            if max(seenX, seenY) >= Self.decide { axis = seenX > seenY ? .horizontal : .vertical }
+        }
+        guard !spent, axis == .horizontal else { return nil }
         travelled += dx
         guard abs(travelled) >= Self.threshold else { return nil }
         spent = true
