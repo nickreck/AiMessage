@@ -1,0 +1,200 @@
+{
+  "work": {
+    "id": "w2",
+    "title": "Fix the typo",
+    "repo": "app",
+    "objective": "",
+    "autonomy": 0,
+    "phase": "done",
+    "manager_session": "m2",
+    "worker_session": "k2",
+    "plan_version": 0,
+    "approved_version": 0,
+    "created_at": "2026-10-31T09:00:00Z",
+    "updated_at": "2026-10-31T17:00:00Z",
+    "closed": true,
+    "type": "",
+    "type_label": "",
+    "type_source": "",
+    "type_reason": ""
+  },
+  "policy": {
+    "level": 1,
+    "name": "Free rein",
+    "gates": {
+      "approach": {
+        "disposition": "decide"
+      },
+      "assumption": {
+        "disposition": "decide"
+      },
+      "handoff": {
+        "disposition": "inform"
+      },
+      "plan_revision": {
+        "disposition": "decide"
+      },
+      "risky": {
+        "disposition": "ask"
+      },
+      "scope": {
+        "disposition": "inform"
+      }
+    },
+    "discovery": "Read enough to write a plan someone can execute. Do not verify what you can reasonably infer.",
+    "questions": "Ask only about a blocker: something you cannot proceed without and cannot decide yourself.",
+    "plan_detail": "State the outcome, the acceptance criteria and the key findings. Leave the steps to the implementer.",
+    "supervision": "Check the result once, at the end, against the acceptance criteria.",
+    "dials": {
+      "discovery": 1,
+      "requirements": 1,
+      "planner_freedom": 1,
+      "plan_detail": 1,
+      "supervision": 1,
+      "consult_rights": 3,
+      "code_review": 5,
+      "test_level": 5
+    },
+    "consult_gates": {
+      "approach": {
+        "disposition": "decide"
+      },
+      "assumption": {
+        "disposition": "decide"
+      },
+      "handoff": {
+        "disposition": "inform"
+      },
+      "plan_revision": {
+        "disposition": "decide"
+      },
+      "risky": {
+        "disposition": "ask"
+      },
+      "scope": {
+        "disposition": "inform"
+      }
+    }
+  },
+  "groups": {
+    "decides_alone": [
+      "Which approach to take",
+      "Assumptions about what you want",
+      "Revising the plan during implementation"
+    ],
+    "decides_and_tells": [
+      "Handing the plan to the implementer",
+      "Changing scope or direction, or challenging the objective"
+    ],
+    "asks_first": [
+      "Irreversible, destructive, external or costly actions"
+    ]
+  },
+  "open_items": [],
+  "needs_you": 0,
+  "chat_unread": 1,
+  "open_consults": [],
+  "sessions": [
+    {
+      "id": "k2",
+      "name": "",
+      "status": "finished",
+      "started_at": "2026-10-31T10:00:00Z",
+      "state_at": "0001-01-01T00:00:00Z",
+      "closed": true,
+      "role": "worker",
+      "work_id": "w2",
+      "last_prompt_at": "0001-01-01T00:00:00Z",
+      "git": {
+        "branch": "",
+        "dirty": false,
+        "added": 0,
+        "deleted": 0,
+        "ahead": 0,
+        "behind": 0,
+        "summary": "",
+        "tone": ""
+      },
+      "exited": false,
+      "actions": [
+        "open",
+        "rename",
+        "ship",
+        "model",
+        "close",
+        "remove"
+      ]
+    },
+    {
+      "id": "m2",
+      "name": "",
+      "model": "claude-sonnet-5-5",
+      "status": "finished",
+      "started_at": "2026-10-31T09:00:00Z",
+      "state_at": "0001-01-01T00:00:00Z",
+      "closed": true,
+      "role": "manager",
+      "work_id": "w2",
+      "last_prompt_at": "0001-01-01T00:00:00Z",
+      "git": {
+        "branch": "",
+        "dirty": false,
+        "added": 0,
+        "deleted": 0,
+        "ahead": 0,
+        "behind": 0,
+        "summary": "",
+        "tone": ""
+      },
+      "exited": false,
+      "actions": [
+        "open",
+        "rename",
+        "ship",
+        "model",
+        "close",
+        "remove"
+      ]
+    }
+  ],
+  "cost": {
+    "cost_micros": 5600,
+    "cost": "$0.01"
+  },
+  "health": {
+    "rounds": 0,
+    "restarts": 0,
+    "send_failures": 0,
+    "panics": 0,
+    "anomalies": 0
+  },
+  "planner_model": "claude-sonnet-5-5",
+  "piece_counts": {
+    "planned": 0,
+    "ready": 0,
+    "building": 0,
+    "reviewing": 0,
+    "verifying": 0,
+    "merged": 0,
+    "blocked": 0,
+    "failed": 0,
+    "skipped": 0
+  },
+  "deliverables": [
+    {
+      "kind": "pr",
+      "url": "https://example.test/pr/9",
+      "number": 9,
+      "title": "Fix the typo",
+      "state": "MERGED"
+    }
+  ],
+  "rubrics": {
+    "hash": "20d904913126",
+    "current_hash": "20d904913126",
+    "differs": false,
+    "shipped": true
+  },
+  "overlaps": []
+}
+

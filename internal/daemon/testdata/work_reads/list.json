@@ -1,0 +1,142 @@
+{
+  "work": [
+    {
+      "id": "w1",
+      "title": "Speed up the list",
+      "repo": "app",
+      "objective": "Make the list fast",
+      "autonomy": 0,
+      "phase": "implementing",
+      "manager_session": "m1",
+      "plan_version": 2,
+      "approved_version": 1,
+      "created_at": "2026-11-02T09:00:00Z",
+      "updated_at": "2026-11-02T14:00:00Z",
+      "closed": false,
+      "type": "",
+      "type_label": "",
+      "type_source": "",
+      "type_reason": "",
+      "needs_you": 1,
+      "chat_unread": 3,
+      "manager_status": "idle",
+      "pieces_total": 2,
+      "pieces_done": 1,
+      "piece_counts": {
+        "planned": 0,
+        "ready": 0,
+        "building": 1,
+        "reviewing": 0,
+        "verifying": 0,
+        "merged": 1,
+        "blocked": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "cost_micros": 352000,
+      "cost_usd": 0.352,
+      "planner_model": "claude-opus-5-5",
+      "planner_effort": "high",
+      "plan_grade": 4,
+      "deliverables": [
+        {
+          "kind": "pr",
+          "url": "https://example.test/pr/12",
+          "number": 12,
+          "title": "Speed up the list",
+          "state": "MERGED"
+        },
+        {
+          "kind": "pr",
+          "url": "https://example.test/pr/5",
+          "number": 5,
+          "title": "Piece p1",
+          "state": "OPEN"
+        }
+      ]
+    },
+    {
+      "id": "w3",
+      "title": "Tidy the docs",
+      "repo": "app",
+      "objective": "",
+      "autonomy": 0,
+      "phase": "implementing",
+      "plan_version": 1,
+      "approved_version": 1,
+      "created_at": "2026-11-01T09:00:00Z",
+      "updated_at": "2026-11-01T13:00:00Z",
+      "closed": false,
+      "type": "",
+      "type_label": "",
+      "type_source": "",
+      "type_reason": "",
+      "needs_you": 0,
+      "chat_unread": 0,
+      "pieces_total": 1,
+      "pieces_done": 0,
+      "piece_counts": {
+        "planned": 0,
+        "ready": 1,
+        "building": 0,
+        "reviewing": 0,
+        "verifying": 0,
+        "merged": 0,
+        "blocked": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "cost_micros": 0,
+      "cost_usd": 0,
+      "deliverables": []
+    },
+    {
+      "id": "w2",
+      "title": "Fix the typo",
+      "repo": "app",
+      "objective": "",
+      "autonomy": 0,
+      "phase": "done",
+      "manager_session": "m2",
+      "worker_session": "k2",
+      "plan_version": 0,
+      "approved_version": 0,
+      "created_at": "2026-10-31T09:00:00Z",
+      "updated_at": "2026-10-31T17:00:00Z",
+      "closed": true,
+      "type": "",
+      "type_label": "",
+      "type_source": "",
+      "type_reason": "",
+      "needs_you": 0,
+      "chat_unread": 1,
+      "manager_status": "finished",
+      "pieces_total": 0,
+      "pieces_done": 0,
+      "piece_counts": {
+        "planned": 0,
+        "ready": 0,
+        "building": 0,
+        "reviewing": 0,
+        "verifying": 0,
+        "merged": 0,
+        "blocked": 0,
+        "failed": 0,
+        "skipped": 0
+      },
+      "cost_micros": 5600,
+      "cost_usd": 0.0056,
+      "planner_model": "claude-sonnet-5-5",
+      "deliverables": [
+        {
+          "kind": "pr",
+          "url": "https://example.test/pr/9",
+          "number": 9,
+          "title": "Fix the typo",
+          "state": "MERGED"
+        }
+      ]
+    }
+  ]
+}
+
