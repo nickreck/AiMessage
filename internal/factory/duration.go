@@ -2,24 +2,16 @@ package factory
 
 import "time"
 
-// Where an estimate comes from.
-const (
-	// BasisHistory means the estimate learns from commissions this Mac has already finished.
-	BasisHistory = "history"
-	// BasisDefaults means there was too little history, so it uses the shipped first cut.
-	BasisDefaults = "defaults"
-)
-
 // DurationEstimate is how long a graph is likely (P50) and at the latest expected (P85) to take
 // once approved.
 type DurationEstimate struct {
 	P50, P85 time.Duration
-	// Basis is BasisHistory or BasisDefaults.
+	// Basis is forecast.BasisHistory or forecast.BasisDefaults.
 	Basis string
 }
 
 // EstimateDuration is how long a graph takes to build and review once approved. Piece i takes
-// p50[i] (and p85[i] at the late end; see PieceTimes). The pieces are scheduled like Next does:
+// p50[i] (and p85[i] at the late end; see forecast.PieceTimes). The pieces are scheduled like Next does:
 // dependencies first, at most maxBuilders at once (at least one), the highest grade first. grades
 // holds the final grade of each piece of the graph, in order. finished are the pieces that are
 // already done (merged or skipped): they take no time and the pieces that depend on them can start

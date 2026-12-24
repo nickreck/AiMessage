@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/forecast"
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/store"
@@ -30,8 +31,8 @@ const historyTTL = 5 * time.Minute
 // forecastHistory is what the forecast learns from: the merged pieces and the commissions of this
 // Mac, newest first.
 type forecastHistory struct {
-	pieces []factory.PieceSample
-	comms  []factory.CommissionSample
+	pieces []forecast.PieceSample
+	comms  []forecast.CommissionSample
 }
 
 // historyCache holds the history between reads of the ledger. The zero value is an empty cache
@@ -63,7 +64,7 @@ func (c *historyCache) invalidate() {
 
 // pieceSample is one merged piece and when it was merged.
 type pieceSample struct {
-	factory.PieceSample
+	forecast.PieceSample
 	mergedAt time.Time
 }
 
@@ -75,10 +76,18 @@ func (s *Service) history() forecastHistory {
 
 // forecastModels are the forecast models fitted on this Mac's history (the shipped first cut for
 // what it has too little history for), with list prices from the pricing catalog.
-func (s *Service) forecastModels() (factory.ForecastModels, factory.PriceRatio) {
+func (s *Service) forecastModels() (forecast.Models, forecast.PriceRatio) {
 	h := s.history()
-	ratio := factory.RatioFrom(factory.CatalogPrices{})
-	return factory.FitForecast(h.pieces, h.comms, ratio, factory.DefaultForecast()), ratio
+	return forecast.Fit(h.pieces, h.comms, forecast.FeatureBase, forecast.DefaultModels()), catalogRatio()
+}
+
+// catalogRatio measures price ratios on the list prices of the pricing catalog.
+func catalogRatio() forecast.PriceRatio { return factory.RatioFrom(factory.CatalogPrices{}) }
+
+// ratioOf is what model costs against the reference model, or 0 when it has no price.
+func ratioOf(ratio forecast.PriceRatio, model string) float64 {
+	r, _ := ratio(model)
+	return r
 }
 
 // historyUncached reads work items newest first and keeps the newest maxDurationHistory merged
@@ -137,14 +146,15 @@ func (s *Service) latestPieces(w store.Work) ([]factory.Piece, map[string]store.
 	return graph.Pieces, byID
 }
 
-// traitsOf are the traits of a stored piece: its graph piece with the grade stored on its row.
-func traitsOf(p factory.Piece, row store.WorkPiece) factory.PieceTraits {
+// traitsOf are the traits of a stored piece: its graph piece with the grade and effort stored on
+// its row.
+func traitsOf(p factory.Piece, row store.WorkPiece) forecast.Traits {
 	var g factory.Grade
 	_ = json.Unmarshal([]byte(row.GradeJSON), &g)
 	if g.Final == 0 {
 		g.Final = row.Grade
 	}
-	return factory.TraitsOf(p, g)
+	return factory.TraitsOf(p, g, row.Effort)
 }
 
 // mergedSamples are the merged pieces of one work item: how long each took from its builder
@@ -186,6 +196,7 @@ func (s *Service) mergedSamples(w store.Work) []pieceSample {
 		}
 	}
 	cost := s.sessionCosts(w, builders, reviews)
+	ratio := catalogRatio()
 	var out []pieceSample
 	for _, e := range merged {
 		id, _ := e.Data["piece"].(string)
@@ -195,10 +206,10 @@ func (s *Service) mergedSamples(w store.Work) []pieceSample {
 		if !ok || d <= 0 || row.Grade <= 0 {
 			continue
 		}
-		sm := factory.PieceSample{PieceTraits: traitsOf(graph[id], row), Builder: row.Model, Duration: d}
+		sm := forecast.PieceSample{Group: w.ID, Traits: traitsOf(graph[id], row), BuilderRatio: ratioOf(ratio, row.Model), Duration: d}
 		sm.BuilderMicros, sm.ReviewMicros = cost.of(builders[id]), cost.of(reviews[id])
 		if r := reviews[id]; len(r) > 0 {
-			sm.Reviewer = reviewerModel[r[0]]
+			sm.ReviewerRatio = ratioOf(ratio, reviewerModel[r[0]])
 		}
 		out = append(out, pieceSample{PieceSample: sm, mergedAt: e.At})
 	}
@@ -258,21 +269,21 @@ func (s *Service) planningEnd(w store.Work) (time.Time, bool) {
 // commissionSample is the planning and master history of one work item: the planner's cost and
 // time until planning ended, and (once building is over) what the master cost after that. ok is
 // false for a work item still planning, or one without a graph or a master.
-func (s *Service) commissionSample(w store.Work) (factory.CommissionSample, bool) {
+func (s *Service) commissionSample(w store.Work) (forecast.CommissionSample, bool) {
 	end, ok := s.planningEnd(w)
 	if !ok {
-		return factory.CommissionSample{}, false
+		return forecast.CommissionSample{}, false
 	}
 	pieces, _ := s.latestPieces(w)
 	mgrs, err := s.Store.WorkSessionsOfRole(w.ID, "manager")
 	if err != nil || len(mgrs) == 0 || len(pieces) == 0 {
-		return factory.CommissionSample{}, false
+		return forecast.CommissionSample{}, false
 	}
 	ids := make([]string, len(mgrs))
 	for i, m := range mgrs {
 		ids[i] = m.ID
 	}
-	c := factory.CommissionSample{Pieces: len(pieces), Planner: mgrs[0].Model, PlanTime: end.Sub(w.CreatedAt)}
+	c := forecast.CommissionSample{Pieces: len(pieces), PlannerRatio: ratioOf(catalogRatio(), mgrs[0].Model), PlanTime: end.Sub(w.CreatedAt)}
 	c.PlanMicros, _ = s.Store.SessionsCostMicros(ids, end)
 	if est, _ := s.Store.EntriesOfKind(w.ID, KindPlanningEstimate); len(est) > 0 {
 		if g, ok := est[0].Data["guess_pieces"].(float64); ok {
