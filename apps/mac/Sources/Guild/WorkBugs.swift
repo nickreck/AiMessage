@@ -54,39 +54,54 @@ extension AppModel {
     }
 }
 
-// MARK: - Page
+// MARK: - Section
 
-/// The commission's Bugs page: what was found after delivery, with a way to attach one and to start its fix.
-struct WorkBugsPage: View {
+/// The commission's Bugs section, closed until asked for: what was found after delivery, with a way to attach one
+/// and to start its fix. The bugs and the model list are read only while it is open.
+struct WorkBugsSection: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
     @StateObject private var catalog = ModelCatalog()
     @State private var modelID = ""
+    @State private var open = SnapshotFixture.openAll
     @State private var attaching = SnapshotFixture.openAll
 
     private var bugs: BugList { controller.bugs }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.section) {
-            WorkSection(title: "Bugs", trailing: {
-                Button(attaching ? "Cancel" : "Attach bug") { attaching.toggle() }
-                    .help("Record a bug found in this commission's work")
-            }) {
-                VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                    Text(bugs.isEmpty ? "No bug has been attached to this commission." : bugs.summary)
-                        .font(AppFont.body).foregroundStyle(.secondary)
-                    ErrorLine(text: controller.bugsError)
-                    ErrorLine(text: catalog.error)
+        DisclosureGroup(isExpanded: $open) {
+            VStack(alignment: .leading, spacing: AppSpacing.section) {
+                OverviewCard {
+                    VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(bugs.isEmpty ? "No bug has been attached to this commission." : bugs.summary)
+                                .font(AppFont.body).foregroundStyle(.secondary)
+                            Spacer()
+                            Button(attaching ? "Cancel" : "Attach bug") { attaching.toggle() }
+                                .help("Record a bug found in this commission's work")
+                        }
+                        ErrorLine(text: controller.bugsError)
+                        ErrorLine(text: catalog.error)
+                    }
+                    .padding(AppSpacing.xl)
                 }
-                .padding(AppSpacing.xl)
+                if attaching { AttachBugForm(controller: controller) { attaching = false } }
+                ForEach(bugs.bugs) { bug in
+                    BugCard(bug: bug, all: bugs, modelID: $modelID, models: catalog.models) { controller.receiveBugs() }
+                }
             }
-            if attaching { AttachBugForm(controller: controller) { attaching = false } }
-            ForEach(bugs.bugs) { bug in
-                BugCard(bug: bug, all: bugs, modelID: $modelID, models: catalog.models) { controller.receiveBugs() }
+            .padding(.top, AppSpacing.sm)
+        } label: {
+            HStack(spacing: AppSpacing.sm) {
+                Text("Bugs").font(AppFont.section)
+                if !bugs.isEmpty { Text("\(bugs.bugs.count)").font(AppFont.meta).foregroundStyle(.secondary).monospacedDigit() }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .task { await catalog.load(from: model) }
+        .onChange(of: open) { _, now in controller.bugsOpen = now }
+        .onAppear { controller.bugsOpen = open }
+        .onDisappear { controller.bugsOpen = false }
+        .task(id: open) { if open { await catalog.load(from: model) } }
     }
 }
 

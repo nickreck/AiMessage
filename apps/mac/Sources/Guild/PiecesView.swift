@@ -52,6 +52,52 @@ struct PiecesCard: View {
     }
 }
 
+/// What a piece was given to do, its builder's conversation and what the ledger says about it. Drawn only while the
+/// piece's Details are open, so a folded piece does not read the ledger.
+private struct PieceDetails: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var controller: WorkController
+    let piece: PieceRow
+
+    var body: some View {
+        let entries = WorkFeedView.visible(WorkLedger.piece(controller.feed.entries, id: piece.id))
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+            list("Criteria it has to meet", piece.acceptance, symbol: "checkmark.circle")
+            list("Where it may work", piece.scope, symbol: "folder", mono: true)
+            if !piece.builderSession.isEmpty, model.session(piece.builderSession) != nil {
+                Button("Open builder") { model.openSession(piece.builderSession) }
+                    .controlSize(.small)
+                    .help("Open the conversation of the agent building this piece")
+            }
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text("Activity").font(AppFont.label)
+                if entries.isEmpty {
+                    Text("Nothing yet. What this piece sends and receives appears here.").font(AppFont.meta).foregroundStyle(.secondary)
+                } else {
+                    FeedRows(rows: entries, answers: WorkConsult.answers(in: controller.feed.entries))
+                }
+            }
+        }
+        .padding(.top, AppSpacing.sm)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func list(_ title: String, _ items: [String], symbol: String, mono: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            Text(title).font(AppFont.label)
+            if items.isEmpty {
+                Text("None were set.").font(AppFont.meta).foregroundStyle(.secondary)
+            }
+            ForEach(items, id: \.self) { item in
+                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
+                    Image(systemName: symbol).foregroundStyle(.secondary).accessibilityHidden(true)
+                    Text(item).font(mono ? AppFont.codeMeta : AppFont.body).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+}
+
 private struct PieceRowView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
@@ -61,6 +107,7 @@ private struct PieceRowView: View {
     let readOnly: Bool
     let skip: () -> Void
     @State private var busy = false
+    @State private var detailsOpen = SnapshotFixture.openAll
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
@@ -106,10 +153,12 @@ private struct PieceRowView: View {
                 .controlSize(.small)
                 .disabled(busy)
             }
+            DisclosureGroup("Details", isExpanded: $detailsOpen) { PieceDetails(controller: controller, piece: piece) }
+                .font(AppFont.meta)
         }
         .padding(.horizontal, AppSpacing.xl).padding(.vertical, AppSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     /// The skills this task's builder is given: small chips with the skill's name, and a lock for a read-only one.

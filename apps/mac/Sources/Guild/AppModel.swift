@@ -326,10 +326,10 @@ final class AppModel: ObservableObject {
         WorkPages.shownWorkID(showingPage: showingPage, open: open.map { $0.workID.map(OpenedTarget.work) ?? .other }, selection: selectedID)
     }
 
-    /// Moves the commission on screen to its next or previous page.
-    func stepWorkPage(_ delta: Int) {
+    /// Scrolls the commission on screen to its next or previous section.
+    func stepWorkSection(_ delta: Int) {
         guard let id = shownWorkID else { return }
-        workController(for: id).stepPage(delta)
+        workController(for: id).stepSection(delta)
     }
 
     func session(_ id: String) -> Session? { sessions.first { $0.id == id } }

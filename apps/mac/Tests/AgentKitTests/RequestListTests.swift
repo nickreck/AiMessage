@@ -130,7 +130,7 @@ final class RequestListTests: XCTestCase {
         XCTAssertNil(RequestList.fraction(phase: "not_merged", pieces: partial, closed: true))
     }
 
-    private let master = WorkPage.master.symbol, builder = WorkPage.worker.symbol, pull = WorkPage.pullRequest.symbol
+    private let master = RequestList.masterSymbol, builder = RequestList.builderSymbol, pull = RequestList.pullRequestSymbol
 
     /// Every state the circle can show, with the mark the plan gives it.
     private func allMarks() -> [(String, RingMark)] {
