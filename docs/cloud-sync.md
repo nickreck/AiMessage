@@ -184,7 +184,7 @@ The service adds the GitHub account the report came from (login and numeric id, 
 - **What you may do (authorization).** A route on a repo (`/v1/repos/{owner}/{repo}/...`) asks GitHub what your token may do in that repo: **read** (pull) to read records, commands and the feed; **write** (push) to put records, send a command or answer one. No access is `403`. The answer is what you may do in that repo on GitHub, and it is reused for 5 minutes, so a removed collaborator loses access within about 5 minutes (a live feed re-checks on every ping). Machines belong to the numeric GitHub account that bound them, so only that account can open a feed for a machine or send results for it.
 - **Checked for every route.** The service checks sign-in and repo access before any route runs. The routes Guild calls, and the refusals they must give, are a public contract with tests a cloud service must pass: a missing or unknown token is refused, an account with no access to the repo is refused, and an account with read access cannot write. Responses are `Cache-Control: no-store`.
 - **What the service never sees:** GitHub passwords. It does see your token while it checks it, so it must be trusted like any service you sign in to. The token has no scopes, so it can only identify you.
-- **Not covered by this guard:** the service does not rate-limit callers itself, and CloudFront has no firewall rules in front of it. The service host accepts traffic only from CloudFront's VPC origin, so it cannot be reached directly.
+- **Not covered by this guard:** rate limiting of callers.
 
 ## Shared rubrics and skills
 
@@ -202,5 +202,4 @@ Skill secrets are never shared. Each person sets their own secret values for a s
 
 - An agent's "ask the user" question (AskUserQuestion) is answered only on the Mac that runs it. The phone and teammates see that it is waiting, but cannot answer it.
 - Only public repos can sync, because the sign-in asks for no scopes. Private repos need a sign-in that can see them, which is not built yet.
-- Presence ("Who's looking") is kept in the service's memory, so it is right only while the service runs as a single instance, as the shipped service does. Running several instances behind a load balancer would split it.
 - "Forget shared secrets" when sync is turned off is not available yet. Shared secrets stay in the Keychain until you remove them.

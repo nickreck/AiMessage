@@ -90,7 +90,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `version` | whole number | `1` | Settings format version. Leave it alone |
 | `pr_summary` | bool | `true` | Ship drafts the pull request title and body with the session's agent. Off: the title is the first commit subject and the body lists the commit subjects |
 | `embedder` | `auto`, `hash`, `onnx` | `auto` | Memory embedder, applied at daemon start and when changed. `hash` never uses ONNX; `auto` and `onnx` use it when the runtime and model are available. `GUILD_EMBEDDER=hash` overrides it |
-| `cloud_url` | text | empty | Another cloud service to sync through instead of the one shipped with Guild, such as `https://<id>.cloudfront.net` or one you run yourself. Empty means the shipped one. Set it in Settings > Cloud sync > Use a different cloud; see [Cloud sync](cloud-sync.md) |
+| `cloud_url` | text | empty | Another cloud service to sync through instead of the one shipped with Guild, such as one you run yourself. Empty means the shipped one. Set it in Settings > Cloud sync > Use a different cloud; see [Cloud sync](cloud-sync.md) |
 | `cloud_github_client_id` | text | `Ov23liOfjQH7D9QrL8J9` | Client id of the GitHub OAuth app used to sign in. Public. Empty means the default |
 | `cloud_repos` | list of text | empty | Names of the local projects that sync with the cloud. Sync is off for every other project, and only for github.com origins |
 
