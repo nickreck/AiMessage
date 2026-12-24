@@ -86,7 +86,7 @@ func TestPlanGraphRefusesOverlapInOneProjectAndUnknownProjects(t *testing.T) {
 		want string
 	}{
 		"same project":    {piecesArgs(planned{"mobile", "pkg/x.go"}, planned{"mobile", "pkg/x.go"}), `pieces "pa" and "pb" are independent but their scopes overlap`},
-		"unknown project": {piecesArgs(planned{"", "pkg/x.go"}, planned{"cloud", "pkg/y.go"}), `repo "cloud" is not a project of this work: leave it out for the main project, or name one of mobile`},
+		"unknown project": {piecesArgs(planned{"", "pkg/x.go"}, planned{"cloud", "pkg/y.go"}), `repo "cloud" is not a project of this work: name a project by its name as get_work_state lists it, one of r (the main one, also when repo is left out), mobile`},
 	} {
 		_, err := f.Call("w1", RoleManager, "submit_plan_graph", c.args, "")
 		if err == nil || !strings.Contains(err.Error(), c.want) {
@@ -104,7 +104,7 @@ func TestPlanGraphOfOneProjectRefusesAnotherProject(t *testing.T) {
 	f.Routing = func(store.Work) RoutingEnv { return newTestEnv(factory.Budget{}) }
 	f.call(t, "update_plan", map[string]any{"body": "Plan.", "change_note": "first", "change_class": "plan_revision"}, "")
 	_, err := f.Call("w1", RoleManager, "submit_plan_graph", piecesArgs(planned{"mobile", "pkg/x.go"}), "")
-	if err == nil || !strings.Contains(err.Error(), "it has one project, so leave repo out") {
+	if err == nil || !strings.Contains(err.Error(), "one of r (the main one, also when repo is left out)") {
 		t.Fatalf("submit_plan_graph = %v", err)
 	}
 	f.submitGraph(t, "w1", piecesArgs(planned{"", "pkg/x.go"}, planned{"r", "pkg/y.go"}))

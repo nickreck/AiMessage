@@ -126,22 +126,22 @@ func Validate(g Graph, r GradingRubric) []string {
 	return errs
 }
 
-// ValidateRepos checks the project each piece names: "" or one of repos, the work's projects
-// other than the main one. It lists every problem.
-func ValidateRepos(g Graph, repos []string) []string {
-	ok := map[string]bool{"": true}
-	for _, r := range repos {
+// ValidateRepos checks the project each piece names, by its name: "" or main for the main
+// project, or one of extras, the work's other projects. It lists every problem, each naming the
+// valid projects.
+func ValidateRepos(g Graph, main string, extras []string) []string {
+	ok := map[string]bool{"": true, main: true}
+	for _, r := range extras {
 		ok[r] = true
+	}
+	valid := main + " (the main one, also when repo is left out)"
+	if len(extras) > 0 {
+		valid += ", " + strings.Join(extras, ", ")
 	}
 	var errs []string
 	for i, p := range g.Pieces {
-		if ok[p.Repo] {
-			continue
-		}
-		if len(repos) == 0 {
-			errs = append(errs, fmt.Sprintf("%s: repo %q is not a project of this work: it has one project, so leave repo out", pieceLabel(i, p), p.Repo))
-		} else {
-			errs = append(errs, fmt.Sprintf("%s: repo %q is not a project of this work: leave it out for the main project, or name one of %s", pieceLabel(i, p), p.Repo, strings.Join(repos, ", ")))
+		if !ok[p.Repo] {
+			errs = append(errs, fmt.Sprintf("%s: repo %q is not a project of this work: name a project by its name as get_work_state lists it, one of %s", pieceLabel(i, p), p.Repo, valid))
 		}
 	}
 	return errs

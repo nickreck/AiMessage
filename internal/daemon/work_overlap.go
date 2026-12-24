@@ -185,16 +185,14 @@ func (s *Server) workProjects(w store.Work) []workProject {
 	return out
 }
 
-// projectOf is the project of w its pieces name repo ("" for the main one); the main one when w
-// has no such project.
-func (s *Server) projectOf(w store.Work, repo string) workProject {
-	projects := s.workProjects(w)
-	for _, p := range projects {
-		if p.repo == repo {
-			return p
-		}
+// projectNamed is the project of projects that pieces name repo ("" for the main one); ok is
+// false when there is none.
+func projectNamed(projects []workProject, repo string) (workProject, bool) {
+	i := slices.IndexFunc(projects, func(p workProject) bool { return p.repo == repo })
+	if i < 0 {
+		return workProject{}, false
 	}
-	return projects[0]
+	return projects[i], true
 }
 
 func (k repoKey) matches(o repoKey) bool {
@@ -355,15 +353,20 @@ func isErrand(rec store.Session) bool {
 // it ("" for its main one): its purpose, plan, declared scopes and the files its live branches
 // and worktrees change there. A single worker works in the main project.
 func (s *Server) commissionActivity(w store.Work, repo string) work.Activity {
-	project := s.projectOf(w, repo)
 	a := work.Activity{
 		Kind:      work.ActivityCommission,
 		ID:        w.ID,
 		Title:     w.Title,
 		Phase:     w.Phase,
 		Objective: truncateText(w.Objective, overlapObjectiveMax),
-		Scopes:    s.workSvc().DeclaredScopes(w, project.repo),
 	}
+	projects := s.workProjects(w)
+	project, ok := projectNamed(projects, repo)
+	if !ok {
+		slog.Warn("work: the overlap scan skips a project the commission does not change", "work", w.ID, "repo", repo)
+		return a
+	}
+	a.Scopes = s.workSvc().DeclaredScopes(w, project.repo)
 	if p, ok, _ := s.store.PlanInState(w.ID, store.PlanCurrent); ok {
 		a.PlanExcerpt = truncateText(p.Body, overlapPlanMax)
 	} else if p, ok, _ := s.store.PlanInState(w.ID, store.PlanProposed); ok {
@@ -378,6 +381,10 @@ func (s *Server) commissionActivity(w store.Work, repo string) work.Activity {
 		slog.Debug("work: reading pieces for the overlap scan", "work", w.ID, "err", err)
 	}
 	for _, p := range rows {
+		if _, known := projectNamed(projects, p.Repo); !known {
+			slog.Warn("work: the overlap scan skips a piece of a project the commission does not change", "work", w.ID, "piece", p.ID, "repo", p.Repo)
+			continue
+		}
 		if p.Repo != project.repo || p.Status == store.PieceStatusMerged || p.Status == store.PieceStatusSkipped {
 			continue
 		}

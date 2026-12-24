@@ -37,20 +37,21 @@ func TestScopesOverlapOnlyWithinOneProject(t *testing.T) {
 	}
 }
 
-// A piece names one of the work's projects or none; anything else is refused, with the projects
-// there are.
+// A piece names one of the work's projects by its name, or none; anything else is refused, and
+// the refusal lists the valid project names.
 func TestValidateReposRefusesAProjectOutsideTheWork(t *testing.T) {
-	g := Graph{Pieces: []Piece{piece("a"), inRepo(piece("b"), "guild-mobile"), inRepo(piece("c"), "guild-cloud")}}
-	errs := ValidateRepos(g, []string{"guild-mobile"})
-	if len(errs) != 1 || !strings.Contains(errs[0], `piece 3 (c): repo "guild-cloud" is not a project of this work`) || !strings.Contains(errs[0], "guild-mobile") {
-		t.Fatalf("ValidateRepos = %v, want only c refused, naming guild-mobile", errs)
+	g := Graph{Pieces: []Piece{piece("a"), inRepo(piece("b"), "guild-mobile"), inRepo(piece("c"), "guild-cloud"), inRepo(piece("d"), "guild")}}
+	errs := ValidateRepos(g, "guild", []string{"guild-mobile"})
+	want := `piece 3 (c): repo "guild-cloud" is not a project of this work: name a project by its name as get_work_state lists it, one of guild (the main one, also when repo is left out), guild-mobile`
+	if len(errs) != 1 || errs[0] != want {
+		t.Fatalf("ValidateRepos = %v, want only c refused:\n%s", errs, want)
 	}
-	errs = ValidateRepos(Graph{Pieces: []Piece{piece("a"), inRepo(piece("b"), "guild-mobile")}}, nil)
-	if len(errs) != 1 || !strings.Contains(errs[0], "it has one project, so leave repo out") {
-		t.Fatalf("one project: %v, want b refused", errs)
+	errs = ValidateRepos(Graph{Pieces: []Piece{piece("a"), inRepo(piece("b"), "guild-mobile")}}, "guild", nil)
+	if len(errs) != 1 || !strings.HasSuffix(errs[0], "one of guild (the main one, also when repo is left out)") {
+		t.Fatalf("one project: %v, want b refused, naming guild", errs)
 	}
-	if errs := ValidateRepos(Graph{Pieces: []Piece{piece("a")}}, nil); len(errs) != 0 {
-		t.Fatalf("a piece of the main project was refused: %v", errs)
+	if errs := ValidateRepos(Graph{Pieces: []Piece{piece("a"), inRepo(piece("b"), "/src/guild-mobile")}}, "guild", []string{"guild-mobile"}); len(errs) != 1 {
+		t.Fatalf("a project named by its folder was accepted: %v", errs)
 	}
 }
 

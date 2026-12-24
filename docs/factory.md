@@ -27,7 +27,7 @@ Each piece of the graph has:
 |---|---|
 | `id`, `title` | A short unique id other pieces use in `depends_on`; a one-line title. |
 | `kind` | `ui`, `backend`, `refactor`, `test`, `docs`, `investigation`, `infra` or `other`. |
-| `repo` | Optional, for a commission [across several projects](work.md#several-projects): the project the piece changes. Left out (or naming the main project) it is the main one, stored as `""` in the graph and in `work_pieces.repo`. |
+| `repo` | Optional, for a commission [across several projects](work.md#several-projects): the name of the project the piece changes, as `get_work_state` lists it (a folder path is not accepted). Left out (or naming the main project) it is the main one, stored as `""` in the graph and in `work_pieces.repo`. |
 | `scope` | The paths the piece may touch, relative to its project: path prefixes or globs (`internal/store/**`, `apps/mac/Sources/Guild/Rail.swift`). |
 | `acceptance` | Criteria the builder can verify itself. At least one. |
 | `depends_on` | Ids of pieces that must be merged first. Must be a DAG. |

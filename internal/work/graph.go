@@ -544,7 +544,7 @@ func (s *Service) parseGraphArgs(workID string, args map[string]any) (factory.Gr
 	if len(errs) == 0 {
 		mainRepoAsEmpty(&graph, w)
 		errs = factory.Validate(graph, RubricsOf(w).Grading)
-		errs = append(errs, factory.ValidateRepos(graph, extraRepoNames(w))...)
+		errs = append(errs, factory.ValidateRepos(graph, w.Repo, extraRepoNames(w))...)
 		errs = append(errs, factory.ValidateSkills(graph, skillIDs(s.allowedSkills(w)))...)
 	}
 	if len(errs) > 0 {

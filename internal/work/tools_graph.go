@@ -40,7 +40,7 @@ func graphSchema(r factory.GradingRubric, skills []SkillInfo) props {
 		"id":             tStr("A short unique id (a-z, 0-9, dashes) other pieces use in depends_on."),
 		"title":          tStr("What the piece delivers, one line."),
 		"kind":           tEnum("What kind of work it is.", kindNames()...),
-		"repo":           tStr("Optional: the project the piece changes, when the work spans several (get_work_state lists them under repos). Leave it out for the main project. Its scope is relative to that project."),
+		"repo":           tStr("Optional: the project the piece changes, when the work spans several: the project's name as listed in get_work_state (under repos); empty means the main project. Its scope is relative to that project."),
 		"scope":          strList("The paths the piece may touch: path prefixes or globs such as internal/store/** or apps/mac/Sources/Guild/Rail.swift. Pieces of the same project that are not ordered by depends_on must have disjoint scopes."),
 		"acceptance":     strList("Criteria a builder can verify itself (a test passes, a command's output, a behaviour). At least one."),
 		"depends_on":     strList("Ids of pieces that must be merged before this one starts. Must form a DAG."),
