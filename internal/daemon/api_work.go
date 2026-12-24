@@ -424,7 +424,7 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 	d.OpenItems, _ = s.store.OwnerItems(wk.ID)
 	d.NeedsYou = len(d.OpenItems)
 	d.ChatUnread = s.workSvc().ChatUnread(wk.ID)
-	ov := s.workOverview(wk)
+	ov := s.workOverviewAlone(wk)
 	d.OpenConsults, d.Sessions, d.Cost, d.Health, d.PieceCounts = ov.OpenConsults, ov.Sessions, ov.Cost, ov.Health, ov.PieceCounts
 	d.Deliverables, d.Overlaps = ov.Deliverables, ov.Overlaps
 	if rec, err := s.store.GetSession(wk.ManagerSession); err == nil {
@@ -466,23 +466,45 @@ type workOverview struct {
 	Overlaps                []work.Overlap
 }
 
-// workOverview reads a commission's overview, its costs summed from the usage events of its
-// sessions and its pieces' sessions (none when they could not be read, which leaves the cost
-// unavailable).
-func (s *Server) workOverview(wk store.Work) workOverview {
-	ov := workOverview{Sessions: s.workSessions(wk.ID), Health: s.workHealth(wk), Overlaps: s.overlaps.get(wk.ID)}
+// workPricing is what a commission's costs are summed over: its sessions and each piece's builder
+// and reviewer sessions.
+type workPricing struct {
+	sessions []sessions.Row
+	byPiece  map[string][]string
+}
+
+// workPricingOf reads the sessions a commission's costs are summed over.
+func (s *Server) workPricingOf(wk store.Work) workPricing {
+	return workPricing{sessions: s.workSessions(wk.ID), byPiece: s.pieceSessions(wk.ID)}
+}
+
+// ids are every session whose usage the commission's costs need.
+func (p workPricing) ids() []string {
+	return append(rowIDs(p.sessions), pieceSessionIDs(p.byPiece)...)
+}
+
+// workOverviewAlone reads one commission's overview with its own usage (none when it cannot be
+// read, which leaves the cost unavailable).
+func (s *Server) workOverviewAlone(wk store.Work) workOverview {
+	p := s.workPricingOf(wk)
+	spent, err := s.usageOf(p.ids())
+	if err != nil {
+		slog.Warn("a commission's cost is unavailable: its usage cannot be read", "work", wk.ID, "err", err)
+	}
+	return s.workOverview(wk, p, spent)
+}
+
+// workOverview reads a commission's overview, its costs summed over p from usage that is already
+// loaded.
+func (s *Server) workOverview(wk store.Work, p workPricing, spent usageBySession) workOverview {
+	ov := workOverview{Sessions: p.sessions, Health: s.workHealth(wk), Overlaps: s.overlaps.get(wk.ID)}
 	var err error
 	if ov.OpenConsults, err = s.store.OpenConsults(wk.ID); err != nil {
 		slog.Warn("a commission's open consults are left out: they cannot be read", "work", wk.ID, "err", err)
 	}
-	byPiece := s.pieceSessions(wk.ID)
-	spent, err := s.usageOf(append(rowIDs(ov.Sessions), pieceSessionIDs(byPiece)...))
-	if err != nil {
-		slog.Warn("a commission's cost is unavailable: its usage cannot be read", "work", wk.ID, "err", err)
-	}
 	ov.Cost = s.cappedCost(wk, workCostFrom(spent, ov.Sessions))
 	if g, err := s.workSvc().Graph(wk.ID); err == nil && g != nil {
-		fillPieceCosts(g, pieceCostsFrom(byPiece, spent))
+		fillPieceCosts(g, pieceCostsFrom(p.byPiece, spent))
 		ov.Graph = g
 	}
 	if rows, err := s.workSvc().PieceRows(wk); err == nil {

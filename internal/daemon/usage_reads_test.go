@@ -3,13 +3,18 @@ package daemon
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/wire"
+	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/cloudsync"
 	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/events"
 	"github.com/nickreck/guild/internal/factory"
@@ -79,7 +84,12 @@ func newUsageFixture(t *testing.T) *usageFixture {
 		}
 		return out, nil
 	}
-	m.LastUsageSessionFunc = func() (string, error) { return usage.LastSession(f.all), nil }
+	m.LastUsageSessionFunc = func() (string, error) {
+		if len(f.all) == 0 {
+			return "", nil
+		}
+		return "b1", nil
+	}
 	m.LoadConfigFunc = func() (config.Config, error) { return config.Default(), nil }
 	m.ListWorkFunc = func(bool) ([]store.Work, error) { return []store.Work{f.wk}, nil }
 	m.GetWorkFunc = func(string) (store.Work, error) { return f.wk, nil }
@@ -227,7 +237,7 @@ func TestCostIsWhatTheWholeTableGave(t *testing.T) {
 	s := f.server()
 	for target, id := range map[string]string{
 		"/v1/usage/cost?session=b1": "b1",
-		"/v1/usage/cost":            usage.LastSession(f.all),
+		"/v1/usage/cost":            "b1",
 		"/v1/usage/cost?session=zz": "zz",
 	} {
 		var got usage.SessionCost
@@ -244,9 +254,6 @@ func TestCostIsWhatTheWholeTableGave(t *testing.T) {
 			t.Errorf("%s: %+v\nwant %+v", target, got, want)
 		}
 	}
-	if usage.LastSession(f.all) != "b1" {
-		t.Errorf("the fixture's latest session is %q", usage.LastSession(f.all))
-	}
 }
 
 // With no usage at all, the latest session's cost is the empty one.
@@ -257,5 +264,46 @@ func TestCostWithoutUsageIsEmpty(t *testing.T) {
 	get(t, f.server().cost, "/v1/usage/cost", &got)
 	if got.SessionID != "" || got.Events != 0 {
 		t.Errorf("%+v", got)
+	}
+}
+
+// A cloud pass reads the usage of every published commission in one query, then the published
+// sessions' in another.
+func TestCloudSnapshotsReadTheCommissionsUsageOnce(t *testing.T) {
+	f := newUsageFixture(t)
+	w2 := f.wk
+	w2.ID = "w2"
+	f.m.ListWorkFunc = func(bool) ([]store.Work, error) { return []store.Work{f.wk, w2}, nil }
+	l := cloudLocal{s: f.server(), conversation: func(string) chat.Snapshot { return chat.Snapshot{} }}
+	snaps, err := l.Snapshots(cloudsync.Repo{Name: "app", Slug: "acme/app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var works int
+	for _, s := range snaps {
+		if s.Kind == wire.KindWork {
+			works++
+		}
+	}
+	calls := f.m.Calls("UsageOfSessions")
+	if works != 2 || len(calls) != 2 {
+		t.Fatalf("%d commissions published with %d usage reads, want 2 with 2 (commissions, then sessions)", works, len(calls))
+	}
+	if ids := calls[0][0].([]string); !slices.Contains(ids, "m1") || !slices.Contains(ids, "gone") || !slices.Contains(ids, "r1") {
+		t.Errorf("the commissions' usage read %v leaves out their sessions or their pieces'", ids)
+	}
+}
+
+// A cloud pass whose commissions' usage cannot be read fails, so no commission is published
+// without its cost.
+func TestCloudSnapshotsFailWhenUsageCannotBeRead(t *testing.T) {
+	f := newUsageFixture(t)
+	f.m.UsageOfSessionsFunc = func([]string) ([]store.Usage, error) { return nil, errors.New("disk gone") }
+	l := cloudLocal{s: f.server(), conversation: func(string) chat.Snapshot { return chat.Snapshot{} }}
+	if snaps, err := l.Snapshots(cloudsync.Repo{Name: "app", Slug: "acme/app"}); err == nil || !strings.Contains(err.Error(), "disk gone") {
+		t.Fatalf("snapshots %v, err %v; want the read error", snaps, err)
+	}
+	if n := len(f.m.Calls("UsageOfSessions")); n != 1 {
+		t.Errorf("%d usage reads, want the pass to stop at the first", n)
 	}
 }

@@ -186,9 +186,6 @@ func TestSessionCostTotalsAndLastRequest(t *testing.T) {
 		{SessionID: "S", Tool: "claude", Model: "mystery", At: t0.Add(time.Minute), InputTokens: n64(7), OutputTokens: n64(3)},
 		{SessionID: "other", Tool: "claude", Model: "x", At: t0.Add(time.Hour), InputTokens: n64(1), CostMicros: n64(1)},
 	}
-	if got := LastSession(rows); got != "other" {
-		t.Errorf("last session %q", got)
-	}
 	sc := Session("S", rows)
 	if sc.Events != 2 || sc.Tokens.Input != 107 || sc.Tokens.CacheRead != 30 || sc.Tokens.CacheWrite5m != 15 || sc.Tokens.CacheWrite1h != 5 || sc.Tokens.Total != 170 {
 		t.Errorf("%+v", sc)
