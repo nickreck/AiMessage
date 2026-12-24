@@ -5,7 +5,6 @@ import SwiftUI
 /// The project the New job forms remember between launches. The rest of the form is `JobFormMemory`.
 enum RequestMemory {
     static let projectKey = "newRequest.project"
-    static let fastLaneKey = "newRequest.fastLane"
 }
 
 /// A vertical scroll view as tall as its content, up to `maxHeight`. Short content leaves no empty space; taller

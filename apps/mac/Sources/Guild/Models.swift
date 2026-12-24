@@ -126,21 +126,6 @@ struct SessionStat: Hashable {
 }
 
 enum StatusStyle {
-    static func glyph(_ status: String) -> String {
-        switch status {
-        case "working": return "circle.fill"
-        case "waiting": return "circle"
-        case "approval": return "exclamationmark.circle.fill"
-        case "finished": return "checkmark.circle.fill"
-        case "stopped": return "stop.circle"
-        default: return "circle.dotted"
-        }
-    }
-
-    static func color(_ status: String) -> Color {
-        AppTheme().tone(StatusGlyph.tone(status))
-    }
-
     static func tone(_ tone: String) -> Color {
         switch tone {
         case "accent": return .accentColor

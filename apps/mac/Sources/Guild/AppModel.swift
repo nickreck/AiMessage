@@ -307,25 +307,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Every request, planned or quick, as the list shows it (before the project filter and the search).
-    var requestItems: [RequestItem] { RequestList.items(works: works, fast: fastLane) }
-
-    /// Every session, in display order (every session, each work agent too). The search narrows it.
-    var sidebarEntries: [SidebarEntry] {
-        SidebarEntry.build(sessions: sessions, works: [], query: query)
-    }
-
     /// The ids ⌘-number, j/k and next/previous walk, in display order: the groups top to bottom, leaving out the rows of a
     /// project folded away on the page.
     var navIDs: [String] {
         let layout = navLayout
         guard showingPage else { return layout.ids }
         return layout.groups.filter { $0.kind != .repo || !collapsedGroups.contains($0.id) }.flatMap { $0.entries.map(\.id) }
-    }
-
-    /// Decisions waiting on you across all requests: open questions and approvals, plus fast lane runs waiting for approval.
-    var needsYouCount: Int {
-        WorkNeeds.total(works) + fastLane.filter { $0.status == "approval" && !$0.exited }.count
     }
 
     var selected: Session? { sessions.first { $0.id == selectedID } }
@@ -774,14 +761,6 @@ final class AppModel: ObservableObject {
     /// A work item's manager and worker session ids, manager first; nil until the worker has started.
     func workPair(for workID: String) -> [String]? {
         SplitPairing.workPair(sessions.filter { $0.workID == workID }.map { ($0.id, $0.role) })
-    }
-
-    /// The work item the selected session or the open page belongs to.
-    var currentWorkID: String? {
-        if let id = open?.workID { return id }
-        if let id = SidebarID.workID(selectedID) { return id }
-        let sid = open?.sessionID ?? selectedID
-        return sid.flatMap { session($0) }.flatMap { $0.workID.isEmpty ? nil : $0.workID }
     }
 
     /// Shows a work item's manager and worker next to each other, starting on the manager.
