@@ -43,7 +43,7 @@ A commission's budget caps what its master, builders and reviewers cost together
   guild work cap WORK 15      # 0 removes the job's own budget
   ```
 
-- **For every new commission:** set a default in **Settings, General, Requests**, or `guild config set work_cost_cap_usd 10`. `0` means no default.
+- **For every new commission:** run `guild config set work_cost_cap_usd 10`. `0` means no default.
 
 ## What happens near the budget
 

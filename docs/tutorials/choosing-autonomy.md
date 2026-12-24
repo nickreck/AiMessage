@@ -91,7 +91,7 @@ guild work autonomy WORK --dial discovery=4   # fine-tune one dial
 guild config set work_autonomy 4              # the position new commissions start at
 ```
 
-The dial names are `discovery`, `requirements`, `planner_freedom`, `plan_detail`, `supervision` and `consult_rights`. In the app the default position is in **Settings, General, Requests**.
+The dial names are `discovery`, `requirements`, `planner_freedom`, `plan_detail`, `supervision` and `consult_rights`. The default position is the `work_autonomy` setting (`guild config set work_autonomy 5`); the New commission sheet starts from it.
 
 ## Choosing, in short
 
