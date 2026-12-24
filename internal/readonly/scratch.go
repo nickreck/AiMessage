@@ -70,9 +70,19 @@ type Baseline struct {
 	Changes []string `json:"changes"`
 }
 
-// BaselinePath is the file holding a session's baseline.
-func BaselinePath(sessionID string) string {
-	return filepath.Join(paths.StateDir(), "readonly-"+filepath.Base(sessionID)+".json")
+// BaselinePath is the file holding a baseline, named by its key: a session id for the session's
+// primary folder, or a TreeKey for another of its folders.
+func BaselinePath(key string) string {
+	return filepath.Join(paths.StateDir(), "readonly-"+filepath.Base(key)+".json")
+}
+
+// TreeKey is the baseline key of a session's folder number tree: 0 is its primary folder, keyed by
+// the session id alone as before there were more, and each extra project's folder follows in order.
+func TreeKey(sessionID string, tree int) string {
+	if tree == 0 {
+		return sessionID
+	}
+	return fmt.Sprintf("%s.%d", sessionID, tree)
 }
 
 // TakeBaseline records HEAD and the tracked changes of dir.
@@ -88,29 +98,35 @@ func TakeBaseline(dir string) (Baseline, error) {
 	return Baseline{Head: head, Changes: changes}, nil
 }
 
-// SaveBaseline writes a session's baseline.
-func SaveBaseline(sessionID string, b Baseline) error {
+// SaveBaseline writes the baseline of a folder under its key (a session id, or a TreeKey).
+func SaveBaseline(key string, b Baseline) error {
 	raw, err := json.Marshal(b)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(BaselinePath(sessionID)), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(BaselinePath(key)), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(BaselinePath(sessionID), raw, 0o600)
+	return os.WriteFile(BaselinePath(key), raw, 0o600)
 }
 
-// LoadBaseline reads a session's baseline; ok is false when none was saved.
-func LoadBaseline(sessionID string) (b Baseline, ok bool) {
-	raw, err := os.ReadFile(BaselinePath(sessionID))
+// LoadBaseline reads the baseline saved under key; ok is false when none was saved.
+func LoadBaseline(key string) (b Baseline, ok bool) {
+	raw, err := os.ReadFile(BaselinePath(key))
 	if err != nil || json.Unmarshal(raw, &b) != nil || b.Head == "" {
 		return Baseline{}, false
 	}
 	return b, true
 }
 
-// RemoveBaseline deletes a session's baseline file.
-func RemoveBaseline(sessionID string) { _ = os.Remove(BaselinePath(sessionID)) }
+// RemoveBaseline deletes the baseline files of every folder of a session.
+func RemoveBaseline(sessionID string) {
+	_ = os.Remove(BaselinePath(sessionID))
+	extras, _ := filepath.Glob(BaselinePath(sessionID + ".*"))
+	for _, p := range extras {
+		_ = os.Remove(p)
+	}
+}
 
 // Violation compares dir with its baseline and describes what a read-only session changed: a moved
 // HEAD, or tracked files that differ from how they started. "" means the tree is as it was.

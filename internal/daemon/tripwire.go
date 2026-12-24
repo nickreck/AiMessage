@@ -3,6 +3,7 @@ package daemon
 import (
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,17 +19,19 @@ import (
 // finishes later (a background subagent that outlives the parent's result).
 const tripwireEvery = 3 * time.Second
 
-// tripwire watches the tree of every open read-only session. Once a session has settled (its
-// status is waiting, the same signal watchWaiting uses, never raw chat idle) it compares the
-// tracked files and HEAD with the baseline recorded at launch. A scratch worktree that differs is
-// reset; any violation is written to the session's events and announced with a notify event. The
-// bus can drop events, so the periodic sweep is the correctness path and the transition only
-// makes it prompt.
+// tripwire watches the trees of every open read-only session: its primary folder and the folder
+// of each of its other projects. Once a session has settled (its status is waiting, the same
+// signal watchWaiting uses, never raw chat idle) it compares the tracked files and HEAD of each
+// tree with the baseline recorded at launch. A scratch worktree that differs is reset; any
+// violation is written to the session's events and announced with a notify event. The bus can
+// drop events, so the periodic sweep is the correctness path and the transition only makes it
+// prompt.
 type tripwire struct {
 	// list returns the open sessions.
 	list func() ([]store.Session, error)
-	// baseline, violation and reset are the readonly package's, replaceable in tests.
-	baseline  func(id string) (readonly.Baseline, bool)
+	// baseline, violation and reset are the readonly package's, replaceable in tests. baseline
+	// takes a readonly.TreeKey.
+	baseline  func(key string) (readonly.Baseline, bool)
 	violation func(dir string, b readonly.Baseline) (string, error)
 	reset     func(dir string, b readonly.Baseline) error
 	// record writes a session event; announce tells the owner.
@@ -38,7 +41,7 @@ type tripwire struct {
 
 	mu       sync.Mutex
 	lastRun  map[string]time.Time
-	lastSeen map[string]string // last violation reported per session, so a tree we cannot reset is not announced every pass
+	lastSeen map[string]string // last violation reported per tree (by readonly.TreeKey), so a tree we cannot reset is not announced every pass
 	running  map[string]bool
 	trees    map[string]*sync.Mutex // per session: held while its tree is being checked or refreshed
 }
@@ -107,25 +110,39 @@ func (t *tripwire) maybeCheck(sess store.Session, force bool) {
 	t.check(sess, dir)
 }
 
+// check compares every tree of a session with its baseline: dir, its working folder, and the
+// folder of each of its other projects.
 func (t *tripwire) check(sess store.Session, dir string) {
 	defer t.lockTree(sess.ID)()
-	base, ok := t.baseline(sess.ID)
+	for i, tree := range sessions.Trees(sess) {
+		folder, label := tree.Worktree, "in "+tree.Repo+": "
+		if i == 0 {
+			folder, label = dir, ""
+		}
+		t.checkTree(sess, tree, readonly.TreeKey(sess.ID, i), folder, label)
+	}
+}
+
+// checkTree compares one tree with the baseline saved under key, resets a scratch tree that
+// differs, and reports the violation once, with label in front of it.
+func (t *tripwire) checkTree(sess store.Session, tree store.SessionWorktree, key, dir, label string) {
+	base, ok := t.baseline(key)
 	if !ok {
 		return // launched before baselines existed, or not a git tree: nothing to compare
 	}
 	what, err := t.violation(dir, base)
 	if err != nil {
-		slog.Debug("tripwire could not read the tree", "session", sess.ID, "err", err)
+		slog.Debug("tripwire could not read the tree", "session", sess.ID, "folder", dir, "err", err)
 		return
 	}
 	if what == "" {
 		t.mu.Lock()
-		delete(t.lastSeen, sess.ID)
+		delete(t.lastSeen, key)
 		t.mu.Unlock()
 		return
 	}
-	detail := what
-	if sessions.IsScratch(sess) {
+	detail := label + what
+	if sessions.ScratchTree(sess, tree) {
 		if err := t.reset(dir, base); err != nil {
 			slog.Warn("tripwire could not reset the scratch tree", "session", sess.ID, "err", err)
 			detail += " (reset failed: " + err.Error() + ")"
@@ -136,8 +153,8 @@ func (t *tripwire) check(sess store.Session, dir string) {
 		detail += " (this session works in a checkout of its own branch, which is not reset)"
 	}
 	t.mu.Lock()
-	same := t.lastSeen[sess.ID] == what
-	t.lastSeen[sess.ID] = what
+	same := t.lastSeen[key] == what
+	t.lastSeen[key] = what
 	t.mu.Unlock()
 	if same {
 		return
@@ -147,11 +164,15 @@ func (t *tripwire) check(sess store.Session, dir string) {
 	t.announce(sess, detail)
 }
 
-// forget drops what the tripwire remembers about a session that is gone.
+// forget drops what the tripwire remembers about a session that is gone, for every tree of it.
 func (t *tripwire) forget(id string) {
 	t.mu.Lock()
 	delete(t.lastRun, id)
-	delete(t.lastSeen, id)
+	for key := range t.lastSeen {
+		if key == id || strings.HasPrefix(key, id+".") {
+			delete(t.lastSeen, key)
+		}
+	}
 	t.mu.Unlock()
 }
 
