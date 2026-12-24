@@ -86,7 +86,7 @@ func (s *Service) runGraphScripts(w store.Work, g *factory.Graph) []scriptFailur
 			func(script string, facts map[string][]string) { factory.AddScriptFacts(g, script, facts) })...)
 	}
 	if len(rub.RoutingScripts) > 0 {
-		grades, _ := factory.GradeGraphWith(*g, rub.Grading, rub.Sensitive, skillRiskOf(s.allowedSkills(w)))
+		grades, _ := factory.GradeGraphWith(*g, rub.Grading, sensitiveByRepo(w), skillRiskOf(s.allowedSkills(w)))
 		failed = append(failed, runScripts(s, scriptUseRouting, rub.RoutingScripts, factory.NewRoutingInput(repo, *g, grades, s.runnableModels(w)),
 			func(out []byte) (map[string]factory.ScriptModels, error) { return factory.ParseRoutingOutput(out, *g) },
 			func(script string, routes map[string]factory.ScriptModels) {

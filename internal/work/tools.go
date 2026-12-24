@@ -207,7 +207,7 @@ func SupervisionToolsFor(r factory.Rubrics) []ToolSpec {
 		{
 			Name:        "refresh_workspace",
 			Description: "Check the worker's branch tip (or ref, a commit or branch) out into your own scratch folder, detached and clean, so you can run its tests and builds against its committed work. The daemon does it; you never run git checkout. Uncommitted changes in the worker's tree are not included: read those with read-only git in its worktree. Refused while the tripwire has an unreported change in your folder.",
-			InputSchema: object(props{"ref": tStr("A commit or branch to check out instead of the worker's branch tip."), "piece": tStr("When the work is built by pieces: a piece id, to check out that piece's branch. With no ref and no piece the INTEGRATION branch is checked out: use that to verify the integrated result.")}),
+			InputSchema: object(props{"ref": tStr("A commit or branch to check out instead of the worker's branch tip."), "piece": tStr("When the work is built by pieces: a piece id, to check out that piece's branch. With no ref and no piece the INTEGRATION branch is checked out: use that to verify the integrated result."), "repo": tStr("Optional, when the work spans several projects: the project whose scratch folder to refresh (get_work_state lists them under repos). Leave it out for the main project; with piece, the piece's project is used.")}),
 		},
 		{
 			Name:        "complete_work",

@@ -4812,6 +4812,9 @@
           "rejections": {
             "type": "integer"
           },
+          "repo": {
+            "type": "string"
+          },
           "review": {
             "$ref": "#/components/schemas/ReviewBrief"
           },
@@ -9442,6 +9445,12 @@
           },
           "dials": {
             "$ref": "#/components/schemas/Dials"
+          },
+          "extra_repos": {
+            "items": {
+              "$ref": "#/components/schemas/RepoRef"
+            },
+            "type": "array"
           },
           "manager_effort": {
             "type": "string"
@@ -14952,7 +14961,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Create a work item: its row, a read-only manager session (role manager, policy readonly, work_id set) in a scratch checkout of repo at base, and the kickoff message the orchestrator delivers. 409 with budget_warning when over budget; resend with confirm_budget true. A request repeating an Idempotency-Key header (or client_key) that already created an item gets that item back with 200. 400 for a missing objective or repo, an invalid autonomy, dial, cost cap, review round or consult limit, or a planner that is not a Claude chat model; 500 when the item cannot be created."
+        "summary": "Create a work item: its row, a read-only manager session (role manager, policy readonly, work_id set) in a scratch checkout of repo at base, with one more scratch checkout for each of extra_repos (more projects the item changes, each at its own base, with its own rubrics recorded), and the kickoff message the orchestrator delivers. 409 with budget_warning when over budget; resend with confirm_budget true. A request repeating an Idempotency-Key header (or client_key) that already created an item gets that item back with 200. 400 for a missing objective or repo, an extra project that is unknown, named twice or the repo again, an invalid autonomy, dial, cost cap, review round or consult limit, or a planner that is not a Claude chat model; 500 when the item cannot be created."
       }
     },
     "/v1/work/call": {

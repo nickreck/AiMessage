@@ -27,7 +27,8 @@ Each piece of the graph has:
 |---|---|
 | `id`, `title` | A short unique id other pieces use in `depends_on`; a one-line title. |
 | `kind` | `ui`, `backend`, `refactor`, `test`, `docs`, `investigation`, `infra` or `other`. |
-| `scope` | The paths the piece may touch: path prefixes or globs (`internal/store/**`, `apps/mac/Sources/Guild/Rail.swift`). |
+| `repo` | Optional, for a commission [across several projects](work.md#several-projects): the name of the project the piece changes, as `get_work_state` lists it (a folder path is not accepted). Left out (or naming the main project) it is the main one, stored as `""` in the graph and in `work_pieces.repo`. |
+| `scope` | The paths the piece may touch, relative to its project: path prefixes or globs (`internal/store/**`, `apps/mac/Sources/Guild/Rail.swift`). |
 | `acceptance` | Criteria the builder can verify itself. At least one. |
 | `depends_on` | Ids of pieces that must be merged first. Must be a DAG. |
 | `facts` | The answer to **every** fact of the [rubric](#the-rubric): `{fact_id: {yes, evidence}}`. A `yes` needs evidence (a path or a sentence). |
@@ -52,8 +53,10 @@ The master gives no risk, context or holistic grade: risk and context are [deriv
 - `scope` is empty (only an `investigation` may touch no paths) or has an empty entry;
 - a fact is left unanswered, is not a fact of the rubric, or is answered yes without evidence (every gap is listed at once);
 - a skill is not in the library, is not allowed for the project, or is listed twice in a piece;
+- `repo` names a project the commission does not change;
 - a dependency names an unknown piece, the piece itself, or the same piece twice, or the dependencies form a cycle (the cycle is named);
-- two pieces **not ordered by dependency** (neither depends on the other, directly or through others) have overlapping scopes.
+- two pieces of the same project **not ordered by dependency** (neither depends on the other, directly or through others) have overlapping scopes. The same path in two projects is two different files, so pieces of different projects never conflict;
+- a revised graph moves a piece that already started to another project.
 
 Scope overlap: a path whose last part is not a file name or a wildcard covers its whole subtree, so `internal/store` is `internal/store/**`. `*` matches within one folder, `**` across folders. A file name (a last part with an extension) is that file only. Two entries overlap when some path can match both; when both have wildcards in the same position the check errs toward overlap. An empty entry, `.` and `**` are the whole repository.
 
@@ -85,7 +88,7 @@ Code adds facts that can only **raise** a score; each records `set_by: "code"` a
 - `spans_layers`: the scope covers 3 or more areas (`layer_areas`; an area is the first two path segments).
 - `cross_cutting`: the scope is the whole repository, or covers 5 or more areas (`cross_cutting_areas`).
 - **Skills**: a piece that lists a [skill](skills.md#skills-in-a-plan) gets the facts in the skill's `risk` set to yes, with the reason `uses skill <name>`. Only facts of the request's own (snapshotted) grading rubric count; the others are ignored and logged once. A plan whose pieces use a skill that is not read-only is a `risky` decision for the autonomy policy: the owner approves the plan with the line "This plan gives builders access to: ..." (`data.skills`).
-- **Sensitive paths**: a scope entry that reaches a glob of `work_sensitive_paths` sets the fact beside it. The shipped paths are `**/auth/**` and `**/*token*` (`touches_auth_or_permissions`), `**/*secret*` and `**/*credential*` (`handles_secrets_or_credentials`), `internal/readonly/**` (`changes_sandbox_or_readonly_limits`), `internal/store/schema.go` (`changes_stored_data_or_schema`), `api/openapi.json` (`changes_public_api_or_cli`), `.github/workflows/**` (`irreversible_or_publishes_outside`) and `internal/pricing/**` (`changes_billing_budget_or_pricing`). Edit them in Settings, Routing, or with the setting; each fact must exist in the grading rubric. While the setting is `null`, the shipped paths that name a fact the rubric does not have are left out.
+- **Sensitive paths**: a scope entry that reaches a glob of `work_sensitive_paths` sets the fact beside it. The shipped paths are `**/auth/**` and `**/*token*` (`touches_auth_or_permissions`), `**/*secret*` and `**/*credential*` (`handles_secrets_or_credentials`), `internal/readonly/**` (`changes_sandbox_or_readonly_limits`), `internal/store/schema.go` (`changes_stored_data_or_schema`), `api/openapi.json` (`changes_public_api_or_cli`), `.github/workflows/**` (`irreversible_or_publishes_outside`) and `internal/pricing/**` (`changes_billing_budget_or_pricing`). Edit them in Settings, Routing, or with the setting; each fact must exist in the grading rubric. While the setting is `null`, the shipped paths that name a fact the rubric does not have are left out. In a commission across several projects, a piece is checked against the sensitive paths recorded for its own project.
 
 ## Grading
 
@@ -213,7 +216,7 @@ The `answer_worker` tool schema, its description, the master prompt and the cons
 
 ### One rubric per request
 
-A work item records the rubrics (grading, review, question and sensitive paths) in force **when it is created**: the JSON and a hash, on the work row (`rubrics_json`, `rubrics_hash`). Its master prompt, its `submit_plan_graph` and `answer_worker` schemas (served per session by the work MCP server through `POST /v1/work/tools`), the validation and grading of its graphs, the gate and its reviewers use that record, so editing Settings never changes a request that is already running. A request created before rubrics were recorded uses the shipped rubrics. A graph records `rubric_version` and `rubric_hash`, the hash of the rubrics it was graded with. `GET /v1/work/{id}` answers `rubrics: {hash, current_hash, differs, shipped}`: `differs` is true when the settings have changed since the request was created.
+A work item records the rubrics (grading, review, question and sensitive paths) in force **when it is created**: the JSON and a hash, on the work row (`rubrics_json`, `rubrics_hash`). Its master prompt, its `submit_plan_graph` and `answer_worker` schemas (served per session by the work MCP server through `POST /v1/work/tools`), the validation and grading of its graphs, the gate and its reviewers use that record, so editing Settings never changes a request that is already running. A request created before rubrics were recorded uses the shipped rubrics. A request across several projects also records each extra project's rubrics, from that project's shared settings, in `extra_repos`; the grading rubric and the gate are the main project's, and each piece's sensitive paths are its own project's. A graph records `rubric_version` and `rubric_hash`, the hash of the rubrics it was graded with. `GET /v1/work/{id}` answers `rubrics: {hash, current_hash, differs, shipped}`: `differs` is true when the settings have changed since the request was created.
 
 ### Validation
 

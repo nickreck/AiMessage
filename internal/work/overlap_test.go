@@ -104,7 +104,7 @@ func TestFindOverlapsIsSortedAndDeterministic(t *testing.T) {
 
 func TestDeclaredScopesSkipSkippedPieces(t *testing.T) {
 	f := newSvc(t, 5)
-	if got := f.DeclaredScopes(f.work(t)); len(got) != 0 || got == nil {
+	if got := f.DeclaredScopes(f.work(t), ""); len(got) != 0 || got == nil {
 		t.Fatalf("no graph, no scopes: %#v", got)
 	}
 	g := factory.Graph{RubricVersion: factory.RubricVersion, Pieces: []factory.Piece{
@@ -121,7 +121,7 @@ func TestDeclaredScopesSkipSkippedPieces(t *testing.T) {
 	if err := f.st.SaveGraph(store.WorkGraph{WorkID: "w1", Version: 1, GraphJSON: string(raw), PlanGrade: 1}, rows); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.DeclaredScopes(f.work(t)); strings.Join(got, ",") != "docs/x.md,pkg/a/**,pkg/b/**" {
+	if got := f.DeclaredScopes(f.work(t), ""); strings.Join(got, ",") != "docs/x.md,pkg/a/**,pkg/b/**" {
 		t.Fatalf("union of the pieces' scopes, skipped left out: %v", got)
 	}
 }

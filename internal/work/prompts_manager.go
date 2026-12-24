@@ -148,10 +148,45 @@ func ManagerPromptFor(w store.Work, p Policy, skills []SkillInfo, audience strin
 	secs := managerSections(w, p)
 	// After "Investigate before you ask": the audience decides what is worth asking.
 	secs = append(secs[:3:3], append([]string{audienceSection(audience)}, secs[3:]...)...)
+	if sec := projectsSection(w); sec != "" { // after "Read-only, and why"
+		secs = append(secs[:2:2], append([]string{sec}, secs[2:]...)...)
+	}
 	if sec := skillsSection(skills); sec != "" {
 		secs = append(secs[:len(secs)-1:len(secs)-1], sec, secs[len(secs)-1]) // before the autonomy policy
 	}
 	return strings.Join(secs, "\n\n")
+}
+
+// projectsSection tells the manager of work that spans several projects how the pieces, branches
+// and pull requests divide between them; "" for work in one project.
+func projectsSection(w store.Work) string {
+	if len(w.ExtraRepos) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("# Several projects\n\nThis work changes more than one project, each a repository of its own with its own read-only scratch checkout at its start point (get_work_state lists them under repos, with their folders):\n")
+	b.WriteString(projectList(w))
+	b.WriteString(`
+- Every piece names the project it changes in its repo field; leave repo out for the main project. A piece's scope is relative to its project, and only pieces of the same project can overlap.
+- Each project with pieces gets its own integration branch (the same name in each) and its own pull request.
+- depends_on across projects only orders the building. A builder works in its own project and cannot build against another project's unmerged code, but it can read it with git -C <that project's folder> show <integration branch>:<file>.
+- State the contracts between the projects in the plan: what one relies on from another (interfaces, formats, versions), and which pull request must merge first.
+- refresh_workspace takes repo to refresh that project's scratch folder; with piece it uses the piece's project.
+- related_work compares the other work in every project of this work.`)
+	return b.String()
+}
+
+// projectList is one line per project of the work item, the main one first, with its start point.
+func projectList(w store.Work) string {
+	var b strings.Builder
+	for i, r := range w.Repos() {
+		main := ""
+		if i == 0 {
+			main = " (main)"
+		}
+		fmt.Fprintf(&b, "- %s%s: start point %s\n", r.Repo, main, firstNonEmpty(r.Base, "the default branch"))
+	}
+	return b.String()
 }
 
 // audienceSection tells the manager who the owner is and what to raise with them.
@@ -180,6 +215,9 @@ func KickoffMessage(w store.Work, p Policy, attachments []string, startPoint str
 	var b strings.Builder
 	fmt.Fprintf(&b, "New work item: %s\n\nObjective (from the owner):\n%s\n\n", w.Title, strings.TrimSpace(w.Objective))
 	fmt.Fprintf(&b, "Repository: %s. Start point: %s (a read-only scratch checkout of it is your working folder).\n", w.Repo, firstNonEmpty(startPoint, "the default branch"))
+	if len(w.ExtraRepos) > 0 {
+		b.WriteString("This work changes several projects, each with a read-only scratch checkout of its own (get_work_state lists their folders):\n" + projectList(w))
+	}
 	if len(attachments) > 0 {
 		b.WriteString("Attachments (read them with the Read tool):\n")
 		for _, a := range attachments {
