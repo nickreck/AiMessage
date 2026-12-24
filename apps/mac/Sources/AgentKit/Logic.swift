@@ -117,8 +117,6 @@ public struct BudgetLine: Sendable {
         windows = tool.list("windows").map(BudgetWindow.init)
     }
 
-    public var hasBudget: Bool { ratio != nil }
-
     public var percentText: String {
         guard let ratio else { return "" }
         return "\(Int((ratio * 100).rounded()))%"

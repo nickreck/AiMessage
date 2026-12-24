@@ -121,7 +121,7 @@ final class JobFormMemoryTests: XCTestCase {
     }
 
     func testTheDraftBodyCarriesNoStrictnessLimits() {
-        let body = RequestDraft().workBody()
+        let body = WorkCreateBody.make(repo: "app", objective: "x", autonomy: 3)
         XCTAssertNil(body["review_rounds"])
         XCTAssertNil(body["consult_limit"])
     }

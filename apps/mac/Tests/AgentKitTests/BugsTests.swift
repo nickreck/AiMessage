@@ -71,14 +71,13 @@ final class BugsTests: XCTestCase {
     func testPendingTriageIsSortingWithNoSuggestion() {
         let b = bug(["triage_state": "pending", "triage_kind": "", "triage_reason": "", "title": "", "severity": ""])
         XCTAssertTrue(b.isSorting)
-        XCTAssertFalse(b.triageFailed)
         XCTAssertNil(b.suggestion)
         XCTAssertTrue(b.canStart, "a fix can start while triage is pending")
     }
 
     func testFailedTriageHasNoSuggestion() {
         let b = bug(["triage_state": "failed", "triage_failed": true, "triage_kind": "", "triage_reason": ""])
-        XCTAssertTrue(b.triageFailed)
+        XCTAssertEqual(b.triageState, "failed")
         XCTAssertFalse(b.isSorting)
         XCTAssertNil(b.suggestion)
     }
@@ -348,29 +347,24 @@ final class BugsTests: XCTestCase {
         XCTAssertEqual(b.sessionID, "")
         XCTAssertEqual(b.linkState, "")
         XCTAssertFalse(b.isLinking)
-        XCTAssertFalse(b.isUnlinked)
         XCTAssertEqual(b.linkText, "", "nothing to say about a bug that was filed in its commission")
     }
 
     func testLinkTextForEveryState() {
         let pending = bug(["work_id": "", "link_state": "pending"])
         XCTAssertTrue(pending.isLinking)
-        XCTAssertTrue(pending.isUnlinked)
         XCTAssertEqual(pending.linkText, "Looking for where it came from…")
 
         let linked = bug(["link_state": "linked", "link_reason": " It changed the cart total. "])
         XCTAssertFalse(linked.isLinking)
-        XCTAssertFalse(linked.isUnlinked)
         XCTAssertEqual(linked.linkText, "It changed the cart total.")
         XCTAssertEqual(bug(["link_state": "linked", "link_reason": " "]).linkText, "The assistant linked it to where it came from.")
 
         let none = bug(["work_id": "", "link_state": "none", "link_reason": "Nothing matches"])
-        XCTAssertTrue(none.isUnlinked)
         XCTAssertFalse(none.isLinking)
         XCTAssertEqual(none.linkText, "Not linked. No commission or errand looked like the cause.")
 
         let failed = bug(["work_id": "", "link_state": "failed"])
-        XCTAssertTrue(failed.isUnlinked)
         XCTAssertEqual(failed.linkText, "Not linked. Couldn't check where it came from.")
         for state in ["pending", "linked", "none", "failed"] {
             let text = bug(["link_state": state]).linkText
@@ -378,10 +372,9 @@ final class BugsTests: XCTestCase {
         }
     }
 
-    func testErrandLinkedBugIsNotUnlinked() {
+    func testErrandLinkedBugKeepsItsSession() {
         let b = bug(["work_id": "", "session_id": "s1", "link_state": "linked", "link_reason": "Same screen"])
         XCTAssertEqual(b.sessionID, "s1")
-        XCTAssertFalse(b.isUnlinked)
     }
 
     // MARK: Grouping

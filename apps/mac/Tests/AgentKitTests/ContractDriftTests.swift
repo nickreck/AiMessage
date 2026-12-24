@@ -148,8 +148,7 @@ final class ContractDriftTests: XCTestCase {
     static let cloudCalls: [(String, String)] = [
         ("GET", "/v1/me"), ("GET", "/v1/machines"), ("GET", "/v1/repos/{o}/{r}/records"), ("GET", "/v1/repos/{o}/{r}/feed"),
         ("POST", "/v1/repos/{o}/{r}/commands"), ("GET", "/v1/repos/{o}/{r}/commands/{cid}"),
-        ("PUT", "/v1/repos/{o}/{r}/presence"), ("PUT", "/v1/repos/{o}/{r}/push/{device}"),
-        ("DELETE", "/v1/repos/{o}/{r}/push/{device}"), ("GET", "/v1/me/records/reply/{cid}"),
+        ("GET", "/v1/me/records/reply/{cid}"),
     ]
 
     func testEveryCloudCallIsARouteOfTheCloudService() throws {

@@ -136,25 +136,6 @@ public final class CloudClient: Sendable {
         }
     }
 
-    /// Says what of the repo the device shows now, replacing what it said before (no items: nothing), and returns
-    /// everyone looking. A phone names its own device id; past the cloud's phones per person it is tooManyDevices.
-    public func putPresence(_ repo: CloudRepo, deviceID: String, device: CloudDevice, items: [CloudPresenceItem]) async throws -> [CloudViewer] {
-        let body = try JSONEncoder().encode(PresencePut(machineID: deviceID, device: device, items: items))
-        let answer: CloudPresenceAnswer = try await call("PUT", "/v1/repos/\(repo.slug)/presence", body: body)
-        return answer.viewers.map { $0.of(repo) }
-    }
-
-    /// Registers the phone's push token for the repo; teammates asks for notifications about other people's items too.
-    /// The cloud forgets a registration 30 days after its last one, so the phone registers again each time it opens.
-    public func registerPush(_ repo: CloudRepo, _ device: CloudPushDevice) async throws {
-        try await perform("PUT", "/v1/repos/\(repo.slug)/push/\(Self.segment(device.deviceID))", body: try JSONEncoder().encode(device))
-    }
-
-    /// Stops push notifications about the repo to the device.
-    public func unregisterPush(_ repo: CloudRepo, deviceID: String) async throws {
-        try await perform("DELETE", "/v1/repos/\(repo.slug)/push/\(Self.segment(deviceID))")
-    }
-
     // MARK: Feed
 
     /// The repo's changes as they happen: the records written after the record seq lastEventID

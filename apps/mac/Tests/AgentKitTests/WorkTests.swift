@@ -381,23 +381,6 @@ final class WorkTests: XCTestCase {
         XCTAssertEqual(WorkOrder.rank(work(["phase": "implementing"])), 2)
     }
 
-    func testTopLevelOrderMixesSessionsAndWork() {
-        let t = { (s: String) in SessionOrder.date(s) }
-        let keys = [
-            SidebarKey(id: "s-idle", pinned: false, rank: 3, recency: t("2026-12-17T10:00:00Z")),
-            SidebarKey(id: "w:needs", pinned: false, rank: 0, recency: t("2026-12-17T09:00:00Z")),
-            SidebarKey(id: "s-pinned", pinned: true, rank: 3, recency: nil),
-            SidebarKey(id: "s-working", pinned: false, rank: 2, recency: t("2026-12-17T11:00:00Z")),
-            SidebarKey(id: "s-approval", pinned: false, rank: 0, recency: t("2026-12-17T10:30:00Z")),
-        ]
-        XCTAssertEqual(WorkOrder.order(keys), ["s-pinned", "s-approval", "w:needs", "s-working", "s-idle"])
-    }
-
-    func testFlattenPutsChildrenUnderTheirWork() {
-        let flat = WorkOrder.flatten(top: ["s1", "w:a", "s2"], children: ["w:a": ["m", "k"]])
-        XCTAssertEqual(flat, ["s1", "w:a", "m", "k", "s2"])
-    }
-
     func testSidebarIDs() {
         XCTAssertEqual(SidebarID.work("abc"), "w:abc")
         XCTAssertEqual(SidebarID.workID("w:abc"), "abc")
@@ -427,18 +410,6 @@ final class WorkTests: XCTestCase {
         XCTAssertEqual(WorkFeedView.visible(entries).count, 7)
     }
 
-    func testFeedRows() {
-        XCTAssertEqual(WorkFeedView.row(entry(1, "checkpoint", data: ["checkpoint_kind": "finding"], title: "Cache is stale", body: "details")).headline, "Finding: Cache is stale")
-        XCTAssertEqual(WorkFeedView.row(entry(2, "decision", data: ["disposition": "inform"], title: "Use SQLite")).headline, "Decided and told you: Use SQLite")
-        XCTAssertEqual(WorkFeedView.row(entry(3, "plan_revised", data: ["version": 3, "state": "proposed"], body: "note")).headline, "Plan v3 proposed")
-        XCTAssertEqual(WorkFeedView.row(entry(4, "approval", data: ["approved": false, "version": 2, "reason": "too big"])).detail, "too big")
-        XCTAssertEqual(WorkFeedView.row(entry(5, "approval", data: ["approved": true, "version": 2, "auto": true])).headline, "Plan v2 approved by the policy")
-        XCTAssertEqual(WorkFeedView.row(entry(6, "autonomy_changed", data: ["name": "Strict"])).headline, "Autonomy set to Strict")
-        XCTAssertEqual(WorkFeedView.row(entry(7, "phase", data: ["paused": true])).headline, "Paused")
-        XCTAssertEqual(WorkFeedView.row(entry(8, "owner_answer", data: ["you_decide": true])).headline, "You left the decision to the master")
-        XCTAssertEqual(WorkFeedView.row(entry(9, "phase", title: "awaiting_approval")).headline, "Phase: Waiting for your approval")
-    }
-
     // MARK: Relative time
 
     func testRelativeTime() {
@@ -453,22 +424,52 @@ final class WorkTests: XCTestCase {
 
     // MARK: Worker and supervision (P5)
 
-    func testConsultRowsShowKindAndAnsweredState() {
-        let consult = entry(10, "consult", data: ["question": "Which table?", "kind": "plan_gap", "context": "see schema"], from: "worker")
-        let waiting = WorkFeedView.row(consult, entries: [consult])
-        XCTAssertEqual(waiting.headline, "Builder asked: Which table?")
-        XCTAssertEqual(waiting.chip, "Plan gap")
-        XCTAssertEqual(waiting.state, "Waiting")
-        XCTAssertEqual(waiting.detail, "see schema")
-        let reply = WorkEntry(["id": 11, "kind": "consult_answer", "reply_to": 10, "body": "Use users"] as JSON)!
-        let answered = WorkFeedView.row(consult, entries: [consult, reply])
-        XCTAssertEqual(answered.state, "Answered")
-        XCTAssertEqual(answered.detail, "Master answered: Use users")
-        XCTAssertEqual(WorkFeedView.row(reply).headline, "Master answered the builder")
+    func testConsultKindLabels() {
         for (raw, label) in [("ambiguity", "Ambiguity"), ("wrong_assumption", "Wrong assumption"), ("plan_gap", "Plan gap"),
                              ("improvement", "Improvement"), ("blocker", "Blocker"), ("approach_change", "Approach change"), ("", "")] {
             XCTAssertEqual(WorkConsult.kindLabel(raw), label)
         }
+        XCTAssertEqual(WorkFeedFilter.of("worker_idle"), .phase)
+        XCTAssertEqual(WorkFeedFilter.of("consult"), .messages)
+        XCTAssertEqual(WorkFeedFilter.of("consult_answer"), .messages)
+    }
+
+    func testCompletionCheckpointIsTheFinalReportOnlyWhenDone() {
+        let report = entry(7, "checkpoint", data: ["completion": true, "checkpoint_kind": "completion"], title: "Shipped", body: "All done")
+        let plain = entry(8, "checkpoint", data: ["checkpoint_kind": "finding"], title: "Hmm")
+        XCTAssertTrue(report.isCompletion)
+        XCTAssertFalse(plain.isCompletion)
+        XCTAssertEqual(WorkReport.final([plain, report], phase: "done")?.id, 7)
+        XCTAssertNil(WorkReport.final([plain, report], phase: "verifying"))
+        XCTAssertNil(WorkReport.final([plain], phase: "done"))
+    }
+
+    func testApprovalRequestsAndSessionClosedQuestions() {
+        let budget = entry(3, "approval_request", data: ["kind": "budget", "warning": "Over the monthly budget", "version": 2], from: "system")
+        XCTAssertTrue(budget.isBudgetRequest)
+        XCTAssertTrue(budget.needsOwner)
+        XCTAssertEqual(budget.budgetWarning, "Over the monthly budget")
+        XCTAssertFalse(entry(4, "approval_request", data: ["kind": "handoff", "version": 1]).isBudgetRequest)
+        let errand = entry(5, "approval_request", data: ["kind": "errand", "version": -1, "title": "README typo", "prompt": "Fix the typo.", "reason": "Unrelated."], from: "manager")
+        XCTAssertTrue(errand.isErrandRequest)
+        XCTAssertFalse(errand.isBudgetRequest)
+        XCTAssertEqual(errand.errandTitle, "README typo")
+        XCTAssertEqual(errand.errandPrompt, "Fix the typo.")
+        XCTAssertFalse(entry(6, "approval_request", data: ["kind": "handoff", "version": 1]).isErrandRequest)
+        let q: JSON = ["question": "A session was closed. Resume, restart it, or close the work?", "header": "Session closed",
+                       "options": [["label": "Resume"], ["label": "Restart the session"], ["label": "Close the work"]]]
+        let closed = entry(5, "owner_question", data: ["kind": "session_closed", "role": "worker", "questions": [q], "context": "The worker session was closed."], from: "system")
+        XCTAssertTrue(closed.isSessionClosed)
+        XCTAssertTrue(closed.needsOwner)
+        XCTAssertEqual(closed.questions[0].options.map(\.label), ["Resume", "Restart the session", "Close the work"])
+        XCTAssertFalse(entry(6, "owner_question").isSessionClosed)
+    }
+
+    func testStalledShowsItsCause() {
+        let e = entry(1, "stalled", title: "The worker could not be started", body: "Starting the worker failed 3 times: boom", from: "system")
+        XCTAssertEqual(WorkNeeds.noticeTitle(e), "The worker could not be started")
+        XCTAssertEqual(WorkNeeds.noticeTitle(entry(2, "stalled")), "Stalled")
+        XCTAssertEqual(WorkNeeds.noticeTitle(entry(3, "violation", title: "x")), "Read-only violation")
     }
 
     func testConsultAnswersMatchTheOneByOneLookup() {
@@ -492,74 +493,6 @@ final class WorkTests: XCTestCase {
         XCTAssertTrue(WorkConsult.answers(in: []).isEmpty)
     }
 
-    func testWorkerIdleIsAQuietRowAndConsultsAreMessages() {
-        let idle = WorkFeedView.row(entry(1, "worker_idle", from: "system"))
-        XCTAssertTrue(idle.quiet)
-        XCTAssertEqual(WorkFeedFilter.of("worker_idle"), .phase)
-        XCTAssertEqual(WorkFeedFilter.of("consult"), .messages)
-        XCTAssertEqual(WorkFeedFilter.of("consult_answer"), .messages)
-        XCTAssertEqual(WorkFeedView.visible([entry(1, "consult"), entry(2, "worker_idle")], filters: [.checkpoints]).count, 0)
-    }
-
-    func testProgressRowsForTheWorker() {
-        XCTAssertEqual(WorkFeedView.row(entry(1, "progress", data: ["milestone": "Schema done", "summary": "3 files"], title: "Schema done")).headline, "Builder milestone: Schema done")
-        let done = WorkFeedView.row(entry(2, "progress", data: ["done": true, "summary": "All in", "verification": "tests pass"]))
-        XCTAssertEqual(done.headline, "Builder reports done")
-        XCTAssertEqual(done.detail, "All in\ntests pass")
-        XCTAssertEqual(WorkFeedView.row(entry(3, "progress", data: ["pr_ended": true], body: "merged")).headline, "The builder's pull request ended")
-        let started = WorkFeedView.row(entry(4, "progress", data: ["plan_version": 2, "branch": "work/x"], title: "Worker started"))
-        XCTAssertEqual(started.detail, "Plan v2 on work/x")
-        XCTAssertEqual(WorkFeedView.row(entry(5, "progress", title: "Worker restarted", body: "fresh")).symbol, "arrow.clockwise.circle")
-        XCTAssertEqual(WorkFeedView.row(entry(6, "progress", title: "Something else")).headline, "Something else")
-    }
-
-    func testCompletionCheckpointIsTheFinalReportOnlyWhenDone() {
-        let report = entry(7, "checkpoint", data: ["completion": true, "checkpoint_kind": "completion"], title: "Shipped", body: "All done")
-        let plain = entry(8, "checkpoint", data: ["checkpoint_kind": "finding"], title: "Hmm")
-        XCTAssertTrue(report.isCompletion)
-        XCTAssertFalse(plain.isCompletion)
-        XCTAssertEqual(WorkFeedView.row(report).headline, "Work complete: Shipped")
-        XCTAssertEqual(WorkReport.final([plain, report], phase: "done")?.id, 7)
-        XCTAssertNil(WorkReport.final([plain, report], phase: "verifying"))
-        XCTAssertNil(WorkReport.final([plain], phase: "done"))
-    }
-
-    func testBudgetApprovalIsAnApprovalCardWithTheWarning() {
-        let e = entry(3, "approval_request", data: ["kind": "budget", "warning": "Over the monthly budget", "version": 2], from: "system")
-        XCTAssertTrue(e.isBudgetRequest)
-        XCTAssertTrue(e.needsOwner)
-        XCTAssertEqual(e.version, 2)
-        XCTAssertEqual(e.budgetWarning, "Over the monthly budget")
-        XCTAssertEqual(WorkFeedView.row(e).detail, "Over the monthly budget")
-        XCTAssertFalse(entry(4, "approval_request", data: ["kind": "handoff", "version": 1]).isBudgetRequest)
-    }
-
-    func testErrandRequestIsAnApprovalCardWithItsReason() {
-        let e = entry(5, "approval_request", data: ["kind": "errand", "version": -1, "title": "README typo", "prompt": "Fix the typo.", "reason": "Unrelated."], from: "manager")
-        XCTAssertTrue(e.isErrandRequest)
-        XCTAssertTrue(e.needsOwner)
-        XCTAssertFalse(e.isBudgetRequest)
-        XCTAssertEqual(e.errandTitle, "README typo")
-        XCTAssertEqual(e.errandPrompt, "Fix the typo.")
-        XCTAssertEqual(DecisionText.headline(e), "Start an errand: README typo?")
-        XCTAssertEqual(WorkFeedView.row(e).detail, "Unrelated.")
-        XCTAssertFalse(entry(6, "approval_request", data: ["kind": "handoff", "version": 1]).isErrandRequest)
-        let done = entry(7, "approval", data: ["kind": "errand", "approved": false, "reason": "Not now."])
-        XCTAssertEqual(WorkFeedView.row(done).headline, "You declined the errand")
-    }
-
-    func testSessionClosedQuestionKeepsItsOptions() {
-        let q: JSON = ["question": "A session was closed. Resume, restart it, or close the work?", "header": "Session closed",
-                       "options": [["label": "Resume"], ["label": "Restart the session"], ["label": "Close the work"]]]
-        let e = entry(5, "owner_question", data: ["kind": "session_closed", "role": "worker", "questions": [q], "context": "The worker session was closed."], from: "system")
-        XCTAssertTrue(e.isSessionClosed)
-        XCTAssertTrue(e.needsOwner)
-        XCTAssertEqual(e.questions.count, 1)
-        XCTAssertEqual(e.questions[0].options.map(\.label), ["Resume", "Restart the session", "Close the work"])
-        XCTAssertEqual(WorkFeedView.row(e).headline, "A session was closed")
-        XCTAssertFalse(entry(6, "owner_question").isSessionClosed)
-    }
-
     func testOpenConsultsAreNotNeedsYou() {
         let detail = WorkDetail(["work": ["id": "w1", "phase": "implementing"], "needs_you": 0,
                                  "open_consults": [["id": 9, "kind": "consult", "data": ["question": "Q?", "kind": "blocker"]]]] as JSON)!
@@ -570,14 +503,6 @@ final class WorkTests: XCTestCase {
         XCTAssertTrue(WorkDetail(["work": ["id": "w1"]] as JSON)!.openConsults.isEmpty)
     }
 
-    func testStalledShowsItsCause() {
-        let e = entry(1, "stalled", title: "The worker could not be started", body: "Starting the worker failed 3 times: boom", from: "system")
-        XCTAssertEqual(WorkNeeds.noticeTitle(e), "The worker could not be started")
-        XCTAssertEqual(WorkFeedView.row(e).headline, "Stalled: The worker could not be started")
-        XCTAssertEqual(WorkNeeds.noticeTitle(entry(2, "stalled")), "Stalled")
-        XCTAssertEqual(WorkNeeds.noticeTitle(entry(3, "violation", title: "x")), "Read-only violation")
-    }
-
     func testMenuTextAndRestartRoles() {
         XCTAssertEqual(WorkMenuText.pauseTitle(paused: false), "Pause Commission")
         XCTAssertEqual(WorkMenuText.pauseTitle(paused: true), "Resume Commission")
@@ -585,21 +510,6 @@ final class WorkTests: XCTestCase {
         XCTAssertEqual(WorkMenuText.restartRoles(workerSession: ""), ["manager"])
         XCTAssertEqual(WorkMenuText.restartRoles(workerSession: "s2"), ["manager", "worker"])
         XCTAssertEqual(WorkMenuText.restartTitle("worker"), "Restart Builder")
-    }
-
-    func testSeparateSessionOnlyBeforeAWorkerExists() {
-        XCTAssertTrue(work().canStartSeparateSession)
-        XCTAssertFalse(work(["worker_session": "s2"]).canStartSeparateSession)
-        XCTAssertFalse(work(["closed": true]).canStartSeparateSession)
-        XCTAssertFalse(work(["phase": "cancelled"]).canStartSeparateSession)
-    }
-
-    func testSidebarChildrenAreManagerWorkerThenHandoffs() {
-        let sessions: [(id: String, role: String)] = [("h1", ""), ("w", "worker"), ("h2", "quick"), ("m", "manager")]
-        XCTAssertEqual(WorkOrder.sortedChildren(sessions, role: \.role).map(\.id), ["m", "w", "h1", "h2"], "ties keep the order given")
-        XCTAssertEqual(WorkOrder.sortedChildren([(id: "w", role: "worker")], role: \.role).map(\.id), ["w"])
-        let flat = WorkOrder.flatten(top: ["s1", "w:a"], children: ["w:a": WorkOrder.sortedChildren(sessions, role: \.role).map(\.id)])
-        XCTAssertEqual(flat, ["s1", "w:a", "m", "w", "h1", "h2"])
     }
 
     func testRestrictedRolesAreManagerWorkerAndReadOnly() {

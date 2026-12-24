@@ -261,7 +261,6 @@ public struct PieceRow: Identifiable, Equatable, Sendable {
     public var isFinished: Bool { status == "merged" || status == "skipped" }
     /// Retry and skip are offered for a piece that failed or is blocked.
     public var canRetry: Bool { status == "failed" || status == "blocked" }
-    public var canSkip: Bool { status == "failed" || status == "blocked" }
     /// The route can be changed until a builder is working on it.
     public var canReroute: Bool { ["planned", "ready", "blocked", "failed"].contains(status) && !choices.isEmpty }
 

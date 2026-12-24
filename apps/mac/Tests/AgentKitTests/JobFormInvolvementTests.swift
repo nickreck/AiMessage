@@ -115,14 +115,6 @@ final class JobFormInvolvementTests: XCTestCase {
                        JobFormInvolvement.Involvement(level: 1, dials: nil))
     }
 
-    func testSwitchingToFineTuneKeepsTheDialsAsTheyAre() {
-        let presetOnly = JobFormInvolvement.Involvement(level: 9, dials: nil)
-        XCTAssertEqual(JobFormInvolvement.switchToFineTune(presetOnly), presetOnly,
-                       "nil stays nil until a dial moves, so the rows show the preset")
-        let custom = JobFormInvolvement.Involvement(level: 5, dials: customFromBalanced)
-        XCTAssertEqual(JobFormInvolvement.switchToFineTune(custom), custom)
-    }
-
     func testResetReturnsToThePresetAtTheSameLevel() {
         let custom = JobFormInvolvement.Involvement(level: 9, dials: customFromBalanced)
         XCTAssertEqual(JobFormInvolvement.reset(loadedPolicy(), custom), JobFormInvolvement.Involvement(level: 9, dials: nil))

@@ -116,7 +116,7 @@ final class PiecesTests: XCTestCase {
             ["model": "opus", "effort": "medium", "eligible": false],
         ]
         let blocked = try XCTUnwrap(PieceRow(piece("a", status: "blocked", extra: ["blocked_reason": "no builder", "assignment": ["considered": considered] as JSON])))
-        XCTAssertTrue(blocked.canRetry && blocked.canSkip && blocked.canReroute)
+        XCTAssertTrue(blocked.canRetry && blocked.canReroute)
         XCTAssertEqual(blocked.problem, "no builder")
         XCTAssertEqual(blocked.choices.count, 2, "the same builder is listed once")
         XCTAssertEqual(blocked.choices[0].label, "Sonnet, careful (about $0.40 to $1.32)")
@@ -187,10 +187,8 @@ final class PiecesTests: XCTestCase {
         XCTAssertNil(PieceDecisions.headline(entry("loop_guard")))
         XCTAssertTrue(PieceDecisions.isPieceDecision(entry("piece_failed")))
         XCTAssertFalse(PieceDecisions.isPieceDecision(entry("loop_guard")))
-        // Home and Needs you list the same plain headline.
-        XCTAssertEqual(DecisionText.headline(entry("pr_failed", piece: "")), "The pull request could not be opened. Try again?")
-        XCTAssertEqual(DecisionText.kindLabel(entry("piece_blocked")), "Piece")
-        XCTAssertEqual(DecisionText.kindLabel(entry("pr_failed", piece: "")), "Delivery")
+        XCTAssertEqual(PieceDecisions.kindLabel(entry("piece_blocked")), "Piece")
+        XCTAssertEqual(PieceDecisions.kindLabel(entry("pr_failed", piece: "")), "Delivery")
         XCTAssertEqual(ActivityText.row(entry("piece_failed")).headline, "\u{201C}api\u{201D} did not work out. Try again or skip it?")
     }
 

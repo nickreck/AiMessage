@@ -57,11 +57,6 @@ public enum JobFormInvolvement {
         choosePreset(policy, level: state.level)
     }
 
-    /// Switching to Fine-tune changes nothing: the dials stay nil until a dial moves, so the rows show the preset.
-    public static func switchToFineTune(_ state: Involvement) -> Involvement {
-        state
-    }
-
     /// Reset: back to the preset as it is. Offered only while the dials are custom.
     public static func reset(_ policy: WorkPolicySet, _ state: Involvement) -> Involvement {
         choosePreset(policy, level: state.level)

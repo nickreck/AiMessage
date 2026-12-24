@@ -45,8 +45,6 @@ swift build --package-path apps/mac
 swift test --package-path apps/mac
 ```
 
-`AgentKit`'s `CloudDefaults` holds the shipped cloud address and GitHub client id for apps with no daemon to ask, such as the iPhone app, which copies `AgentKit`'s sources from this repository. A Go test in `internal/config` keeps them equal to `DefaultCloudURL` and `DefaultCloudGitHubClientID`.
-
 The Swift integration tests build the Go CLI and run a real daemon in a temporary short-path home, so they need `go` on your path (or in `/opt/homebrew/bin` or `/usr/local/go/bin`); they skip when `go` is missing.
 
 ## Contract drift test

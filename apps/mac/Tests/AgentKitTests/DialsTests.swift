@@ -136,10 +136,5 @@ final class DialsTests: XCTestCase {
         let body = WorkCreateBody.make(repo: "app", objective: "x", autonomy: 5, dials: custom)
         XCTAssertEqual(WorkDials(body.obj("dials")), custom)
         XCTAssertNil(WorkCreateBody.make(repo: "app", objective: "x", autonomy: 5)["dials"])
-
-        var draft = RequestDraft()
-        draft.dials = custom
-        XCTAssertEqual(WorkDials(draft.workBody().obj("dials")), custom)
-        XCTAssertNil(RequestDraft().workBody()["dials"])
     }
 }
