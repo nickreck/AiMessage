@@ -33,14 +33,16 @@ type UsageSource interface {
 	UsageCounts(now time.Time) (UsageCounts, error)
 }
 
-// TelemetryPreview is GET /v1/cloud/telemetry: the usage report as this Mac would send it now,
-// whether it is signed in (it is sent every TelemetryEvery only then), and when the cloud last
-// took one.
+// TelemetryPreview is GET /v1/cloud/telemetry: the usage report and the cost history as this Mac
+// would send them now, whether it is signed in (they are sent every TelemetryEvery only then), and
+// when the cloud last took them.
 type TelemetryPreview struct {
 	SignedIn bool `json:"signed_in"`
 	// LastSentAt is absent when no report went through since the daemon started.
 	LastSentAt *time.Time     `json:"last_sent_at,omitempty"`
 	Report     wire.Telemetry `json:"report"`
+	// Estimates is the cost history sent with the report.
+	Estimates EstimatesPreview `json:"estimates"`
 }
 
 // telemetryState is when the cloud last took the usage report, and the failure last logged since.
@@ -179,7 +181,11 @@ func (a *Agent) Telemetry() (TelemetryPreview, error) {
 	if err != nil {
 		return TelemetryPreview{}, err
 	}
-	p := TelemetryPreview{SignedIn: signedIn, Report: rep}
+	est, err := a.estimatesPreview()
+	if err != nil {
+		return TelemetryPreview{}, err
+	}
+	p := TelemetryPreview{SignedIn: signedIn, Report: rep, Estimates: est}
 	a.stateMu.Lock()
 	defer a.stateMu.Unlock()
 	if sent := a.telemetry.sentAt; !sent.IsZero() {
