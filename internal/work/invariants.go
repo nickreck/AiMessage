@@ -44,10 +44,10 @@ func (o *Orchestrator) checkInvariants(w store.Work, gx *ExecGraph, st *runState
 // branch. The piece row says merged; git is where the work is.
 func (o *Orchestrator) checkMerged(w store.Work, row store.WorkPiece, st *runState) {
 	pr := st.piece(row.ID)
-	if pr.mergeChecked || row.MergedSHA == "" || !st.intReady {
+	if pr.mergeChecked || row.MergedSHA == "" || !st.integrationReady(row.Repo) {
 		return
 	}
-	in, err := o.o.Agents.IsAncestor(w, row.MergedSHA)
+	in, err := o.o.Agents.IsAncestor(w, row.Repo, row.MergedSHA)
 	if err != nil {
 		slog.Debug("work: checking a merged piece against the integration branch", "work", w.ID, "piece", row.ID, "err", err)
 		return // not an answer: ask again next time

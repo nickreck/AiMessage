@@ -43,22 +43,36 @@ func (s *Server) repoPathIn(cfg config.Config, repo string) (string, error) {
 	return "", fmt.Errorf("unknown repo %q", repo)
 }
 
-// integrationDir prepares (idempotently) and returns the integration worktree.
-func (s *Server) integrationDir(w store.Work) (repo, dir string, err error) {
+// integrationPlace is where a project's integration branch lives: the project (repo named as pieces
+// name it, "" for the primary one), its checkout and the daemon's worktree of the branch there,
+// whether or not that worktree exists yet.
+func (s *Server) integrationPlace(w store.Work, repo string) (proj store.WorkRepo, path, dir string, err error) {
 	if w.IntegrationBranch == "" {
-		return "", "", errors.New("this work item has no integration branch")
+		return proj, "", "", errors.New("this work item has no integration branch")
 	}
-	if repo, err = s.workRepoPath(w); err != nil {
+	proj, ok := w.RepoNamed(repo)
+	if !ok {
+		return proj, "", "", fmt.Errorf("the work item does not change project %q", repo)
+	}
+	if path, err = s.repoPath(proj.Repo); err != nil {
+		return proj, "", "", err
+	}
+	if proj.Repo != w.Repo { // by its name: two projects' folders may have one name
+		return proj, path, integrate.Worktree(paths.Worktrees(), proj.Repo, w.IntegrationBranch), nil
+	}
+	if w.IntegrationWorktree != "" {
+		return proj, path, w.IntegrationWorktree, nil
+	}
+	return proj, path, integrate.Worktree(paths.Worktrees(), gitx.Slug(baseName(path)), w.IntegrationBranch), nil
+}
+
+// integrationDir prepares (idempotently) and returns a project's integration worktree.
+func (s *Server) integrationDir(w store.Work, repo string) (path, dir string, err error) {
+	proj, path, dir, err := s.integrationPlace(w, repo)
+	if err != nil {
 		return "", "", err
 	}
-	dir = w.IntegrationWorktree
-	if dir == "" {
-		dir = integrate.Worktree(paths.Worktrees(), gitx.Slug(baseName(repo)), w.IntegrationBranch)
-	}
-	if err := integrate.Prepare(repo, w.IntegrationBranch, w.Base, dir); err != nil {
-		return repo, dir, err
-	}
-	return repo, dir, nil
+	return path, dir, integrate.Prepare(path, w.IntegrationBranch, proj.Base, dir)
 }
 
 func baseName(p string) string {
@@ -69,17 +83,21 @@ func baseName(p string) string {
 	return p
 }
 
-func (a workAgents) PrepareIntegration(w store.Work, branch string) (string, error) {
-	w.IntegrationBranch = branch
+func (a workAgents) PrepareIntegration(w store.Work, repo string) (string, error) {
 	w.IntegrationWorktree = ""
-	_, dir, err := a.srv.integrationDir(w)
+	_, dir, err := a.srv.integrationDir(w, repo)
 	return dir, err
 }
 
-// StartBuilder creates the builder session of a piece in its own worktree: a new branch cut from
-// the integration branch as it is now, or an existing piece branch to continue on.
+// StartBuilder creates the builder session of a piece in its own worktree of the piece's project: a
+// new branch cut from that project's integration branch as it is now, or an existing piece branch
+// to continue on.
 func (a workAgents) StartBuilder(w store.Work, spec work.BuilderSpec) (string, string, error) {
-	req := sessions.CreateRequest{ID: spec.SessionID, Name: spec.Name, Repo: w.Repo, Base: spec.Base, Tool: agents.Claude, Model: spec.Model, Effort: spec.Effort,
+	proj, ok := w.RepoNamed(spec.Repo)
+	if !ok {
+		return "", "", fmt.Errorf("piece %s changes project %q, which the work item does not have", spec.Piece, spec.Repo)
+	}
+	req := sessions.CreateRequest{ID: spec.SessionID, Name: spec.Name, Repo: proj.Repo, Base: spec.Base, Tool: agents.Claude, Model: spec.Model, Effort: spec.Effort,
 		Role: sessions.RoleWorker, WorkID: w.ID, Mode: sessions.ModeChat, Prompt: spec.Kickoff, Skills: spec.Skills}
 	if spec.Branch != "" {
 		req.Branch = spec.Branch
@@ -91,9 +109,9 @@ func (a workAgents) StartBuilder(w store.Work, spec work.BuilderSpec) (string, s
 	return row.Worktree, row.Branch, nil
 }
 
-// IsAncestor reports whether a merge commit is part of the integration branch.
-func (a workAgents) IsAncestor(w store.Work, sha string) (bool, error) {
-	_, dir, err := a.srv.integrationDir(w)
+// IsAncestor reports whether a merge commit is part of a project's integration branch.
+func (a workAgents) IsAncestor(w store.Work, repo, sha string) (bool, error) {
+	_, dir, err := a.srv.integrationDir(w, repo)
 	if err != nil {
 		return false, err
 	}
@@ -117,10 +135,22 @@ func (a workAgents) SessionPlace(sessionID string) (string, string, bool) {
 	return rec.Worktree, rec.Branch, true
 }
 
-// StartReviewer creates a reviewer session: read-only, in a scratch worktree that starts at the tip of
-// spec.Ref (the piece branch or the integration branch), with the work server for the reviewer role.
+// StartReviewer creates a reviewer session: read-only, with a scratch worktree in each of
+// spec.Repos that starts at the tip of spec.Ref there (the piece branch or the integration branch),
+// and the work server for the reviewer role. With no project given it is in the primary one.
 func (a workAgents) StartReviewer(w store.Work, spec work.ReviewerSpec) (string, error) {
-	row, err := a.srv.startSession(sessions.CreateRequest{ID: spec.SessionID, Name: spec.Name, Repo: w.Repo, Base: spec.Ref, Tool: agents.Claude, Model: spec.Model, Effort: spec.Effort,
+	projects := make([]sessions.RepoRef, 0, len(spec.Repos))
+	for _, repo := range spec.Repos {
+		proj, ok := w.RepoNamed(repo)
+		if !ok {
+			return "", fmt.Errorf("the reviewer's project %q is not one the work item changes", repo)
+		}
+		projects = append(projects, sessions.RepoRef{Repo: proj.Repo, Base: spec.Ref})
+	}
+	if len(projects) == 0 {
+		projects = append(projects, sessions.RepoRef{Repo: w.Repo, Base: spec.Ref})
+	}
+	row, err := a.srv.startSession(sessions.CreateRequest{ID: spec.SessionID, Name: spec.Name, Repo: projects[0].Repo, Base: spec.Ref, ExtraRepos: projects[1:], Tool: agents.Claude, Model: spec.Model, Effort: spec.Effort,
 		Role: sessions.RoleReviewer, WorkID: w.ID, Policy: sessions.PolicyReadOnly, Mode: sessions.ModeChat, Prompt: spec.Kickoff, Skills: readOnlySkillIDs(configOf(a.srv.store), spec.Skills)})
 	if err != nil {
 		return "", err
@@ -128,7 +158,8 @@ func (a workAgents) StartReviewer(w store.Work, spec work.ReviewerSpec) (string,
 	return row.Worktree, nil
 }
 
-// RefreshReviewer checks ref out into the reviewer's scratch tree, detached and clean.
+// RefreshReviewer checks ref out into every scratch tree of the reviewer, detached and clean, and
+// returns the commit of its own.
 func (a workAgents) RefreshReviewer(sessionID, ref string) (string, error) {
 	rec, err := a.srv.store.GetSession(sessionID)
 	if err != nil {
@@ -137,11 +168,18 @@ func (a workAgents) RefreshReviewer(sessionID, ref string) (string, error) {
 	if ref == "" {
 		return "", errors.New("a reviewer is refreshed to a branch or commit")
 	}
-	res, err := a.srv.refreshSession(rec, "the reviewer", ref, func() (string, error) { return "", errors.New("no ref") })
-	if err != nil {
-		return "", err
+	noRef := func() (string, error) { return "", errors.New("no ref") }
+	var sha string
+	for i := range sessions.Trees(rec) {
+		res, err := a.srv.refreshTree(rec, i, "the reviewer", ref, noRef)
+		if err != nil {
+			return "", err
+		}
+		if i == 0 {
+			sha = res.SHA
+		}
 	}
-	return res.SHA, nil
+	return sha, nil
 }
 
 func (a workAgents) MergePiece(w store.Work, p store.WorkPiece, message string) (work.MergeOutcome, error) {
@@ -155,7 +193,7 @@ func (a workAgents) MergePiece(w store.Work, p store.WorkPiece, message string) 
 			slog.Info("work: "+note, "piece", p.ID)
 		}
 	}
-	_, dir, err := a.srv.integrationDir(w)
+	_, dir, err := a.srv.integrationDir(w, p.Repo)
 	if err != nil {
 		return work.MergeOutcome{}, err
 	}
@@ -163,8 +201,8 @@ func (a workAgents) MergePiece(w store.Work, p store.WorkPiece, message string) 
 	return work.MergeOutcome{SHA: res.SHA, Already: res.Already, Conflict: res.Conflict, Files: res.Files, Reset: res.Reset}, err
 }
 
-func (a workAgents) BranchSummary(w store.Work, branch string) string {
-	repo, err := a.srv.workRepoPath(w)
+func (a workAgents) BranchSummary(w store.Work, project, branch string) string {
+	_, repo, _, err := a.srv.integrationPlace(w, project)
 	if err != nil || gitx.BranchTip(repo, branch) == "" {
 		return ""
 	}
@@ -247,9 +285,9 @@ func findOpenPR(dir, branch string) (work.PR, bool) {
 	return work.PR{URL: pr.URL, Number: pr.Number, Title: pr.Title, State: state}, true
 }
 
-// SyncIntegration fast-forwards the integration branch to origin's copy before a tweak round.
-func (a workAgents) SyncIntegration(w store.Work) (string, error) {
-	_, dir, err := a.srv.integrationDir(w)
+// SyncIntegration fast-forwards a project's integration branch to origin's copy before a tweak round.
+func (a workAgents) SyncIntegration(w store.Work, repo string) (string, error) {
+	_, dir, err := a.srv.integrationDir(w, repo)
 	if err != nil {
 		return "", err
 	}
@@ -273,12 +311,12 @@ func (a workAgents) UpdatePR(w store.Work, req work.PRUpdate) error {
 	return nil
 }
 
-func (a workAgents) RemoveIntegration(w store.Work) error {
-	repo, err := a.srv.workRepoPath(w)
+func (a workAgents) RemoveIntegration(w store.Work, repo string) error {
+	_, path, dir, err := a.srv.integrationPlace(w, repo)
 	if err != nil {
 		return err
 	}
-	return integrate.Remove(repo, w.IntegrationWorktree)
+	return integrate.Remove(path, dir)
 }
 
 // PieceCosts is what each piece's builder sessions cost, by piece id.
@@ -362,7 +400,7 @@ func (s *Server) workSessionIDs(w store.Work) []string {
 }
 
 // workerWorktrees are the worktrees the manager may read: the single worker's, or every builder's
-// and the integration worktree.
+// and the integration worktree of each project that has one.
 func (s *Server) workerWorktrees(w store.Work) []string {
 	var out []string
 	if dir := s.workerWorktree(w); dir != "" {
@@ -370,6 +408,11 @@ func (s *Server) workerWorktrees(w store.Work) []string {
 	}
 	if w.IntegrationWorktree != "" {
 		out = append(out, w.IntegrationWorktree)
+	}
+	for _, r := range w.ExtraRepos {
+		if _, _, dir, err := s.integrationPlace(w, r.Repo); err == nil && gitx.IsRepo(dir) {
+			out = append(out, dir)
+		}
 	}
 	if rows, err := s.workSvc().PieceRows(w); err == nil {
 		for _, r := range rows {
@@ -382,8 +425,8 @@ func (s *Server) workerWorktrees(w store.Work) []string {
 }
 
 // teardownWork closes the builder sessions of a work item and, on cancel, removes the builder
-// worktrees and the integration worktree. Branches are never deleted when they hold commits: the
-// work stays reachable.
+// worktrees and every project's integration worktree. Branches are never deleted when they hold
+// commits: the work stays reachable.
 func (s *Server) teardownWork(w store.Work, cancel bool) {
 	// The ledger lists the sessions the daemon recorded, but a session created while the work was
 	// being cancelled never gets its record. Sessions carry their work item's id, so find them by it.
@@ -394,7 +437,7 @@ func (s *Server) teardownWork(w store.Work, cancel bool) {
 		}
 		return
 	}
-	repo, _ := s.workRepoPath(w)
+	primary, _ := s.workRepoPath(w)
 	byPiece, _ := s.store.PieceSessionMap(w.ID)
 	if revs, err := s.store.ReviewSessionMap(w.ID); err == nil {
 		for piece, sids := range revs { // reviewers are closed with the builders; they have no branch of their own
@@ -405,7 +448,11 @@ func (s *Server) teardownWork(w store.Work, cancel bool) {
 		byPiece[""] = append(byPiece[""], w.IntegrationReviewer)
 	}
 	byPiece[""] = append(byPiece[""], strays...)
-	var branches []string
+	extra := map[string]bool{}
+	for _, r := range w.ExtraRepos {
+		extra[r.Repo] = true
+	}
+	branches := map[string][]string{} // by project, as pieces name it ("" the primary one)
 	seen := map[string]bool{}
 	for _, sids := range byPiece {
 		for _, sid := range sids {
@@ -418,26 +465,44 @@ func (s *Server) teardownWork(w store.Work, cancel bool) {
 				continue
 			}
 			_ = workAgents{m: s.sess, srv: s}.Close(sid)
-			if cancel && repo != "" && rec.Worktree != "" {
-				if _, err := os.Stat(rec.Worktree); err == nil {
-					_ = gitx.RemoveWorktree(repo, rec.Worktree, true)
+			for _, t := range sessions.Trees(rec) {
+				repo := firstNonEmptyStr(t.RepoPath, primary)
+				if cancel && repo != "" && t.Worktree != "" {
+					if _, err := os.Stat(t.Worktree); err == nil {
+						_ = gitx.RemoveWorktree(repo, t.Worktree, true)
+					}
 				}
-			}
-			if rec.Branch != "" {
-				branches = append(branches, rec.Branch)
+				if project := t.Repo; t.Branch != "" {
+					if !extra[project] {
+						project = ""
+					}
+					branches[project] = append(branches[project], t.Branch)
+				}
 			}
 		}
 	}
-	if !cancel || repo == "" {
+	if !cancel {
 		return
 	}
-	_ = integrate.Remove(repo, w.IntegrationWorktree)
-	_ = gitx.PruneWorktrees(repo)
-	base := w.Base
-	if base == "" {
-		base = gitx.DefaultBranch(repo)
+	for _, project := range work.PieceRepoNames(w) {
+		proj, repo, dir, err := s.integrationPlace(w, project)
+		if err != nil {
+			slog.Warn("work: a project of a cancelled work item cannot be found; its integration worktree and branches stay", "work", w.ID, "repo", project, "err", err)
+			continue
+		}
+		_ = integrate.Remove(repo, dir)
+		_ = gitx.PruneWorktrees(repo)
+		base := proj.Base
+		if base == "" {
+			base = gitx.DefaultBranch(repo)
+		}
+		deleteEmptyBranches(repo, base, append(branches[project], w.IntegrationBranch))
 	}
-	for _, b := range append(branches, w.IntegrationBranch) {
+}
+
+// deleteEmptyBranches deletes the branches of repo that have no commits base lacks.
+func deleteEmptyBranches(repo, base string, branches []string) {
+	for _, b := range branches {
 		if b != "" && gitx.BranchTip(repo, b) != "" && !integrate.HasCommits(repo, b, base) {
 			if err := gitx.DeleteBranch(repo, b); err != nil {
 				slog.Debug("work: deleting an empty branch of a cancelled work item", "branch", b, "err", err)

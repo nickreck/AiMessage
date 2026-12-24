@@ -21,6 +21,9 @@ const KindChecksRun = "checks_run"
 
 // ChecksTarget is what a run of checks is pointed at.
 type ChecksTarget struct {
+	// Repo is the project to run in, as pieces name it: "" for the work item's primary one. Its
+	// rubrics are the ones checked.
+	Repo string
 	// Ref is the branch (a piece) or commit (the whole change) to run on.
 	Ref string
 	// Builder is the builder session whose uncommitted work is saved first; empty for the whole change.
@@ -34,8 +37,55 @@ func (s *Service) pieceChecksKey(workID, pieceID string, round int) string {
 	return fmt.Sprintf("checks:%s:%s:%d", workID, pieceID, round)
 }
 
-func (s *Service) integrationChecksKey(workID, tip string) string {
-	return fmt.Sprintf("checks:%s:~integration:%s", workID, tip)
+// integrationChecksKey is the key of the checks of a project's tip; the primary project's keeps the
+// key it had before projects had tips of their own.
+func (s *Service) integrationChecksKey(workID string, t RepoTip) string {
+	if t.Repo == "" {
+		return fmt.Sprintf("checks:%s:~integration:%s", workID, t.Tip)
+	}
+	return fmt.Sprintf("checks:%s:~integration:%s:%s", workID, t.Repo, t.Tip)
+}
+
+// integrationChecks are the checks of the whole change: each project's on its tip, with its
+// rubrics, and whether every run is recorded. With several projects each result's name says its
+// project, so a failure in any project shows where it is.
+func (s *Service) integrationChecks(w store.Work, tips []RepoTip) ([]factory.CheckResult, bool) {
+	var out []factory.CheckResult
+	ready := true
+	for _, t := range tips {
+		res, ok := s.checksFor(w, s.integrationChecksKey(w.ID, t), ChecksTarget{Repo: t.Repo, Ref: t.Tip}, map[string]any{"integration": true, "tip": t.Tip, "repo": t.Repo})
+		ready = ready && ok
+		out = append(out, checksInProject(w, tips, t, res)...)
+	}
+	return out, ready
+}
+
+// recordedIntegrationChecks are the recorded results of the whole change's checks at tips, read
+// and never run. A project whose checks are due but not recorded gets a failed result saying so:
+// checks that never ran do not count as passed.
+func (s *Service) recordedIntegrationChecks(w store.Work, tips []RepoTip) []factory.CheckResult {
+	var out []factory.CheckResult
+	for _, t := range tips {
+		res, ok := s.recordedChecks(s.integrationChecksKey(w.ID, t))
+		if !ok && len(rubricsIn(w, t.Repo).Checks()) > 0 {
+			res = []factory.CheckResult{{Name: "checks", Output: fmt.Sprintf("The checks of %s at %s were not recorded, so they cannot count as passed.", orDefault(t.Repo, w.Repo), t.Tip)}}
+		}
+		out = append(out, checksInProject(w, tips, t, res)...)
+	}
+	return out
+}
+
+// checksInProject names the project of t in each result's name when the whole change has several.
+func checksInProject(w store.Work, tips []RepoTip, t RepoTip, res []factory.CheckResult) []factory.CheckResult {
+	if len(tips) < 2 {
+		return res
+	}
+	out := make([]factory.CheckResult, len(res))
+	for i, r := range res {
+		r.Name += " (" + orDefault(t.Repo, w.Repo) + ")"
+		out[i] = r
+	}
+	return out
 }
 
 // recordedChecks are the results recorded under key, if the run finished.
@@ -65,7 +115,7 @@ func checkResultsOf(x any) []factory.CheckResult {
 // yet. When none are due it returns (nil, true) at once. The first call for a run starts it in the
 // background and returns false; the entry it records wakes the orchestrator.
 func (s *Service) checksFor(w store.Work, key string, t ChecksTarget, data map[string]any) ([]factory.CheckResult, bool) {
-	checks := RubricsOf(w).Checks()
+	checks := rubricsIn(w, t.Repo).Checks()
 	if len(checks) == 0 {
 		return nil, true
 	}

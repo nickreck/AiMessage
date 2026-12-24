@@ -16,12 +16,17 @@ import (
 
 // fakeGraph is the git and GitHub side of plan graphs for the orchestrator tests.
 type fakeGraph struct {
-	gmu        sync.Mutex
-	prepared   int
+	gmu      sync.Mutex
+	prepared int
+	// preparedIn are the projects PrepareIntegration was called for, one per call ("" the primary);
+	// removedIn those RemoveIntegration was.
+	preparedIn []string
+	removedIn  []string
 	prepErr    error
 	specs      []BuilderSpec
 	startErr   error
 	merges     []string // piece ids, one per MergePiece call
+	mergedIn   []string // the projects of those pieces
 	mergeQueue map[string][]MergeOutcome
 	mergeErr   error
 	salvaged   []string
@@ -102,14 +107,18 @@ func (f *fakeAgents) refreshLog() []string {
 	return append([]string(nil), f.refreshes...)
 }
 
-func (f *fakeAgents) PrepareIntegration(w store.Work, branch string) (string, error) {
+func (f *fakeAgents) PrepareIntegration(w store.Work, repo string) (string, error) {
 	f.gmu.Lock()
 	defer f.gmu.Unlock()
 	if f.prepErr != nil {
 		return "", f.prepErr
 	}
 	f.prepared++
-	return "/int/" + branch, nil
+	f.preparedIn = append(f.preparedIn, repo)
+	if repo != "" {
+		return "/int/" + repo + "/" + w.IntegrationBranch, nil
+	}
+	return "/int/" + w.IntegrationBranch, nil
 }
 
 func (f *fakeAgents) StartBuilder(w store.Work, spec BuilderSpec) (string, string, error) {
@@ -141,7 +150,7 @@ func (f *fakeAgents) StartBuilder(w store.Work, spec BuilderSpec) (string, strin
 	return "/wt/" + spec.SessionID, branch, nil
 }
 
-func (f *fakeAgents) IsAncestor(w store.Work, sha string) (bool, error) {
+func (f *fakeAgents) IsAncestor(w store.Work, repo, sha string) (bool, error) {
 	f.gmu.Lock()
 	defer f.gmu.Unlock()
 	return !f.notAncestor[sha], nil
@@ -158,6 +167,7 @@ func (f *fakeAgents) MergePiece(w store.Work, p store.WorkPiece, message string)
 	f.gmu.Lock()
 	defer f.gmu.Unlock()
 	f.merges = append(f.merges, p.ID)
+	f.mergedIn = append(f.mergedIn, p.Repo)
 	if f.mergeErr != nil {
 		return MergeOutcome{}, f.mergeErr
 	}
@@ -168,7 +178,7 @@ func (f *fakeAgents) MergePiece(w store.Work, p store.WorkPiece, message string)
 	return MergeOutcome{SHA: "sha-" + p.ID}, nil
 }
 
-func (f *fakeAgents) BranchSummary(w store.Work, branch string) string {
+func (f *fakeAgents) BranchSummary(w store.Work, repo, branch string) string {
 	return "branch " + branch + ": 2 commits"
 }
 
@@ -198,10 +208,11 @@ func (f *fakeAgents) OpenPR(w store.Work, req PRRequest) (PR, error) {
 	return pr, nil
 }
 
-func (f *fakeAgents) RemoveIntegration(w store.Work) error {
+func (f *fakeAgents) RemoveIntegration(w store.Work, repo string) error {
 	f.gmu.Lock()
 	defer f.gmu.Unlock()
 	f.removed++
+	f.removedIn = append(f.removedIn, repo)
 	return nil
 }
 
@@ -266,16 +277,22 @@ type pieceSpec struct {
 // planned, the work is ready, and routing is available.
 func (f *orchFixture) graphWork(t *testing.T, pieces ...pieceSpec) {
 	t.Helper()
+	f.graphWorkIn(t, nil, pieces...)
+}
+
+// graphWorkIn is graphWork with the project each piece changes, by piece id (none: the primary one).
+func (f *orchFixture) graphWorkIn(t *testing.T, repoOf map[string]string, pieces ...pieceSpec) {
+	t.Helper()
 	f.readyWork(t)
 	var g factory.Graph
 	var rows []store.WorkPiece
 	for _, p := range pieces {
 		g.Pieces = append(g.Pieces, factory.Piece{ID: p.id, Title: "Piece " + p.id, Kind: factory.KindBackend, ScriptRoute: testPick(p.grade), Scope: []string{"pkg/" + p.id + "/**"},
-			Acceptance: []string{"tests for " + p.id + " pass"}, DependsOn: p.deps, Risk: factory.RiskLow, EstContext: factory.ContextMedium})
+			Acceptance: []string{"tests for " + p.id + " pass"}, DependsOn: p.deps, Risk: factory.RiskLow, EstContext: factory.ContextMedium, Repo: repoOf[p.id]})
 		gr, _ := json.Marshal(factory.Grade{Final: p.grade})
 		env := newTestEnv(factory.Budget{})
 		as := factory.RouteChosen(factory.RequestOf(g.Pieces[len(g.Pieces)-1], p.grade), factory.PreferenceOf(g.Pieces[len(g.Pieces)-1]), env.Config, env.Avail, env.Prices, env.Budget)
-		rows = append(rows, store.WorkPiece{ID: p.id, Kind: "backend", Grade: p.grade, Tier: p.grade, Model: "x", Status: store.PieceStatusPlanned, EstLowMicros: as.EstLowMicros, EstHighMicros: as.EstHighMicros, GradeJSON: string(gr)})
+		rows = append(rows, store.WorkPiece{ID: p.id, Repo: repoOf[p.id], Kind: "backend", Grade: p.grade, Tier: p.grade, Model: "x", Status: store.PieceStatusPlanned, EstLowMicros: as.EstLowMicros, EstHighMicros: as.EstHighMicros, GradeJSON: string(gr)})
 	}
 	raw, _ := json.Marshal(g)
 	if err := f.st.SaveGraph(store.WorkGraph{WorkID: "w1", Version: 1, GraphJSON: string(raw), PlanGrade: 3}, rows); err != nil {

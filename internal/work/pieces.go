@@ -459,7 +459,7 @@ func (s *Service) DependencySummaries(w store.Work, gx *ExecGraph, pieceID strin
 	var out []DepSummary
 	for _, d := range p.DependsOn {
 		dp, _ := gx.Graph.Piece(d)
-		out = append(out, DepSummary{ID: d, Title: dp.Title, Summary: store.Excerpt(last[d], 1200)})
+		out = append(out, DepSummary{ID: d, Title: dp.Title, Summary: store.Excerpt(last[d], 1200), Repo: dp.Repo})
 	}
 	return out
 }
@@ -603,7 +603,7 @@ func (s *Service) reportDonePiece(w store.Work, pieceID string, args map[string]
 	}
 	if !resolved {
 		row.ReviewRound = round
-		if len(RubricsOf(w).Checks()) == 0 {
+		if len(rubricsIn(w, row.Repo).Checks()) == 0 {
 			s.requestPieceReview(w, gx, row, round, summary, verification, nil)
 		} // else the orchestrator's EnsureReviewRequest runs the checks, then writes the request
 	}
@@ -800,7 +800,7 @@ func (s *Service) PieceMerged(workID, pieceID, sha string) error {
 	piece, _ := gx.Graph.Piece(pieceID)
 	s.note(w, store.WorkEntry{Kind: KindPieceMerged, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Piece merged: " + piece.Title,
 		Body:    fmt.Sprintf("Piece %s was merged into %s (%s).", pieceID, w.IntegrationBranch, shortSHA(sha)),
-		Data:    map[string]any{"piece": pieceID, "sha": sha, "session": row.SessionID, "branch": row.Branch, "integration_branch": w.IntegrationBranch},
+		Data:    map[string]any{"piece": pieceID, "repo": row.Repo, "sha": sha, "session": row.SessionID, "branch": row.Branch, "integration_branch": w.IntegrationBranch},
 		IdemKey: fmt.Sprintf("piecemerged:%s:%s", w.ID, pieceID)})
 	s.changed(workID)
 	s.wake(workID)

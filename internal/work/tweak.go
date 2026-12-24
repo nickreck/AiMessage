@@ -194,7 +194,7 @@ func (o *Orchestrator) syncRound(w *store.Work, st *runState) bool {
 	if o.o.Now().Before(st.syncNext) || !o.runnableNow(w.ID) {
 		return false
 	}
-	sha, err := o.o.Agents.SyncIntegration(*w)
+	sha, err := o.o.Agents.SyncIntegration(*w, "")
 	if err != nil {
 		slog.Warn("work: bringing the pull request's branch up to date", "work", w.ID, "err", err)
 		st.syncFails++
@@ -243,7 +243,7 @@ func (o *Orchestrator) shipRound(w store.Work, st *runState) bool {
 		return false
 	}
 	st.pushFails = 0
-	if err := svc.tweakFinished(w.ID, r, n, svc.IntegrationTip(w.ID)); err != nil {
+	if err := svc.tweakFinished(w.ID, r, n, svc.IntegrationTip(w, "")); err != nil {
 		slog.Warn("work: recording a pushed tweak round", "work", w.ID, "err", err)
 		return false
 	}
@@ -254,7 +254,7 @@ func (o *Orchestrator) shipRound(w store.Work, st *runState) bool {
 // and report, and the labels of the new completion.
 func (o *Orchestrator) pushRound(w store.Work, n int) error {
 	svc := o.o.Service
-	dir, err := o.o.Agents.PrepareIntegration(w, w.IntegrationBranch)
+	dir, err := o.o.Agents.PrepareIntegration(w, "")
 	if err != nil {
 		return fmt.Errorf("preparing the integration worktree: %w", err)
 	}
@@ -283,9 +283,7 @@ func (o *Orchestrator) closeRoundSessions(w store.Work) {
 		return
 	}
 	if w.IntegrationWorktree != "" {
-		if err := o.o.Agents.RemoveIntegration(w); err != nil {
-			slog.Debug("work: removing the integration worktree of a tweak round whose work closed", "work", w.ID, "err", err)
-		}
+		o.removeIntegrations(w)
 	}
 	for _, sid := range append(o.builderSessions(w), o.reviewerSessions(w)...) {
 		if info := o.o.Agents.Info(sid); !info.Exists || info.Closed {

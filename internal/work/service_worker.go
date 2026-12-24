@@ -391,7 +391,7 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 			return nil, fmt.Errorf("the work cannot be completed yet: these pieces are not merged: %s", strings.Join(open, ", "))
 		}
 		if w.Phase != PhaseDone && needsIntegrationReview(gx) {
-			tip := s.IntegrationTip(w.ID)
+			tip := s.IntegrationTarget(w)
 			rv, ok := s.integrationReviewOf(w.ID, tip)
 			if !ok {
 				return nil, errors.New("the work cannot be completed yet: the whole integrated change has not been reviewed. The reviewer's verdict arrives as a message; then you complete the work")
