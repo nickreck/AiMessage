@@ -29,6 +29,7 @@ case "$VERSION$BUNDLE_VERSION$BUILD_NUMBER" in *[!A-Za-z0-9._+-]*) echo "bad ver
 ldflags="-X main.version=$VERSION"
 cloud_domain=${GUILD_CLOUD_DOMAIN:-}
 if [ -n "$cloud_domain" ]; then
+  # grep matches line by line, so reject newlines and any other stray character first.
   case "$cloud_domain" in
     *[!A-Za-z0-9.:-]*) cloud_ok=no ;;
     *) printf '%s\n' "$cloud_domain" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$' && cloud_ok=yes || cloud_ok=no ;;
