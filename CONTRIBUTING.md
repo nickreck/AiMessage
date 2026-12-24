@@ -54,7 +54,7 @@ The full rules are in [CLAUDE.md](CLAUDE.md#tests).
 
 1. Never work on `master`. Make a branch for your change.
 2. Commit each logical change as soon as it builds and its tests pass. Say what changed and why.
-3. Open a **draft** pull request. Give it a meaningful body: what changed and why, how you checked it, and what you did not check. Keep the body up to date as you push more work, so it always describes the whole PR.
+3. Open a **draft** pull request. Give it a meaningful body: what changed and why, how you checked it, and what you did not check. Keep the body up to date as you push more work, so it always describes the whole PR. The pull request template sets out these sections for you.
 4. Give it exactly one release label, as soon as you open it: `major` (breaking), `minor` (new feature), `patch` (fix or small change) or `no-release` (CI, docs, nothing to ship). The `Release label` check fails without one, and the label decides the version bump on merge. When unsure, use `patch` for fixes and `minor` for features.
 5. Every PR gets a preview build. We recommend trying it. [Releasing](docs/releasing.md) explains PR previews.
 6. Keep the PR a draft while the work continues. When the work is done and every CI check on the draft PR has passed, mark it ready for review with `gh pr ready`. If a check is still running, wait. If one fails, fix it. Never merge it yourself.
