@@ -1,6 +1,5 @@
 import AgentKit
 import AppKit
-import Combine
 import SwiftUI
 import UserNotifications
 
@@ -17,7 +16,12 @@ final class AppModel: ObservableObject {
     /// Display names of the projects that have one, by project name (the repo's identifier).
     @Published private(set) var projectTitles: [String: String] = [:]
     @Published private(set) var settings: JSON = [:] {
-        didSet { syncAppAppearance() }
+        didSet {
+            keymap = Self.keymap(for: settings)
+            activeScheme = Self.activeScheme(in: settings)
+            theme = AppTheme(activeScheme)
+            syncAppAppearance()
+        }
     }
     /// Per-session PR/CI and cost figures for the session list.
     @Published private(set) var stats: [String: SessionStat] = [:]
@@ -211,9 +215,8 @@ final class AppModel: ObservableObject {
     @Published var groupLimits: [String: Int] = [:]
     func resetPaging() { if !groupLimits.isEmpty { groupLimits = [:] } }
     func showMore(_ group: NavGroup, all: Bool = false) { groupLimits[group.id, default: 0] += all ? group.hidden : NavList.pageSize }
-    /// The list, its counts and its first pages, built once per change (the cache is dropped whenever the model publishes).
-    var navCache: NavSnapshot?
-    private var navCacheWatch: AnyCancellable?
+    /// The list, its counts and its first pages, with the inputs they were built from: built again only when those change.
+    var navCache: (inputs: NavInputs<Session>, snapshot: NavSnapshot)?
     /// The skill library, for naming the skills a task uses. Empty until a request page asks for it.
     @Published private(set) var skillLibrary: [SkillItem] = []
     /// The projects, by name, in the order the daemon lists them.
@@ -231,13 +234,14 @@ final class AppModel: ObservableObject {
     /// True once the daemon said it is quitting, so the app should close without asking it again.
     private(set) var daemonQuit = false
     private var booted = false
+    /// The pending reload of the lists events changed: it waits for a burst to settle, then reads `pendingReload`.
     private var reloadTask: Task<Void, Never>?
+    /// The lists events asked to read again that no reload has read yet.
+    private var pendingReload: ReloadPlan = []
+    /// True while a reload reads the lists; events meanwhile add to `pendingReload` and it reads them before it ends.
+    private var reloading = false
 
-    private init() {
-        navCacheWatch = objectWillChange.sink { [weak self] _ in
-            MainActor.assumeIsolated { self?.navCache = nil }
-        }
-    }
+    private init() {}
 
     // MARK: Chat sessions
 
@@ -287,12 +291,12 @@ final class AppModel: ObservableObject {
     // MARK: Derived state
 
     /// Closed tasks (merged or closed), newest first: listed as Done. Loaded apart from the open sessions.
-    @Published var closedTasks: [Session] = [] { didSet { navCache = nil } }
+    @Published var closedTasks: [Session] = []
     private var closedTasksLoaded = false
     private var openSessionIDs: Set<String> = []
 
-    /// The tasks: sessions sent straight to an agent, that belong to no job (a job's manager, builder and reviewer are part of it).
-    var taskSessions: [Session] { sessions.filter { $0.workID.isEmpty && !$0.isWorkAgent } }
+    /// A task: a session sent straight to an agent, that belongs to no job (a job's manager, builder and reviewer are part of it).
+    static func isTask(_ s: Session) -> Bool { s.workID.isEmpty && !s.isWorkAgent }
 
     /// Fast lane requests: quick sessions that belong to no job, as the request list (and the Dock badge) counts them.
     var fastLane: [FastLaneItem] {
@@ -303,25 +307,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Every request, planned or quick, as the list shows it (before the project filter and the search).
-    var requestItems: [RequestItem] { RequestList.items(works: works, fast: fastLane) }
-
-    /// Every session, in display order (every session, each work agent too). The search narrows it.
-    var sidebarEntries: [SidebarEntry] {
-        SidebarEntry.build(sessions: sessions, works: [], query: query)
-    }
-
     /// The ids ⌘-number, j/k and next/previous walk, in display order: the groups top to bottom, leaving out the rows of a
     /// project folded away on the page.
     var navIDs: [String] {
         let layout = navLayout
         guard showingPage else { return layout.ids }
         return layout.groups.filter { $0.kind != .repo || !collapsedGroups.contains($0.id) }.flatMap { $0.entries.map(\.id) }
-    }
-
-    /// Decisions waiting on you across all requests: open questions and approvals, plus fast lane runs waiting for approval.
-    var needsYouCount: Int {
-        WorkNeeds.total(works) + fastLane.filter { $0.status == "approval" && !$0.exited }.count
     }
 
     var selected: Session? { sessions.first { $0.id == selectedID } }
@@ -345,9 +336,12 @@ final class AppModel: ObservableObject {
     /// A closed task, as listed under Done.
     func closedTask(_ id: String) -> Session? { closedTasks.first { $0.id == id } }
 
-    /// The keymap in force: the preset of the key style (Vim unless set to Classic) with the user's overrides over it.
-    var keymap: [String: [String]] {
-        KeyPresets.effective(style: keyStyle, overrides: parseKeymap(settings["keymap"]))
+    /// The keymap in force: the preset of the key style (Vim unless set to Classic) with the user's overrides over it. Worked out
+    /// when the settings change, as every key press and many views read it.
+    private(set) var keymap = AppModel.keymap(for: [:])
+
+    private static func keymap(for settings: JSON) -> [String: [String]] {
+        KeyPresets.effective(style: KeyPresets.style(settings.str("key_style")), overrides: parseKeymap(settings["keymap"]))
     }
 
     /// "vim" or "classic", from the `key_style` setting; empty means Vim.
@@ -396,7 +390,8 @@ final class AppModel: ObservableObject {
 
     var notifyEnabled: Bool { settings["notify"] == nil ? true : settings.bool("notify") }
 
-    var theme: AppTheme { AppTheme(activeScheme) }
+    /// The colours of the active scheme, worked out when the settings change.
+    private(set) var theme = AppTheme()
 
     /// Alerts, confirmation dialogs, menus and file panels are AppKit and follow the app
     /// appearance, not SwiftUI's color scheme, so keep it in step with the theme. This runs
@@ -408,7 +403,10 @@ final class AppModel: ObservableObject {
         NSApp.appearance = name.flatMap(NSAppearance.init(named:))
     }
 
-    var activeScheme: JSON? {
+    /// The colour scheme chosen in Settings, nil for the system's; worked out when the settings change.
+    private(set) var activeScheme: JSON?
+
+    private static func activeScheme(in settings: JSON) -> JSON? {
         let name = settings.str("active_scheme")
         return settings.list("schemes").first { $0.str("name") == name }
     }
@@ -510,9 +508,10 @@ final class AppModel: ObservableObject {
     func reloadSessions() async {
         do {
             let obj = try await client.json("GET", "/v1/sessions") as? JSON ?? [:]
-            sessions = SessionOrder.sorted(obj.list("sessions").compactMap(Session.init),
+            let next = SessionOrder.sorted(obj.list("sessions").compactMap(Session.init),
                                            pinned: \.pinned, status: \.status, prompted: \.lastPromptAt)
-            status = "Ready"
+            if next != sessions { sessions = next }
+            if status != "Ready" { status = "Ready" }
             // The closed tasks change only when an open one closes (or one is reopened): fetch them again then, without holding
             // up this refresh.
             let ids = Set(sessions.map(\.id))
@@ -521,9 +520,10 @@ final class AppModel: ObservableObject {
                 Task { await reloadClosedTasks() }
             }
         } catch {
-            status = "\(error)"
+            let message = "\(error)"
+            if status != message { status = message }
         }
-        loaded = true
+        if !loaded { loaded = true }
         // A selection that is gone falls back to nothing selected (the start box). A task that just closed stays selected: it is
         // listed as Done.
         if let id = selectedID, session(id) == nil, closedTask(id) == nil, SidebarID.isSession(id), !CloudTeammates.isTeammate(id) { selectedID = nil }
@@ -554,7 +554,7 @@ final class AppModel: ObservableObject {
     }
 
     func reloadBudget() async {
-        if let obj = try? await client.json("GET", "/v1/budget") as? JSON { budget = obj }
+        if let obj = try? await client.json("GET", "/v1/budget") as? JSON, !sameJSON(obj, budget) { budget = obj }
     }
 
     func reloadStats() async {
@@ -565,11 +565,11 @@ final class AppModel: ObservableObject {
     }
 
     func reloadSettings() async {
-        if let obj = try? await client.json("GET", "/v1/settings") as? JSON { settings = obj }
+        if let obj = try? await client.json("GET", "/v1/settings") as? JSON, !sameJSON(obj, settings) { settings = obj }
     }
 
-    /// Spend changes while a chat runs, and chat events do not reload the
-    /// budget, so the title bar would freeze. Poll it while the app lives.
+    /// Spend changes while agents run, and no event reloads the budget (see ReloadPlan),
+    /// so the title bar would freeze. Poll it while the app lives.
     private func startBudgetPoll() {
         Task { [weak self] in
             while !Task.isCancelled {
@@ -581,14 +581,28 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func scheduleReload() {
+    /// Reads the lists of `plan` again once a burst of events has settled. A reload never overlaps another: what arrives while
+    /// one runs is read by it once more before it ends.
+    private func scheduleReload(_ plan: ReloadPlan) {
+        guard !plan.isEmpty else { return }
+        pendingReload.formUnion(plan)
+        guard !reloading else { return }
         reloadTask?.cancel()
         reloadTask = Task {
             try? await Task.sleep(for: .milliseconds(150))
             if Task.isCancelled { return }
-            await reloadSessions()
-            await reloadWorks()
-            await reloadBudget()
+            await runPendingReloads()
+        }
+    }
+
+    private func runPendingReloads() async {
+        reloading = true
+        defer { reloading = false }
+        while !pendingReload.isEmpty {
+            let plan = pendingReload
+            pendingReload = []
+            if plan.contains(.sessions) { await reloadSessions() }
+            if plan.contains(.works) { await reloadWorks() }
         }
     }
 
@@ -604,10 +618,11 @@ final class AppModel: ObservableObject {
         Task {
             for await data in stream {
                 guard let ev = (try? JSONSerialization.jsonObject(with: data)) as? JSON else { continue }
-                switch ev.str("type") {
+                let type = ev.str("type")
+                scheduleReload(ReloadPlan.after(event: type))
+                switch type {
                 case "hello":
                     status = "Ready"
-                    scheduleReload()
                     cloudChanged(nil)
                     refreshMyLogin()
                     resyncChats()
@@ -617,14 +632,11 @@ final class AppModel: ObservableObject {
                     chats[change.str("session")]?.receive(change)
                 case "work":
                     workChanged(ev.obj("data").str("id"))
-                    scheduleReload()
                 case "bugs":
                     bugsRevision += 1
                     workControllers[ev.obj("data").str("work_id")]?.receiveBugs()
                 case "links":
                     scheduleLinksReload()
-                case "session", "git":
-                    scheduleReload()
                 case "todos":
                     todosRevision += 1
                 case "cloud":
@@ -639,10 +651,8 @@ final class AppModel: ObservableObject {
                 case "_disconnected":
                     status = "Disconnected from the daemon"
                 case "notify":
-                    scheduleReload()
                     notify(ev.obj("data"))
                 case "toast":
-                    scheduleReload()
                     let message = ev.obj("data").str("message")
                     if !message.isEmpty { toast = message }
                 default:
@@ -751,14 +761,6 @@ final class AppModel: ObservableObject {
     /// A work item's manager and worker session ids, manager first; nil until the worker has started.
     func workPair(for workID: String) -> [String]? {
         SplitPairing.workPair(sessions.filter { $0.workID == workID }.map { ($0.id, $0.role) })
-    }
-
-    /// The work item the selected session or the open page belongs to.
-    var currentWorkID: String? {
-        if let id = open?.workID { return id }
-        if let id = SidebarID.workID(selectedID) { return id }
-        let sid = open?.sessionID ?? selectedID
-        return sid.flatMap { session($0) }.flatMap { $0.workID.isEmpty ? nil : $0.workID }
     }
 
     /// Shows a work item's manager and worker next to each other, starting on the manager.
@@ -1187,7 +1189,7 @@ final class AppModel: ObservableObject {
     func setSetting(_ key: String, _ value: Any?) async throws {
         let text = value.map { settingText($0) } ?? ""
         let obj = try await client.json("POST", "/v1/settings", ["key": key, "value": text]) as? JSON
-        if let obj, !obj.isEmpty { settings = obj }
+        if let obj, !obj.isEmpty, !sameJSON(obj, settings) { settings = obj }
     }
 
     /// Tells the Related work sections to reload once a burst of link changes has settled.

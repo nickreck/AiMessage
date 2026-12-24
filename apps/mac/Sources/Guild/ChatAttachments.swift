@@ -14,8 +14,6 @@ struct DraftAttachment: Identifiable {
 
     static let maxBytes = 25 << 20
 
-    var isImage: Bool { image != nil }
-
     init?(name: String, mime: String, data: Data) {
         guard !data.isEmpty else { return nil }
         self.name = name
