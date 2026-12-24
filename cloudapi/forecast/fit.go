@@ -234,16 +234,14 @@ func backtest(o observations, set, part string) Score {
 	return s
 }
 
-// minGain is how much lower than FeatureBase's a richer set's MedianMiss must be for it to be
-// chosen, so a set that only fits the noise better is not.
+// minGain is how much lower than the simpler set's a richer set's MedianMiss must be for it to
+// be chosen, so a set that only fits the noise better is not.
 const minGain = 0.02
 
 // Select fits the models the history supports best. Each piece part with at least
 // MinForecastPieces usable pieces from MinForecastCommissions commissions is backtested on every
-// feature set and fitted on the set chosen: FeatureBase unless a richer one misses at least
-// minGain less, and among those the one that misses least (the one with fewer features on a tie).
-// A part with less history keeps def's model, and the commission models are fitted as Fit fits
-// them. scores are every backtest it ran.
+// feature set and fitted on the set choose picks. A part with less history keeps def's model, and
+// the commission models are fitted as Fit fits them. scores are every backtest it ran.
 func Select(pieces []PieceSample, comms []CommissionSample, def Models) (Models, []Score) {
 	out := def
 	fitCommissions(comms, &out)
@@ -268,14 +266,13 @@ func Select(pieces []PieceSample, comms []CommissionSample, def Models) (Models,
 	return out, scores
 }
 
-// choose is the index of the set to fit among scores, which follow featureSets: 0 (FeatureBase)
-// unless a richer set misses at least minGain less than it, and then the one that misses least.
+// choose is the index of the set to fit among scores, which follow featureSets, fewest features
+// first: FeatureBase, unless a richer set misses at least minGain less than the best so far, and
+// so on up. A set that could not be scored is never chosen over one that was.
 func choose(scores []Score) int {
-	base := scores[0]
 	best := 0
 	for i, s := range scores[1:] {
-		beatsBase := base.N > 0 && s.N > 0 && s.MedianMiss <= base.MedianMiss*(1-minGain)
-		if beatsBase && (best == 0 || s.MedianMiss < scores[best].MedianMiss) {
+		if scores[best].N > 0 && s.N > 0 && s.MedianMiss <= scores[best].MedianMiss*(1-minGain) {
 			best = i + 1
 		}
 	}
