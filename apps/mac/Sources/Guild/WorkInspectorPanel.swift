@@ -64,10 +64,10 @@ struct WorkInspectorPanel: View {
             case .plan: PlanCard(controller: controller, detail: detail, readOnly: readOnly, open: true)
             case .piece(let id):
                 if let board = detail.board, let piece = board.piece(id) {
-                    PieceCard(controller: controller, board: board, piece: piece, readOnly: readOnly)
+                    PieceCard(controller: controller, board: board, piece: piece, sessions: model.workSessions(detail), readOnly: readOnly)
                 }
             case .agent(let id):
-                if let row = detail.sessions.first(where: { $0.id == id }), let s = model.session(id) ?? Session(row.json) {
+                if let s = model.workSessions(detail)[id] {
                     WorkSection(title: WorkRole.agentName(s.role)) { AgentRow(session: s, readOnly: readOnly) }
                 }
             case .wholeReview: WholeChangeReviewCard(controller: controller)

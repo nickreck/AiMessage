@@ -22,30 +22,55 @@ final class WorkSectionsTests: XCTestCase {
     }
 
     func testTheOrderIsTheDeclaredOrder() {
-        let all = WorkSectionFacts(hasNeeds: true, hasDeliverables: true, hasSummary: true, pieces: ["a"], hasWholeReview: true)
+        let all = WorkSectionFacts(hasNeeds: true, hasDeliverables: true, hasSummary: true, pieces: [.init("a")], hasWholeReview: true)
         XCTAssertEqual(WorkSections.visible(all), S.allCases)
         XCTAssertEqual(S.allCases, [.needsYou, .deliverable, .work, .spend, .links])
     }
 
     // MARK: The work card
 
-    func testTheWorkCardListsTheAgentsWhileThereAreNoPieces() {
-        let facts = WorkSectionFacts(agents: ["m", "w"])
+    private typealias Agent = WorkSectionFacts.Agent
+    private typealias Piece = WorkSectionFacts.Piece
+
+    private let master = Agent("m", role: "manager")
+
+    func testTheWorkCardListsTheMasterThenTheOtherAgentsWhileThereAreNoPieces() {
+        let facts = WorkSectionFacts(agents: [Agent("w", role: "worker"), master])
         XCTAssertEqual(WorkSections.workRows(facts), [.request, .plan, .agent("m"), .agent("w")])
     }
 
-    func testTheWorkCardListsThePiecesInsteadOfTheAgents() {
-        let facts = WorkSectionFacts(pieces: ["login", "ui"], agents: ["m", "w"])
-        XCTAssertEqual(WorkSections.workRows(facts), [.request, .plan, .piece("login"), .piece("ui")])
+    func testTheMasterStaysRightAfterThePlanOnceThereArePieces() {
+        let facts = WorkSectionFacts(pieces: [Piece("login", builder: "w")], agents: [master, Agent("w", role: "worker")])
+        XCTAssertEqual(Array(WorkSections.workRows(facts).prefix(3)), [.request, .plan, .agent("m")])
     }
 
-    func testTheReviewOfTheWholeChangeComesLast() {
-        let facts = WorkSectionFacts(pieces: ["login"], hasWholeReview: true)
-        XCTAssertEqual(WorkSections.workRows(facts).last, .wholeReview)
+    func testBuildersAndReviewersOfPiecesOpenFromThePieceNotTheirOwnRow() {
+        let facts = WorkSectionFacts(pieces: [Piece("login", builder: "w1", reviewer: "r1"), Piece("ui", builder: "w2")],
+                                     agents: [master, Agent("w1", role: "worker"), Agent("r1", role: "reviewer"), Agent("w2", role: "worker")])
+        XCTAssertEqual(WorkSections.workRows(facts), [.request, .plan, .agent("m"), .piece("login"), .piece("ui")])
+    }
+
+    func testASessionNoPieceNamesGetsItsOwnRowAtTheEnd() {
+        let facts = WorkSectionFacts(pieces: [Piece("login", builder: "w1")],
+                                     agents: [master, Agent("w1", role: "worker"), Agent("r9", role: "reviewer")], hasWholeReview: true)
+        XCTAssertEqual(WorkSections.workRows(facts), [.request, .plan, .agent("m"), .piece("login"), .wholeReview, .agent("r9")])
+    }
+
+    func testNoSessionIsListedTwice() {
+        let facts = WorkSectionFacts(pieces: [Piece("a", builder: "w", reviewer: "r"), Piece("b", builder: "w", reviewer: "m")],
+                                     agents: [master, Agent("w", role: "worker"), Agent("r", role: "reviewer"), Agent("x"), Agent("x"),
+                                              Agent("m2", role: "manager")])
+        let agents = WorkSections.workRows(facts).filter { if case .agent = $0 { return true } else { return false } }
+        XCTAssertEqual(agents, [.agent("m"), .agent("x"), .agent("m2")], "the master once, even when a piece names it")
+    }
+
+    func testTheReviewOfTheWholeChangeComesAfterThePieces() {
+        let facts = WorkSectionFacts(pieces: [Piece("login")], hasWholeReview: true)
+        XCTAssertEqual(WorkSections.workRows(facts), [.request, .plan, .piece("login"), .wholeReview])
     }
 
     func testEveryTargetSitsOnACardThatOpensIt() {
-        let facts = WorkSectionFacts(pieces: ["login"], agents: ["m"], hasWholeReview: true)
+        let facts = WorkSectionFacts(pieces: [Piece("login")], agents: [master], hasWholeReview: true)
         for row in WorkSections.workRows(facts) { XCTAssertEqual(row.card, .work) }
         for link in WorkSections.links { XCTAssertEqual(link.card, .links) }
         XCTAssertEqual(WorkInspector.deliverables.card, .deliverable)
@@ -70,7 +95,7 @@ final class WorkSectionsTests: XCTestCase {
     }
 
     func testAnInspectorWhoseSubjectIsGoneCloses() {
-        let facts = WorkSectionFacts(pieces: ["login"], agents: ["m"])
+        let facts = WorkSectionFacts(pieces: [Piece("login")], agents: [master])
         XCTAssertEqual(WorkSections.keep(.inspector(.piece("login")), facts), .inspector(.piece("login")))
         XCTAssertNil(WorkSections.keep(.inspector(.piece("dropped")), facts))
         XCTAssertEqual(WorkSections.keep(.inspector(.agent("m")), facts), .inspector(.agent("m")), "an agent stays open once pieces exist")

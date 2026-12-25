@@ -9,8 +9,15 @@ struct PieceCard: View {
     @ObservedObject var controller: WorkController
     let board: PieceBoard
     let piece: PieceRow
+    /// The commission's sessions by id, for the piece's builder and reviewer.
+    let sessions: [String: Session]
     let readOnly: Bool
     @State private var skipping: PieceRow?
+
+    private var agents: [Session] {
+        let ids = piece.reviewerSession == piece.builderSession ? [piece.builderSession] : [piece.builderSession, piece.reviewerSession]
+        return ids.compactMap { sessions[$0] }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
@@ -25,6 +32,16 @@ struct PieceCard: View {
             }
             OverviewCard {
                 PieceRowView(controller: controller, board: board, piece: piece, readOnly: readOnly, detailsOpen: true) { skipping = piece }
+            }
+            if !agents.isEmpty {
+                WorkSection(title: "Agents on this piece") {
+                    VStack(spacing: 0) {
+                        ForEach(Array(agents.enumerated()), id: \.element.id) { i, s in
+                            if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
+                            AgentRow(session: s, readOnly: readOnly)
+                        }
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -49,7 +66,6 @@ struct PieceCard: View {
 /// What a piece was given to do, its builder's conversation and what the ledger says about it. Drawn only while the
 /// piece's Details are open, so a folded piece does not read the ledger.
 private struct PieceDetails: View {
-    @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
     let piece: PieceRow
 
@@ -58,11 +74,6 @@ private struct PieceDetails: View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             list("Criteria it has to meet", piece.acceptance, symbol: "checkmark.circle")
             list("Where it may work", piece.scope, symbol: "folder", mono: true)
-            if !piece.builderSession.isEmpty, model.session(piece.builderSession) != nil {
-                Button("Open builder") { model.openSession(piece.builderSession) }
-                    .controlSize(.small)
-                    .help("Open the conversation of the agent building this piece")
-            }
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text("Activity").font(AppFont.label)
                 if entries.isEmpty {

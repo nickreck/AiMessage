@@ -84,16 +84,17 @@ struct WorkSectionView: View {
                         .padding(.horizontal, AppSpacing.xl).padding(.vertical, AppSpacing.lg)
                     Divider()
                 }
+                let sessions = model.workSessions(detail)
                 ForEach(Array(controller.workRows.enumerated()), id: \.element) { i, row in
                     if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
-                    WorkOverviewRow(controller: controller, target: row) { workRow(row) }
+                    WorkOverviewRow(controller: controller, target: row) { workRow(row, sessions: sessions) }
                 }
             }
         }
     }
 
     @ViewBuilder
-    private func workRow(_ row: WorkInspector) -> some View {
+    private func workRow(_ row: WorkInspector, sessions: [String: Session]) -> some View {
         switch row {
         case .request:
             line("What you asked for", detail: detail.work.objective.isEmpty ? "No description was recorded." : detail.work.objective)
@@ -106,7 +107,7 @@ struct WorkSectionView: View {
                 }
             }
         case .agent(let id):
-            if let row = detail.sessions.first(where: { $0.id == id }), let s = model.session(id) ?? Session(row.json) {
+            if let s = sessions[id] {
                 line("\(WorkRole.agentName(s.role)): \(ModelNames.friendly(s.model))",
                      detail: s.closed ? WorkRole.agentStatusWords(role: s.role, status: s.status) : (s.progress?.words ?? WorkRole.agentStatusWords(role: s.role, status: s.status))) {
                     StatusDot(status: s.status)

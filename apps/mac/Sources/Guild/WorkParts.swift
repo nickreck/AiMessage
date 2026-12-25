@@ -128,6 +128,18 @@ struct PhaseStepper: View {
 }
 
 /// One agent behind the request: "Planner: Opus 5.5" or "Builder: Sonnet 4.5", how it is doing and what it cost.
+extension AppModel {
+    /// The commission's sessions by id: the app's live copy where it has one, else the one the detail sent.
+    func workSessions(_ detail: WorkDetail) -> [String: Session] {
+        let live = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var byID: [String: Session] = [:]
+        for row in detail.sessions where byID[row.id] == nil {
+            if let s = live[row.id] ?? Session(row.json) { byID[row.id] = s }
+        }
+        return byID
+    }
+}
+
 struct AgentRow: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme

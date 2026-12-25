@@ -64,22 +64,46 @@ public enum WorkPanel: Hashable, Sendable {
 
 /// What a commission has, as far as showing its overview goes.
 public struct WorkSectionFacts: Equatable, Sendable {
+    /// One session of the commission and its raw role ("manager", "worker", "reviewer").
+    public struct Agent: Equatable, Sendable {
+        public var id: String
+        public var role: String
+
+        public init(_ id: String, role: String = "") {
+            self.id = id
+            self.role = role
+        }
+    }
+
+    /// One piece of the board and the sessions building and reviewing it; empty when it has none yet.
+    public struct Piece: Equatable, Sendable {
+        public var id: String
+        public var builder: String
+        public var reviewer: String
+
+        public init(_ id: String, builder: String = "", reviewer: String = "") {
+            self.id = id
+            self.builder = builder
+            self.reviewer = reviewer
+        }
+    }
+
     /// A stall or violation notice, a decision, a waiting builder question or overlapping work.
     public var hasNeeds: Bool
     /// A pull request, a link the ledger recorded, or a pull request that failed to open.
     public var hasDeliverables: Bool
     /// The master's closing report.
     public var hasSummary: Bool
-    /// The ids of the board's pieces, in board order; empty before the master has made a board.
-    public var pieces: [String]
-    /// The session ids of the agents, in the detail's order.
-    public var agents: [String]
+    /// The board's pieces, in board order; empty before the master has made a board.
+    public var pieces: [Piece]
+    /// The sessions of the commission, in the detail's order.
+    public var agents: [Agent]
     /// A review of the whole change.
     public var hasWholeReview: Bool
     public var readOnly: Bool
 
-    public init(hasNeeds: Bool = false, hasDeliverables: Bool = false, hasSummary: Bool = false, pieces: [String] = [],
-                agents: [String] = [], hasWholeReview: Bool = false, readOnly: Bool = false) {
+    public init(hasNeeds: Bool = false, hasDeliverables: Bool = false, hasSummary: Bool = false, pieces: [Piece] = [],
+                agents: [Agent] = [], hasWholeReview: Bool = false, readOnly: Bool = false) {
         self.hasNeeds = hasNeeds
         self.hasDeliverables = hasDeliverables
         self.hasSummary = hasSummary
@@ -103,12 +127,18 @@ public enum WorkSections {
         }
     }
 
-    /// The rows of "The work" card: what was asked, the plan, one row per piece (one per agent while there are no
-    /// pieces), and the review of the whole change once there is one.
+    /// The rows of "The work" card: what was asked, the plan, the master, one row per piece, the review of the whole
+    /// change once there is one, and then every other agent. A piece's builder and reviewer open from the piece, so
+    /// each session is reachable from the card exactly once.
     public static func workRows(_ facts: WorkSectionFacts) -> [WorkInspector] {
         var rows: [WorkInspector] = [.request, .plan]
-        rows += facts.pieces.isEmpty ? facts.agents.map(WorkInspector.agent) : facts.pieces.map(WorkInspector.piece)
+        let master = facts.agents.first { $0.role == "manager" }?.id
+        if let master { rows.append(.agent(master)) }
+        rows += facts.pieces.map { .piece($0.id) }
         if facts.hasWholeReview { rows.append(.wholeReview) }
+        var claimed = Set(facts.pieces.flatMap { [$0.builder, $0.reviewer] })
+        if let master { claimed.insert(master) }
+        for agent in facts.agents where claimed.insert(agent.id).inserted { rows.append(.agent(agent.id)) }
         return rows
     }
 
@@ -129,8 +159,8 @@ public enum WorkSections {
         guard let target = panel?.inspector else { return panel }
         switch target {
         case .deliverables: return visible(facts).contains(.deliverable) ? panel : nil
-        case .piece(let id): return facts.pieces.contains(id) ? panel : nil
-        case .agent(let id): return facts.agents.contains(id) ? panel : nil
+        case .piece(let id): return facts.pieces.contains { $0.id == id } ? panel : nil
+        case .agent(let id): return facts.agents.contains { $0.id == id } ? panel : nil
         case .wholeReview: return facts.hasWholeReview ? panel : nil
         case .request, .plan, .spend, .activity, .questions, .bugs: return panel
         }

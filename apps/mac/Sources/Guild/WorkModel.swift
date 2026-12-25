@@ -94,8 +94,8 @@ final class WorkController: ObservableObject {
             hasNeeds: needs,
             hasDeliverables: !pullRequests.isEmpty || !detail.deliverables.isEmpty || !links.isEmpty || prFailed,
             hasSummary: WorkReport.final(feed.entries, phase: detail.work.phase) != nil,
-            pieces: detail.board?.pieces.map(\.id) ?? [],
-            agents: detail.sessions.map(\.id),
+            pieces: detail.board?.pieces.map { .init($0.id, builder: $0.builderSession, reviewer: $0.reviewerSession) } ?? [],
+            agents: detail.sessions.map { .init($0.id, role: $0.role) },
             hasWholeReview: PieceReview.wholeChange(feed.entries) != nil,
             readOnly: detail.work.isReadOnly)
     }
