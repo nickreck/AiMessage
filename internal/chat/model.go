@@ -167,6 +167,7 @@ const (
 	EventInfo       = "info"       // the agent told us its model or permission mode
 	EventCommands   = "commands"   // the agent's slash commands: this list replaces the one before
 	EventTotals     = "totals"     // cost and tokens so far, sent while a turn runs
+	EventProgress   = "progress"   // how far the agent is through its own task list
 )
 
 // Event is one change to a conversation.
@@ -188,6 +189,9 @@ type Event struct {
 	// Commands comes with an EventCommands event and is the whole list, so a client replaces
 	// what it had; an event without any means the agent offers none.
 	Commands []Command `json:"commands,omitempty"`
+	// Progress comes with an EventProgress event; an event without it means the agent's task
+	// list is now empty.
+	Progress *Progress `json:"progress,omitempty"`
 	// ID names the permission an EventResolved is about.
 	ID   string `json:"id,omitempty"`
 	Code int    `json:"code,omitempty"`

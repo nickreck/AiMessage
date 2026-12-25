@@ -5478,6 +5478,24 @@
         ],
         "type": "object"
       },
+      "Progress": {
+        "properties": {
+          "current": {
+            "type": "string"
+          },
+          "done": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "total"
+        ],
+        "type": "object"
+      },
       "ProjectPR": {
         "properties": {
           "base": {
@@ -7742,6 +7760,9 @@
           },
           "private": {
             "type": "boolean"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/Progress"
           },
           "prompt": {
             "type": "string"

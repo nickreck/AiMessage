@@ -18,7 +18,7 @@ Click a request in the list on the left. It is one page: the title and a **progr
 
 - What **needs you**, answered in place: **Decisions** (a question card has a **You decide** button that hands the choice back to the master; a plan approval shows a summary and what changed, and can be approved or sent back with a reason) and other notices.
 - **Deliverables**: the pull request with its checks, comments and next step (mark ready, merge), plus its description and Mend runs, folded away. Nothing shows here until there is something to review.
-- **Agents**: "Master: Opus 5.5", "Builder: Sonnet 4.5", with **Open session** to read an agent's chat.
+- **Agents**: "Master: Opus 5.5", "Builder: Sonnet 4.5", with **Open session** to read an agent's chat. An agent that keeps a task list also shows a thin bar with how many steps are done and what it is doing now.
 - **What you asked for** and the **Plan**: one row, folded away: the version, how old it is and how long it takes to read. Click it to read the whole plan, with the earlier versions and a line-by-line comparison.
 - **Pieces**: the plan cut into pieces, with who builds each, where it stands, how it was graded and what it cost. **Details** on a piece shows what it has to meet, where it may work and what happened on it.
 - **Spend**: "$1.20 of $5.00" with a bar, and the split between master and builder. **Change budget** is there too.

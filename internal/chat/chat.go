@@ -609,6 +609,13 @@ func (ch *Chat) Status() string {
 	return ch.c.status
 }
 
+// Progress is how far the agent is through its own task list, or nil when it keeps none.
+func (ch *Chat) Progress() *Progress {
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	return ch.c.tasks.progress()
+}
+
 // Waiting reports whether a tool call is waiting for an answer.
 func (ch *Chat) Waiting() bool {
 	ch.mu.Lock()

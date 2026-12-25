@@ -47,12 +47,15 @@ type convo struct {
 	partial   map[int]*strings.Builder
 	// seen counts the blocks of each message already delivered as a complete assistant line.
 	seen map[string]int
-	n    int
-	now  func() time.Time
+	// tasks is the agent's own task list, and taskCalls its task tool calls awaiting a result.
+	tasks     taskList
+	taskCalls map[string]pendingTaskCall
+	n         int
+	now       func() time.Time
 }
 
 func newConvo() *convo {
-	return &convo{byID: map[string]int{}, live: map[string]liveReply{}, permInput: map[string]json.RawMessage{}, seen: map[string]int{}, status: StatusIdle, partial: map[int]*strings.Builder{}, now: time.Now}
+	return &convo{byID: map[string]int{}, live: map[string]liveReply{}, permInput: map[string]json.RawMessage{}, seen: map[string]int{}, taskCalls: map[string]pendingTaskCall{}, status: StatusIdle, partial: map[int]*strings.Builder{}, now: time.Now}
 }
 
 func (c *convo) snapshot() Snapshot {
@@ -90,6 +93,7 @@ func (c *convo) load(msgs []Message, t Totals) {
 		m.Streaming = false
 		c.put(m)
 	}
+	c.replayTasks(msgs)
 	c.base = t
 	c.context, c.window = t.Context, t.ContextWindow
 	c.restored = len(msgs) > 0
@@ -214,6 +218,8 @@ type streamLine struct {
 	Subtype string `json:"subtype"`
 	Status  string `json:"status"`
 	Model   string `json:"model"`
+	// ParentToolUseID is set on the lines of a subagent, naming the call that started it.
+	ParentToolUseID string `json:"parent_tool_use_id"`
 	// system init
 	PermissionMode string          `json:"permissionMode"`
 	SlashCommands  []string        `json:"slash_commands"`
@@ -309,9 +315,9 @@ func (c *convo) apply(line []byte) []Event {
 			return evs
 		}
 	case "stream_event":
-		return c.streamEvent(l.Event)
+		return c.streamEvent(l.Event, l.ParentToolUseID)
 	case "assistant":
-		return c.assistant(l.Message)
+		return c.assistant(l.Message, l.ParentToolUseID)
 	case "user":
 		return c.toolResults(l.Message)
 	case "result":
@@ -322,6 +328,7 @@ func (c *convo) apply(line []byte) []Event {
 		}
 		c.procCost = l.CostUSD
 		clear(c.live) // the run's total now includes this turn
+		clear(c.taskCalls)
 		var used Usage
 		for _, mu := range l.ModelUsage {
 			used = used.plus(Usage{mu.InputTokens, mu.OutputTokens, mu.CacheReadInputTokens, mu.CacheCreationInputTokens})
@@ -387,7 +394,8 @@ func (c *convo) resolve(id string) []Event {
 	return nil
 }
 
-func (c *convo) streamEvent(raw json.RawMessage) []Event {
+// streamEvent folds one streamed piece of a message; parent names the call of a subagent's.
+func (c *convo) streamEvent(raw json.RawMessage, parent string) []Event {
 	var e struct {
 		Type    string     `json:"type"`
 		Index   int        `json:"index"`
@@ -475,6 +483,7 @@ func (c *convo) streamEvent(raw json.RawMessage) []Event {
 		}
 		m.Parts[e.Index].Summary = summarize(m.Parts[e.Index].Tool, raw)
 		m.Parts[e.Index].Input = clip(string(raw), maxInputBytes)
+		c.watchTaskTool(m.Parts[e.Index].ToolID, m.Parts[e.Index].Tool, raw, parent)
 		return []Event{c.msg(m)}
 	case "message_stop":
 		m, ok := c.current()
@@ -508,8 +517,8 @@ func setPart(m *Message, index int, p Part) {
 // blocks it carries. Claude sends one line per finished block, each listing
 // only that block, so a block's place is the number of blocks the message has
 // already delivered, not its position in the line. Tool calls are matched by
-// their id.
-func (c *convo) assistant(raw json.RawMessage) []Event {
+// their id. parent names the call that started a subagent's line.
+func (c *convo) assistant(raw json.RawMessage, parent string) []Event {
 	var a apiMessage
 	if json.Unmarshal(raw, &a) != nil || a.ID == "" {
 		return nil
@@ -543,6 +552,7 @@ func (c *convo) assistant(raw json.RawMessage) []Event {
 		case "tool_use":
 			p = Part{Type: PartTool, ToolID: b.ID, Tool: b.Name,
 				Summary: summarize(b.Name, b.Input), Input: clip(string(b.Input), maxInputBytes)}
+			c.watchTaskTool(b.ID, b.Name, b.Input, parent)
 			if j := toolIndex(m, b.ID); j >= 0 {
 				at = j
 				p.Result, p.Done, p.IsError = m.Parts[j].Result, m.Parts[j].Done, m.Parts[j].IsError
@@ -588,17 +598,19 @@ func (c *convo) toolResults(raw json.RawMessage) []Event {
 		if b.Type != "tool_result" || b.ToolUseID == "" {
 			continue
 		}
+		result := resultText(b.Content)
 		for i := len(c.messages) - 1; i >= 0; i-- {
 			j := toolIndex(c.messages[i], b.ToolUseID)
 			if j < 0 {
 				continue
 			}
 			m := c.messages[i].clone()
-			m.Parts[j].Result = clip(resultText(b.Content), maxResultBytes)
+			m.Parts[j].Result = clip(result, maxResultBytes)
 			m.Parts[j].Done, m.Parts[j].IsError = true, b.IsError
 			out = append(out, c.msg(m))
 			break
 		}
+		out = append(out, c.taskToolResult(b.ToolUseID, result, b.IsError)...)
 	}
 	return out
 }

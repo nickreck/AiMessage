@@ -108,6 +108,9 @@ type Row struct {
 	Git     gitx.Summary `json:"git"`
 	Exited  bool         `json:"exited"`
 	Actions []string     `json:"actions"`
+	// Progress is how far a running chat agent is through its own task list; absent when it
+	// keeps none or does not run.
+	Progress *chat.Progress `json:"progress,omitempty"`
 }
 
 // Manager runs sessions for one daemon.
@@ -789,6 +792,9 @@ func (m *Manager) pumpChat(id string, ch *chat.Chat, stream <-chan chat.Event, u
 			}
 		}
 		m.bus.Publish(events.Event{Type: "chat", Data: ChatEvent{Session: id, Event: e}})
+		if e.Type == chat.EventProgress && !m.isRetired(ch) {
+			m.bus.Publish(events.Event{Type: "progress", Data: map[string]any{"id": id, "progress": e.Progress}})
+		}
 	}
 }
 
@@ -901,6 +907,7 @@ func (m *Manager) List() ([]Row, error) {
 			row.Git = lv.git
 			ex, _ := lv.proc.Exited()
 			row.Exited = ex
+			row.Progress = lv.progress()
 		}
 		out = append(out, row)
 	}
@@ -1043,7 +1050,16 @@ func (m *Manager) liveRow(id string) (Row, bool) {
 	}
 	row := Row{Session: lv.rec, Git: lv.git, Actions: actionsFor(lv.rec)}
 	row.Exited, _ = lv.proc.Exited()
+	row.Progress = lv.progress()
 	return row, true
+}
+
+// progress is the chat agent's progress through its task list; a terminal session has none.
+func (lv *live) progress() *chat.Progress {
+	if lv.chat == nil {
+		return nil
+	}
+	return lv.chat.Progress()
 }
 
 // storedRow is the row of a session that does not run, from its record.

@@ -23,6 +23,8 @@ struct Session: Identifiable, Hashable {
     let prState: String
     let gitSummary: String
     let gitTone: String
+    /// How far the agent is through its own task list; nil when it keeps none.
+    let progress: AgentProgress?
     let exited: Bool
     let exitCode: Int64?
     let actions: [String]
@@ -66,6 +68,7 @@ struct Session: Identifiable, Hashable {
         let git = row.obj("git")
         gitSummary = git.str("summary")
         gitTone = git.str("tone")
+        progress = AgentProgress(row.obj("progress"))
         exited = row.bool("exited")
         exitCode = row.int("exit_code")
         actions = row.strings("actions")

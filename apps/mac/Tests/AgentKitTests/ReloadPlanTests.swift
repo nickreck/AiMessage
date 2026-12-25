@@ -12,6 +12,7 @@ final class ReloadPlanTests: XCTestCase {
             "notify": [.sessions, .works],
             "toast": [.sessions, .works],
             "git": .sessions,
+            "progress": .sessions,
             "chat": [],
             "bugs": [],
             "links": [],
