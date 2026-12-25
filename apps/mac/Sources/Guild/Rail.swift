@@ -14,6 +14,7 @@ struct WorkMenu: View {
                 .help(WorkMenuText.resumeHelp)
             Button("Budget…") { askCostCap(work) }
         }
+        Button("Commission settings…") { model.present(.commissionSettings(work.id)) }
         agents
         if !work.isReadOnly {
             Divider()

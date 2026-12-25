@@ -193,6 +193,8 @@ enum SheetKind: Identifiable, Hashable {
     case history
     /// Every bug, grouped by the commission or errand it was found in.
     case bugs
+    /// How involved the owner wants to be, and the related work, of one commission (by id).
+    case commissionSettings(String)
     /// How the commissions and errands of one project (by name) build on each other.
     case workMap(String)
     case doctor

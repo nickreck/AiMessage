@@ -1,9 +1,35 @@
 import Foundation
 
-/// The sections of the commission page, top to bottom: what needs the owner, what was delivered, who works on it,
-/// how it was made, and the settings.
+/// The blocks of the commission page: what needs the owner, what was delivered, the work itself (the request, the plan,
+/// the agents and the pieces), and the folded history and spend.
 public enum WorkSectionID: String, CaseIterable, Hashable, Sendable {
-    case needsYou, deliverables, summary, agents, request, plan, pieces, wholeReview, spend, activity, questions, bugs, related, involvement, details
+    case needsYou, summary, deliverables, wholeReview, work, history
+}
+
+/// How far a commission has got, as far as arranging its page goes.
+public enum WorkPageStage: Sendable, Equatable {
+    /// Planning, awaiting approval, ready, and a phase this app does not know.
+    case planning
+    /// Implementing, verifying and tweaking.
+    case building
+    /// The master has finished, or the commission was cancelled.
+    case delivered
+
+    public init(phase: String) {
+        switch WorkPhase(rawValue: phase) {
+        case .implementing, .verifying, .tweaking: self = .building
+        case .cancelled: self = .delivered
+        case let known? where known.masterFinished: self = .delivered
+        default: self = .planning
+        }
+    }
+
+    /// Whether the request's text starts open: only while the plan is still being made.
+    public var requestStartsOpen: Bool { self == .planning }
+    /// Whether the plan's text starts open: only while the plan is still being made.
+    public var planStartsOpen: Bool { self == .planning }
+    /// Whether the work block (request, plan and pieces) starts open: not once the commission is delivered.
+    public var workStartsOpen: Bool { self != .delivered }
 }
 
 /// What a commission has, as far as showing its sections goes.
@@ -14,41 +40,34 @@ public struct WorkSectionFacts: Equatable, Sendable {
     public var hasDeliverables: Bool
     /// The master's closing report.
     public var hasSummary: Bool
-    /// The master has made a board of pieces.
-    public var hasPieces: Bool
     /// A review of the whole change.
     public var hasWholeReview: Bool
     public var readOnly: Bool
-    /// The orchestrator's counters.
-    public var hasHealth: Bool
+    /// Where the commission is in its life; it decides the order of the blocks.
+    public var stage: WorkPageStage
 
-    public init(hasNeeds: Bool = false, hasDeliverables: Bool = false, hasSummary: Bool = false, hasPieces: Bool = false,
-                hasWholeReview: Bool = false, readOnly: Bool = false, hasHealth: Bool = false) {
+    public init(hasNeeds: Bool = false, hasDeliverables: Bool = false, hasSummary: Bool = false,
+                hasWholeReview: Bool = false, readOnly: Bool = false, stage: WorkPageStage = .planning) {
         self.hasNeeds = hasNeeds
         self.hasDeliverables = hasDeliverables
         self.hasSummary = hasSummary
-        self.hasPieces = hasPieces
         self.hasWholeReview = hasWholeReview
         self.readOnly = readOnly
-        self.hasHealth = hasHealth
+        self.stage = stage
     }
 }
 
 public enum WorkSections {
-    /// The sections to draw, in page order. A section with nothing to show is left out.
+    /// The sections to draw, in page order. A section with nothing to show is left out. The outcome (summary,
+    /// deliverables, review) comes before the work once the commission is delivered, and after it until then.
     public static func visible(_ facts: WorkSectionFacts) -> [WorkSectionID] {
-        WorkSectionID.allCases.filter { section in
-            switch section {
-            case .needsYou: return facts.hasNeeds && !facts.readOnly
-            case .deliverables: return facts.hasDeliverables
-            case .summary: return facts.hasSummary
-            case .pieces: return facts.hasPieces
-            case .wholeReview: return facts.hasWholeReview
-            case .related: return !facts.readOnly
-            case .details: return facts.hasHealth
-            case .agents, .request, .plan, .spend, .activity, .questions, .bugs, .involvement: return true
-            }
-        }
+        let outcome: [WorkSectionID] = [
+            facts.hasSummary ? .summary : nil,
+            facts.hasDeliverables ? .deliverables : nil,
+            facts.hasWholeReview ? .wholeReview : nil,
+        ].compactMap { $0 }
+        let body: [WorkSectionID] = facts.stage == .delivered ? outcome + [.work] : [.work] + outcome
+        return (facts.hasNeeds && !facts.readOnly ? [.needsYou] : []) + body + [.history]
     }
 
     /// The section `delta` steps from `section` in `list`, staying on its ends. From nothing, or from a section that is

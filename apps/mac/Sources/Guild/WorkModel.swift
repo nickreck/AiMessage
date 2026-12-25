@@ -37,7 +37,7 @@ final class WorkController: ObservableObject {
     @Published var section: WorkSectionID?
     /// Whether the page shows the chat drawer, as WorkView tells it, so a refresh fetches the chat only then.
     var chatOpen = false
-    /// Whether the Questions section is open. Opening it fetches the questions; a refresh reads them only while it is.
+    /// Whether the History and spend block is on screen, which counts the waiting questions. Showing it fetches them; a refresh reads them only while it is.
     var questionsOpen = false { didSet { if questionsOpen && !oldValue { receive() } } }
     /// Whether the Bugs section is open. Opening it fetches the bugs; a refresh and a `bugs` event read them only while it is.
     var bugsOpen = false { didSet { if bugsOpen && !oldValue { receive() } } }
@@ -73,10 +73,9 @@ final class WorkController: ObservableObject {
             hasNeeds: needs,
             hasDeliverables: !pullRequests.isEmpty || !detail.deliverables.isEmpty || !links.isEmpty || prFailed,
             hasSummary: WorkReport.final(feed.entries, phase: detail.work.phase) != nil,
-            hasPieces: detail.board != nil,
             hasWholeReview: PieceReview.wholeChange(feed.entries) != nil,
             readOnly: detail.work.isReadOnly,
-            hasHealth: detail.health != nil))
+            stage: WorkPageStage(phase: detail.work.phase)))
     }
 
     private var hasPullRequest: Bool { !(detail?.deliverables.isEmpty ?? true) }

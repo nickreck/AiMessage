@@ -45,7 +45,14 @@ struct PlanCard: View {
     @State private var version: Int?
     @State private var diffBase: Int?
     @State private var starting = false
-    @State private var showFull = SnapshotFixture.openAll
+    @State private var showFull: Bool
+
+    init(controller: WorkController, detail: WorkDetail, readOnly: Bool, startsOpen: Bool) {
+        self.controller = controller
+        self.detail = detail
+        self.readOnly = readOnly
+        _showFull = State(initialValue: startsOpen || SnapshotFixture.openAll)
+    }
 
     private var shown: WorkPlan? {
         if let version, let p = controller.plan(version: version) { return p }
