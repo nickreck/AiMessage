@@ -31,7 +31,7 @@ struct WorkBlock: View {
                 } label: {
                     HStack(spacing: AppSpacing.md) {
                         Text("The work").font(AppFont.section)
-                        Text(detail.board?.summary ?? "").font(AppFont.meta).foregroundStyle(.secondary)
+                        Text(detail.board?.summary ?? "What you asked for and the plan").font(AppFont.meta).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
                     }
                     .contentShape(Rectangle())
@@ -103,7 +103,7 @@ private struct RequestCard: View {
     }
 }
 
-/// How the commission was made and what it cost, folded: the spend line stays on the label, and so does a waiting question.
+/// How the commission was made and what it cost, folded: the spend line stays on the label.
 struct HistoryBlock: View {
     @ObservedObject var controller: WorkController
     let detail: WorkDetail
@@ -111,7 +111,6 @@ struct HistoryBlock: View {
     @State private var open = SnapshotFixture.openAll
 
     var body: some View {
-        let waiting = controller.questions.summary.waiting
         DisclosureGroup(isExpanded: $open) {
             VStack(alignment: .leading, spacing: 28) {
                 SpendCard(controller: controller, detail: detail, summary: summary)
@@ -125,14 +124,11 @@ struct HistoryBlock: View {
                 Text("History and spend").font(AppFont.section)
                 Text(summary.spendLine.isEmpty ? "Nothing spent yet" : summary.spendLine)
                     .font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
-                if waiting > 0 { TonePill(text: "\(waiting) question\(waiting == 1 ? "" : "s") waiting", tone: .wait) }
                 Spacer(minLength: 0)
             }
             .contentShape(Rectangle())
             .onTapGesture { open.toggle() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onAppear { controller.questionsOpen = true }
-        .onDisappear { controller.questionsOpen = false }
     }
 }

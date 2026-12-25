@@ -58,6 +58,11 @@ public struct WorkSectionFacts: Equatable, Sendable {
 }
 
 public enum WorkSections {
+    /// Every section in the page order of `stage`, before any is left out.
+    public static func order(_ stage: WorkPageStage) -> [WorkSectionID] {
+        visible(WorkSectionFacts(hasNeeds: true, hasDeliverables: true, hasSummary: true, hasWholeReview: true, stage: stage))
+    }
+
     /// The sections to draw, in page order. A section with nothing to show is left out. The outcome (summary,
     /// deliverables, review) comes before the work once the commission is delivered, and after it until then.
     public static func visible(_ facts: WorkSectionFacts) -> [WorkSectionID] {
@@ -71,13 +76,14 @@ public enum WorkSections {
     }
 
     /// The section `delta` steps from `section` in `list`, staying on its ends. From nothing, or from a section that is
-    /// no longer listed, a step forward goes to the first listed section after where it would sit (the last one if
-    /// none is) and a step back to the first section. Nil for an empty list.
-    public static func step(from section: WorkSectionID?, by delta: Int, in list: [WorkSectionID]) -> WorkSectionID? {
+    /// no longer listed, a step forward goes to the first listed section after where it sits in the order of `stage`
+    /// (the last one if none is) and a step back to the first section. Nil for an empty list.
+    public static func step(from section: WorkSectionID?, by delta: Int, in list: [WorkSectionID], stage: WorkPageStage) -> WorkSectionID? {
         guard let first = list.first, let last = list.last else { return nil }
         if let section, let index = list.firstIndex(of: section) { return list[min(max(index + delta, 0), list.count - 1)] }
         guard delta > 0 else { return first }
-        guard let section, let at = WorkSectionID.allCases.firstIndex(of: section) else { return first }
-        return list.first { WorkSectionID.allCases.firstIndex(of: $0)! > at } ?? last
+        let full = order(stage)
+        guard let section, let at = full.firstIndex(of: section) else { return first }
+        return list.first { full.firstIndex(of: $0)! > at } ?? last
     }
 }

@@ -37,7 +37,7 @@ final class WorkController: ObservableObject {
     @Published var section: WorkSectionID?
     /// Whether the page shows the chat drawer, as WorkView tells it, so a refresh fetches the chat only then.
     var chatOpen = false
-    /// Whether the History and spend block is on screen, which counts the waiting questions. Showing it fetches them; a refresh reads them only while it is.
+    /// Whether the Questions section is open. Opening it fetches the questions; a refresh reads them only while it is.
     var questionsOpen = false { didSet { if questionsOpen && !oldValue { receive() } } }
     /// Whether the Bugs section is open. Opening it fetches the bugs; a refresh and a `bugs` event read them only while it is.
     var bugsOpen = false { didSet { if bugsOpen && !oldValue { receive() } } }
@@ -80,7 +80,7 @@ final class WorkController: ObservableObject {
 
     private var hasPullRequest: Bool { !(detail?.deliverables.isEmpty ?? true) }
 
-    func stepSection(_ delta: Int) { section = WorkSections.step(from: section, by: delta, in: sections) }
+    func stepSection(_ delta: Int) { section = WorkSections.step(from: section, by: delta, in: sections, stage: detail.map { WorkPageStage(phase: $0.work.phase) } ?? .planning) }
 
     /// An `work` event: the item or its ledger changed. Events can be missed, so a fetch never relies on them.
     func receive() { Task { await refresh() } }

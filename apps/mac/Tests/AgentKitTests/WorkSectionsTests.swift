@@ -62,37 +62,45 @@ final class WorkSectionsTests: XCTestCase {
     private let list: [S] = [.deliverables, .work, .history]
 
     func testStepForwardAndBack() {
-        XCTAssertEqual(WorkSections.step(from: .work, by: 1, in: list), .history)
-        XCTAssertEqual(WorkSections.step(from: .work, by: -1, in: list), .deliverables)
+        XCTAssertEqual(WorkSections.step(from: .work, by: 1, in: list, stage: .planning), .history)
+        XCTAssertEqual(WorkSections.step(from: .work, by: -1, in: list, stage: .planning), .deliverables)
     }
 
     func testStepStaysOnTheEnds() {
-        XCTAssertEqual(WorkSections.step(from: .history, by: 1, in: list), .history)
-        XCTAssertEqual(WorkSections.step(from: .deliverables, by: -1, in: list), .deliverables)
+        XCTAssertEqual(WorkSections.step(from: .history, by: 1, in: list, stage: .planning), .history)
+        XCTAssertEqual(WorkSections.step(from: .deliverables, by: -1, in: list, stage: .planning), .deliverables)
     }
 
     func testStepFromNothingGoesToTheFirstSectionForward() {
-        XCTAssertEqual(WorkSections.step(from: nil, by: 1, in: list), .deliverables)
-        XCTAssertEqual(WorkSections.step(from: nil, by: -1, in: list), .deliverables)
+        XCTAssertEqual(WorkSections.step(from: nil, by: 1, in: list, stage: .planning), .deliverables)
+        XCTAssertEqual(WorkSections.step(from: nil, by: -1, in: list, stage: .planning), .deliverables)
     }
 
     func testStepFromAGoneSectionGoesToTheNextOneThatIsListed() {
-        XCTAssertEqual(WorkSections.step(from: .wholeReview, by: 1, in: list), .work, "the review sits between deliverables and the work")
-        XCTAssertEqual(WorkSections.step(from: .needsYou, by: 1, in: list), .deliverables)
-        XCTAssertEqual(WorkSections.step(from: .history, by: 1, in: [.needsYou, .work]), .work, "past the end: the last section")
-        XCTAssertEqual(WorkSections.step(from: .wholeReview, by: -1, in: list), .deliverables)
+        XCTAssertEqual(WorkSections.step(from: .wholeReview, by: 1, in: list, stage: .planning), .history, "building: the review comes after the work")
+        XCTAssertEqual(WorkSections.step(from: .needsYou, by: 1, in: list, stage: .planning), .deliverables)
+        XCTAssertEqual(WorkSections.step(from: .history, by: 1, in: [.needsYou, .work], stage: .planning), .work, "past the end: the last section")
+        XCTAssertEqual(WorkSections.step(from: .wholeReview, by: -1, in: list, stage: .planning), .deliverables)
+    }
+
+    func testStepFromAGoneSectionUsesTheOrderOfTheStage() {
+        let delivered: [S] = [.deliverables, .work, .history]
+        XCTAssertEqual(WorkSections.step(from: .wholeReview, by: 1, in: delivered, stage: .delivered), .work, "delivered: the review sits before the work")
+        XCTAssertEqual(WorkSections.step(from: .summary, by: 1, in: delivered, stage: .delivered), .deliverables)
+        XCTAssertEqual(WorkSections.step(from: .wholeReview, by: 1, in: [.work, .deliverables, .history], stage: .building), .history,
+                       "building: the review sits after the work")
     }
 
     func testStepOverTheListedSectionsOfEachStage() {
         let facts = WorkSectionFacts(hasNeeds: true, hasDeliverables: true, stage: .delivered)
         let sections = WorkSections.visible(facts)
         XCTAssertEqual(sections, [.needsYou, .deliverables, .work, .history])
-        XCTAssertEqual(WorkSections.step(from: .needsYou, by: 1, in: sections), .deliverables)
-        XCTAssertEqual(WorkSections.step(from: .work, by: 1, in: sections), .history)
+        XCTAssertEqual(WorkSections.step(from: .needsYou, by: 1, in: sections, stage: .planning), .deliverables)
+        XCTAssertEqual(WorkSections.step(from: .work, by: 1, in: sections, stage: .planning), .history)
     }
 
     func testStepInAnEmptyListIsNil() {
-        XCTAssertNil(WorkSections.step(from: nil, by: 1, in: []))
-        XCTAssertNil(WorkSections.step(from: .work, by: -1, in: []))
+        XCTAssertNil(WorkSections.step(from: nil, by: 1, in: [], stage: .planning))
+        XCTAssertNil(WorkSections.step(from: .work, by: -1, in: [], stage: .planning))
     }
 }

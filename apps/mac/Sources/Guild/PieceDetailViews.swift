@@ -280,8 +280,7 @@ struct WholeChangeReviewCard: View {
 
 // MARK: - Questions
 
-/// Every question a builder or reviewer put to the planner on this request, closed until asked for. The History and spend
-/// block keeps them fetched.
+/// Every question a builder or reviewer put to the planner on this request, closed until asked for.
 struct QuestionsSection: View {
     @ObservedObject var controller: WorkController
     @AppStorage("request.questionsExpanded") private var storedOpen = false
@@ -307,6 +306,9 @@ struct QuestionsSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: open.wrappedValue) { _, now in controller.questionsOpen = now }
+        .onAppear { controller.questionsOpen = open.wrappedValue }
+        .onDisappear { controller.questionsOpen = false }
     }
 }
 
