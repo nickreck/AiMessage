@@ -33,7 +33,7 @@ func FromClaudeTranscript(r io.Reader) []Message {
 		c.now = func() time.Time { return at }
 		switch l.Type {
 		case "assistant":
-			c.assistant(l.Message)
+			c.assistant(l.Message, "") // sidechains are skipped above
 		case "user":
 			c.toolResults(l.Message)
 			if text := userText(l.Message); text != "" {
