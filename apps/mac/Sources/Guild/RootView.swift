@@ -158,6 +158,7 @@ struct RootView: View {
         case .switcher: SwitcherSheet()
         case .history: HistorySheet()
         case .bugs: BugsSheet()
+        case .commissionSettings(let id): CommissionSettingsSheet(controller: model.workController(for: id))
         case .workMap(let repo): WorkMapSheet(repo: repo)
         case .doctor: DoctorSheet()
         case .help: HelpSheet()

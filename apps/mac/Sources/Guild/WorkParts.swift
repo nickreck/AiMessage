@@ -168,6 +168,24 @@ struct AgentRow: View {
     }
 }
 
+/// The agent rows of the sessions `ids` names, in that order, one under the other. A session the app cannot read is skipped, since there is no row to draw.
+struct AgentRows: View {
+    @EnvironmentObject var model: AppModel
+    let ids: [String]
+    let detail: WorkDetail
+
+    var body: some View {
+        let rows = Dictionary(detail.sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let sessions = ids.compactMap { id in rows[id].flatMap { model.session(id) ?? Session($0.json) } }
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(sessions.enumerated()), id: \.element.id) { i, session in
+                if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
+                AgentRow(session: session, readOnly: detail.work.isReadOnly)
+            }
+        }
+    }
+}
+
 // MARK: - Spend and deliverable
 
 /// What the request has cost, "$x of $budget" with a bar, and how it divides between planner and builder.

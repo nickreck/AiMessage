@@ -7,7 +7,9 @@ struct PiecesCard: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
     @ObservedObject var controller: WorkController
+    let detail: WorkDetail
     let board: PieceBoard
+    let team: WorkTeam
     let readOnly: Bool
     @State private var skipping: PieceRow?
 
@@ -28,7 +30,7 @@ struct PiecesCard: View {
                     }
                     ForEach(Array(board.pieces.enumerated()), id: \.element.id) { i, piece in
                         if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
-                        PieceRowView(controller: controller, board: board, piece: piece, readOnly: readOnly) { skipping = piece }
+                        PieceRowView(controller: controller, detail: detail, board: board, piece: piece, agents: team.pieces[piece.id] ?? [], readOnly: readOnly) { skipping = piece }
                     }
                 }
             }
@@ -52,10 +54,9 @@ struct PiecesCard: View {
     }
 }
 
-/// What a piece was given to do, its builder's conversation and what the ledger says about it. Drawn only while the
+/// What a piece was given to do and what the ledger says about it. Drawn only while the
 /// piece's Details are open, so a folded piece does not read the ledger.
 private struct PieceDetails: View {
-    @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
     let piece: PieceRow
 
@@ -64,11 +65,6 @@ private struct PieceDetails: View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             list("Criteria it has to meet", piece.acceptance, symbol: "checkmark.circle")
             list("Where it may work", piece.scope, symbol: "folder", mono: true)
-            if !piece.builderSession.isEmpty, model.session(piece.builderSession) != nil {
-                Button("Open builder") { model.openSession(piece.builderSession) }
-                    .controlSize(.small)
-                    .help("Open the conversation of the agent building this piece")
-            }
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text("Activity").font(AppFont.label)
                 if entries.isEmpty {
@@ -102,14 +98,29 @@ private struct PieceRowView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
     @ObservedObject var controller: WorkController
+    let detail: WorkDetail
     let board: PieceBoard
     let piece: PieceRow
+    /// The session ids of the piece's builder and reviewer.
+    let agents: [String]
     let readOnly: Bool
     let skip: () -> Void
     @State private var busy = false
     @State private var detailsOpen = SnapshotFixture.openAll
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            summary
+            if !agents.isEmpty {
+                Divider().padding(.leading, AppSpacing.xl)
+                AgentRows(ids: agents, detail: detail)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var summary: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
                 Text(piece.title).font(AppFont.label).fixedSize(horizontal: false, vertical: true)
@@ -158,7 +169,6 @@ private struct PieceRowView: View {
         }
         .padding(.horizontal, AppSpacing.xl).padding(.vertical, AppSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
     }
 
     /// The skills this task's builder is given: small chips with the skill's name, and a lock for a read-only one.

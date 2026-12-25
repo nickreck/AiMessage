@@ -73,15 +73,14 @@ final class WorkController: ObservableObject {
             hasNeeds: needs,
             hasDeliverables: !pullRequests.isEmpty || !detail.deliverables.isEmpty || !links.isEmpty || prFailed,
             hasSummary: WorkReport.final(feed.entries, phase: detail.work.phase) != nil,
-            hasPieces: detail.board != nil,
             hasWholeReview: PieceReview.wholeChange(feed.entries) != nil,
             readOnly: detail.work.isReadOnly,
-            hasHealth: detail.health != nil))
+            stage: WorkPageStage(phase: detail.work.phase)))
     }
 
     private var hasPullRequest: Bool { !(detail?.deliverables.isEmpty ?? true) }
 
-    func stepSection(_ delta: Int) { section = WorkSections.step(from: section, by: delta, in: sections) }
+    func stepSection(_ delta: Int) { section = WorkSections.step(from: section, by: delta, in: sections, stage: detail.map { WorkPageStage(phase: $0.work.phase) } ?? .planning) }
 
     /// An `work` event: the item or its ledger changed. Events can be missed, so a fetch never relies on them.
     func receive() { Task { await refresh() } }
