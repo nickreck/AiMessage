@@ -232,7 +232,7 @@ enum SnapshotFixture {
             ] as [JSON],
         ]
         let pieces: [JSON] = [
-            piece("login", "Login endpoint", "reviewing", grade: 4, extra: ["acceptance": ["POST /v1/login returns a session token", "A wrong password returns 401"], "scope": ["internal/auth/**", "internal/daemon/api_login.go"], "skills": ["prod-db", "aws"], "review_round": 2, "rejections": 1, "review": review, "session": "fx-w"]),
+            piece("login", "Login endpoint", "reviewing", grade: 4, extra: ["acceptance": ["POST /v1/login returns a session token", "A wrong password returns 401"], "scope": ["internal/auth/**", "internal/daemon/api_login.go"], "skills": ["prod-db", "aws"], "review_round": 2, "rejections": 1, "review": review, "session": "fx-w", "reviewer_session": "fx-r"]),
             piece("ui", "Login screen", "verifying", grade: 3, extra: ["review_round": 1, "reviewer_session": "fx-r", "review": ["round": 1, "verdict": "changes_requested", "summary": "Accepted by the planner with a reason.",
                 "findings": [["severity": "minor", "file": "Sources/Login.swift", "line": 20, "what": "The button label is not localised.", "fix": "Use the string table."]] as [JSON]] as JSON]),
             piece("docs", "Docs for login", "merged", grade: 2, extra: ["review_round": 1, "review": ["round": 1, "verdict": "approved", "findings": [] as [JSON]] as JSON]),
