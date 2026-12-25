@@ -15,6 +15,10 @@ final class WorkSectionsTests: XCTestCase {
         for (phase, stage) in expected { XCTAssertEqual(WorkPageStage(phase: phase.rawValue), stage, phase.rawValue) }
     }
 
+    func testAWorkItemHasThePageStageOfItsPhase() throws {
+        XCTAssertEqual(try XCTUnwrap(WorkItem(["id": "w1", "phase": "implementing"])).pageStage, .building)
+    }
+
     func testAnUnknownPhaseIsPlanning() {
         XCTAssertEqual(WorkPageStage(phase: "from_the_future"), .planning)
         XCTAssertEqual(WorkPageStage(phase: ""), .planning)
