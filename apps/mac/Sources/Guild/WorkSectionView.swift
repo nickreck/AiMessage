@@ -84,17 +84,16 @@ struct WorkSectionView: View {
                         .padding(.horizontal, AppSpacing.xl).padding(.vertical, AppSpacing.lg)
                     Divider()
                 }
-                let sessions = model.workSessions(detail)
                 ForEach(Array(controller.workRows.enumerated()), id: \.element) { i, row in
                     if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
-                    WorkOverviewRow(controller: controller, target: row) { workRow(row, sessions: sessions) }
+                    WorkOverviewRow(controller: controller, target: row) { workRow(row) }
                 }
             }
         }
     }
 
     @ViewBuilder
-    private func workRow(_ row: WorkInspector, sessions: [String: Session]) -> some View {
+    private func workRow(_ row: WorkInspector) -> some View {
         switch row {
         case .request:
             line("What you asked for", detail: detail.work.objective.isEmpty ? "No description was recorded." : detail.work.objective)
@@ -106,20 +105,13 @@ struct WorkSectionView: View {
                     TonePill(text: board.statusText(piece), tone: PieceText.tone(piece.status)).help(board.waitingHelp(piece))
                 }
             }
-        case .agent(let id):
-            if let s = sessions[id] {
-                line("\(WorkRole.agentName(s.role)): \(ModelNames.friendly(s.model))",
-                     detail: s.closed ? WorkRole.agentStatusWords(role: s.role, status: s.status) : (s.progress?.words ?? WorkRole.agentStatusWords(role: s.role, status: s.status))) {
-                    StatusDot(status: s.status)
-                }
-            }
         case .wholeReview:
             if let review = PieceReview.wholeChange(controller.feed.entries) {
                 line("Review of the whole change", detail: review.summary) {
                     TonePill(text: review.verdictText, tone: ReviewText.tone(review.verdict))
                 }
             }
-        case .deliverables, .spend, .activity, .questions, .bugs:
+        case .deliverables, .agents, .agent, .spend, .activity, .questions, .bugs:
             EmptyView()
         }
     }
@@ -170,7 +162,7 @@ struct WorkSectionView: View {
                     }
                 }
                 .buttonStyle(.bordered)
-                .tint(controller.panel == .inspector(target) ? theme.accent : nil)
+                .tint(controller.panel?.inspector?.opens(from: target) == true ? theme.accent : nil)
                 .accessibilityLabel(count.map { "\(target.title), \($0)" } ?? target.title)
             }
             Spacer(minLength: 0)
@@ -182,6 +174,7 @@ struct WorkSectionView: View {
 
     private func linkCount(_ target: WorkInspector) -> Int? {
         switch target {
+        case .agents: return controller.agentLines.count
         case .questions: return controller.questions.items.count
         case .bugs: return controller.bugs.bugs.count
         default: return nil

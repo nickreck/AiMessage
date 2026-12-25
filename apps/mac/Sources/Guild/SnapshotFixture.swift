@@ -180,6 +180,7 @@ enum SnapshotFixture {
         case "plan": return .plan
         case "request": return .request
         case "piece": return c.detail?.board?.pieces.first.map { .piece($0.id) }
+        case "agents": return .agents
         case "agent": return c.detail?.sessions.first.map { .agent($0.id) }
         case "deliverables": return .deliverables
         case "spend": return .spend

@@ -18,11 +18,11 @@ Click a request in the list on the left. The page is a short overview that fits 
 
 - What **needs you**, answered in place, and only when something does: **Decisions** (a question card has a **You decide** button that hands the choice back to the master; a plan approval shows a summary and what changed, and can be approved or sent back with a reason) and other notices.
 - **Deliverable**: the pull request's state, its checks and the next step (for example "Next: mark it ready for review"), and the master's summary once it is delivered. The card is left out until there is something to review.
-- **The work**: one row for **What you asked for**, one for the **Plan** (its version and whether it is approved), a row for the **Master** ("Master: Opus 5.5", with how far along it is), and one row per piece with who builds it and where it stands. Each piece's builder and reviewer open from the piece; any other agent, and every agent before the master has cut the work into pieces, gets its own row at the end ("Builder: Sonnet 4.5").
+- **The work**: one row for **What you asked for**, one for the **Plan** (its version and whether it is approved), and one row per piece with who builds it and where it stands.
 - **Spend**: "$1.20 of $5.00" with a bar.
-- Links to the **Activity**, the **Questions** and the **Bugs**, with how many there are.
+- Buttons for the **Agents**, the **Activity**, the **Questions** and the **Bugs**, with how many there are. **Agents** opens a list of every agent working on the request, the master first ("Master: Opus 5.5", "Builder: Sonnet 4.5 · Login endpoint · Working"); click one to see it.
 
-Click a card or a row to see all of it in a panel on the right: the whole plan with its earlier versions, a piece with its review, its details and its builder and reviewer (each with **Open session**), an agent with **Open session** (and **Change model** for the master), the pull request with its comments, description and Mend runs, the spend with **Change budget**, the activity in plain sentences, the questions or the bugs. Esc or a click on the dimmed page closes the panel.
+Click a card or a row to see all of it in a panel on the right: the whole plan with its earlier versions, a piece with its review, its details and its builder and reviewer (each with **Open session**), an agent with **Open session** (and **Change model** for the master) and an **All agents** link back to the list, the pull request with its comments, description and Mend runs, the spend with **Change budget**, the activity in plain sentences, the questions or the bugs. Esc or a click on the dimmed page closes the panel.
 
 **Chat with the master** at the top opens the conversation in the same place; the chat and the details panel take turns. The keys `alt+cmd+]` and `alt+cmd+[` jump to the next and previous card.
 

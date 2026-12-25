@@ -66,9 +66,14 @@ struct WorkInspectorPanel: View {
                 if let board = detail.board, let piece = board.piece(id) {
                     PieceCard(controller: controller, board: board, piece: piece, sessions: model.workSessions(detail), readOnly: readOnly)
                 }
+            case .agents: WorkAgentsList(controller: controller, detail: detail)
             case .agent(let id):
-                if let s = model.workSessions(detail)[id] {
-                    WorkSection(title: WorkRole.agentName(s.role)) { AgentRow(session: s, readOnly: readOnly) }
+                VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                    Button { controller.inspect(.agents) } label: { Label("All agents", systemImage: "chevron.left") }
+                        .buttonStyle(.link)
+                    if let s = model.workSessions(detail)[id] {
+                        WorkSection(title: WorkRole.agentName(s.role)) { AgentRow(session: s, readOnly: readOnly) }
+                    }
                 }
             case .wholeReview: WholeChangeReviewCard(controller: controller)
             case .spend: SpendCard(controller: controller, detail: detail, summary: current.summary)
@@ -76,6 +81,48 @@ struct WorkInspectorPanel: View {
             case .questions: QuestionsSection(controller: controller, startOpen: true)
             case .bugs: WorkBugsSection(controller: controller, startOpen: true)
             }
+        }
+    }
+}
+
+/// Every agent of the commission, the master first, each with the pieces it builds or reviews. A click opens the agent.
+struct WorkAgentsList: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var controller: WorkController
+    let detail: WorkDetail
+
+    var body: some View {
+        let sessions = model.workSessions(detail)
+        let lines = controller.agentLines.filter { sessions[$0.id] != nil }
+        WorkSection(title: "Agents") {
+            VStack(alignment: .leading, spacing: 0) {
+                if lines.isEmpty {
+                    Text("No agents have started yet.").font(AppFont.meta).foregroundStyle(.secondary)
+                        .padding(AppSpacing.xl)
+                }
+                ForEach(Array(lines.enumerated()), id: \.element.id) { i, line in
+                    if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
+                    if let s = sessions[line.id] {
+                        WorkOverviewRow(controller: controller, target: .agent(line.id)) { row(s, pieces: line.pieces) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ s: Session, pieces: [String]) -> some View {
+        let titles = pieces.compactMap { detail.board?.piece($0)?.title }
+        let status = s.closed ? WorkRole.agentStatusWords(role: s.role, status: s.status)
+            : (s.progress?.words ?? WorkRole.agentStatusWords(role: s.role, status: s.status))
+        return HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(WorkRole.agentName(s.role)): \(ModelNames.friendly(s.model))").font(AppFont.label).lineLimit(1)
+                Text(ActivityText.plain(titles.isEmpty ? status : titles.joined(separator: ", ") + " · " + status))
+                    .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: AppSpacing.md)
+            StatusDot(status: s.status)
         }
     }
 }

@@ -15,7 +15,9 @@ public enum WorkInspector: Hashable, Sendable {
     case plan
     /// One piece of the board, by its id.
     case piece(String)
-    /// One agent, by its session id.
+    /// Every agent of the commission, as a list that opens each one.
+    case agents
+    /// One agent, by its session id; opened from the list of agents or from its piece.
     case agent(String)
     case wholeReview
     case spend
@@ -27,10 +29,16 @@ public enum WorkInspector: Hashable, Sendable {
     public var card: WorkSectionID {
         switch self {
         case .deliverables: return .deliverable
-        case .request, .plan, .piece, .agent, .wholeReview: return .work
+        case .request, .plan, .piece, .wholeReview: return .work
         case .spend: return .spend
-        case .activity, .questions, .bugs: return .links
+        case .agents, .agent, .activity, .questions, .bugs: return .links
         }
+    }
+
+    /// Whether the panel showing this target belongs to the `link` under the cards: an agent opens from Agents.
+    public func opens(from link: WorkInspector) -> Bool {
+        if case .agent = self { return link == .agents }
+        return self == link
     }
 
     /// The panel's name, for its close button and for VoiceOver.
@@ -40,6 +48,7 @@ public enum WorkInspector: Hashable, Sendable {
         case .request: return "What you asked for"
         case .plan: return "Plan"
         case .piece: return "Piece"
+        case .agents: return "Agents"
         case .agent: return "Agent"
         case .wholeReview: return "Review of the whole change"
         case .spend: return "Spend"
@@ -127,19 +136,30 @@ public enum WorkSections {
         }
     }
 
-    /// The rows of "The work" card: what was asked, the plan, the master, one row per piece, the review of the whole
-    /// change once there is one, and then every other agent. A piece's builder and reviewer open from the piece, so
-    /// each session is reachable from the card exactly once.
+    /// The rows of "The work" card: what was asked, the plan, one row per piece and the review of the whole change once
+    /// there is one. The agents are behind the Agents link, so the card stays short.
     public static func workRows(_ facts: WorkSectionFacts) -> [WorkInspector] {
         var rows: [WorkInspector] = [.request, .plan]
-        let master = facts.agents.first { $0.role == "manager" }?.id
-        if let master { rows.append(.agent(master)) }
         rows += facts.pieces.map { .piece($0.id) }
         if facts.hasWholeReview { rows.append(.wholeReview) }
-        var claimed = Set(facts.pieces.flatMap { [$0.builder, $0.reviewer] })
-        if let master { claimed.insert(master) }
-        for agent in facts.agents where claimed.insert(agent.id).inserted { rows.append(.agent(agent.id)) }
         return rows
+    }
+
+    /// One line of the Agents panel: a session and the pieces it builds or reviews, in board order.
+    public struct AgentLine: Equatable, Sendable {
+        public let id: String
+        public let pieces: [String]
+    }
+
+    /// The Agents panel's lines: the master first, then every other session in the detail's order, each once.
+    public static func agentLines(_ facts: WorkSectionFacts) -> [AgentLine] {
+        let masters = facts.agents.filter { $0.role == "manager" }.prefix(1)
+        var seen = Set<String>()
+        return (masters + facts.agents).compactMap { agent in
+            guard seen.insert(agent.id).inserted else { return nil }
+            let pieces = facts.pieces.filter { $0.builder == agent.id || $0.reviewer == agent.id }.map(\.id)
+            return AgentLine(id: agent.id, pieces: pieces)
+        }
     }
 
     /// The plan row's words: its version and where it stands, or that there is none yet.
@@ -151,7 +171,7 @@ public enum WorkSections {
     }
 
     /// The links under the cards.
-    public static let links: [WorkInspector] = [.activity, .questions, .bugs]
+    public static let links: [WorkInspector] = [.agents, .activity, .questions, .bugs]
 
     /// The panel to keep after the commission changed: an inspector whose subject is gone (a piece the master
     /// dropped, an agent that left, a deliverable card no longer shown) closes; the chat and the rest stay.
@@ -162,7 +182,7 @@ public enum WorkSections {
         case .piece(let id): return facts.pieces.contains { $0.id == id } ? panel : nil
         case .agent(let id): return facts.agents.contains { $0.id == id } ? panel : nil
         case .wholeReview: return facts.hasWholeReview ? panel : nil
-        case .request, .plan, .spend, .activity, .questions, .bugs: return panel
+        case .request, .plan, .agents, .spend, .activity, .questions, .bugs: return panel
         }
     }
 

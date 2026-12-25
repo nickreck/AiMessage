@@ -74,6 +74,8 @@ final class WorkController: ObservableObject {
     /// the ledger, the pull requests or the dismissed notice change. An inspector whose subject went away closes.
     @Published private(set) var sections: [WorkSectionID] = []
     @Published private(set) var workRows: [WorkInspector] = []
+    /// The lines of the Agents panel: the master first, then every other agent once.
+    @Published private(set) var agentLines: [WorkSections.AgentLine] = []
 
     private func updateSections() {
         guard let detail else { return }
@@ -81,6 +83,8 @@ final class WorkController: ObservableObject {
         let next = WorkSections.visible(facts), rows = WorkSections.workRows(facts)
         if next != sections { sections = next }
         if rows != workRows { workRows = rows }
+        let lines = WorkSections.agentLines(facts)
+        if lines != agentLines { agentLines = lines }
         let kept = WorkSections.keep(panel, facts)
         if kept != panel { panel = kept }
     }
