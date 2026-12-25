@@ -489,6 +489,7 @@ type acpUpdate struct {
 	Status     string          `json:"status"`
 	RawInput   json.RawMessage `json:"rawInput"`
 	RawOutput  json.RawMessage `json:"rawOutput"`
+	Entries    []acpPlanEntry  `json:"entries"`
 	Commands   []struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
@@ -526,6 +527,10 @@ func (w *acpWire) update(c *convo, raw json.RawMessage) []Event {
 			}
 		}
 		return c.setCommands(cmds)
+	}
+	if u.Kind == "plan" {
+		// Not saved in the thread, so a replayed plan is the only way it comes back after a restart.
+		return c.changeTasks(func(l *taskList) { l.replace(acpPlan(u.Entries)) })
 	}
 	if w.replay {
 		if c.restored {
