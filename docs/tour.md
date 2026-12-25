@@ -14,20 +14,24 @@ Guide: [Structured work](work.md), [Quick mode](sessions.md#quick-mode)
 
 ## The request page
 
-Click a request in the list on the left. It is one page: the title and a **progress band** (where it stands in words, a bar and the steps Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered) stay at the top while the rest scrolls. Top to bottom:
+Click a request in the list on the left. It is one page: the title and a **progress band** (where it stands in words, a bar and the steps Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered) stay at the top while the rest scrolls. The page has four blocks, and the request's stage sets their order and which of them start open:
 
-- What **needs you**, answered in place: **Decisions** (a question card has a **You decide** button that hands the choice back to the master; a plan approval shows a summary and what changed, and can be approved or sent back with a reason) and other notices.
-- **Deliverables**: the pull request with its checks, comments and next step (mark ready, merge), plus its description and Mend runs, folded away. Nothing shows here until there is something to review.
-- **Agents**: "Master: Opus 5.5", "Builder: Sonnet 4.5", with **Open session** to read an agent's chat. An agent that keeps a task list also shows a thin bar with how many steps are done and what it is doing now.
-- **What you asked for** and the **Plan**: one row, folded away: the version, how old it is and how long it takes to read. Click it to read the whole plan, with the earlier versions and a line-by-line comparison.
-- **Pieces**: the plan cut into pieces, with who builds each, where it stands, how it was graded and what it cost. **Details** on a piece shows what it has to meet, where it may work and what happened on it.
-- **Spend**: "$1.20 of $5.00" with a bar, and the split between master and builder. **Change budget** is there too.
-- **Activity**: what happened, in plain sentences, newest first, with filters. **Questions** and **Bugs** are folded away below it.
-- **How involved do you want to be?** The same control as the New commission form, live: a change applies at once.
+- **Needs you** comes first, and only when something waits for you: **Decisions** (a question card has a **You decide** button that hands the choice back to the master; a plan approval shows a summary and what changed, and can be approved or sent back with a reason), questions waiting on the master and other notices.
+- **Outcome**: the **Summary** once delivered, **Deliverables** (the pull request with its checks, comments and next step, plus its description and Mend runs, folded away) and the **Review of the whole change**. Each one appears only when it has something to show.
+- **The work**: **What you asked for** and the **Plan**, one row each, folded away until you open them (the version, how old the plan is and how long it takes to read; open it for the whole plan, the earlier versions and a line-by-line comparison). The master's agent row sits under the plan. Then the **Pieces**: the plan cut into pieces, each with who builds it, where it stands, how it was graded and what it cost. Each piece shows its own builder and reviewer agents in its row, and **Details** on a piece shows what it has to meet, where it may work and what happened on it. A request without a board shows its worker agent under the plan. Any other agent is listed once under **Other agents**, so every agent appears exactly once.
+- **History and spend** is one folded group, closed by default. Its label gives the spend in one line ("$1.20 of $5.00", or "Nothing spent yet"). Open it for the spend card with the split between master and builder and **Change budget**, the **Activity** in plain sentences (newest first, with filters), and the **Questions** and **Bugs** lists, each with its own fold.
+
+The stage sets the order:
+
+- **Planning** (waiting for the plan, or the plan is ready for your approval): Needs you, then The work with the request and the plan open, then Outcome if there is any, then History and spend.
+- **Building**: Needs you, then The work with the pieces open (the request and the plan are folded, but the master's agent row stays visible), then Outcome, then History and spend.
+- **Delivered** (and cancelled): Needs you, then Outcome open, then The work folded behind a line that says where the pieces stand, then History and spend.
 
 **Chat with the master** at the top opens the conversation as a panel on the right; Esc or a click on the dimmed page closes it. The keys `alt+cmd+]` and `alt+cmd+[` jump to the next and previous section.
 
-The request menu (More) pauses and resumes, changes the budget, restarts an agent, opens the agents' chats (**Open session**) and cancels or closes the request.
+**How involved do you want to be?** and **Related work** are not on the page. They are in **Commission settings…**, in the request's More menu. How involved is the same control as the New commission form, and a change applies at once. Related work lists other work in the same project, and it is hidden for a read-only request. A closed or cancelled request shows How involved dimmed and cannot be changed.
+
+The request menu (More) pauses and resumes, changes the budget, opens **Commission settings…**, opens the agents' chats (**Open session**) and cancels or closes the request.
 
 ![A commission from the request to the plan approval, then its progress, agents and spend](https://raw.githubusercontent.com/nickreck/Guild/master/assets/commission.gif)
 
@@ -96,7 +100,7 @@ Guide: [Settings](settings.md)
 The iPhone app works from the same synced repos, once you sign in with GitHub (see [Cloud sync](cloud-sync.md)).
 
 - **Home** lists commissions and errands together. Items that need you come first, then each project, then **Earlier** for finished work, with **Show more**. Filter by Needs me, Working or Done, by kind, by project, or by whose work it is (Mine, Others, or one person). Search finds any item by title, project or person.
-- **A commission** is one page, in the Mac's order: decisions waiting for you, the pieces, the pull request, the agents, the spend against the budget, how involved you want to be, and the activity in plain sentences. **Pause**, **Change budget**, **Cancel** and **Close** are in its menu, and they take effect on the Mac that runs the work.
+- **A commission** is one page: decisions waiting for you, the pieces, the pull request, the agents, the spend against the budget, how involved you want to be, and the activity in plain sentences. **Pause**, **Change budget**, **Cancel** and **Close** are in its menu, and they take effect on the Mac that runs the work.
 - **Pieces** can be routed to another model or retried, and the master or a builder can be restarted. Only the commission's owner can **Skip** a piece; the confirmation names the waiting pieces that will go ahead without it.
 - **How involved** shows the commission's real dials, in the Mac's wording. Changing one changes only that dial, and the others keep their values. It is read-only when the Mac has not sent its dials, for example an older Mac.
 - **A commission's bugs** are listed on its page, and you can file a new one, start its fix (the suggested way first), reopen it or mark it deployed.

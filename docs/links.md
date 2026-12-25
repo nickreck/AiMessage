@@ -56,7 +56,7 @@ guild link rm LINK
 
 ## In the Mac app
 
-A commission's overview and an errand's overview have a **Related work** section, below the overlapping work on a commission and below the analytics on an errand. It groups the links as **Builds on**, **Built on by** and **Related to**; a group with no links is left out, and "No related work yet." shows when there are none. Suggested links come first in their group, marked "Suggested", with the reason the assistant gave.
+An errand's overview has a **Related work** section, below the analytics. A commission's Related work is in **Commission settings…** (the More menu), not on its page. It groups the links as **Builds on**, **Built on by** and **Related to**; a group with no links is left out, and "No related work yet." shows when there are none. Suggested links come first in their group, marked "Suggested", with the reason the assistant gave.
 
 - Click a row to open that commission or errand.
 - On a suggestion, **Keep** confirms it and **Not related** deletes it.
