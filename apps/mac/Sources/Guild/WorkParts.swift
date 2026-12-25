@@ -136,14 +136,21 @@ struct AgentRow: View {
     var readOnly = false
 
     private var role: String { WorkRole.agentName(session.role) }
+    /// The agent's step count, shown while the session is open.
+    private var progress: AgentProgress? { session.closed ? nil : session.progress }
 
     var body: some View {
         HStack(spacing: AppSpacing.lg) {
             StatusDot(status: session.status)
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(role): \(ModelNames.friendly(session.model))").fontWeight(.medium)
-                Text(WorkRole.agentStatusWords(role: session.role, status: session.status))
+                Text(progress?.words ?? WorkRole.agentStatusWords(role: session.role, status: session.status))
                     .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
+                if let progress {
+                    ProgressView(value: progress.fraction).tint(theme.accent).controlSize(.small)
+                        .accessibilityLabel("Progress")
+                        .accessibilityValue("\(Int((progress.fraction * 100).rounded())) percent")
+                }
             }
             Spacer(minLength: 0)
             if let cost = model.stats[session.id]?.costUSD {
