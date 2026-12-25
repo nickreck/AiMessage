@@ -118,6 +118,7 @@ Bodies are snapshots. They never contain local absolute paths, secrets or Keycha
 | --- | --- |
 | `session` | The full session row, whenever it changes (status, name, PR, model) |
 | `git` | `{"id": SESSION, "git": summary}` when a session's git state changes (checked every 3 seconds) |
+| `progress` | `{"id": SESSION, "progress": {"done", "total", "current"}}` when a running chat agent's own task list changes: how many of its steps are done, how many there are, and what it is doing now (`current`, absent when no step is in progress). `progress` is `null` when the list is now empty. Session rows carry the same `progress` while the agent runs and keeps a list. It comes from Claude's task tools (`TaskCreate`, `TaskUpdate`, `TodoWrite`) and from ACP `plan` updates; terminal sessions have none |
 | `notify` | `{"id", "name", "status"}` when a session you are not viewing needs you. For a [work item](work.md) that needs you it also carries `kind: "work"`, `work_id`, `entry` and `entry_id`, and `id` is the work item's id |
 | `work` | `{"id": WORK_ID}` whenever a [work item](work.md) changes (its row, plans or ledger); refetch it |
 | `toast` | `{"id", "name", "message"}` for a short notice, such as a session switching to its fallback model after a usage limit |
