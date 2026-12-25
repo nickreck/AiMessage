@@ -6,6 +6,11 @@ public enum WorkSectionID: String, CaseIterable, Hashable, Sendable {
     case needsYou, summary, deliverables, wholeReview, work, history
 }
 
+extension WorkItem {
+    /// How far this commission has got, as far as arranging its page goes.
+    public var pageStage: WorkPageStage { WorkPageStage(phase: phase) }
+}
+
 /// How far a commission has got, as far as arranging its page goes.
 public enum WorkPageStage: Sendable, Equatable {
     /// Planning, awaiting approval, ready, and a phase this app does not know.

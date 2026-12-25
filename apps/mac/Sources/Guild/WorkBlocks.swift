@@ -11,10 +11,10 @@ struct WorkBlock: View {
     init(controller: WorkController, detail: WorkDetail) {
         self.controller = controller
         self.detail = detail
-        _open = State(initialValue: WorkPageStage(phase: detail.work.phase).workStartsOpen || SnapshotFixture.openAll)
+        _open = State(initialValue: detail.work.pageStage.workStartsOpen || SnapshotFixture.openAll)
     }
 
-    private var stage: WorkPageStage { WorkPageStage(phase: detail.work.phase) }
+    private var stage: WorkPageStage { detail.work.pageStage }
 
     private var team: WorkTeam {
         WorkTeam.group(sessions: detail.sessions.map { (id: $0.id, role: $0.role) },
@@ -43,18 +43,18 @@ struct WorkBlock: View {
     }
 
     private var content: some View {
-        let team = team
+        let group = team
         return VStack(alignment: .leading, spacing: 28) {
             RequestCard(objective: detail.work.objective, startsOpen: stage.requestStartsOpen)
             VStack(alignment: .leading, spacing: AppSpacing.md) {
                 PlanCard(controller: controller, detail: detail, readOnly: detail.work.isReadOnly, startsOpen: stage.planStartsOpen)
-                agents(team.master + team.workers)
+                agents(group.master + group.workers)
             }
             if let board = detail.board {
-                PiecesCard(controller: controller, detail: detail, board: board, team: team, readOnly: detail.work.isReadOnly)
+                PiecesCard(controller: controller, detail: detail, board: board, team: group, readOnly: detail.work.isReadOnly)
             }
-            if !team.others.isEmpty {
-                WorkSection(title: "Other agents") { AgentRows(ids: team.others, detail: detail) }
+            if !group.others.isEmpty {
+                WorkSection(title: "Other agents") { AgentRows(ids: group.others, detail: detail) }
             }
         }
     }
