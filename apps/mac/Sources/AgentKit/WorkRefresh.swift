@@ -4,13 +4,13 @@ import Foundation
 public enum WorkResource: Hashable, Sendable, CaseIterable {
     /// The plan versions (fetched only when the detail names a new version).
     case plans
-    /// What the builders and reviewers asked the master, shown in the Questions section while it is open.
+    /// What the builders and reviewers asked the master, counted on the page's overview and listed in its inspector.
     case questions
-    /// The commission's bugs, shown in the Bugs section while it is open.
+    /// The commission's bugs, counted on the page's overview and listed in its inspector.
     case bugs
-    /// The pull request, shown in the Deliverables section once there is one.
+    /// The pull request, shown in the deliverable card once there is one.
     case pullRequest
-    /// The conversation with the master, shown in the drawer.
+    /// The conversation with the master, shown in the chat panel.
     case chat
 }
 

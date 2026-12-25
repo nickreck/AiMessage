@@ -1,42 +1,36 @@
 import AgentKit
 import SwiftUI
 
-/// The plan graph of a request as a list of pieces: what each one is, who builds it, where it stands and
-/// what it costs. The owner can change a piece's builder, run a stuck piece again or skip it.
-struct PiecesCard: View {
+/// One piece of the plan, as the commission page's inspector shows it: what it is, who builds it, where it stands,
+/// what it costs, its review and its details. The owner can change its builder, run it again when stuck or skip it.
+struct PieceCard: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
     @ObservedObject var controller: WorkController
     let board: PieceBoard
+    let piece: PieceRow
     let readOnly: Bool
     @State private var skipping: PieceRow?
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Pieces").font(AppFont.section)
+                Text("Piece").font(AppFont.section)
                 Spacer()
                 Text(board.summary).font(AppFont.meta).foregroundStyle(.secondary)
             }
+            if board.stale {
+                Label("The plan changed after these pieces were made. They update when the master sends them again.",
+                      systemImage: "exclamationmark.triangle").font(AppFont.meta).foregroundStyle(theme.wait)
+            }
             OverviewCard {
-                VStack(alignment: .leading, spacing: 0) {
-                    if board.stale {
-                        Label("The plan changed after these pieces were made. They update when the master sends them again.",
-                              systemImage: "exclamationmark.triangle").font(AppFont.meta).foregroundStyle(theme.wait)
-                            .padding(AppSpacing.xl)
-                        Divider()
-                    }
-                    ForEach(Array(board.pieces.enumerated()), id: \.element.id) { i, piece in
-                        if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
-                        PieceRowView(controller: controller, board: board, piece: piece, readOnly: readOnly) { skipping = piece }
-                    }
-                }
+                PieceRowView(controller: controller, board: board, piece: piece, readOnly: readOnly, detailsOpen: true) { skipping = piece }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // The skill chips need the library's names; it is read here, where they show, once pieces have skills.
-        .task(id: board.pieces.contains { !$0.skills.isEmpty }) {
-            if model.skillLibrary.isEmpty, board.pieces.contains(where: { !$0.skills.isEmpty }) { await model.reloadSkills() }
+        // The skill chips need the library's names; it is read here, where they show, once the piece has skills.
+        .task(id: piece.skills.isEmpty) {
+            if model.skillLibrary.isEmpty, !piece.skills.isEmpty { await model.reloadSkills() }
         }
         .confirmationDialog(skipping.map { "Skip \u{201C}\($0.title)\u{201D}?" } ?? "Skip this piece?", isPresented: Binding(
             get: { skipping != nil }, set: { if !$0 { skipping = nil } }), titleVisibility: .visible, presenting: skipping) { piece in
@@ -107,7 +101,16 @@ private struct PieceRowView: View {
     let readOnly: Bool
     let skip: () -> Void
     @State private var busy = false
-    @State private var detailsOpen = SnapshotFixture.openAll
+    @State private var detailsOpen: Bool
+
+    init(controller: WorkController, board: PieceBoard, piece: PieceRow, readOnly: Bool, detailsOpen: Bool, skip: @escaping () -> Void) {
+        self.controller = controller
+        self.board = board
+        self.piece = piece
+        self.readOnly = readOnly
+        self.skip = skip
+        _detailsOpen = State(initialValue: detailsOpen)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
@@ -260,7 +263,7 @@ struct PieceDecisionCard: View {
 
     private var helpText: String {
         switch entry.data.str("kind") {
-        case "piece_blocked": return "Raise the budget or pick another builder under Pieces, then try again."
+        case "piece_blocked": return "Raise the budget or pick another builder in the piece\u{2019}s details, then try again."
         case "merge_conflict": return "Trying again has a builder sort out the clash. You can also skip the piece."
         case "pr_failed": return "Nothing was lost. Fix the cause (for example, sign in to GitHub again) and try again."
         default: return "Trying again starts the piece over on a fresh builder. Skipping lets the pieces that need it go ahead without it."

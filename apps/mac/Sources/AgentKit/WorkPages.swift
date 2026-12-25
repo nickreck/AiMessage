@@ -30,14 +30,18 @@ public enum WorkLedger {
 }
 
 /// What a snapshot id such as "fixture:request:pr:review:open" asks for: the fixture commission's page, the state of its
-/// pull request, and whether every collapsible section is open.
+/// pull request, whether every collapsible section is open, and which inspector shows.
 public struct FixturePageRequest: Equatable, Sendable {
     public let open: Bool
     /// The state of the pull request the page draws ("fixture:request:pr:<variant>"); empty for the default one.
     public let variant: String
+    /// The inspector to open ("fixture:request:inspect:<name>", e.g. plan, piece, agent, deliverables, spend, activity,
+    /// questions, bugs, request or review); empty for none.
+    public let inspect: String
 
     /// nil when `id` is not a fixture request. After "request" an optional "pr" with a variant names the pull request's
-    /// state, and a trailing "open" opens every section. Any other segment draws the same page.
+    /// state, an "inspect" with a name the inspector to open, and a trailing "open" opens every section. Any other
+    /// segment draws the same page.
     public init?(_ id: String) {
         var parts = id.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
         guard parts.count >= 2, parts[0] == "fixture", parts[1] == "request" else { return nil }
@@ -45,5 +49,6 @@ public struct FixturePageRequest: Equatable, Sendable {
         open = parts.last == "open"
         if open { parts.removeLast() }
         variant = parts.first == "pr" && parts.count > 1 ? parts[1] : ""
+        if let at = parts.firstIndex(of: "inspect"), at + 1 < parts.count { inspect = parts[at + 1] } else { inspect = "" }
     }
 }

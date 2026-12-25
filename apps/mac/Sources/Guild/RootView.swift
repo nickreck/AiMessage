@@ -166,6 +166,7 @@ struct RootView: View {
         case .onboarding: OnboardingSheet()
         case .setup: OnboardingSheet(rerun: true)
         case .teammate(let id): TeammateSheet(id: id)
+        case .workSettings(let id): WorkSettingsSheet(controller: model.workController(for: id))
         }
     }
 }

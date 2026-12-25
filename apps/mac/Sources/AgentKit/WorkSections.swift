@@ -1,12 +1,68 @@
 import Foundation
 
-/// The sections of the commission page, top to bottom: what needs the owner, what was delivered, who works on it,
-/// how it was made, and the settings.
+/// The cards of the commission page's overview, top to bottom: what needs the owner, what was delivered, the work
+/// itself, the spend, and links to the activity, the questions and the bugs. Each card is short; its full detail opens
+/// in the inspector (`WorkInspector`).
 public enum WorkSectionID: String, CaseIterable, Hashable, Sendable {
-    case needsYou, deliverables, summary, agents, request, plan, pieces, wholeReview, spend, activity, questions, bugs, related, involvement, details
+    case needsYou, deliverable, work, spend, links
 }
 
-/// What a commission has, as far as showing its sections goes.
+/// What the inspector on the right of the commission page shows: the full view behind one overview row or card.
+public enum WorkInspector: Hashable, Sendable {
+    case deliverables
+    /// What the owner asked for, as it was written.
+    case request
+    case plan
+    /// One piece of the board, by its id.
+    case piece(String)
+    /// One agent, by its session id.
+    case agent(String)
+    case wholeReview
+    case spend
+    case activity
+    case questions
+    case bugs
+
+    /// The overview card the target is opened from, so the section keys and the page agree on where it sits.
+    public var card: WorkSectionID {
+        switch self {
+        case .deliverables: return .deliverable
+        case .request, .plan, .piece, .agent, .wholeReview: return .work
+        case .spend: return .spend
+        case .activity, .questions, .bugs: return .links
+        }
+    }
+
+    /// The panel's name, for its close button and for VoiceOver.
+    public var title: String {
+        switch self {
+        case .deliverables: return "Deliverable"
+        case .request: return "What you asked for"
+        case .plan: return "Plan"
+        case .piece: return "Piece"
+        case .agent: return "Agent"
+        case .wholeReview: return "Review of the whole change"
+        case .spend: return "Spend"
+        case .activity: return "Activity"
+        case .questions: return "Questions"
+        case .bugs: return "Bugs"
+        }
+    }
+}
+
+/// The one panel on the right of the commission page: the chat with the master or the inspector. Opening one
+/// replaces the other.
+public enum WorkPanel: Hashable, Sendable {
+    case chat
+    case inspector(WorkInspector)
+
+    public var inspector: WorkInspector? {
+        if case .inspector(let target) = self { return target }
+        return nil
+    }
+}
+
+/// What a commission has, as far as showing its overview goes.
 public struct WorkSectionFacts: Equatable, Sendable {
     /// A stall or violation notice, a decision, a waiting builder question or overlapping work.
     public var hasNeeds: Bool
@@ -14,51 +70,130 @@ public struct WorkSectionFacts: Equatable, Sendable {
     public var hasDeliverables: Bool
     /// The master's closing report.
     public var hasSummary: Bool
-    /// The master has made a board of pieces.
-    public var hasPieces: Bool
+    /// The ids of the board's pieces, in board order; empty before the master has made a board.
+    public var pieces: [String]
+    /// The session ids of the agents, in the detail's order.
+    public var agents: [String]
     /// A review of the whole change.
     public var hasWholeReview: Bool
     public var readOnly: Bool
-    /// The orchestrator's counters.
-    public var hasHealth: Bool
 
-    public init(hasNeeds: Bool = false, hasDeliverables: Bool = false, hasSummary: Bool = false, hasPieces: Bool = false,
-                hasWholeReview: Bool = false, readOnly: Bool = false, hasHealth: Bool = false) {
+    public init(hasNeeds: Bool = false, hasDeliverables: Bool = false, hasSummary: Bool = false, pieces: [String] = [],
+                agents: [String] = [], hasWholeReview: Bool = false, readOnly: Bool = false) {
         self.hasNeeds = hasNeeds
         self.hasDeliverables = hasDeliverables
         self.hasSummary = hasSummary
-        self.hasPieces = hasPieces
+        self.pieces = pieces
+        self.agents = agents
         self.hasWholeReview = hasWholeReview
         self.readOnly = readOnly
-        self.hasHealth = hasHealth
     }
 }
 
 public enum WorkSections {
-    /// The sections to draw, in page order. A section with nothing to show is left out.
+    /// The overview cards to draw, in page order. Needs you shows only when something needs the owner and the
+    /// commission can still change; the deliverable card only once there is something to show in it.
     public static func visible(_ facts: WorkSectionFacts) -> [WorkSectionID] {
-        WorkSectionID.allCases.filter { section in
-            switch section {
+        WorkSectionID.allCases.filter { card in
+            switch card {
             case .needsYou: return facts.hasNeeds && !facts.readOnly
-            case .deliverables: return facts.hasDeliverables
-            case .summary: return facts.hasSummary
-            case .pieces: return facts.hasPieces
-            case .wholeReview: return facts.hasWholeReview
-            case .related: return !facts.readOnly
-            case .details: return facts.hasHealth
-            case .agents, .request, .plan, .spend, .activity, .questions, .bugs, .involvement: return true
+            case .deliverable: return facts.hasDeliverables || facts.hasSummary
+            case .work, .spend, .links: return true
             }
         }
     }
 
-    /// The section `delta` steps from `section` in `list`, staying on its ends. From nothing, or from a section that is
-    /// no longer listed, a step forward goes to the first listed section after where it would sit (the last one if
-    /// none is) and a step back to the first section. Nil for an empty list.
+    /// The rows of "The work" card: what was asked, the plan, one row per piece (one per agent while there are no
+    /// pieces), and the review of the whole change once there is one.
+    public static func workRows(_ facts: WorkSectionFacts) -> [WorkInspector] {
+        var rows: [WorkInspector] = [.request, .plan]
+        rows += facts.pieces.isEmpty ? facts.agents.map(WorkInspector.agent) : facts.pieces.map(WorkInspector.piece)
+        if facts.hasWholeReview { rows.append(.wholeReview) }
+        return rows
+    }
+
+    /// The plan row's words: its version and where it stands, or that there is none yet.
+    public static func planLine(current: WorkPlan?, proposed: WorkPlan?) -> String {
+        guard let plan = current ?? proposed else { return "Not written yet" }
+        if plan.isProposed { return "Version \(plan.version) · waiting for your approval" }
+        if let proposed, proposed.version != plan.version { return "Version \(plan.version) · a change is waiting for your approval" }
+        return "Version \(plan.version) · approved"
+    }
+
+    /// The links under the cards.
+    public static let links: [WorkInspector] = [.activity, .questions, .bugs]
+
+    /// The panel to keep after the commission changed: an inspector whose subject is gone (a piece the master
+    /// dropped, an agent that left, a deliverable card no longer shown) closes; the chat and the rest stay.
+    public static func keep(_ panel: WorkPanel?, _ facts: WorkSectionFacts) -> WorkPanel? {
+        guard let target = panel?.inspector else { return panel }
+        switch target {
+        case .deliverables: return visible(facts).contains(.deliverable) ? panel : nil
+        case .piece(let id): return facts.pieces.contains(id) ? panel : nil
+        case .agent(let id): return facts.agents.contains(id) ? panel : nil
+        case .wholeReview: return facts.hasWholeReview ? panel : nil
+        case .request, .plan, .spend, .activity, .questions, .bugs: return panel
+        }
+    }
+
+    /// The card `delta` steps from `section` in `list`, staying on its ends. From nothing, or from a card that is
+    /// no longer listed, a step forward goes to the first listed card after where it would sit (the last one if
+    /// none is) and a step back to the first card. Nil for an empty list.
     public static func step(from section: WorkSectionID?, by delta: Int, in list: [WorkSectionID]) -> WorkSectionID? {
         guard let first = list.first, let last = list.last else { return nil }
         if let section, let index = list.firstIndex(of: section) { return list[min(max(index + delta, 0), list.count - 1)] }
         guard delta > 0 else { return first }
         guard let section, let at = WorkSectionID.allCases.firstIndex(of: section) else { return first }
         return list.first { WorkSectionID.allCases.firstIndex(of: $0)! > at } ?? last
+    }
+}
+
+/// The deliverable card's line for one pull request: its state, its checks and what the owner can do next.
+public struct WorkDeliverableLine: Equatable, Sendable {
+    /// "Pull request #42".
+    public let title: String
+    public let state: String
+    /// "Checks: 1 failing · 2 passing", or nil without checks.
+    public let checks: String?
+    /// What happens next, in plain words; nil when nothing is waiting on anyone.
+    public let next: String?
+
+    public init(title: String, state: String, checks: String?, next: String?) {
+        self.title = title
+        self.state = state
+        self.checks = checks
+        self.next = next
+    }
+
+    public init(_ pr: PullRequestPage) {
+        let state = pr.state.uppercased()
+        let tally = OverviewFormat.checkTally(states: pr.json.list("checks").map { $0.str("state") })
+        let ci: String? = switch pr.ci {
+        case "passing": "passing"
+        case "failing": "failing"
+        case "pending": "still running"
+        default: nil
+        }
+        let next: String?
+        if state == "MERGED" || state == "CLOSED" {
+            next = nil
+        } else if let merge = pr.merge {
+            next = merge.line
+        } else if let blocked = pr.tweakBlockedText {
+            next = blocked
+        } else if pr.canMarkReady {
+            next = "Next: mark it ready for review when you are happy with it."
+        } else if pr.canMerge {
+            next = "Next: review it and merge it. Merging finishes this commission."
+        } else {
+            next = nil
+        }
+        self.init(title: "Pull request #\(pr.number)",
+                  state: state == "MERGED" ? "Merged" : state == "CLOSED" ? "Closed without merging" : pr.draft ? "Draft" : "Open for review",
+                  checks: (tally ?? ci).map { "Checks: " + $0 }, next: next)
+    }
+
+    public init(_ d: DeliverableInfo) {
+        self.init(title: d.label, state: d.stateText, checks: nil, next: nil)
     }
 }

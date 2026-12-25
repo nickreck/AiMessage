@@ -204,6 +204,8 @@ enum SheetKind: Identifiable, Hashable {
     case setup
     /// A teammate's commission or errand, by its list id: read-only, acted on by sending commands to their Mac.
     case teammate(String)
+    /// A commission's settings, by its id: how involved the owner wants to be and its related work.
+    case workSettings(String)
 
     var id: String {
         switch self {
@@ -213,6 +215,7 @@ enum SheetKind: Identifiable, Hashable {
         case .rename(let id): return "rename-" + id
         case .diff(let id): return "diff-" + id
         case .teammate(let id): return "teammate-" + id
+        case .workSettings(let id): return "work-settings-" + id
         default: return String(describing: self)
         }
     }

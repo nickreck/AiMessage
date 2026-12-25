@@ -174,6 +174,23 @@ enum SnapshotFixture {
          "scripts_ran": 1, "script_problems": [] as [JSON]]
     }
 
+    /// The inspector a "fixture:request:inspect:<name>" page opens; nil for an unknown name.
+    static func inspector(_ name: String, in c: WorkController) -> WorkInspector? {
+        switch name {
+        case "plan": return .plan
+        case "request": return .request
+        case "piece": return c.detail?.board?.pieces.first.map { .piece($0.id) }
+        case "agent": return c.detail?.sessions.first.map { .agent($0.id) }
+        case "deliverables": return .deliverables
+        case "spend": return .spend
+        case "activity": return .activity
+        case "questions": return .questions
+        case "bugs": return .bugs
+        case "review": return .wholeReview
+        default: return nil
+        }
+    }
+
     static func load(into c: WorkController) {
         let fact = { (id: String, cat: String, level: Int, by: String, why: String) -> JSON in
             ["id": id, "category": cat, "level": level, "set_by": by, by == "code" ? "reason" : "evidence": why]

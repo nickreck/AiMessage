@@ -33,14 +33,28 @@ final class WorkController: ObservableObject {
     @Published private(set) var chat = PlannerChat()
     /// Stalled and violation notices up to this entry id have been dismissed.
     @Published var dismissedNotice: Int64 = 0 { didSet { updateSections() } }
-    /// The section at the top of the scroll, as the page reports it; the keys step from it.
+    /// The overview card at the top of the scroll, as the page reports it; the keys step from it.
     @Published var section: WorkSectionID?
-    /// Whether the page shows the chat drawer, as WorkView tells it, so a refresh fetches the chat only then.
-    var chatOpen = false
-    /// Whether the Questions section is open. Opening it fetches the questions; a refresh reads them only while it is.
-    var questionsOpen = false { didSet { if questionsOpen && !oldValue { receive() } } }
-    /// Whether the Bugs section is open. Opening it fetches the bugs; a refresh and a `bugs` event read them only while it is.
-    var bugsOpen = false { didSet { if bugsOpen && !oldValue { receive() } } }
+    /// The panel on the right of the page: the chat with the master or the inspector of one card or row. One at a time.
+    @Published var panel: WorkPanel? { didSet { if panel == .chat && oldValue != .chat { receive() } } }
+    /// How many views of the commission's page are on screen, as WorkView tells it. A view that goes can disappear after
+    /// its replacement appeared, so this counts rather than flags.
+    private var shownPages = 0
+    /// Whether the commission's page is on screen. A refresh fetches the questions and the bugs (counted on the
+    /// overview) and the open chat only then.
+    var pageShown: Bool { shownPages > 0 }
+
+    func pageAppeared() {
+        shownPages += 1
+        if shownPages == 1 { receive() }
+    }
+
+    /// The controller outlives the page: once no view shows it, a panel left open must not keep fetching, nor be open on return.
+    func pageDisappeared() {
+        shownPages = max(shownPages - 1, 0)
+        if shownPages == 0 { panel = nil }
+    }
+    var chatOpen: Bool { pageShown && panel == .chat }
     var detail: WorkDetail? { current?.detail }
 
     private static let log = Logger(subsystem: "com.nickreck.guild", category: "work-pull-request")
@@ -56,39 +70,49 @@ final class WorkController: ObservableObject {
         self.client = client
     }
 
-    /// The sections the page draws, top to bottom; made again whenever the detail, the ledger, the pull requests or the dismissed notice change.
+    /// The overview cards the page draws, top to bottom, and the rows of its work card; made again whenever the detail,
+    /// the ledger, the pull requests or the dismissed notice change. An inspector whose subject went away closes.
     @Published private(set) var sections: [WorkSectionID] = []
+    @Published private(set) var workRows: [WorkInspector] = []
 
     private func updateSections() {
-        let next = detail.map(sections(of:)) ?? []
+        guard let detail else { return }
+        let facts = facts(of: detail)
+        let next = WorkSections.visible(facts), rows = WorkSections.workRows(facts)
         if next != sections { sections = next }
+        if rows != workRows { workRows = rows }
+        let kept = WorkSections.keep(panel, facts)
+        if kept != panel { panel = kept }
     }
 
-    private func sections(of detail: WorkDetail) -> [WorkSectionID] {
+    private func facts(of detail: WorkDetail) -> WorkSectionFacts {
         let notices = WorkNeeds.notices(feed.entries, after: dismissedNotice)
         let needs = !notices.isEmpty || !WorkNeeds.items(detail.openItems).isEmpty || !detail.openConsults.isEmpty || !detail.overlaps.isEmpty
         let links = Deliverables.from(sessions: detail.sessions.map(\.json), entries: feed.entries)
         let prFailed = WorkNeeds.items(detail.openItems).contains(where: PieceDecisions.isPRFailed)
-        return WorkSections.visible(WorkSectionFacts(
+        return WorkSectionFacts(
             hasNeeds: needs,
             hasDeliverables: !pullRequests.isEmpty || !detail.deliverables.isEmpty || !links.isEmpty || prFailed,
             hasSummary: WorkReport.final(feed.entries, phase: detail.work.phase) != nil,
-            hasPieces: detail.board != nil,
+            pieces: detail.board?.pieces.map(\.id) ?? [],
+            agents: detail.sessions.map(\.id),
             hasWholeReview: PieceReview.wholeChange(feed.entries) != nil,
-            readOnly: detail.work.isReadOnly,
-            hasHealth: detail.health != nil))
+            readOnly: detail.work.isReadOnly)
     }
 
     private var hasPullRequest: Bool { !(detail?.deliverables.isEmpty ?? true) }
 
     func stepSection(_ delta: Int) { section = WorkSections.step(from: section, by: delta, in: sections) }
 
+    /// Opens the inspector on `target`, or closes it when it already shows it.
+    func inspect(_ target: WorkInspector) { panel = panel == .inspector(target) ? nil : .inspector(target) }
+
     /// An `work` event: the item or its ledger changed. Events can be missed, so a fetch never relies on them.
     func receive() { Task { await refresh() } }
 
-    /// A `bugs` event: a bug of this commission changed. Only the open Bugs section shows them.
+    /// A `bugs` event: a bug of this commission changed. Only the page on screen shows them.
     func receiveBugs() {
-        guard bugsOpen else { return }
+        guard pageShown else { return }
         Task { await refreshBugs() }
     }
 
@@ -110,7 +134,7 @@ final class WorkController: ObservableObject {
             if let d = WorkDetail(obj), d != detail { summarize(d) }
             setLoadError(detail == nil ? "The daemon sent no work item" : nil)
             try await fetchEntries()
-            let wanted = WorkRefresh.resources(chatOpen: chatOpen, questionsOpen: questionsOpen, bugsOpen: bugsOpen, hasPullRequest: hasPullRequest)
+            let wanted = WorkRefresh.resources(chatOpen: chatOpen, questionsOpen: pageShown, bugsOpen: pageShown, hasPullRequest: hasPullRequest)
             await withTaskGroup(of: Void.self) { group in
                 for resource in wanted { group.addTask { await self.fetch(resource) } }
             }
@@ -175,8 +199,8 @@ final class WorkController: ObservableObject {
         pullRequests = PullRequestPage.replacing(next, in: pullRequests)
     }
 
-    /// Reads the commission's bugs. A failed read keeps what is shown and says why. Called on a refresh while the Bugs section
-    /// is open and on a `bugs` event then (triage finishing, a fix merging).
+    /// Reads the commission's bugs. A failed read keeps what is shown and says why. Called on a refresh while the page is
+    /// on screen and on a `bugs` event then (triage finishing, a fix merging).
     func refreshBugs() async {
         do {
             let next = BugList(try await client.json("GET", BugRequests.list(work: workID)) as? JSON ?? [:])

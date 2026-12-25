@@ -32,6 +32,15 @@ final class WorkPagesTests: XCTestCase {
         XCTAssertEqual(ask("fixture:request:pr:open")?.open, true)
     }
 
+    func testFixtureRequestInspector() {
+        XCTAssertEqual(FixturePageRequest("fixture:request")?.inspect, "")
+        XCTAssertEqual(FixturePageRequest("fixture:request:inspect:plan")?.inspect, "plan")
+        XCTAssertEqual(FixturePageRequest("fixture:request:pr:green:inspect:deliverables")?.inspect, "deliverables")
+        XCTAssertEqual(FixturePageRequest("fixture:request:pr:green:inspect:deliverables")?.variant, "green")
+        XCTAssertEqual(FixturePageRequest("fixture:request:inspect:piece:open")?.open, true)
+        XCTAssertEqual(FixturePageRequest("fixture:request:inspect")?.inspect, "", "inspect without a name opens nothing")
+    }
+
     func testUnknownFixtureSegmentDrawsTheSamePage() {
         XCTAssertEqual(FixturePageRequest("fixture:request:nonsense"), FixturePageRequest("fixture:request"))
         XCTAssertEqual(FixturePageRequest("fixture:request:master:open"), FixturePageRequest("fixture:request:open"))
