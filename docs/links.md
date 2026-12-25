@@ -56,7 +56,7 @@ guild link rm LINK
 
 ## In the Mac app
 
-A commission's overview and an errand's overview have a **Related work** section, below the overlapping work on a commission and below the analytics on an errand. It groups the links as **Builds on**, **Built on by** and **Related to**; a group with no links is left out, and "No related work yet." shows when there are none. Suggested links come first in their group, marked "Suggested", with the reason the assistant gave.
+An errand's overview has a **Related work** section, below the analytics. A commission's Related work is in **Commission settings…** (the More menu), not on its page. It groups the links as **Builds on**, **Built on by** and **Related to**; a group with no links is left out, and "No related work yet." shows when there are none. Suggested links come first in their group, marked "Suggested", with the reason the assistant gave.
 
 - Click a row to open that commission or errand.
 - On a suggestion, **Keep** confirms it and **Not related** deletes it.
@@ -67,7 +67,7 @@ The section reloads when a `links` event arrives. A commission's own manager, wo
 
 ### The Work map
 
-**Show work map** (in the Related work section) and **Work map** in the palette open a sheet that draws one project. The palette opens it for the selected item's project, or the first project.
+**Show work map** (in the Related work section, for a commission in Commission settings…) and **Work map** in the palette open a sheet that draws one project. The palette opens it for the selected item's project, or the first project.
 
 - A project picker at the top changes the project.
 - Each commission or errand is a card with its title, whether it is a commission or an errand, and its status. Click a card to open that item; the sheet closes.
