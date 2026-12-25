@@ -149,6 +149,21 @@ The work page, the start box and the request page are mostly checked by unit tes
 
 The command list lives in the `helpText` constant in `internal/cli/cli.go`; [Command line](command-line.md) embeds it. When you change one, change the other. A change in behavior should update the matching guide in this folder.
 
+## Screenshots in pull requests
+
+Screenshots taken for a pull request (for example with the snapshot hook, `GUILD_SNAPSHOT_DIR`, in a Preview build) go into its body as images, so the owner sees them without building anything. They live on the `pr-screenshots` branch, one folder per PR, so they never enter a PR's diff or `master`:
+
+```bash
+git fetch origin pr-screenshots
+git worktree add --detach /tmp/shots FETCH_HEAD
+mkdir -p /tmp/shots/pr-<N> && cp <pictures>.png /tmp/shots/pr-<N>/
+git -C /tmp/shots add pr-<N> && git -C /tmp/shots commit -m "Screenshots for PR #<N>"
+git -C /tmp/shots push origin HEAD:pr-screenshots
+sha=$(git -C /tmp/shots rev-parse HEAD) && git worktree remove /tmp/shots
+```
+
+Then embed them in the body with `https://raw.githubusercontent.com/nickreck/Guild/$sha/pr-<N>/<name>.png`. Use the full id: the repository uses SHA-256 object ids (64 hex characters), and a 40-character prefix gives a 404. A table with an Engineer and a Domain expert column and `<img ... width="380">` keeps a tall page readable. Describe in words what each picture shows as well. Name the files after the audience and the page (`engineer-request.png`, `domain-expert-request-inspect-piece.png`).
+
 ## Recording the GIF walkthroughs
 
 The GIFs in `assets/` show the app as it is today. When a change alters a screen that a GIF shows, record that GIF again in the same pull request.
