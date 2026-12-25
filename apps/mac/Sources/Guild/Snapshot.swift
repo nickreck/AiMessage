@@ -12,7 +12,7 @@ import SwiftUI
 /// GUILD_SNAPSHOT_AUDIENCE=domain_expert draws as a domain expert would see it (no key hints).
 /// GUILD_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and GUILD_SNAPSHOT_APPEARANCE=dark (or light)
 /// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request page without a daemon and "fixture:request:open"
-/// the same with every collapsible section open (Deliverables' Description and Mend, each piece's Details, Questions and Bugs), "fixture:chat" the same with the planner chat panel open; "fixture:request:pr:<state>" draws the Deliverables section with the pull request in the state green (draft ready), review (in review, Merge offered), merge (a merge waiting), tweak (a tweak round builds on the branch) or stale (the last refresh failed); "fixture:session-pr" draws the pull request rows of a session's overview; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:analytics:quality" (its Quality tab; add ":empty" for a period with nothing in it), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:rubrics:open"
+/// the same with every collapsible section open (Deliverables' Description and Mend, each piece's Details, Questions and Bugs), "fixture:chat" the same with the planner chat panel open; "fixture:request:inspect:<name>" the same with the inspector open on plan, piece (the first), agent (the first), deliverables, spend, activity, questions, bugs, request or review; "fixture:work-settings" the commission settings sheet; "fixture:request:pr:<state>" draws the Deliverables section with the pull request in the state green (draft ready), review (in review, Merge offered), merge (a merge waiting), tweak (a tweak round builds on the branch) or stale (the last refresh failed); "fixture:session-pr" draws the pull request rows of a session's overview; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:analytics:quality" (its Quality tab; add ":empty" for a period with nothing in it), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:rubrics:open"
 /// (the Rubrics pane, with its sensitive paths and tryout) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
 /// is not cut off by the screen.
 /// GUILD_SNAPSHOT_WINDOW=WxH sets the live window's content size (820 is the narrowest it goes), and <dir>/toolbar.txt then says
@@ -228,10 +228,17 @@ enum Snapshot {
             }.padding(AppSpacing.section).frame(width: width, alignment: .top))
         } else if id == "fixture:questions" {
             page = AnyView(QuestionsPanel().padding(AppSpacing.section).environmentObject(model).frame(width: width, height: height, alignment: .top))
+        } else if id == "fixture:work-settings" {
+            let c = model.workController(for: SnapshotFixture.workID)
+            SnapshotFixture.load(into: c)
+            page = AnyView(WorkSettingsSheet(controller: c).environmentObject(model).frame(width: 680, height: 640, alignment: .top))
         } else {
             let c = model.workController(for: SnapshotFixture.workID)
             SnapshotFixture.load(into: c)
+            let panel = SnapshotFixture.openChat ? WorkPanel.chat : SnapshotFixture.inspector(request?.inspect ?? "", in: c).map(WorkPanel.inspector)
+            // Set once this page shows: the previous page's view of the same controller closes its panel as it goes.
             let work = WorkView(controller: c).environmentObject(model)
+                .task { try? await Task.sleep(for: .milliseconds(500)); c.panel = panel }
             page = AnyView(work.frame(width: width, height: height, alignment: .top))
         }
         await writeOffscreen(AnyView(page.background(Color(nsColor: .windowBackgroundColor)).themed(model.theme)), to: url)

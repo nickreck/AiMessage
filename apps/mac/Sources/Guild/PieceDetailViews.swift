@@ -280,11 +280,16 @@ struct WholeChangeReviewCard: View {
 
 // MARK: - Questions
 
-/// Every question a builder or reviewer put to the planner on this request, closed until asked for.
+/// Every question a builder or reviewer put to the planner on this request. The page reads them while it is shown.
 struct QuestionsSection: View {
     @ObservedObject var controller: WorkController
     @AppStorage("request.questionsExpanded") private var storedOpen = false
-    @State private var forced = SnapshotFixture.openAll
+    @State private var forced: Bool
+
+    init(controller: WorkController, startOpen: Bool = SnapshotFixture.openAll) {
+        self.controller = controller
+        _forced = State(initialValue: startOpen)
+    }
     private var open: Binding<Bool> { Binding(get: { storedOpen || forced }, set: { storedOpen = $0; forced = false }) }
 
     var body: some View {
@@ -306,9 +311,6 @@ struct QuestionsSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: open.wrappedValue) { _, now in controller.questionsOpen = now }
-        .onAppear { controller.questionsOpen = open.wrappedValue }
-        .onDisappear { controller.questionsOpen = false }
     }
 }
 

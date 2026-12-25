@@ -62,6 +62,7 @@ The full rules are in [CLAUDE.md](CLAUDE.md#tests).
 8. Update every doc your change makes out of date: README.md, this file, every page under `docs/`, the route summaries in `internal/daemon/openapi.go` (regenerate `api/openapi.json`) and the help text in the Mac app.
 9. Update every GIF in `assets/` whose screens your change alters, following "Recording the GIF walkthroughs" in [docs/development.md](docs/development.md).
 10. In the PR body, list the docs and GIFs you updated, or say none were affected. Say what to check in the preview build, as an engineer and, for UI changes, as a domain expert.
+11. If you took screenshots of a UI change, put them in the PR body as images, as described in "Screenshots in pull requests" in [docs/development.md](docs/development.md).
 
 Don't commit secrets or local settings such as `.env` or `.claude/settings.local.json`.
 

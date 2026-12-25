@@ -56,15 +56,20 @@ extension AppModel {
 
 // MARK: - Section
 
-/// The commission's Bugs section, closed until asked for: what was found after delivery, with a way to attach one
-/// and to start its fix. The bugs and the model list are read only while it is open.
+/// The commission's Bugs section: what was found after delivery, with a way to attach one and to start its fix. The
+/// page reads the bugs while it is shown; the model list is read only while this section is open.
 struct WorkBugsSection: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
     @StateObject private var catalog = ModelCatalog()
     @State private var modelID = ""
-    @State private var open = SnapshotFixture.openAll
+    @State private var open: Bool
     @State private var attaching = SnapshotFixture.openAll
+
+    init(controller: WorkController, startOpen: Bool = SnapshotFixture.openAll) {
+        self.controller = controller
+        _open = State(initialValue: startOpen)
+    }
 
     private var bugs: BugList { controller.bugs }
 
@@ -98,9 +103,6 @@ struct WorkBugsSection: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onChange(of: open) { _, now in controller.bugsOpen = now }
-        .onAppear { controller.bugsOpen = open }
-        .onDisappear { controller.bugsOpen = false }
         .task(id: open) { if open { await catalog.load(from: model) } }
     }
 }

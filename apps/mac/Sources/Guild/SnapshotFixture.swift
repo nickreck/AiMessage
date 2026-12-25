@@ -174,6 +174,24 @@ enum SnapshotFixture {
          "scripts_ran": 1, "script_problems": [] as [JSON]]
     }
 
+    /// The inspector a "fixture:request:inspect:<name>" page opens; nil for an unknown name.
+    static func inspector(_ name: String, in c: WorkController) -> WorkInspector? {
+        switch name {
+        case "plan": return .plan
+        case "request": return .request
+        case "piece": return c.detail?.board?.pieces.first.map { .piece($0.id) }
+        case "agents": return .agents
+        case "agent": return c.detail?.sessions.first.map { .agent($0.id) }
+        case "deliverables": return .deliverables
+        case "spend": return .spend
+        case "activity": return .activity
+        case "questions": return .questions
+        case "bugs": return .bugs
+        case "review": return .wholeReview
+        default: return nil
+        }
+    }
+
     static func load(into c: WorkController) {
         let fact = { (id: String, cat: String, level: Int, by: String, why: String) -> JSON in
             ["id": id, "category": cat, "level": level, "set_by": by, by == "code" ? "reason" : "evidence": why]
@@ -215,7 +233,7 @@ enum SnapshotFixture {
             ] as [JSON],
         ]
         let pieces: [JSON] = [
-            piece("login", "Login endpoint", "reviewing", grade: 4, extra: ["acceptance": ["POST /v1/login returns a session token", "A wrong password returns 401"], "scope": ["internal/auth/**", "internal/daemon/api_login.go"], "skills": ["prod-db", "aws"], "review_round": 2, "rejections": 1, "review": review, "session": "fx-w"]),
+            piece("login", "Login endpoint", "reviewing", grade: 4, extra: ["acceptance": ["POST /v1/login returns a session token", "A wrong password returns 401"], "scope": ["internal/auth/**", "internal/daemon/api_login.go"], "skills": ["prod-db", "aws"], "review_round": 2, "rejections": 1, "review": review, "session": "fx-w", "reviewer_session": "fx-r"]),
             piece("ui", "Login screen", "verifying", grade: 3, extra: ["review_round": 1, "reviewer_session": "fx-r", "review": ["round": 1, "verdict": "changes_requested", "summary": "Accepted by the planner with a reason.",
                 "findings": [["severity": "minor", "file": "Sources/Login.swift", "line": 20, "what": "The button label is not localised.", "fix": "Use the string table."]] as [JSON]] as JSON]),
             piece("docs", "Docs for login", "merged", grade: 2, extra: ["review_round": 1, "review": ["round": 1, "verdict": "approved", "findings": [] as [JSON]] as JSON]),

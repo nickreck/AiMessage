@@ -2,15 +2,15 @@ import AgentKit
 import AppKit
 import SwiftUI
 
-/// A commission's page: its header and a progress band that stay put, and under them one scrolling page of sections
-/// (`WorkSections`): what needs you, the deliverables, the agents, the plan, the pieces, the ledger and the settings.
+/// A commission's page: its header and a progress band that stay put, and under them a short overview of cards
+/// (`WorkSections`): what needs you, the deliverable, the work, the spend and links to the rest. A click on a card or
+/// row opens its full view in the inspector on the right, which takes the place of the chat with the master.
 struct WorkView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
 
-    @State private var chatOpen = SnapshotFixture.openChat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var work: WorkItem? { controller.detail?.work ?? model.workItem(controller.workID) }
@@ -38,10 +38,10 @@ struct WorkView: View {
             await model.loadWorkPolicy()
             await controller.refresh()
         }
-        .onChange(of: chatOpen, initial: true) { _, open in controller.chatOpen = open }
-        // The controller outlives the page: a drawer left open must not keep fetching the chat off screen.
-        .onDisappear { controller.chatOpen = false }
+        .onAppear { controller.pageAppeared() }
+        .onDisappear { controller.pageDisappeared() }
         .overlay(alignment: .trailing) { drawer }
+        .animation(AppMotion.play(.easeInOut(duration: 0.24), reduce: reduceMotion), value: controller.panel)
     }
 
     private func loaded(_ detail: WorkDetail, summary: RequestSummary) -> some View {
@@ -55,7 +55,7 @@ struct WorkView: View {
             .readableColumn(760, fraction: 0.55, growth: 1.7)
             .frame(maxWidth: .infinity, alignment: .top)
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: AppSpacing.section) {
                     ForEach(controller.sections, id: \.self) { section in
                         WorkSectionView(controller: controller, detail: detail, summary: summary, section: section).id(section)
                     }
@@ -69,24 +69,30 @@ struct WorkView: View {
         }
     }
 
-    // MARK: Chat panel
+    // MARK: Side panel
 
-    private func setChat(_ open: Bool) {
-        withAnimation(AppMotion.play(.easeInOut(duration: 0.24), reduce: reduceMotion)) { chatOpen = open }
-    }
+    private func closePanel() { controller.panel = nil }
 
-    /// The conversation with the planner, a panel on the right edge of the page with a faint scrim over the rest.
+    /// The chat with the master or the inspector, a panel on the right edge of the page with a faint scrim over the rest.
+    /// One shows at a time.
     @ViewBuilder
     private var drawer: some View {
-        if chatOpen {
+        if let panel = controller.panel {
             ZStack(alignment: .trailing) {
                 Rectangle().fill(Color.black.opacity(scheme == .dark ? 0.42 : 0.22))
                     .contentShape(Rectangle())
-                    .onTapGesture { setChat(false) }
+                    .onTapGesture { closePanel() }
                     .accessibilityHidden(true)
                     .transition(.opacity)
-                PlannerDrawer(controller: controller, readOnly: work?.isReadOnly ?? true, close: { setChat(false) })
-                    .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                Group {
+                    switch panel {
+                    case .chat:
+                        PlannerDrawer(controller: controller, readOnly: work?.isReadOnly ?? true, close: closePanel)
+                    case .inspector(let target):
+                        WorkInspectorPanel(controller: controller, target: target, close: closePanel)
+                    }
+                }
+                .transition(reduceMotion ? .opacity : .move(edge: .trailing))
             }
         }
     }
@@ -127,7 +133,7 @@ struct WorkView: View {
     }
 
     private func chatButton(unread: Int) -> some View {
-        Button { setChat(!chatOpen) } label: {
+        Button { controller.panel = controller.panel == .chat ? nil : .chat } label: {
             Label("Chat with the master", systemImage: "bubble.left.and.bubble.right")
         }
         .buttonStyle(.bordered)

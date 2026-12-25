@@ -11,6 +11,7 @@ The app is called Guild, and so are the code, the command (`guild`) and the data
 - Keep the PR a draft while work continues. When the work is done and every CI check on the draft PR has passed (`gh pr checks <N>`; a pending check means wait, a failing one means fix), mark it ready with `gh pr ready`. Never merge it. Say in the PR body what the owner may want to check in the preview build (docs/releasing.md, "PR previews"), as an engineer and, for UI changes, as a domain expert.
 - Every change must pass all unit tests. Before committing, run the tests of what you changed (see Tests and Building). CI runs the full suites, and a PR is never marked ready while any check is failing or pending.
 - Every change updates the docs and GIFs it affects (see Docs and walkthroughs), and the PR body lists them, or says none were affected.
+- Every screenshot you take for a PR (snapshot-hook pictures of a UI change, as engineer and as domain expert) goes into the PR body, embedded as images, next to a description in words. Push the pictures to the `pr-screenshots` branch under `pr-<N>/`, never to the PR branch, and link them by the full commit id (the repo uses SHA-256 ids, 64 hex characters); docs/development.md, "Screenshots in pull requests", has the steps. If you took none, say so.
 - Don't commit secrets or local settings (.env, .claude/settings.local.json).
 - Subagents follow this too: when an agent finishes a change, it commits and pushes it.
 

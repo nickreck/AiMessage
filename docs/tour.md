@@ -14,20 +14,19 @@ Guide: [Structured work](work.md), [Quick mode](sessions.md#quick-mode)
 
 ## The request page
 
-Click a request in the list on the left. It is one page: the title and a **progress band** (where it stands in words, a bar and the steps Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered) stay at the top while the rest scrolls. Top to bottom:
+Click a request in the list on the left. The page is a short overview that fits on one screen: the title and a **progress band** (where it stands in words, a bar and the steps Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered) at the top, then a few small cards:
 
-- What **needs you**, answered in place: **Decisions** (a question card has a **You decide** button that hands the choice back to the master; a plan approval shows a summary and what changed, and can be approved or sent back with a reason) and other notices.
-- **Deliverables**: the pull request with its checks, comments and next step (mark ready, merge), plus its description and Mend runs, folded away. Nothing shows here until there is something to review.
-- **Agents**: "Master: Opus 5.5", "Builder: Sonnet 4.5", with **Open session** to read an agent's chat. An agent that keeps a task list also shows a thin bar with how many steps are done and what it is doing now.
-- **What you asked for** and the **Plan**: one row, folded away: the version, how old it is and how long it takes to read. Click it to read the whole plan, with the earlier versions and a line-by-line comparison.
-- **Pieces**: the plan cut into pieces, with who builds each, where it stands, how it was graded and what it cost. **Details** on a piece shows what it has to meet, where it may work and what happened on it.
-- **Spend**: "$1.20 of $5.00" with a bar, and the split between master and builder. **Change budget** is there too.
-- **Activity**: what happened, in plain sentences, newest first, with filters. **Questions** and **Bugs** are folded away below it.
-- **How involved do you want to be?** The same control as the New commission form, live: a change applies at once.
+- What **needs you**, answered in place, and only when something does: **Decisions** (a question card has a **You decide** button that hands the choice back to the master; a plan approval shows a summary and what changed, and can be approved or sent back with a reason) and other notices.
+- **Deliverable**: the pull request's state, its checks and the next step (for example "Next: mark it ready for review"), and the master's summary once it is delivered. The card is left out until there is something to review.
+- **The work**: one row for **What you asked for**, one for the **Plan** (its version and whether it is approved), and one row per piece with who builds it and where it stands.
+- **Spend**: "$1.20 of $5.00" with a bar.
+- Buttons for the **Agents**, the **Activity**, the **Questions** and the **Bugs**, with how many there are. **Agents** opens a list of every agent working on the request, the master first ("Master: Opus 5.5", "Builder: Sonnet 4.5 · Login endpoint · Working"); click one to see it.
 
-**Chat with the master** at the top opens the conversation as a panel on the right; Esc or a click on the dimmed page closes it. The keys `alt+cmd+]` and `alt+cmd+[` jump to the next and previous section.
+Click a card or a row to see all of it in a panel on the right: the whole plan with its earlier versions, a piece with its review, its details and its builder and reviewer (each with **Open session**), an agent with **Open session** (and **Change model** for the master) and an **All agents** link back to the list, the pull request with its comments, description and Mend runs, the spend with **Change budget**, the activity in plain sentences, the questions or the bugs. Esc or a click on the dimmed page closes the panel.
 
-The request menu (More) pauses and resumes, changes the budget, restarts an agent, opens the agents' chats (**Open session**) and cancels or closes the request.
+**Chat with the master** at the top opens the conversation in the same place; the chat and the details panel take turns. The keys `alt+cmd+]` and `alt+cmd+[` jump to the next and previous card.
+
+The request menu (More) pauses and resumes, changes the budget, restarts an agent, opens the agents' chats (**Open session**), opens **Commission settings…** (**How involved do you want to be?**, the same control as the New commission form, where a change applies at once, and **Related work**) and cancels or closes the request.
 
 ![A commission from the request to the plan approval, then its progress, agents and spend](https://raw.githubusercontent.com/nickreck/Guild/master/assets/commission.gif)
 

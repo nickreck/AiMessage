@@ -62,7 +62,7 @@ Code review and testing are not settings: every commission gets the strictest of
 
 ## The slider is live
 
-You can move the slider or a dial while a commission runs, from **How involved do you want to be?** on the request page. The master is told the new policy at once. Questions already open stay open.
+You can move the slider or a dial while a commission runs, from **How involved do you want to be?** in **Commission settings…**, in the request page's More menu. The master is told the new policy at once. Questions already open stay open.
 
 ## Four worked examples
 

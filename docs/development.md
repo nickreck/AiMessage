@@ -110,7 +110,7 @@ It runs the bundle's own `guild-cli daemon` against a throwaway short-path `GUIL
 Agents wrote and tested the structured work features without ever seeing the Mac app on a screen, and without a logged-in `claude` in their sandboxes. Install the PR's preview build ([Releasing](releasing.md#pr-previews)) and check these by eye. Use a tiny throwaway repo and Haiku at low effort for the real runs, and a scrubbed environment so your own memory and settings do not leak in.
 
 - [ ] **Autonomy slider (Settings).** It has nine positions, the thumb snaps, arrow keys and `h` / `l` move it with the keyboard focus on it, and the three lists under it change with each stop.
-- [ ] **How involved (a commission's page).** The same control as the New commission form, as an engineer (six dials, Reset while custom) and as a domain expert (Preset menu or Fine-tune). Each change applies at once and survives reopening the page; a closed or cancelled commission shows it dimmed and changes nothing.
+- [ ] **How involved (a commission's settings).** More, Commission settings… opens a sheet with the same control as the New commission form, as an engineer (six dials, Reset while custom) and as a domain expert (Preset menu or Fine-tune), and Related work below it. Each change applies at once and survives reopening the sheet; a closed or cancelled commission shows it dimmed, changes nothing and has no Related work.
 - [ ] **Keyboard focus.** After each sheet closes (the start box, To-dos, a budget change) the work page list takes `j` and `k` again, and `;` labels the new controls. On the work page, typing an answer in a decision card is never taken for a list key.
 - [ ] **Quick errand.** Open Quick errand from the New menu, paste a screenshot with `cmd+v`, drop a file, drop a screen recording (its stills appear), then start it: a background errand that has the images shows on the work page. A third question from the agent is refused.
 - [ ] **Notifications and badge.** A question, an approval request, a stall and a violation each raise one system notification with the right wording and move the dock badge; a manager or worker session raises none of its own.
@@ -127,7 +127,6 @@ Agents wrote and tested the structured work features without ever seeing the Mac
 - [ ] **Cost cap.** Create work with a tiny cap (for example `0.05` in the start box, or Budget… in the request menu). At 80% a checkpoint and a notification arrive; at 100% the work pauses and the approval card shows cap and spend with "Raise the budget to $" prefilled at a half more; Approve with a higher number resumes and the agents card bar moves, a number at or below the cap is refused in the field, Reject keeps the pause.
 - [ ] **Refresh workspace.** After the worker commits, the manager's `refresh_workspace` shows "Manager refreshed its checkout to <sha>" in the feed, with no violation notice.
 - [ ] **Owner message to the worker.** Type into the worker's chat: the worker gets it, the manager is told ("You told the worker, and the manager was told" in the feed), and the composer's hint says so.
-- [ ] **Details.** The collapsed Details disclosure on the work page lists rounds, restarts, send failures, panics and the last check.
 
 ## Trying the work page in a preview build
 
@@ -138,17 +137,32 @@ The work page, the start box and the request page are mostly checked by unit tes
 - [ ] **The start box.** With nothing open it shows "What do you want built?", the project chip, the Commission or Errand choice, the model chip (with How much care for a commission), How involved and Budget in dollars. Paste and drop of screenshots and a screen recording work, Add a project takes a folder or a web address, and `cmd+return` starts. A budget warning from the daemon asks before it starts anyway.
 - [ ] **Quick errand.** The panel takes a problem, attachments, a project and a model, and starts a background errand that shows on the work page.
 - [ ] **Mend a PR.** The list shows each open pull request with its state; mending one works on its own branch and never force-pushes, merges or opens a new pull request.
-- [ ] **One page.** No tabs; the header and progress band stay at the top while scrolling; `alt+cmd+]` / `alt+cmd+[` jump between sections; check at 820pt as an engineer and as a domain expert (no key hints).
-- [ ] **Request page.** The progress band under the header reads like the work list ("Building · 2 of 4 pieces") and its stages read Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered; paused and cancelled look different. Below it, in order: what needs you (only when something does), Deliverables, Summary, Agents (with friendly model names and Open session), What you asked for, the Plan row, Pieces, Spend, Activity in plain sentences, Questions and Bugs (folded), How involved do you want to be?
-- [ ] **Pieces.** A request with a plan graph lists one row per piece with its title, builder in friendly words, a status pill and "Estimated $a to $b · spent $c". Its Details (folded) show the criteria, where it may work, Open builder and the ledger entries about the piece.
+- [ ] **One page.** No tabs; the overview (header, progress band, Needs you, Deliverable, The work, Spend, the Agents, Activity, Questions and Bugs buttons) fits about one screen at 820pt; a click on a card or row opens its full view in the panel on the right, which replaces the chat and closes with Esc or a click on the dimmed page; `alt+cmd+]` / `alt+cmd+[` jump between cards; check as an engineer and as a domain expert (no key hints).
+- [ ] **Request page.** The progress band under the header reads like the work list ("Building · 2 of 4 pieces") and its stages read Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered; paused and cancelled look different. Below it, in order: what needs you (only when something does), Deliverable (with the Summary once delivered), The work (What you asked for, the Plan with its version and status, a row per piece and the review of the whole change; no agent rows), Spend, and the Agents, Activity, Questions and Bugs buttons with their counts. Agents opens a list with the master first and every other agent once, each with its pieces; a click opens that agent's panel (All agents goes back).
+- [ ] **Pieces.** A request with a plan graph lists one compact row per piece in The work, with its title, a status pill and its builder in friendly words. A click opens the piece in the side panel with "Estimated $a to $b · spent $c", its review, and its Details open: the criteria, where it may work and the ledger entries about the piece, and under it "Agents on this piece" with its builder and reviewer, each with Open session. The Master's row opens a panel with Change model (not on a closed commission) and Open session.
 - [ ] **Piece decisions.** A blocked piece, a failed piece, a merge clash and a failed pull request each appear under Decisions with a plain title and buttons that act (Try again, Skip it…), not a typed answer.
-- [ ] **Deliverable and budget.** The Deliverables section lists the pull request (checks, Next step, folded Description and Mend) and, after a failure to open it, a Try again button; it is absent while planning. The Spend card shows "Spent $x of your $y budget. Expected cost to build and review: likely $c, $a to $b." (while planning: "Planning is likely to cost …") and warns when the high estimate is above the budget.
+- [ ] **Deliverable and budget.** The Deliverable card shows the pull request's state, its checks tally and the next step, and is absent while planning; a click opens the full Deliverables (checks, Next step, folded Description and Mend, and after a failure to open it a Try again button) in the side panel. The Spend card shows the one-line spend and the budget bar; its side panel shows "Spent $x of your $y budget. Expected cost to build and review: likely $c, $a to $b." (while planning: "Planning is likely to cost …") and warns when the high estimate is above the budget.
 - [ ] **Settings.** Projects lists the repositories. There is no Routing tab. Under Rubrics, Estimating cost and time lists Sensitive paths (a pattern and a fact each, Add a path, Back to Guild's list asks first, Save is enabled only after a change); under Picking builders and reviewers, Try it (kind, files, the true facts, Try it) names the builder and its thinking, who reviews it and the cost range, says which script chose, lists any script that was left out and, with no routing script on or no builder able to run, says nobody would build it. Every row has a switch; Show Guild's own rubrics lists the ones that ship (they cannot be edited, only copied, and switching one off changes the result of Try it). Check as an engineer and as a domain expert.
 - [ ] **Words.** No menu, empty state, toast or notification in the main UI says session, worker, manager, worktree, branch or a model id. Notifications read "Needs your decision", "Plan ready for your approval" and "Delivered".
 
 ## Help text and docs
 
 The command list lives in the `helpText` constant in `internal/cli/cli.go`; [Command line](command-line.md) embeds it. When you change one, change the other. A change in behavior should update the matching guide in this folder.
+
+## Screenshots in pull requests
+
+Screenshots taken for a pull request (for example with the snapshot hook, `GUILD_SNAPSHOT_DIR`, in a Preview build) go into its body as images, so the owner sees them without building anything. They live on the `pr-screenshots` branch, one folder per PR, so they never enter a PR's diff or `master`:
+
+```bash
+git fetch origin pr-screenshots
+git worktree add --detach /tmp/shots FETCH_HEAD
+mkdir -p /tmp/shots/pr-<N> && cp <pictures>.png /tmp/shots/pr-<N>/
+git -C /tmp/shots add pr-<N> && git -C /tmp/shots commit -m "Screenshots for PR #<N>"
+git -C /tmp/shots push origin HEAD:pr-screenshots
+sha=$(git -C /tmp/shots rev-parse HEAD) && git worktree remove /tmp/shots
+```
+
+Then embed them in the body with `https://raw.githubusercontent.com/nickreck/Guild/$sha/pr-<N>/<name>.png`. Use the full id: the repository uses SHA-256 object ids (64 hex characters), and a 40-character prefix gives a 404. A table with an Engineer and a Domain expert column and `<img ... width="380">` keeps a tall page readable. Describe in words what each picture shows as well. Name the files after the audience and the page (`engineer-request.png`, `domain-expert-request-inspect-piece.png`).
 
 ## Recording the GIF walkthroughs
 
