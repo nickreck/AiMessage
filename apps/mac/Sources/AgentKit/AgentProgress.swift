@@ -20,9 +20,9 @@ public struct AgentProgress: Hashable, Sendable {
 
     /// "3 of 7 steps done · Writing tests", or "All 7 steps done" once the list is finished.
     public var words: String {
-        let steps = total == 1 ? "step" : "steps"
-        if done == total { return total == 1 ? "All 1 step done" : "All \(total) steps done" }
-        let count = "\(done) of \(total) \(steps) done"
+        let steps = total == 1 ? "1 step" : "\(total) steps"
+        if done == total { return "All \(steps) done" }
+        let count = "\(done) of \(steps) done"
         return current.isEmpty ? count : "\(count) · \(current)"
     }
 }
