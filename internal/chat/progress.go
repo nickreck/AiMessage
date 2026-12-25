@@ -35,7 +35,8 @@ type taskList struct {
 
 func (l *taskList) replace(tasks []task) { l.tasks = tasks }
 
-// create adds a task. An empty id takes the next number, as Claude would give it.
+// create adds a task, or replaces the one with the same id where it stands. An empty id takes
+// the next number, as Claude would give it.
 func (l *taskList) create(id, title, activeForm string) {
 	l.created++
 	if n, err := strconv.Atoi(id); err == nil && n > l.created {
@@ -44,7 +45,12 @@ func (l *taskList) create(id, title, activeForm string) {
 	if id == "" {
 		id = strconv.Itoa(l.created)
 	}
-	l.tasks = append(l.tasks, task{id: id, title: title, activeForm: activeForm, status: taskPending})
+	t := task{id: id, title: title, activeForm: activeForm, status: taskPending}
+	if i := l.indexOf(id); i >= 0 {
+		l.tasks[i] = t
+		return
+	}
+	l.tasks = append(l.tasks, t)
 }
 
 // update changes the task with that id; empty fields are left as they are.
@@ -114,6 +120,11 @@ func (c *convo) changeTasks(change func(*taskList)) []Event {
 // claudeTaskTool applies one finished call of a Claude task tool, given its input and its result.
 type claudeTaskTool func(l *taskList, input json.RawMessage, result string)
 
+type pendingTaskCall struct {
+	name  string
+	input json.RawMessage
+}
+
 var claudeTaskTools = map[string]claudeTaskTool{
 	"TodoWrite":  todoWrite,
 	"TaskCreate": taskCreate,
@@ -178,11 +189,6 @@ func (c *convo) watchTaskTool(toolID, name string, input json.RawMessage, parent
 		return
 	}
 	c.taskCalls[toolID] = pendingTaskCall{name: name, input: append(json.RawMessage(nil), input...)}
-}
-
-type pendingTaskCall struct {
-	name  string
-	input json.RawMessage
 }
 
 // taskToolResult applies a watched task tool call now that its result is in.

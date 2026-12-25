@@ -110,6 +110,24 @@ func TestTaskCreateWithoutANumberTakesTheNextOne(t *testing.T) {
 	wantProgress(t, c.tasks.progress(), Progress{Total: 2, Current: "Writing"})
 }
 
+func TestTaskCreatedTwiceUnderOneIDIsReplacedInPlace(t *testing.T) {
+	c := newConvo()
+	feed(c,
+		toolCall("m1", "c1", "TaskCreate", taskCreateInput("Read", "Reading")),
+		toolResult("c1", "Task #1 created successfully: Read", false),
+		toolCall("m2", "c2", "TaskCreate", taskCreateInput("Write", "Writing")),
+		toolResult("c2", "Task #2 created successfully: Write", false),
+		toolCall("m3", "c3", "TaskCreate", taskCreateInput("Write again", "Writing again")),
+		toolResult("c3", "Task #2 created successfully: Write again", false),
+		toolCall("m4", "u1", "TaskUpdate", taskUpdateInput("2", "completed")),
+		toolResult("u1", "ok", false),
+	)
+	wantProgress(t, c.tasks.progress(), Progress{Done: 1, Total: 2})
+	if got := c.tasks.tasks[1]; got.id != "2" || got.title != "Write again" {
+		t.Fatalf("second task = %+v, want the replacement in place", got)
+	}
+}
+
 func TestTaskWithoutActiveFormShowsItsSubject(t *testing.T) {
 	c := newConvo()
 	feed(c,
