@@ -267,7 +267,7 @@ final class DaemonIntegrationTests: XCTestCase {
 
         var draft = RequestDraft()
         draft.objective = "Add a dark mode switch to the settings page"
-        draft.project = "requestproj"
+        draft.projects = ["requestproj"]
         draft.level = 2
         draft.budgetText = "7.50"
         XCTAssertTrue(draft.canStart)

@@ -100,7 +100,7 @@ struct CloudSyncPane: View {
                     })) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(s.name).font(AppFont.label).lineLimit(1)
-                            Text(model.projectTitle(s.repo)).font(AppFont.meta).foregroundStyle(.secondary)
+                            Text(ProjectNames.joined(s.repos, titles: model.projectTitles)).font(AppFont.meta).foregroundStyle(.secondary)
                         }
                     }
                     .accessibilityLabel("Keep \(s.name) private")

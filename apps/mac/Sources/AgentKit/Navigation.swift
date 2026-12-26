@@ -209,6 +209,8 @@ public struct NavEntry: Identifiable, Equatable, Sendable {
     public let state: NavState
     /// The project or repo it belongs to (its name, not its display title).
     public let repo: String
+    /// The other projects it changes, after `repo`.
+    public let extraRepos: [String]
     /// A result (delivered job, finished session) the owner has not opened yet.
     public let unseenResult: Bool
     /// A job or a task.
@@ -220,11 +222,13 @@ public struct NavEntry: Identifiable, Equatable, Sendable {
 
     public init(id: String, title: String, subtitle: String, status: String, needsYou: Int, isFinished: Bool,
                 request: RequestItem? = nil, sessionStatus: String = "", state: NavState? = nil,
-                repo: String = "", unseenResult: Bool = false, kind: NavKind = .job, updated: Date? = nil, owner: String = "") {
+                repo: String = "", extraRepos: [String] = [], unseenResult: Bool = false, kind: NavKind = .job, updated: Date? = nil,
+                owner: String = "") {
         self.owner = owner
         self.kind = kind
         self.updated = updated
         self.repo = repo
+        self.extraRepos = extraRepos
         self.unseenResult = unseenResult
         self.state = state ?? (needsYou > 0 && !isFinished ? .needsYou : (isFinished ? .finished : .working))
         self.id = id
@@ -239,19 +243,23 @@ public struct NavEntry: Identifiable, Equatable, Sendable {
 
     public init(request item: RequestItem, projectTitle: String, seen: Set<String> = []) {
         self.init(id: item.id, title: item.title, subtitle: projectTitle, status: item.status, needsYou: item.needsYou,
-                  isFinished: item.isFinished, request: item, repo: item.project,
+                  isFinished: item.isFinished, request: item, repo: item.project, extraRepos: item.extraProjects,
                   unseenResult: item.isDelivered && !seen.contains(item.id), kind: item.isFast ? .task : .job, updated: item.updatedAt)
     }
 
     /// A task. Whatever needs the owner (a question, an approval, or a result to review) counts once, as a decision; a closed
     /// task is Done. A job's agent (`workAgent`) never needs the owner itself: its job reports for it.
     public init(taskID id: String, title: String, subtitle: String, status: String, exited: Bool, closed: Bool, prState: String,
-                repo: String = "", workAgent: Bool = false, updated: Date? = nil) {
+                repo: String = "", extraRepos: [String] = [], workAgent: Bool = false, updated: Date? = nil) {
         let standing = TaskStanding.of(status: status, exited: exited, closed: closed, prState: prState)
         let state: NavState = workAgent && standing.state == .needsYou ? .working : standing.state
         self.init(id: id, title: title, subtitle: subtitle, status: standing.label, needsYou: state == .needsYou ? 1 : 0,
-                  isFinished: closed, sessionStatus: status, state: state, repo: repo, unseenResult: false, kind: .task, updated: updated)
+                  isFinished: closed, sessionStatus: status, state: state, repo: repo, extraRepos: extraRepos, unseenResult: false,
+                  kind: .task, updated: updated)
     }
+
+    /// Every project it changes, the main one first; empty when it has none.
+    public var repos: [String] { ProjectNames.names(main: repo, extras: extraRepos) }
 
     /// Whether it is yours: an item of this Mac, or one synced from another Mac signed in as `me` (any letter case).
     public func isMine(me: String) -> Bool { owner.isEmpty || NavOwnerFilter.sameLogin(owner, me) }
@@ -325,11 +333,12 @@ public enum NavList {
         let later = earlier.filter { !taken.contains($0.id) }
         switch grouping {
         case .project:
-            var order: [String] = []
-            for e in rest where !order.contains(e.repo) { order.append(e.repo) }
-            for repo in order {
-                let title = repo.isEmpty ? "Other" : repoTitle(repo)
-                groups.append(NavGroup(id: "repo-" + repo, title: title, kind: .repo, entries: rest.filter { $0.repo == repo }))
+            var order: [[String]] = []
+            for e in rest where !order.contains(e.repos) { order.append(e.repos) }
+            for repos in order {
+                let title = repos.isEmpty ? "Other" : repos.map(repoTitle).joined(separator: " + ")
+                groups.append(NavGroup(id: "repo-" + repos.joined(separator: " + "), title: title, kind: .repo,
+                                       entries: rest.filter { $0.repos == repos }))
             }
             if !later.isEmpty { groups.append(NavGroup(id: "earlier", title: "Earlier", kind: .earlier, entries: later)) }
         case .status:
@@ -385,7 +394,8 @@ public enum NavList {
             case .oldest: decided = newer(b, a)
             case .name: decided = text(a, b)
             case .project:
-                let (x, y) = (a.repo.isEmpty ? "\u{10FFFF}" : repoTitle(a.repo), b.repo.isEmpty ? "\u{10FFFF}" : repoTitle(b.repo))
+                func key(_ e: NavEntry) -> String { e.repos.isEmpty ? "\u{10FFFF}" : e.repos.map(repoTitle).joined(separator: " + ") }
+                let (x, y) = (key(a), key(b))
                 let order = x.localizedCaseInsensitiveCompare(y)
                 decided = order == .orderedSame ? text(a, b) : order == .orderedAscending
             }
@@ -440,13 +450,15 @@ public enum NavList {
         (ownerCounts(entries, me: me), people(entries.filter { owner.matches($0, me: me) }, me: me))
     }
 
-    /// How many entries each project (repo) has, in the order they first appear.
+    /// How many entries each project (repo) has, in the order they first appear; an entry with several projects counts under each.
     public static func projects(_ entries: [NavEntry]) -> [(repo: String, count: Int)] {
         var order: [String] = []
         var counts: [String: Int] = [:]
-        for e in entries where !e.repo.isEmpty {
-            if counts[e.repo] == nil { order.append(e.repo) }
-            counts[e.repo, default: 0] += 1
+        for e in entries {
+            for repo in e.repos {
+                if counts[repo] == nil { order.append(repo) }
+                counts[repo, default: 0] += 1
+            }
         }
         return order.map { ($0, counts[$0] ?? 0) }
     }

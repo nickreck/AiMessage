@@ -98,6 +98,21 @@ func (w Work) Repos() []WorkRepo {
 	return append([]WorkRepo{primary}, w.ExtraRepos...)
 }
 
+// RepoNames are the names of every project the item changes, the primary one first.
+func (w Work) RepoNames() []string {
+	names := make([]string, 0, 1+len(w.ExtraRepos))
+	names = append(names, w.Repo)
+	for _, r := range w.ExtraRepos {
+		names = append(names, r.Repo)
+	}
+	return names
+}
+
+// JoinProjects is how a list of projects reads wherever one label names them all: "app + mobile".
+func JoinProjects(names []string) string {
+	return strings.Join(names, " + ")
+}
+
 // RepoNamed is the item's project of that repository; an empty name is the primary one. ok is
 // false for a repository the item does not change.
 func (w Work) RepoNamed(name string) (repo WorkRepo, ok bool) {

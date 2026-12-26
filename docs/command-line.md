@@ -32,7 +32,7 @@ Work (a read-only manager plans, you steer with an autonomy slider)
                      [--dial NAME=1-5]... [-m|--planner MODEL] [--effort|--planner-effort E]
                      [--attach FILE]... [--cap USD] [--review-rounds 1-10] [--consult-limit 1-100] [--json]
   guild work ls [--all] [--json]
-  guild work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
+  guild work show WORK [--json]   projects, phase, autonomy, what needs you, sessions, worker status, consults, cost
   guild work plan WORK [VERSION]
   guild work answer WORK ENTRY TEXT|--you-decide
   guild work message WORK TEXT
@@ -124,7 +124,7 @@ See [Sessions](sessions.md) for `new` flags (`--new-branch NAME` also exists), s
 | Command | What it does |
 | --- | --- |
 | `new` | Start a session and attach (stays detached with `-d` or without a terminal) |
-| `ls` | `--watch` or `-w` redraws on change, `--json` prints rows, `--history` or `-a` lists closed sessions |
+| `ls` | `--watch` or `-w` redraws on change, `--json` prints rows, `--history` or `-a` lists closed sessions. A session in several projects shows them all, the main one first (`app + mobile`) |
 | `attach`, `open` | Attach. Ctrl-\ detaches, or the first `ctrl+` key bound to `back` in the keymap |
 | `kill` | Stop the process, keep the session |
 | `close` | Stop and move to history |
@@ -134,7 +134,7 @@ See [Sessions](sessions.md) for `new` flags (`--new-branch NAME` also exists), s
 | `switch SESSION MODEL [tool]` | Change model; a tool change shows a summary to confirm |
 | `diff` | Print the worktree diff |
 | `ship` | See [Shipping](shipping.md) |
-| `history [query]` | Closed sessions matching name, repo or prompt |
+| `history [query]` | Closed sessions matching name, any of their repos, or prompt |
 
 ## One shots and the shell
 

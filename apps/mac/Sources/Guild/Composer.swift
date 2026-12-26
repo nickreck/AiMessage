@@ -48,7 +48,7 @@ struct NewRequestSheet: View {
         var d = RequestDraft()
         d.objective = prefill?.objective ?? ""
         d.title = prefill?.title ?? ""
-        d.project = prefill?.repo ?? ""
+        d.projects = [prefill?.repo ?? ""].filter { !$0.isEmpty }
         _draft = State(initialValue: d)
     }
 
@@ -77,7 +77,7 @@ struct NewRequestSheet: View {
             // Only the form scrolls: the title stays put, and every row stays reachable when the dials are open.
             FitScrollView(maxHeight: Self.maxFormHeight) {
                 VStack(alignment: .leading, spacing: AppSpacing.xxl) {
-                    RequestComposer(objective: $draft.objective, project: $draft.project, extraProjects: $draft.extraProjects, attachments: $attachments,
+                    RequestComposer(objective: $draft.objective, projects: $draft.projects, attachments: $attachments,
                                     names: projects.map { $0.str("name") }, titles: model.projectTitles, busy: busy, canStart: draft.canStart,
                                     minLines: 5, maxLines: 14, autofocus: true,
                                     onStart: { Task { await start(confirm: false) } },
@@ -124,8 +124,8 @@ struct NewRequestSheet: View {
         JobFormMemory.restore(into: &draft, from: d, policySet: model.policySet, settings: model.settings)
         d.removeObject(forKey: "newRequest.planner")  // an old saved planner no longer sticks
         applyDefaultPlanner()
-        if draft.project.isEmpty {
-            draft.project = FastStartMemory.project(names: projects.map { $0.str("name") })
+        if draft.projects.isEmpty {
+            draft.projects = [FastStartMemory.project(names: projects.map { $0.str("name") })].filter { !$0.isEmpty }
         }
     }
 
@@ -156,7 +156,7 @@ struct NewRequestSheet: View {
             let added = try await RepoSteps.add(model, path: path, url: url, title: title)
             projects = added.repos
             await model.reloadProjects()
-            draft.project = added.name
+            draft.projects = ProjectPicks.toggled(draft.projects, added.name, several: true)
         } catch { self.error = errorText(error) }
     }
 

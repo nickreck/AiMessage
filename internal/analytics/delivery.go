@@ -660,7 +660,7 @@ func deliveryNow(facts []*reqFact, from, to, now time.Time) DeliveryNow {
 			if it.kind == "question" && blockingQuestionKinds[it.dataKind] {
 				blockingQ = true
 			}
-			out.WaitingOnYou.Items = append(out.WaitingOnYou.Items, WaitingItem{ID: f.w.ID, Title: f.w.Title, Project: f.project,
+			out.WaitingOnYou.Items = append(out.WaitingOnYou.Items, WaitingItem{ID: f.w.ID, Title: f.w.Title, Project: f.projects,
 				Kind: it.kind, Since: it.since.UTC().Format(time.RFC3339), WaitSec: int(now.Sub(it.since).Seconds())})
 		}
 		var blockedT, failedT, done int
@@ -688,7 +688,7 @@ func deliveryNow(facts []*reqFact, from, to, now time.Time) DeliveryNow {
 		}
 		health, reasons := requestHealth(hi)
 		stage := stageNow(f.entries, now)
-		out.InFlight = append(out.InFlight, DeliveryInFlight{ID: f.w.ID, Title: f.w.Title, Project: f.project, Type: f.typ,
+		out.InFlight = append(out.InFlight, DeliveryInFlight{ID: f.w.ID, Title: f.w.Title, Project: f.projects, Type: f.typ,
 			TypeLabel: store.WorkTypeLabel(f.typ), Stage: stage, StageLabel: flightLabels[stage], AgeSec: int(age.Seconds()),
 			TasksTotal: len(f.pieces), TasksDone: done, ExpectedFinishP50: fc.P50, ExpectedFinishP85: fc.P85, Health: health, HealthReasons: reasons})
 		p := proj(f)

@@ -477,7 +477,7 @@ final class ShellTests: XCTestCase {
         d.objective = "  \n "
         XCTAssertFalse(d.canStart)
         d.objective = "Fix the login page"
-        d.project = "app"
+        d.projects = ["app"]
         XCTAssertTrue(d.canStart)
         d.budgetText = "abc"
         XCTAssertFalse(d.canStart)
@@ -498,7 +498,7 @@ final class ShellTests: XCTestCase {
         d.budgetText = "nonsense"
         XCTAssertEqual(d.issues, ["Describe what you want.", "Choose a project."], "the budget is not asked in the fast lane")
         d.objective = "Fix the typo"
-        d.project = "app"
+        d.projects = ["app"]
         XCTAssertTrue(d.canStart)
         d.fastLane = false
         XCTAssertFalse(d.canStart)
@@ -507,7 +507,7 @@ final class ShellTests: XCTestCase {
     func testDraftTitleAndBody() {
         var d = RequestDraft()
         d.objective = "Make the login faster\nbecause people wait"
-        d.project = "app"
+        d.projects = ["app"]
         d.level = 4
         d.plannerModel = "claude-opus-5-5"
         d.plannerEffort = "high"
@@ -539,7 +539,7 @@ final class ShellTests: XCTestCase {
     func testTheFormSendsNoKindOfCommissionNorLimits() {
         var d = RequestDraft()
         d.objective = "Do it"
-        d.project = "app"
+        d.projects = ["app"]
         let body = WorkCreateBody.make(repo: d.project, objective: d.objective, autonomy: d.level)
         XCTAssertNil(body["shape"], "the master decides the kind of commission itself")
         XCTAssertNil(body["review_rounds"], "the form no longer sets the limits; Settings applies")

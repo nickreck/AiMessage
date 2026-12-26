@@ -70,8 +70,8 @@ struct SessionHeader: View {
         return s.name
     }
 
-    /// The repository. The model is its own control; git state lives on the session overview.
-    private var detail: String { session?.repo ?? "" }
+    /// The projects. The model is its own control; git state lives on the session overview.
+    private var detail: String { session.map { ProjectNames.joined($0.repos, titles: model.projectTitles) } ?? "" }
 
     /// The model by the name the model picker uses; the provider's name when no model is known yet.
     /// This is the model answering now, which the agent updates with every reply.

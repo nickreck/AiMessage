@@ -49,8 +49,78 @@ final class CrossProjectTests: XCTestCase {
         XCTAssertEqual(ProjectNames.joined(["", ""], titles: titles), "")
     }
 
-    func testAddableLeavesOutMainAndPicked() {
-        XCTAssertEqual(ProjectNames.addable(["a", "b", "c"], main: "a", picked: ["c"]), ["b"])
+    func testTickingKeepsOrderAndFirstIsMain() {
+        let picked = ProjectPicks.toggled(ProjectPicks.toggled([], "a", several: true), "b", several: true)
+        XCTAssertEqual(picked, ["a", "b"])
+        var d = RequestDraft()
+        d.projects = picked
+        XCTAssertEqual(d.project, "a")
+        XCTAssertEqual(d.extraProjects, ["b"])
+    }
+
+    func testUntickingMainMakesNextMain() {
+        var d = RequestDraft()
+        d.projects = ProjectPicks.toggled(["a", "b"], "a", several: true)
+        XCTAssertEqual(d.project, "b")
+        XCTAssertEqual(d.extraProjects, [])
+    }
+
+    func testUntickingLastLeavesNoneAndBlocksStart() {
+        var d = RequestDraft()
+        d.objective = "Fix it"
+        d.projects = ProjectPicks.toggled(["a"], "a", several: true)
+        XCTAssertEqual(d.projects, [])
+        XCTAssertTrue(d.issues.contains("Choose a project."))
+        XCTAssertFalse(d.canStart)
+    }
+
+    func testTickingReplacesWhenSeveralNotAllowed() {
+        XCTAssertEqual(ProjectPicks.toggled(["a"], "b", several: false), ["b"])
+        XCTAssertEqual(ProjectPicks.toggled([], "b", several: false), ["b"])
+        XCTAssertEqual(ProjectPicks.toggled(["a"], "a", several: false), [], "unticking still clears it")
+    }
+
+    func testLimitedCutsToMainOnlyWhenSeveralNotAllowed() {
+        XCTAssertEqual(ProjectPicks.limited(["a", "b"], several: false), ["a"])
+        XCTAssertEqual(ProjectPicks.limited(["a", "b"], several: true), ["a", "b"])
+        XCTAssertEqual(ProjectPicks.limited([], several: false), [])
+    }
+
+    func testKeptDropsGoneNamesAndFallsBackOnlyWhenNoneLeft() {
+        XCTAssertEqual(ProjectPicks.kept(["a", "x", "b"], in: ["a", "b"], fallback: "c"), ["a", "b"])
+        XCTAssertEqual(ProjectPicks.kept(["x"], in: ["a", "c"], fallback: "c"), ["c"])
+        XCTAssertEqual(ProjectPicks.kept([], in: ["a"], fallback: "a"), ["a"])
+        XCTAssertEqual(ProjectPicks.kept(["x"], in: ["a"], fallback: ""), [])
+    }
+
+    func testLabelNamesTheChoice() {
+        XCTAssertEqual(ProjectPicks.label([], titles: titles), "Choose a project")
+        XCTAssertEqual(ProjectPicks.label(["app"], titles: titles), "Mac app")
+        XCTAssertEqual(ProjectPicks.label(["cloud"], titles: titles), "cloud")
+        XCTAssertEqual(ProjectPicks.label(["app", "mobile"], titles: titles), "Mac app + iPhone app")
+    }
+
+    func testDraftWithTwoProjectsSendsMainAndExtras() {
+        var d = RequestDraft()
+        d.objective = "Fix it"
+        d.projects = ["a", "b"]
+        let work = WorkCreateBody.make(repo: d.project, objective: d.objective, autonomy: d.level, extraRepos: d.extraProjects)
+        XCTAssertEqual(work["repo"] as? String, "a")
+        XCTAssertEqual((work["extra_repos"] as? [JSON])?.map { $0["repo"] as? String }, ["b"])
+        let errand = ErrandBody.make(repo: d.project, extraRepos: d.extraProjects, model: "m", tool: "claude", effort: "", name: "",
+                                     prompt: "p", base: "", branch: "", newBranch: true, mode: "", role: "", confirmBudget: false)
+        XCTAssertEqual(errand["repo"] as? String, "a")
+        XCTAssertEqual((errand["extra_repos"] as? [JSON])?.map { $0["repo"] as? String }, ["b"])
+    }
+
+    func testDraftWithOneProjectSendsNoExtras() {
+        var d = RequestDraft()
+        d.projects = ["a"]
+        let work = WorkCreateBody.make(repo: d.project, objective: "x", autonomy: 5, extraRepos: d.extraProjects)
+        XCTAssertNil(work["extra_repos"])
+        let errand = ErrandBody.make(repo: d.project, extraRepos: d.extraProjects, model: "m", tool: "claude", effort: "", name: "",
+                                     prompt: "p", base: "", branch: "", newBranch: true, mode: "", role: "", confirmBudget: false)
+        XCTAssertNil(errand["extra_repos"])
     }
 
     func testWorkItemListsEveryProject() throws {
@@ -143,5 +213,84 @@ final class CrossProjectTests: XCTestCase {
     func testExtraProjectsUnavailableNamesClaude() {
         XCTAssertNil(ErrandBody.extraProjectsUnavailable(tool: "claude"))
         XCTAssertEqual(ErrandBody.extraProjectsUnavailable(tool: "grok")?.hasPrefix("Several projects need Claude"), true)
+    }
+
+    // MARK: Showing, filtering and grouping every project
+
+    private func entry(_ id: String, _ repo: String, extras: [String] = []) -> NavEntry {
+        NavEntry(id: id, title: id, subtitle: "", status: "Building", needsYou: 0, isFinished: false, repo: repo, extraRepos: extras)
+    }
+
+    private func commission(_ id: String, _ repo: String, extras: [String] = []) throws -> WorkItem {
+        try XCTUnwrap(WorkItem(["id": id, "repo": repo, "extra_repos": extras.map { ["repo": $0] as JSON }]))
+    }
+
+    func testNamesKeepMainFirstWithoutEmptyOrRepeats() {
+        XCTAssertEqual(ProjectNames.names(main: "app", extras: ["mobile", "app", ""]), ["app", "mobile"])
+        XCTAssertEqual(ProjectNames.names(main: "", extras: []), [])
+    }
+
+    func testEntryCarriesEveryProjectMainFirst() {
+        XCTAssertEqual(entry("a", "app", extras: ["mobile"]).repos, ["app", "mobile"])
+        XCTAssertEqual(entry("b", "app").repos, ["app"])
+        XCTAssertEqual(entry("c", "").repos, [])
+    }
+
+    func testListedRequestItemKeepsEveryProject() throws {
+        let item = RequestList.item(work: try commission("w", "app", extras: ["mobile"]))
+        XCTAssertEqual(NavEntry(request: item, projectTitle: "").repos, ["app", "mobile"])
+    }
+
+    func testProjectCountsTwoProjectItemUnderEach() {
+        let counts = NavList.projects([entry("a", "app", extras: ["mobile"]), entry("b", "mobile"), entry("c", "app")])
+        XCTAssertEqual(counts.map(\.repo), ["app", "mobile"])
+        XCTAssertEqual(counts.map(\.count), [2, 2])
+    }
+
+    func testGroupByProjectPutsTwoProjectItemInOneGroupOfItsOwn() {
+        let layout = NavList.layout(active: [entry("a", "app", extras: ["mobile"]), entry("b", "app"), entry("c", "app", extras: ["mobile"])],
+                                    grouping: .project, repoTitle: { self.titles[$0] ?? $0 })
+        XCTAssertEqual(layout.groups.map(\.title), ["Mac app + iPhone app", "Mac app"])
+        XCTAssertEqual(layout.groups[0].entries.map(\.id), ["a", "c"])
+        XCTAssertNotEqual(layout.groups[0].id, layout.groups[1].id)
+        XCTAssertEqual(layout.groups.flatMap(\.entries).count, 3, "every entry is in exactly one group")
+    }
+
+    func testSortByProjectUsesJoinedTitle() {
+        let sorted = NavList.sorted([entry("a-two", "app", extras: ["mobile"]), entry("solo", "mobile"), entry("b-one", "app")],
+                                    by: .project, repoTitle: { self.titles[$0] ?? $0 })
+        XCTAssertEqual(sorted.map(\.id), ["solo", "b-one", "a-two"], "iPhone app, Mac app, Mac app + iPhone app; the name only breaks ties")
+    }
+
+    func testRequestSearchFindsExtraProjectByNameAndTitle() throws {
+        let item = RequestList.item(work: try commission("w", "app", extras: ["mobile"]))
+        let joined = ProjectNames.joined(item.projects, titles: titles)
+        XCTAssertTrue(RequestList.matches(item, project: "", query: "mobile", projectTitle: joined))
+        XCTAssertTrue(RequestList.matches(item, project: "", query: "iphone", projectTitle: joined))
+        XCTAssertFalse(RequestList.matches(item, project: "", query: "iphone"), "the title is only known to the caller")
+        XCTAssertFalse(RequestList.matches(item, project: "", query: "web", projectTitle: joined))
+    }
+
+    func testRequestProjectFilterMatchesExtraProject() throws {
+        let item = RequestList.item(work: try commission("w", "app", extras: ["mobile"]))
+        XCTAssertTrue(RequestList.matches(item, project: "mobile", query: ""))
+        XCTAssertTrue(RequestList.matches(item, project: "app", query: ""))
+        XCTAssertFalse(RequestList.matches(item, project: "web", query: ""))
+    }
+
+    func testSummaryCountsCommissionInEachProjectButSpendOnlyInMain() throws {
+        let both = try commission("w", "app", extras: ["mobile"])
+        let list = Projects.summarize(repos: [("app", "/r/app"), ("mobile", "/r/mobile")], works: [both], spend: ["w": 4])
+        XCTAssertEqual(list.map(\.active), [1, 1])
+        XCTAssertEqual(list.map(\.spendUSD), [4, 0])
+        XCTAssertEqual(list.map(\.requestIDs), [["w"], ["w"]])
+        let unlisted = Projects.summarize(repos: [], works: [both], spend: [:])
+        XCTAssertEqual(unlisted.map(\.name), ["app", "mobile"], "an extra project no longer in the list is still named")
+    }
+
+    func testWorkItemReposListMainThenExtras() throws {
+        XCTAssertEqual(try commission("a", "app").repos, ["app"])
+        XCTAssertEqual(try commission("b", "app", extras: ["mobile"]).repos, ["app", "mobile"])
+        XCTAssertEqual(try commission("c", "app", extras: ["", "mobile"]).repos, ["app", "mobile"], "an empty extra name is dropped")
     }
 }

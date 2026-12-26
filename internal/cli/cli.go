@@ -291,7 +291,7 @@ func ls(args []string) int {
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 		for _, row := range body.Sessions {
-			fmt.Fprintf(w, "%s %s\t%s\t%s\t%s\t%s\t%s\n", mark(row.Status), row.ID[:8], pinMark(row.Pinned)+row.Name, row.Repo, row.Tool+" "+row.Model, row.Status, row.Git.Summary)
+			fmt.Fprintf(w, "%s %s\t%s\t%s\t%s\t%s\t%s\n", mark(row.Status), row.ID[:8], pinMark(row.Pinned)+row.Name, store.JoinProjects(row.RepoNames()), row.Tool+" "+row.Model, row.Status, row.Git.Summary)
 		}
 		return w.Flush()
 	}
@@ -720,7 +720,7 @@ Work (a read-only manager plans, you steer with an autonomy slider)
                      [--dial NAME=1-5]... [-m|--planner MODEL] [--effort|--planner-effort E]
                      [--attach FILE]... [--cap USD] [--review-rounds 1-10] [--consult-limit 1-100] [--json]
   guild work ls [--all] [--json]
-  guild work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
+  guild work show WORK [--json]   projects, phase, autonomy, what needs you, sessions, worker status, consults, cost
   guild work plan WORK [VERSION]
   guild work answer WORK ENTRY TEXT|--you-decide
   guild work message WORK TEXT
