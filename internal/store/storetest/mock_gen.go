@@ -48,6 +48,7 @@ type Mock struct {
 	CloudResultFunc            func(commandID string) (string, bool, error)
 	CloudSeqFunc               func(repo string) (int64, error)
 	CloudStartedFunc           func(commandID string) (bool, error)
+	CommitTotalsFunc           func(ids []string) (map[string]store.CommitTotals, error)
 	ConfirmLinkFunc            func(id string, at time.Time) (store.ItemLink, bool, error)
 	CostBySessionFunc          func(ids []string) (map[string]int64, error)
 	DeleteLinkFunc             func(id string) error
@@ -64,6 +65,7 @@ type Mock struct {
 	EntriesOfKindFunc          func(workID string, kind string) ([]store.WorkEntry, error)
 	EntryByIdemFunc            func(key string) (store.WorkEntry, bool, error)
 	FileBugFunc                func(b store.Bug) (store.Bug, error)
+	FirstPiecesFunc            func(workID string) (map[string]store.WorkPiece, error)
 	ForgetCloudRepoFunc        func(repo string) error
 	GetBugFunc                 func(id string) (store.Bug, error)
 	GetCloudPushedFunc         func(repo string, kind string, id string) (store.CloudPushed, bool, error)
@@ -433,6 +435,14 @@ func (m *Mock) CloudStarted(a0 string) (r0 bool, r1 error) {
 	return
 }
 
+func (m *Mock) CommitTotals(a0 []string) (r0 map[string]store.CommitTotals, r1 error) {
+	m.record("CommitTotals", a0)
+	if m.CommitTotalsFunc != nil {
+		return m.CommitTotalsFunc(a0)
+	}
+	return
+}
+
 func (m *Mock) ConfirmLink(a0 string, a1 time.Time) (r0 store.ItemLink, r1 bool, r2 error) {
 	m.record("ConfirmLink", a0, a1)
 	if m.ConfirmLinkFunc != nil {
@@ -557,6 +567,14 @@ func (m *Mock) FileBug(a0 store.Bug) (r0 store.Bug, r1 error) {
 	m.record("FileBug", a0)
 	if m.FileBugFunc != nil {
 		return m.FileBugFunc(a0)
+	}
+	return
+}
+
+func (m *Mock) FirstPieces(a0 string) (r0 map[string]store.WorkPiece, r1 error) {
+	m.record("FirstPieces", a0)
+	if m.FirstPiecesFunc != nil {
+		return m.FirstPiecesFunc(a0)
 	}
 	return
 }

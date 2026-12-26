@@ -31,6 +31,9 @@ type recordWork struct {
 	builders map[string][]string
 	reviews  map[string][]string
 	managers []store.RoleSession
+	// commits is what the builder sessions committed, first the pieces as the first plan graded them.
+	commits map[string]store.CommitTotals
+	first   []store.WorkPiece
 	// planMicros answers SessionsCostMicros for the work item's managers before the end of
 	// planning.
 	planMicros int64
@@ -71,6 +74,22 @@ func recordsMock(t *testing.T, costs map[string]int64, totals map[string]store.S
 	}
 	m.CostBySessionFunc = func(ids []string) (map[string]int64, error) { return costs, nil }
 	m.SessionTotalsFunc = func(ids []string) (map[string]store.SessionTotals, error) { return totals, nil }
+	m.CommitTotalsFunc = func([]string) (map[string]store.CommitTotals, error) {
+		out := map[string]store.CommitTotals{}
+		for _, rw := range works {
+			for id, c := range rw.commits {
+				out[id] = c
+			}
+		}
+		return out, nil
+	}
+	m.FirstPiecesFunc = func(id string) (map[string]store.WorkPiece, error) {
+		out := map[string]store.WorkPiece{}
+		for _, p := range byID[id].first {
+			out[p.ID] = p
+		}
+		return out, nil
+	}
 	m.SessionsCostMicrosFunc = func(ids []string, before time.Time) (int64, error) {
 		for _, rw := range works {
 			if len(rw.managers) > 0 && len(ids) > 0 && ids[0] == rw.managers[0].ID {
@@ -139,6 +158,7 @@ func mergedCommission() recordWork {
 				entry(KindPieceStarted, at(30), map[string]any{"piece": "p2", "session": "b3"}),
 				entry(KindPieceStarted, at(40), map[string]any{"piece": "p1", "session": "b2"}),
 			},
+			KindPieceDone:     {entry(KindPieceDone, at(55), piece("p1")), entry(KindPieceDone, at(70), piece("p1"))},
 			KindPieceMerged:   {entry(KindPieceMerged, at(80), piece("p1"))},
 			KindPieceFailed:   {entry(KindPieceFailed, at(35), piece("p2")), entry(KindPieceFailed, at(49), piece("p2"))},
 			KindReviewStarted: {entry(KindReviewStarted, at(60), map[string]any{"piece": "p1", "session": "r1", "model": "sonnet", "effort": "high"})},
@@ -149,6 +169,10 @@ func mergedCommission() recordWork {
 			KindPlanningEstimate: {entry(KindPlanningEstimate, at(0), map[string]any{"guess_pieces": 4.0, "p50_micros": 300_000.0,
 				"low_micros": 100_000.0, "high_micros": 900_000.0, "p50_sec": 600.0, "p85_sec": 1200.0})},
 		},
+		// p1 was first graded 2 with a mean of 2.1 and regraded 3 since; its builders committed
+		// 105 + 21 lines in 4 files together.
+		first:      []store.WorkPiece{{WorkID: "w-merged", ID: "p1", Version: 1, Grade: 2, GradeJSON: `{"mean":2.1,"final":2}`}},
+		commits:    map[string]store.CommitTotals{"b1": {Additions: 100, Deletions: 20, Files: 3}, "b2": {Additions: 5, Deletions: 1, Files: 1}},
 		builders:   map[string][]string{"p1": {"b1", "b2", "b1"}, "p2": {"b3"}},
 		reviews:    map[string][]string{"p1": {"r1"}},
 		managers:   []store.RoleSession{{ID: "m1", Model: "opus"}, {ID: "m1b", Model: "sonnet"}},
@@ -210,6 +234,7 @@ func TestEstimateRecordsTraceEveryFieldToItsSource(t *testing.T) {
 			Yes: 2, Blast: 4, Specificity: factory.Specificity(merged.graph.Pieces[0], p1grade), ScopeEntries: 2, Acceptance: 3,
 			Builder: "opus", BuilderEffort: "xhigh", Reviewer: "sonnet", ReviewerEffort: "high", BuilderRatio: ratio("opus"), ReviewerRatio: ratio("sonnet"),
 			EstLowMicros: 1_000_000, EstHighMicros: 3_000_000, BuilderMicros: 120, ReviewerMicros: 5, DurationSec: 60 * 60,
+			BuildSec: 35 * 60, ReviewSec: 25 * 60, DiffAdditions: 105, DiffDeletions: 21, DiffFiles: 4, FirstGrade: 2, FirstGradeMean: 2.1,
 			Attempts: 2, Rejections: 1, ReviewRounds: 2, MergeAttempts: 3, Consults: 2,
 			BuilderUsage: wire.SessionUsage{Input: 101, Output: 2, CacheRead: 3, CacheWrite: 4, Requests: 5, Turns: 206, ToolCalls: 7, ToolErrors: 8,
 				LinesAdded: 9, LinesRemoved: 10, Compactions: 11},

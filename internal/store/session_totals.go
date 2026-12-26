@@ -79,3 +79,37 @@ func (t SessionTotals) Plus(u SessionTotals) SessionTotals {
 		ToolCalls: t.ToolCalls + u.ToolCalls, ToolErrors: t.ToolErrors + u.ToolErrors, LinesAdded: t.LinesAdded + u.LinesAdded,
 		LinesRemoved: t.LinesRemoved + u.LinesRemoved, Compactions: t.Compactions + u.Compactions}
 }
+
+// CommitTotals is the size of what a session committed: lines added and removed, and files
+// changed, summed over its commits.
+type CommitTotals struct {
+	Additions, Deletions, Files int64
+}
+
+// CommitTotals is the size of the commits of each of the sessions. A session with no commits is
+// left out.
+func (s *Store) CommitTotals(ids []string) (map[string]CommitTotals, error) {
+	out := map[string]CommitTotals{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	list, err := jsonList(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.Query(`SELECT session_id, SUM(additions), SUM(deletions), SUM(files) FROM session_commits
+		WHERE session_id IN (SELECT value FROM json_each(?)) GROUP BY session_id`, list)
+	if err != nil {
+		return nil, fmt.Errorf("reading the commits of sessions: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var t CommitTotals
+		if err := rows.Scan(&id, &t.Additions, &t.Deletions, &t.Files); err != nil {
+			return nil, fmt.Errorf("reading the commits of sessions: %w", err)
+		}
+		out[id] = t
+	}
+	return out, rows.Err()
+}

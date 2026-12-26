@@ -93,3 +93,29 @@ func TestSessionTotalsReachFactsKeyedByTheProviderSession(t *testing.T) {
 		t.Fatalf("got %+v, want only g1: %+v", got, want)
 	}
 }
+
+// CommitTotals sums each session's commits, keeps sessions apart and leaves out those with none.
+func TestCommitTotalsSumACommitsOfEachSession(t *testing.T) {
+	s := openTest(t)
+	rows := []struct {
+		session, sha string
+		add, del, f  int64
+	}{{"a", "1", 10, 2, 1}, {"a", "2", 5, 1, 2}, {"b", "3", 7, 0, 1}, {"other", "4", 1000, 1000, 1000}}
+	for _, r := range rows {
+		if _, err := s.DB.Exec(`INSERT INTO session_commits(session_id, sha, additions, deletions, files) VALUES(?,?,?,?,?)`,
+			r.session, r.sha, r.add, r.del, r.f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.CommitTotals([]string{"a", "b", "none"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]CommitTotals{"a": {Additions: 15, Deletions: 3, Files: 3}, "b": {Additions: 7, Files: 1}}
+	if len(got) != len(want) || got["a"] != want["a"] || got["b"] != want["b"] {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	if got, err := s.CommitTotals(nil); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("no ids: %v %v", got, err)
+	}
+}

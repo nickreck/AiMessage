@@ -81,8 +81,22 @@ type PieceRecord struct {
 	// BuilderMicros and ReviewerMicros are what its builders and reviewers cost.
 	BuilderMicros  int64 `json:"builder_micros"`
 	ReviewerMicros int64 `json:"reviewer_micros"`
-	// DurationSec is from its first start to its merge, 0 when it was not merged.
+	// DurationSec is from its first start to its merge, 0 when it was not merged. BuildSec is the
+	// part of it from the first start to the first time the builder reported done, ReviewSec the
+	// rest (review rounds, merge, CI and any waiting); each is 0 when unknown.
 	DurationSec int64 `json:"duration_sec"`
+	BuildSec    int64 `json:"build_sec"`
+	ReviewSec   int64 `json:"review_sec"`
+	// DiffAdditions, DiffDeletions and DiffFiles are the size of the commits its builder sessions
+	// made, the best explanation of what it cost (0 when no commit was recorded).
+	DiffAdditions int64 `json:"diff_additions"`
+	DiffDeletions int64 `json:"diff_deletions"`
+	DiffFiles     int64 `json:"diff_files"`
+	// FirstGrade and FirstGradeMean are how the first plan that held the piece graded it, before
+	// any regrade, revised plan or override (0 when unknown), as a forecast sees it when a plan
+	// is made.
+	FirstGrade     int     `json:"first_grade"`
+	FirstGradeMean float64 `json:"first_grade_mean"`
 	// The effort it took: builder attempts, review rejections, review rounds, merge attempts,
 	// consults of the planner, and failures.
 	Attempts      int `json:"attempts"`
@@ -209,7 +223,7 @@ func checkPieceRecord(p PieceRecord) error {
 		}
 		texts = append(texts, id)
 	}
-	for _, g := range []int{p.Grade, p.ComputedGrade, p.FloorGrade, p.Tier} {
+	for _, g := range []int{p.Grade, p.ComputedGrade, p.FloorGrade, p.Tier, p.FirstGrade} {
 		if g < 0 || g > 5 {
 			return fmt.Errorf("a grade or tier is %d, want 0 to 5", g)
 		}
@@ -218,10 +232,11 @@ func checkPieceRecord(p PieceRecord) error {
 		return fmt.Errorf("specificity %v is over 1", p.Specificity)
 	}
 	numbers := []int64{int64(p.Yes), int64(p.Blast), int64(p.ScopeEntries), int64(p.Acceptance), int64(p.DependsOn),
-		p.EstLowMicros, p.EstHighMicros, p.BuilderMicros, p.ReviewerMicros, p.DurationSec,
+		p.EstLowMicros, p.EstHighMicros, p.BuilderMicros, p.ReviewerMicros, p.DurationSec, p.BuildSec, p.ReviewSec,
+		p.DiffAdditions, p.DiffDeletions, p.DiffFiles,
 		int64(p.Attempts), int64(p.Rejections), int64(p.ReviewRounds), int64(p.MergeAttempts), int64(p.Consults), int64(p.Failures)}
 	numbers = append(append(numbers, p.BuilderUsage.counts()...), p.ReviewerUsage.counts()...)
-	return checkValues(texts, numbers, []float64{p.GradeMean, p.Specificity, p.BuilderRatio, p.ReviewerRatio})
+	return checkValues(texts, numbers, []float64{p.GradeMean, p.FirstGradeMean, p.Specificity, p.BuilderRatio, p.ReviewerRatio})
 }
 
 func checkCommissionRecord(c CommissionRecord) error {

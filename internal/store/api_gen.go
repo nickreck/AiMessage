@@ -42,6 +42,7 @@ type API interface {
 	CloudResult(commandID string) (string, bool, error)
 	CloudSeq(repo string) (int64, error)
 	CloudStarted(commandID string) (bool, error)
+	CommitTotals(ids []string) (map[string]CommitTotals, error)
 	ConfirmLink(id string, at time.Time) (ItemLink, bool, error)
 	CostBySession(ids []string) (map[string]int64, error)
 	DeleteLink(id string) error
@@ -58,6 +59,7 @@ type API interface {
 	EntriesOfKind(workID string, kind string) ([]WorkEntry, error)
 	EntryByIdem(key string) (WorkEntry, bool, error)
 	FileBug(b Bug) (Bug, error)
+	FirstPieces(workID string) (map[string]WorkPiece, error)
 	ForgetCloudRepo(repo string) error
 	GetBug(id string) (Bug, error)
 	GetCloudPushed(repo string, kind string, id string) (CloudPushed, bool, error)
