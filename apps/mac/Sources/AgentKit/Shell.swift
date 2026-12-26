@@ -237,6 +237,18 @@ public enum ProjectPicks {
     public static func limited(_ picked: [String], several: Bool) -> [String] {
         several ? picked : Array(picked.prefix(1))
     }
+
+    /// `picked` without the names that are gone from `names`; when none is left, `fallback` (nothing when it is empty).
+    public static func kept(_ picked: [String], in names: [String], fallback: String) -> [String] {
+        let still = picked.filter { names.contains($0) }
+        if !still.isEmpty { return still }
+        return fallback.isEmpty ? [] : [fallback]
+    }
+
+    /// The chip text: "Choose a project" for none, else the projects' titles joined with " + ".
+    public static func label(_ picked: [String], titles: [String: String]) -> String {
+        picked.isEmpty ? "Choose a project" : ProjectNames.joined(picked, titles: titles)
+    }
 }
 
 public struct ProjectSummary: Identifiable, Equatable, Sendable {

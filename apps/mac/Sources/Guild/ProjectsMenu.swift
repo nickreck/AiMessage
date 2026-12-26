@@ -15,12 +15,8 @@ struct ProjectsMenu: View {
 
     private var several: Bool { unavailable == nil }
 
-    private var label: String {
-        picked.isEmpty ? "Choose a project" : ProjectNames.joined(picked, titles: titles)
-    }
-
     var body: some View {
-        PickerChip(text: label, symbol: "folder", help: unavailable ?? "Choose the projects this changes. The first one is the main project.") {
+        PickerChip(text: ProjectPicks.label(picked, titles: titles), symbol: "folder", help: unavailable ?? "Choose the projects this changes. The first one is the main project.") {
             ForEach(names, id: \.self) { name in
                 Toggle(ProjectNames.title(name, titles: titles), isOn: binding(name))
             }

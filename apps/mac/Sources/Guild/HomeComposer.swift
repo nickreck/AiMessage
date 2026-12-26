@@ -162,8 +162,7 @@ struct HomeComposer: View {
         if !model.projectFilter.isEmpty, names.contains(model.projectFilter) {
             draft.projects = [model.projectFilter]
         } else {
-            draft.projects.removeAll { !names.contains($0) }
-            if draft.projects.isEmpty { draft.projects = [FastStartMemory.project(names: names)].filter { !$0.isEmpty } }
+            draft.projects = ProjectPicks.kept(draft.projects, in: names, fallback: FastStartMemory.project(names: names))
         }
     }
 
@@ -259,7 +258,7 @@ struct HomeComposer: View {
     private func finish() {
         FastStartMemory.remember(project: draft.project)
         draft.objective = ""
-        draft.projects = Array(draft.projects.prefix(1))
+        draft.projects = ProjectPicks.limited(draft.projects, several: false)
         attachments = []
         mode = .plan
     }

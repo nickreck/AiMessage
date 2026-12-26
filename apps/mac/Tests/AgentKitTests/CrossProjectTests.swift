@@ -86,6 +86,20 @@ final class CrossProjectTests: XCTestCase {
         XCTAssertEqual(ProjectPicks.limited([], several: false), [])
     }
 
+    func testKeptDropsGoneNamesAndFallsBackOnlyWhenNoneLeft() {
+        XCTAssertEqual(ProjectPicks.kept(["a", "x", "b"], in: ["a", "b"], fallback: "c"), ["a", "b"])
+        XCTAssertEqual(ProjectPicks.kept(["x"], in: ["a", "c"], fallback: "c"), ["c"])
+        XCTAssertEqual(ProjectPicks.kept([], in: ["a"], fallback: "a"), ["a"])
+        XCTAssertEqual(ProjectPicks.kept(["x"], in: ["a"], fallback: ""), [])
+    }
+
+    func testLabelNamesTheChoice() {
+        XCTAssertEqual(ProjectPicks.label([], titles: titles), "Choose a project")
+        XCTAssertEqual(ProjectPicks.label(["app"], titles: titles), "Mac app")
+        XCTAssertEqual(ProjectPicks.label(["cloud"], titles: titles), "cloud")
+        XCTAssertEqual(ProjectPicks.label(["app", "mobile"], titles: titles), "Mac app + iPhone app")
+    }
+
     func testDraftWithTwoProjectsSendsMainAndExtras() {
         var d = RequestDraft()
         d.objective = "Fix it"

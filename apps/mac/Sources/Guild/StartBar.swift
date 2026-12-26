@@ -190,7 +190,7 @@ struct StartBar: View {
         if let r = try? await model.getJSON("/v1/repos") {
             repos = r.list("repos").map { $0.str("name") }.filter { !$0.isEmpty }
             if repo.isEmpty || !repos.contains(repo) { repo = repos.contains(r.str("active")) ? r.str("active") : (repos.first ?? "") }
-            picks = repo.isEmpty ? [] : [repo]
+            picks = ProjectPicks.kept(picks, in: repos, fallback: repo)
         }
         if let list = try? await model.getJSON("/v1/models").list("models") { models = list }
     }
@@ -208,7 +208,7 @@ struct StartBar: View {
         switch outcome {
         case .started:
             prompt = ""
-            picks = Array(picks.prefix(1))
+            picks = ProjectPicks.limited(picks, several: false)
             attachments = []
             open = false
         case .conflicts(let list): error = list.joined(separator: "\n")
