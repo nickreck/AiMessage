@@ -52,7 +52,7 @@ struct WorkSectionView: View {
         let prFailed = !detail.work.isReadOnly && WorkNeeds.items(detail.openItems).contains(where: PieceDecisions.isPRFailed)
         let report = WorkReport.final(controller.feed.entries, phase: detail.work.phase)
         return VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            if prFailed && lines.isEmpty {
+            if prFailed && controller.pullRequests.isEmpty && lines.isEmpty {
                 Label("The pull request could not be opened. Nothing was lost.", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(theme.wait)
             }
