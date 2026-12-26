@@ -931,7 +931,7 @@ struct PaletteSheet: View {
         let m = model
         var out: [Item] = []
         for w in m.works {
-            let sub = [ProjectNames.joined([w.repo] + w.extraRepos, titles: m.projectTitles), w.phaseWithPause, w.needsYou > 0 ? "\(w.needsYou) need you" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+            let sub = [ProjectNames.joined(w.repos, titles: m.projectTitles), w.phaseWithPause, w.needsYou > 0 ? "\(w.needsYou) need you" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
             out.append(Item(id: "w-" + w.id, group: "Commissions", icon: "list.bullet.clipboard", title: w.title, subtitle: sub, hint: "") {
                 m.openWork(w.id); m.sheet = nil
             })

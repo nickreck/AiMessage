@@ -287,4 +287,10 @@ final class CrossProjectTests: XCTestCase {
         let unlisted = Projects.summarize(repos: [], works: [both], spend: [:])
         XCTAssertEqual(unlisted.map(\.name), ["app", "mobile"], "an extra project no longer in the list is still named")
     }
+
+    func testWorkItemReposListMainThenExtras() throws {
+        XCTAssertEqual(try commission("a", "app").repos, ["app"])
+        XCTAssertEqual(try commission("b", "app", extras: ["mobile"]).repos, ["app", "mobile"])
+        XCTAssertEqual(try commission("c", "app", extras: ["", "mobile"]).repos, ["app", "mobile"], "an empty extra name is dropped")
+    }
 }

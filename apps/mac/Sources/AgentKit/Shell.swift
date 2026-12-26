@@ -296,9 +296,9 @@ public enum Projects {
     public static func summarize(repos: [(name: String, path: String)], works: [WorkItem], spend: [String: Double],
                                  titles: [String: String] = [:]) -> [ProjectSummary] {
         var names = repos.map(\.name)
-        for w in works { for repo in ProjectNames.names(main: w.repo, extras: w.extraRepos) where !names.contains(repo) { names.append(repo) } }
+        for w in works { for repo in w.repos where !names.contains(repo) { names.append(repo) } }
         return names.map { name in
-            let mine = works.filter { ProjectNames.names(main: $0.repo, extras: $0.extraRepos).contains(name) }
+            let mine = works.filter { $0.repos.contains(name) }
             let kinds = mine.map(RequestGrouping.kind(of:))
             return ProjectSummary(
                 name: name, title: ProjectNames.title(name, titles: titles), path: repos.first { $0.name == name }?.path ?? "",

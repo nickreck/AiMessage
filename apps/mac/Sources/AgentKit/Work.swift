@@ -138,6 +138,8 @@ public struct WorkItem: Identifiable, Equatable, Sendable {
     public let base: String
     /// The other projects the commission changes, after `repo`; empty for a one-project commission or an older daemon.
     public let extraRepos: [String]
+    /// Every project it changes, the main one first.
+    public var repos: [String] { ProjectNames.names(main: repo, extras: extraRepos) }
     public let objective: String
     public let shape: String
     public let autonomy: Int

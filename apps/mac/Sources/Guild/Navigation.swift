@@ -10,7 +10,7 @@ extension NavEntry {
     /// (its pull request merged, or closed by hand) it is Done.
     init(session s: Session, titles: [String: String] = [:]) {
         self.init(taskID: s.id, title: s.name, subtitle: [ProjectNames.joined(s.repos, titles: titles), s.model].filter { !$0.isEmpty }.joined(separator: " · "),
-                  status: s.status, exited: s.exited, closed: s.closed, prState: s.prState, repo: s.repo, extraRepos: Array(s.repos.dropFirst()), workAgent: s.isWorkAgent,
+                  status: s.status, exited: s.exited, closed: s.closed, prState: s.prState, repo: s.repo, extraRepos: s.extraWorktrees.map(\.repo), workAgent: s.isWorkAgent,
                   updated: s.lastPromptAt ?? SessionOrder.date(s.startedAt))
     }
 }
