@@ -234,3 +234,28 @@ func TestDefaultModelsAreComplete(t *testing.T) {
 		}
 	}
 }
+
+func TestBuilderRange(t *testing.T) {
+	m := DefaultModels()
+	tr := Traits{Grade: 3, Yes: 6, Blast: 3, Specificity: 0.5}
+	p50, low, high, ok := BuilderRange(m, tr, "opus", fixedRatio)
+	if !ok || !(0 < low && low < p50 && p50 < high) {
+		t.Fatalf("%v %d %d %d", ok, low, p50, high)
+	}
+	fc, _ := ForecastCost(m, []PlannedPiece{{Traits: tr, Builder: "opus", Reviewer: "sonnet"}}, "opus", fixedRatio)
+	if p50 != fc.BuildersMicros {
+		t.Errorf("likely %d, the plan forecast's builder %d", p50, fc.BuildersMicros)
+	}
+	if w := math.Log(float64(high) / float64(p50)); math.Abs(w-forecastZ*m.Builder.Sigma) > 1e-3 {
+		t.Errorf("half-width %v, want the builder's sigma at a half-specific piece", w)
+	}
+	exact := tr
+	exact.Specificity = 1
+	_, el, eh, _ := BuilderRange(m, exact, "opus", fixedRatio)
+	if float64(eh)/float64(el) >= float64(high)/float64(low) {
+		t.Errorf("an exact piece's range %d..%d is not narrower than %d..%d", el, eh, low, high)
+	}
+	if _, _, _, ok := BuilderRange(m, tr, "mystery", fixedRatio); ok {
+		t.Error("a builder without a price")
+	}
+}

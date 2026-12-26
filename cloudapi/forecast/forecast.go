@@ -45,13 +45,15 @@ const forecastZ = 1.0364
 // LogModel predicts log(amount) as Coef · features. Sigma is the robust standard deviation of the
 // history's log residuals, each divided by its sample's spread factor; N is how many samples it
 // was fitted on and Basis whether it came from history or the shipped defaults. Features names the
-// feature set of a piece model (empty means FeatureBase); the commission models have none.
+// feature set of a piece model (empty means FeatureBase); the commission models have none. Terms
+// are the terms of a FeatureTerms model, and empty for every other.
 type LogModel struct {
 	Coef     []float64 `json:"coef"`
 	Sigma    float64   `json:"sigma"`
 	N        int       `json:"n"`
 	Basis    string    `json:"basis"`
 	Features string    `json:"features,omitempty"`
+	Terms    []string  `json:"terms,omitempty"`
 }
 
 // Median is the predicted amount: exp(Coef · x).
@@ -63,17 +65,31 @@ func (m LogModel) Median(x []float64) float64 {
 	return math.Exp(s)
 }
 
-// PieceMedian is the predicted amount of a piece with traits t, on the model's feature set
-// followed by extra (the builder model's log price ratio).
+// PieceMedian is the predicted amount of a piece with traits t, on the model's features followed
+// by extra (the builder model's log price ratio). A model Valid refuses reads as FeatureBase.
 func (m LogModel) PieceMedian(t Traits, extra ...float64) float64 {
-	return m.Median(append(featureSetOf(m.Features).vector(t), extra...))
+	vector, err := vectorOf(m)
+	if err != nil {
+		vector = featureSets[0].vector
+	}
+	return m.Median(append(vector(t), extra...))
 }
+
+// minRidge is the ridge FitLog puts on the slopes: just enough that a feature that never varies
+// does not make the system singular.
+const minRidge = 1e-3
 
 // FitLog fits a LogModel to positive amounts y with features x. spread[i] (1 when nil) is how
 // spread out sample i is expected to be, so a vague sample's large miss weighs as much as a
 // specific one's small miss. ok is false with too few usable samples (at least two more than
 // features) or when the features cannot be told apart.
 func FitLog(x [][]float64, y, spread []float64) (LogModel, bool) {
+	return FitLogRidge(x, y, spread, minRidge)
+}
+
+// FitLogRidge is FitLog with lambda added to the normal equations for every coefficient but the
+// first (the intercept), which pulls the slopes towards 0 the larger lambda is.
+func FitLogRidge(x [][]float64, y, spread []float64, lambda float64) (LogModel, bool) {
 	var xs [][]float64
 	var ls, ks []float64
 	for i := range x {
@@ -93,8 +109,6 @@ func FitLog(x [][]float64, y, spread []float64) (LogModel, bool) {
 	if len(xs) < n+2 {
 		return LogModel{}, false
 	}
-	// Normal equations with a tiny ridge on the slopes, so a feature that never varies does not
-	// make the system singular.
 	a := make([][]float64, n)
 	b := make([]float64, n)
 	for i := range a {
@@ -105,7 +119,7 @@ func FitLog(x [][]float64, y, spread []float64) (LogModel, bool) {
 			}
 		}
 		if i > 0 {
-			a[i][i] += 1e-3
+			a[i][i] += lambda
 		}
 		for r := range xs {
 			b[i] += xs[r][i] * ls[r]
@@ -232,7 +246,7 @@ func ForecastCost(m Models, pieces []PlannedPiece, master string, ratio PriceRat
 	var out CostForecast
 	var vari, dev, specSum float64
 	for _, p := range pieces {
-		br, ok := ratio(p.Builder)
+		b, ok := builderDollars(m.Builder, p.Traits, p.Builder, ratio)
 		if !ok {
 			return CostForecast{}, false
 		}
@@ -241,7 +255,6 @@ func ForecastCost(m Models, pieces []PlannedPiece, master string, ratio PriceRat
 			return CostForecast{}, false
 		}
 		k := p.spread()
-		b := m.Builder.PieceMedian(p.Traits, math.Log(br))
 		r := m.Reviewer.PieceMedian(p.Traits) * rr
 		out.BuildersMicros += usdMicros(b)
 		out.ReviewersMicros += usdMicros(r)
@@ -266,6 +279,29 @@ func ForecastCost(m Models, pieces []PlannedPiece, master string, ratio PriceRat
 	out.Specificity = specSum / float64(len(pieces))
 	out.Basis = m.Builder.Basis
 	return out, true
+}
+
+// builderDollars is the likely cost of building a piece with traits t on the builder model
+// named builder; ok is false when it has no price.
+func builderDollars(m LogModel, t Traits, builder string, ratio PriceRatio) (float64, bool) {
+	r, ok := ratio(builder)
+	if !ok {
+		return 0, false
+	}
+	return m.PieceMedian(t, math.Log(r)), true
+}
+
+// BuilderRange is what building one piece with traits t on the builder model named builder is
+// expected to cost, in micro-dollars: likely (P50), and a range that misses about 15% of the time
+// on each side, the builder model's spread scaled by the piece's specificity. ok is false when the
+// builder has no price.
+func BuilderRange(m Models, t Traits, builder string, ratio PriceRatio) (p50, low, high int64, ok bool) {
+	b, ok := builderDollars(m.Builder, t, builder, ratio)
+	if !ok {
+		return 0, 0, 0, false
+	}
+	w := math.Exp(forecastZ * m.Builder.Sigma * t.spread())
+	return usdMicros(b), usdMicros(b / w), usdMicros(b * w), true
 }
 
 // PieceTimes are the likely (P50) and late (P85) durations of each piece.
