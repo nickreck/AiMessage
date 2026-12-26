@@ -931,14 +931,14 @@ struct PaletteSheet: View {
         let m = model
         var out: [Item] = []
         for w in m.works {
-            let sub = [m.projectTitle(w.repo), w.phaseWithPause, w.needsYou > 0 ? "\(w.needsYou) need you" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+            let sub = [ProjectNames.joined(w.repos, titles: m.projectTitles), w.phaseWithPause, w.needsYou > 0 ? "\(w.needsYou) need you" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
             out.append(Item(id: "w-" + w.id, group: "Commissions", icon: "list.bullet.clipboard", title: w.title, subtitle: sub, hint: "") {
                 m.openWork(w.id); m.sheet = nil
             })
         }
         for s in m.sessions {
             let open = m.open?.sessionID == s.id
-            let sub = [s.subtitle, StatusGlyph.words(s.status)].filter { !$0.isEmpty }.joined(separator: " · ")
+            let sub = [s.subtitle(titles: m.projectTitles), StatusGlyph.words(s.status)].filter { !$0.isEmpty }.joined(separator: " · ")
             out.append(Item(id: "s-" + s.id, group: "Errands", icon: open ? "terminal.fill" : "terminal",
                             title: s.name, subtitle: sub, hint: "") {
                 m.selectedID = s.id; m.openSession(s.id); m.sheet = nil
@@ -1152,7 +1152,7 @@ struct HistorySheet: View {
         HStack {
             VStack(alignment: .leading, spacing: AppSpacing.hairline) {
                 Text(s.name).font(AppFont.label)
-                Text(s.subtitle + (s.startedAt.isEmpty ? "" : " · " + String(s.startedAt.prefix(10))))
+                Text(s.subtitle(titles: model.projectTitles) + (s.startedAt.isEmpty ? "" : " · " + String(s.startedAt.prefix(10))))
                     .font(AppFont.meta).foregroundStyle(.secondary)
             }
             Spacer()

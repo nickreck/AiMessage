@@ -194,6 +194,12 @@ public enum ProjectNames {
         names.filter { !$0.isEmpty }.map { title($0, titles: titles) }.joined(separator: " + ")
     }
 
+    /// The names of a request's or session's projects, the main one first, without empty or repeated ones.
+    public static func names(main: String, extras: [String]) -> [String] {
+        var seen = Set<String>()
+        return ([main] + extras).filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
     /// A session's projects as "A + B": its main project, then each extra folder's.
     public static func joined(main: String, extras: [SessionWorktree], titles: [String: String]) -> String {
         joined([main] + extras.map(\.repo), titles: titles)
@@ -285,20 +291,20 @@ public enum Projects {
         return text.unicodeScalars.count <= maxDeployWorkflow ? ["workflow": text] : nil
     }
 
-    /// Repos as projects, in the order given, then any project a request names that is no longer in the list.
-    /// `spend` is dollars by work id.
+    /// Repos as projects, in the order given, then any project a request names that is no longer in the list. A request counts
+    /// in each of its projects; its spend (dollars by work id, `spend`) stays with the main project.
     public static func summarize(repos: [(name: String, path: String)], works: [WorkItem], spend: [String: Double],
                                  titles: [String: String] = [:]) -> [ProjectSummary] {
         var names = repos.map(\.name)
-        for w in works where !w.repo.isEmpty && !names.contains(w.repo) { names.append(w.repo) }
+        for w in works { for repo in w.repos where !names.contains(repo) { names.append(repo) } }
         return names.map { name in
-            let mine = works.filter { $0.repo == name }
+            let mine = works.filter { $0.repos.contains(name) }
             let kinds = mine.map(RequestGrouping.kind(of:))
             return ProjectSummary(
                 name: name, title: ProjectNames.title(name, titles: titles), path: repos.first { $0.name == name }?.path ?? "",
                 active: kinds.filter { $0 == .inProgress || $0 == .waiting }.count,
                 delivered: kinds.filter { $0 == .delivered }.count,
-                spendUSD: mine.reduce(0) { $0 + (spend[$1.id] ?? 0) },
+                spendUSD: mine.filter { $0.repo == name }.reduce(0) { $0 + (spend[$1.id] ?? 0) },
                 requestIDs: WorkOrder.sorted(mine).map(\.id))
         }
     }
