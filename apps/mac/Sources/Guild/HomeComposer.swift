@@ -66,7 +66,7 @@ struct HomeComposer: View {
     // MARK: The box
 
     private var box: some View {
-        RequestComposer(objective: $draft.objective, project: $draft.project, extraProjects: $draft.extraProjects,
+        RequestComposer(objective: $draft.objective, projects: $draft.projects,
                         extraUnavailable: extraUnavailable, attachments: $attachments,
                         names: names, titles: model.projectTitles, busy: busy, canStart: draft.canStart, minLines: minLines,
                         placeholder: mode.placeholder, sendHelp: mode.sendHelp,
@@ -160,9 +160,10 @@ struct HomeComposer: View {
     /// The project box starts on the list's project filter when one is set; otherwise on the last project used.
     private func presetProject() {
         if !model.projectFilter.isEmpty, names.contains(model.projectFilter) {
-            draft.project = model.projectFilter
-        } else if draft.project.isEmpty || !names.contains(draft.project) {
-            draft.project = FastStartMemory.project(names: names)
+            draft.projects = [model.projectFilter]
+        } else {
+            draft.projects.removeAll { !names.contains($0) }
+            if draft.projects.isEmpty { draft.projects = [FastStartMemory.project(names: names)].filter { !$0.isEmpty } }
         }
     }
 
@@ -216,7 +217,7 @@ struct HomeComposer: View {
             let added = try await RepoSteps.add(model, path: path, url: url, title: title)
             projects = added.repos
             await model.reloadProjects()
-            draft.project = added.name
+            draft.projects = ProjectPicks.toggled(draft.projects, added.name, several: extraUnavailable == nil)
             FastStartMemory.remember(project: added.name)
             focusTrigger += 1
         } catch { self.error = errorText(error) }
@@ -258,7 +259,7 @@ struct HomeComposer: View {
     private func finish() {
         FastStartMemory.remember(project: draft.project)
         draft.objective = ""
-        draft.extraProjects = []
+        draft.projects = Array(draft.projects.prefix(1))
         attachments = []
         mode = .plan
     }

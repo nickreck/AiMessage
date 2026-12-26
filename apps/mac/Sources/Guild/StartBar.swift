@@ -14,8 +14,8 @@ struct StartBar: View {
     @AppStorage(QuickStartMemory.repoKey) private var repo = ""
     @AppStorage(QuickStartMemory.modelKey) private var modelID = ""
     @State private var repos: [String] = []
-    /// The projects picked after the main one for the errand.
-    @State private var extraRepos: [String] = []
+    /// The projects picked for the errand; the first is the main one, which `repo` remembers.
+    @State private var picks: [String] = []
     @State private var models: [JSON] = []
     @State private var open = false
     @State private var mendOpen = false
@@ -135,9 +135,12 @@ struct StartBar: View {
                     .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
                 if extracting { ProgressView().controlSize(.small) }
             }
-            ProjectModelPickers(repo: $repo, modelID: $modelID, repos: repos, models: models, purpose: "the quick errand")
-                .onChange(of: repo) { _, main in extraRepos.removeAll { $0 == main } }
-            ExtraProjectsMenu(picked: $extraRepos, main: repo, names: repos, titles: model.projectTitles, unavailable: extraUnavailable)
+            HStack(spacing: AppSpacing.md) {
+                ProjectsMenu(picked: $picks, names: repos, titles: model.projectTitles, unavailable: extraUnavailable)
+                ModelMenu(modelID: $modelID, models: models, purpose: "the quick errand")
+                Spacer(minLength: 0)
+            }
+            .onChange(of: picks) { _, now in repo = now.first ?? "" }
             Text("Runs in the background")
                 .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
             ErrorLine(text: error)
@@ -187,6 +190,7 @@ struct StartBar: View {
         if let r = try? await model.getJSON("/v1/repos") {
             repos = r.list("repos").map { $0.str("name") }.filter { !$0.isEmpty }
             if repo.isEmpty || !repos.contains(repo) { repo = repos.contains(r.str("active")) ? r.str("active") : (repos.first ?? "") }
+            picks = repo.isEmpty ? [] : [repo]
         }
         if let list = try? await model.getJSON("/v1/models").list("models") { models = list }
     }
@@ -200,11 +204,11 @@ struct StartBar: View {
         let outcome = await model.create(
             repo: repo, model: modelID, tool: tool.isEmpty ? "auto" : tool, name: "", prompt: prompt,
             background: true, compare: false, role: "quick", attachments: attachments,
-            extraRepos: extraUnavailable == nil ? extraRepos.filter { $0 != repo } : [])
+            extraRepos: extraUnavailable == nil ? Array(picks.dropFirst()) : [])
         switch outcome {
         case .started:
             prompt = ""
-            extraRepos = []
+            picks = Array(picks.prefix(1))
             attachments = []
             open = false
         case .conflicts(let list): error = list.joined(separator: "\n")
