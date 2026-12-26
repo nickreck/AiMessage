@@ -199,11 +199,6 @@ public enum ProjectNames {
         joined([main] + extras.map(\.repo), titles: titles)
     }
 
-    /// The projects that can still be added as extras: not the main project, not already picked.
-    public static func addable(_ names: [String], main: String, picked: [String]) -> [String] {
-        names.filter { $0 != main && !picked.contains($0) }
-    }
-
     /// name to title, for the repos that have a title, from GET /v1/repos.
     public static func titles(from repos: [JSON]) -> [String: String] {
         var out: [String: String] = [:]
@@ -227,6 +222,32 @@ public enum ProjectNames {
         var last = s.split(whereSeparator: { $0 == "/" || $0 == ":" }).last.map(String.init) ?? ""
         if last.hasSuffix(".git") { last.removeLast(4) }
         return last
+    }
+}
+
+/// The projects ticked in a project picker, in the order they were ticked; the first one is the main project.
+public enum ProjectPicks {
+    /// `picked` after `name` is ticked or unticked. When `several` is false, ticking replaces the selection.
+    public static func toggled(_ picked: [String], _ name: String, several: Bool) -> [String] {
+        if picked.contains(name) { return picked.filter { $0 != name } }
+        return several ? picked + [name] : [name]
+    }
+
+    /// `picked` cut to the main project when several projects are not allowed.
+    public static func limited(_ picked: [String], several: Bool) -> [String] {
+        several ? picked : Array(picked.prefix(1))
+    }
+
+    /// `picked` without the names that are gone from `names`; when none is left, `fallback` (nothing when it is empty).
+    public static func kept(_ picked: [String], in names: [String], fallback: String) -> [String] {
+        let still = picked.filter { names.contains($0) }
+        if !still.isEmpty { return still }
+        return fallback.isEmpty ? [] : [fallback]
+    }
+
+    /// The chip text: "Choose a project" for none, else the projects' titles joined with " + ".
+    public static func label(_ picked: [String], titles: [String: String]) -> String {
+        picked.isEmpty ? "Choose a project" : ProjectNames.joined(picked, titles: titles)
     }
 }
 

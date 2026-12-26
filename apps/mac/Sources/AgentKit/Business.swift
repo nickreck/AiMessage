@@ -114,7 +114,8 @@ public enum FastStart {
 /// What the composer holds, and whether it may start. Fast lane skips planning: no autonomy, planner or budget.
 public struct RequestDraft: Equatable, Sendable {
     public var objective = ""
-    public var project = ""
+    /// The projects the request changes, in the order they were picked; the first is the main project.
+    public var projects: [String] = []
     public var fastLane = false
     public var level = 5
     public var plannerModel = ""
@@ -123,10 +124,14 @@ public struct RequestDraft: Equatable, Sendable {
     public var title = ""
     /// The fine-tuned dials (`WorkDials`); nil follows the preset of `level`. Only custom dials are sent.
     public var dials: WorkDials?
-    /// Further projects the request also changes, after `project`; empty for the usual one-project request.
-    public var extraProjects: [String] = []
 
     public init() {}
+
+    /// The main project: the first one picked; "" when none is.
+    public var project: String { projects.first ?? "" }
+
+    /// The projects after the main one; empty for the usual one-project request.
+    public var extraProjects: [String] { Array(projects.dropFirst()) }
 
     /// The budget in dollars; nil for an empty field (the Settings default applies) or text that is not a number.
     public var budgetUSD: Double? {

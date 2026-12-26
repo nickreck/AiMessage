@@ -49,8 +49,78 @@ final class CrossProjectTests: XCTestCase {
         XCTAssertEqual(ProjectNames.joined(["", ""], titles: titles), "")
     }
 
-    func testAddableLeavesOutMainAndPicked() {
-        XCTAssertEqual(ProjectNames.addable(["a", "b", "c"], main: "a", picked: ["c"]), ["b"])
+    func testTickingKeepsOrderAndFirstIsMain() {
+        let picked = ProjectPicks.toggled(ProjectPicks.toggled([], "a", several: true), "b", several: true)
+        XCTAssertEqual(picked, ["a", "b"])
+        var d = RequestDraft()
+        d.projects = picked
+        XCTAssertEqual(d.project, "a")
+        XCTAssertEqual(d.extraProjects, ["b"])
+    }
+
+    func testUntickingMainMakesNextMain() {
+        var d = RequestDraft()
+        d.projects = ProjectPicks.toggled(["a", "b"], "a", several: true)
+        XCTAssertEqual(d.project, "b")
+        XCTAssertEqual(d.extraProjects, [])
+    }
+
+    func testUntickingLastLeavesNoneAndBlocksStart() {
+        var d = RequestDraft()
+        d.objective = "Fix it"
+        d.projects = ProjectPicks.toggled(["a"], "a", several: true)
+        XCTAssertEqual(d.projects, [])
+        XCTAssertTrue(d.issues.contains("Choose a project."))
+        XCTAssertFalse(d.canStart)
+    }
+
+    func testTickingReplacesWhenSeveralNotAllowed() {
+        XCTAssertEqual(ProjectPicks.toggled(["a"], "b", several: false), ["b"])
+        XCTAssertEqual(ProjectPicks.toggled([], "b", several: false), ["b"])
+        XCTAssertEqual(ProjectPicks.toggled(["a"], "a", several: false), [], "unticking still clears it")
+    }
+
+    func testLimitedCutsToMainOnlyWhenSeveralNotAllowed() {
+        XCTAssertEqual(ProjectPicks.limited(["a", "b"], several: false), ["a"])
+        XCTAssertEqual(ProjectPicks.limited(["a", "b"], several: true), ["a", "b"])
+        XCTAssertEqual(ProjectPicks.limited([], several: false), [])
+    }
+
+    func testKeptDropsGoneNamesAndFallsBackOnlyWhenNoneLeft() {
+        XCTAssertEqual(ProjectPicks.kept(["a", "x", "b"], in: ["a", "b"], fallback: "c"), ["a", "b"])
+        XCTAssertEqual(ProjectPicks.kept(["x"], in: ["a", "c"], fallback: "c"), ["c"])
+        XCTAssertEqual(ProjectPicks.kept([], in: ["a"], fallback: "a"), ["a"])
+        XCTAssertEqual(ProjectPicks.kept(["x"], in: ["a"], fallback: ""), [])
+    }
+
+    func testLabelNamesTheChoice() {
+        XCTAssertEqual(ProjectPicks.label([], titles: titles), "Choose a project")
+        XCTAssertEqual(ProjectPicks.label(["app"], titles: titles), "Mac app")
+        XCTAssertEqual(ProjectPicks.label(["cloud"], titles: titles), "cloud")
+        XCTAssertEqual(ProjectPicks.label(["app", "mobile"], titles: titles), "Mac app + iPhone app")
+    }
+
+    func testDraftWithTwoProjectsSendsMainAndExtras() {
+        var d = RequestDraft()
+        d.objective = "Fix it"
+        d.projects = ["a", "b"]
+        let work = WorkCreateBody.make(repo: d.project, objective: d.objective, autonomy: d.level, extraRepos: d.extraProjects)
+        XCTAssertEqual(work["repo"] as? String, "a")
+        XCTAssertEqual((work["extra_repos"] as? [JSON])?.map { $0["repo"] as? String }, ["b"])
+        let errand = ErrandBody.make(repo: d.project, extraRepos: d.extraProjects, model: "m", tool: "claude", effort: "", name: "",
+                                     prompt: "p", base: "", branch: "", newBranch: true, mode: "", role: "", confirmBudget: false)
+        XCTAssertEqual(errand["repo"] as? String, "a")
+        XCTAssertEqual((errand["extra_repos"] as? [JSON])?.map { $0["repo"] as? String }, ["b"])
+    }
+
+    func testDraftWithOneProjectSendsNoExtras() {
+        var d = RequestDraft()
+        d.projects = ["a"]
+        let work = WorkCreateBody.make(repo: d.project, objective: "x", autonomy: 5, extraRepos: d.extraProjects)
+        XCTAssertNil(work["extra_repos"])
+        let errand = ErrandBody.make(repo: d.project, extraRepos: d.extraProjects, model: "m", tool: "claude", effort: "", name: "",
+                                     prompt: "p", base: "", branch: "", newBranch: true, mode: "", role: "", confirmBudget: false)
+        XCTAssertNil(errand["extra_repos"])
     }
 
     func testWorkItemListsEveryProject() throws {
