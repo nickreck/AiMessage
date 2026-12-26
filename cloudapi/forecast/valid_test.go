@@ -22,6 +22,12 @@ func TestValid(t *testing.T) {
 	})); err != nil {
 		t.Errorf("richer sets with their coefficients: %v", err)
 	}
+	if err := Valid(ok(func(m *Models) {
+		m.Builder.Features, m.Builder.Terms, m.Builder.Coef = FeatureTerms, []string{"fact:a", "category:b", "kind:ui"}, make([]float64, 5)
+		m.Duration.Features, m.Duration.Terms, m.Duration.Coef = FeatureTerms, nil, make([]float64, 1)
+	})); err != nil {
+		t.Errorf("terms with their coefficients: %v", err)
+	}
 	for name, change := range map[string]func(*Models){
 		"unknown set":                     func(m *Models) { m.Builder.Features = "mystery" },
 		"a set without its coefficients":  func(m *Models) { m.Reviewer.Features = FeatureKindEffort },
@@ -38,6 +44,17 @@ func TestValid(t *testing.T) {
 		"negative n":                      func(m *Models) { m.Builder.N = -1 },
 		"unknown basis":                   func(m *Models) { m.PlanTime.Basis = "guess" },
 		"no models at all":                func(m *Models) { *m = Models{} },
+		"terms without their coefficients": func(m *Models) {
+			m.Reviewer.Features, m.Reviewer.Terms, m.Reviewer.Coef = FeatureTerms, []string{"fact:a", "kind:ui"}, make([]float64, 2)
+		},
+		"terms builder without the price ratio": func(m *Models) {
+			m.Builder.Features, m.Builder.Terms, m.Builder.Coef = FeatureTerms, []string{"fact:a"}, make([]float64, 2)
+		},
+		"terms CheckTerms refuses": func(m *Models) {
+			m.Duration.Features, m.Duration.Terms, m.Duration.Coef = FeatureTerms, []string{"fact:a", "fact:a"}, make([]float64, 3)
+		},
+		"terms on a named set":        func(m *Models) { m.Duration.Terms = []string{"yes"} },
+		"terms on a commission model": func(m *Models) { m.Master.Terms = []string{"yes"} },
 	} {
 		if err := Valid(ok(change)); err == nil {
 			t.Errorf("%s: accepted", name)

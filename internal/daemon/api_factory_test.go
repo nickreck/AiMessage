@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickreck/guild/cloudapi/forecast"
 	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/usage"
@@ -480,6 +481,13 @@ func TestRoutingSimulate(t *testing.T) {
 	}
 	if sim.Reviewer.Model != "haiku" || sim.Reviewer.Effort != "low" || sim.Reviewer.By != factory.ReviewerByScript || sim.Reviewer.Script != "pick" {
 		t.Fatalf("the script's reviewer: %+v", sim.Reviewer)
+	}
+	// The estimate is the forecast builder model's range on the piece, as a submitted plan's is.
+	simulated := factory.Piece{Kind: factory.KindInfra, Facts: factory.DefaultGrading().NoFacts()}
+	_, low, high, _ := forecast.BuilderRange(forecast.DefaultModels(), factory.TraitsOf(simulated, factory.Grade{Final: 3}, "high"), "opus",
+		factory.RatioFrom(factory.CatalogPrices{}))
+	if sim.Assignment.EstLowMicros != low || sim.Assignment.EstHighMicros != high {
+		t.Fatalf("the simulated estimate is the forecast's %d..%d: %+v", low, high, sim.Assignment)
 	}
 
 	// A script that is off is not run, and a script that fails is left out and reported.

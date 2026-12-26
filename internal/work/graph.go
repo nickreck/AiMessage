@@ -438,14 +438,22 @@ func (s *Service) routePieces(w store.Work, g *factory.Graph, env RoutingEnv) ([
 	}
 	out := make([]factory.Assignment, len(g.Pieces))
 	for i, p := range g.Pieces {
-		req := factory.RequestOf(p, grades[i].Final)
+		req, est := factory.RequestOf(p, grades[i].Final), s.PieceEstimator(p, grades[i], env)
 		if o, ok := overrides[p.ID]; ok {
-			out[i] = factory.Override(req, o.Model, o.Effort, env.Config, env.Avail, env.Prices)
+			out[i] = factory.Override(req, o.Model, o.Effort, est, env.Avail)
 			continue
 		}
-		out[i] = factory.RouteChosen(req, factory.PreferenceOf(p), env.Config, env.Avail, env.Prices, env.Budget)
+		out[i] = factory.RouteChosen(req, factory.PreferenceOf(p), est, env.Avail, env.Budget)
 	}
 	return grades, plan, out, nil
+}
+
+// PieceEstimator prices building piece p of grade g: the forecast builder model on the piece's
+// traits, with the token table as the fallback for a builder the forecast has no price for.
+func (s *Service) PieceEstimator(p factory.Piece, g factory.Grade, env RoutingEnv) factory.CostEstimator {
+	models, ratio := s.forecastModels()
+	return factory.ForecastEstimator{Models: models, Traits: factory.TraitsOf(p, g, ""), Ratio: ratio,
+		Fallback: factory.TableEstimator{Request: factory.RequestOf(p, g.Final), Estimates: env.Config.Estimates, Prices: env.Prices}}
 }
 
 func pieceRow(workID string, version int, p factory.Piece, gr factory.Grade, a factory.Assignment) (store.WorkPiece, error) {
@@ -842,9 +850,8 @@ func (s *Service) RoutePiece(workID, pieceID, model, effort string) (*GraphView,
 	case store.PieceStatusBuilding, store.PieceStatusReviewing, store.PieceStatusVerifying, store.PieceStatusMerged, store.PieceStatusSkipped:
 		return nil, conflict("piece %q is %s: its route can no longer be changed (once it fails or is blocked you can choose another builder)", pieceID, row.Status)
 	}
-	var gr factory.Grade
-	_ = json.Unmarshal([]byte(row.GradeJSON), &gr)
-	a := factory.Override(factory.RequestOf(piece, row.Grade), model, effort, env.Config, env.Avail, env.Prices)
+	gr := storedGrade(row)
+	a := factory.Override(factory.RequestOf(piece, row.Grade), model, effort, s.PieceEstimator(piece, gr, env), env.Avail)
 	updated, err := pieceRow(workID, g.Version, piece, gr, a)
 	if err != nil {
 		return nil, err

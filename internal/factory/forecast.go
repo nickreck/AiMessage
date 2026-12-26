@@ -1,6 +1,7 @@
 package factory
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/nickreck/guild/cloudapi/forecast"
@@ -13,7 +14,7 @@ import (
 const ForecastReference = "sonnet"
 
 // TraitsOf reads the traits of a planned piece from the piece, its grade and the effort its
-// builder runs at.
+// builder runs at. Facts are the distinct ids of the grade's true facts, sorted.
 func TraitsOf(p Piece, g Grade, effort string) forecast.Traits {
 	yes := 0
 	for _, a := range p.Facts {
@@ -33,7 +34,17 @@ func TraitsOf(p Piece, g Grade, effort string) forecast.Traits {
 		}
 	}
 	return forecast.Traits{Grade: clampGrade(grade), Yes: yes, Blast: g.Score("blast_radius"), Specificity: Specificity(p, g),
-		Kind: string(p.Kind), Effort: effort, Categories: cats}
+		Kind: string(p.Kind), Effort: effort, Categories: cats, Facts: factIDs(g.Facts)}
+}
+
+// factIDs are the distinct ids of facts, sorted, or nil when there are none.
+func factIDs(facts []FactResult) []string {
+	var ids []string
+	for _, f := range facts {
+		ids = append(ids, f.ID)
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }
 
 // Specificity says how pinned down a piece is, from 0 (vague) to 1 (exact): the mean of the share

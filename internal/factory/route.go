@@ -185,8 +185,8 @@ func (p Preference) who() string {
 // final: there is no table to fall back on. It is a pure function. With no choice, or when the
 // chosen model's tool is not installed or is rate limited, the model has no price or its low
 // estimate is over the remaining budget, the assignment is blocked, with the reason, and the owner
-// decides. The tier is still derived, for the estimate and for display.
-func RouteChosen(r Request, pick Preference, cfg Config, av Availability, pr Prices, b Budget) Assignment {
+// decides. The tier is still derived, for display. est prices the chosen model.
+func RouteChosen(r Request, pick Preference, est CostEstimator, av Availability, b Budget) Assignment {
 	tier, steps := DeriveTier(r)
 	a := Assignment{Status: StatusBlocked, Tier: tier, Request: r, TierSteps: steps, Considered: []Considered{}}
 	how := tierHow(tier, steps)
@@ -196,7 +196,7 @@ func RouteChosen(r Request, pick Preference, cfg Config, av Availability, pr Pri
 	}
 	a.Preferred, a.PreferredScript = pick.Model, pick.Script
 	con := Considered{Model: pick.Model, Effort: pick.Effort, Tool: av.Tool(pick.Model)}
-	rng, priced := EstimateCost(r, pick.Model, pick.Effort, cfg.Estimates, pr)
+	rng, priced := est.Estimate(pick.Model, pick.Effort)
 	switch {
 	case !av.Installed(pick.Model):
 		con.Rejected = fmt.Sprintf("%s is not installed", orDefault(con.Tool, "its tool"))
@@ -225,12 +225,12 @@ func RouteChosen(r Request, pick Preference, cfg Config, av Availability, pr Pri
 
 // Override is the assignment of a model and effort the owner chose. The tier and estimate are
 // still derived, so the owner sees what the choice costs; availability is not checked, since the
-// owner's choice stands.
-func Override(r Request, model, effort string, cfg Config, av Availability, pr Prices) Assignment {
+// owner's choice stands. est prices the model.
+func Override(r Request, model, effort string, est CostEstimator, av Availability) Assignment {
 	tier, steps := DeriveTier(r)
 	a := Assignment{Status: StatusAssigned, Model: model, Effort: effort, Tool: av.Tool(model), Tier: tier, Request: r, TierSteps: steps,
 		Overridden: true, Considered: []Considered{}}
-	if rng, ok := EstimateCost(r, model, effort, cfg.Estimates, pr); ok {
+	if rng, ok := est.Estimate(model, effort); ok {
 		a.EstLowMicros, a.EstHighMicros = rng.LowMicros, rng.HighMicros
 	}
 	a.Reason = fmt.Sprintf("%s: the owner chose %s/%s", tierHow(tier, steps), model, orDefault(effort, "default"))
