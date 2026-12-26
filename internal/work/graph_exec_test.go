@@ -298,9 +298,10 @@ func (f *orchFixture) graphWorkIn(t *testing.T, repoOf map[string]string, pieces
 	for _, p := range pieces {
 		g.Pieces = append(g.Pieces, factory.Piece{ID: p.id, Title: "Piece " + p.id, Kind: factory.KindBackend, ScriptRoute: testPick(p.grade), Scope: []string{"pkg/" + p.id + "/**"},
 			Acceptance: []string{"tests for " + p.id + " pass"}, DependsOn: p.deps, Risk: factory.RiskLow, EstContext: factory.ContextMedium, Repo: repoOf[p.id]})
-		gr, _ := json.Marshal(factory.Grade{Final: p.grade})
+		piece, grade := g.Pieces[len(g.Pieces)-1], factory.Grade{Final: p.grade}
+		gr, _ := json.Marshal(grade)
 		env := newTestEnv(factory.Budget{})
-		as := factory.RouteChosen(factory.RequestOf(g.Pieces[len(g.Pieces)-1], p.grade), factory.PreferenceOf(g.Pieces[len(g.Pieces)-1]), env.Config, env.Avail, env.Prices, env.Budget)
+		as := factory.RouteChosen(factory.RequestOf(piece, p.grade), factory.PreferenceOf(piece), f.svc.PieceEstimator(piece, grade, env), env.Avail, env.Budget)
 		rows = append(rows, store.WorkPiece{ID: p.id, Repo: repoOf[p.id], Kind: "backend", Grade: p.grade, Tier: p.grade, Model: "x", Status: store.PieceStatusPlanned, EstLowMicros: as.EstLowMicros, EstHighMicros: as.EstHighMicros, GradeJSON: string(gr)})
 	}
 	raw, _ := json.Marshal(g)

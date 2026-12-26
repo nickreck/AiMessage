@@ -5,6 +5,7 @@ import (
 	"math"
 	"sort"
 
+	"github.com/nickreck/guild/cloudapi/forecast"
 	"github.com/nickreck/guild/internal/pricing"
 )
 
@@ -191,4 +192,42 @@ func EstimateCost(r Request, model, effort string, e Estimates, pr Prices) (Rang
 	}
 	lo, hi := e.factors()
 	return Range{BaseMicros: base, LowMicros: int64(math.Round(float64(base) * lo)), HighMicros: int64(math.Round(float64(base) * hi))}, true
+}
+
+// CostEstimator estimates what building a piece on a model and effort costs, in micro-dollars.
+// ok is false when the model has no price (a cost is never guessed).
+type CostEstimator interface {
+	Estimate(model, effort string) (Range, bool)
+}
+
+// TableEstimator estimates from the token table: the request's tokens priced on the model.
+type TableEstimator struct {
+	Request   Request
+	Estimates Estimates
+	Prices    Prices
+}
+
+// Estimate implements CostEstimator.
+func (e TableEstimator) Estimate(model, effort string) (Range, bool) {
+	return EstimateCost(e.Request, model, effort, e.Estimates, e.Prices)
+}
+
+// ForecastEstimator estimates from the forecast builder model on the piece's traits: the likely
+// cost (P50) and its P15 to P85 range. When the model has no price it asks Fallback.
+type ForecastEstimator struct {
+	Models   forecast.Models
+	Traits   forecast.Traits
+	Ratio    forecast.PriceRatio
+	Fallback CostEstimator
+}
+
+// Estimate implements CostEstimator.
+func (e ForecastEstimator) Estimate(model, effort string) (Range, bool) {
+	t := e.Traits
+	t.Effort = effort
+	p50, low, high, ok := forecast.BuilderRange(e.Models, t, model, e.Ratio)
+	if !ok {
+		return e.Fallback.Estimate(model, effort)
+	}
+	return Range{BaseMicros: p50, LowMicros: low, HighMicros: high}, true
 }

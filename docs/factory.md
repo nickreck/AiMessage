@@ -251,7 +251,9 @@ Guild ships a routing script (`balanced routing`) that picks haiku for documenta
 
 ### Estimates
 
-The cost range of a piece is a token estimate times the model's price: the **low** is 0.6 times and the **high** 2.0 times the estimate. That per-piece estimate counts the builder only and is what the budget check and each piece's row use.
+The cost range of a piece comes from the [forecast](#forecasts) builder model, the same model the commission total uses: the piece's likely cost (P50) and its range from P15 to P85, priced on the piece's own traits (every rubric category score, every fact answered yes, its kind, its grade and its specificity, depending on the formula the cloud served) at the effort and model routing checks. That per-piece range counts the builder only and is what the budget check (its **low** end) and each piece's row use, both when the graph is routed and when the piece starts. An owner override and the routing simulation are priced the same way.
+
+When the forecast has no price for the model (the pricing catalog does not know it), the range falls back to the **token table**: a token estimate times the model's price, the **low** 0.6 times and the **high** 2.0 times the estimate.
 
 The token estimate is a table by grade (built in, not a setting): fresh input, output, cache-read tokens and the number of model requests, for a typical piece of that grade. It is scaled by kind (`kind_scale`, for example docs 0.5 and refactor 1.2), the output by effort (`effort_scale`: low 0.7, medium 1, high 1.4, xhigh 1.8, max 2.4) and the input and cache reads by context (`context_scale`: small 0.6, medium 1, large 2.5). The price uses the catalog rates at list price, including the **long-context** rate: it applies when one request's prompt (the usage divided by the number of requests) is above the model's threshold, not the whole run's.
 
@@ -259,7 +261,7 @@ The token estimate is a table by grade (built in, not a setting): fresh input, o
 
 The cost you approve, and the time next to it, come from a **forecast** learnt in the Guild cloud from the finished pieces and commissions of every signed-in account (`cloudapi/forecast`). Each signed-in Mac sends the cloud a record of every finished piece and every commission: its grade breakdown, its models, what it cost and how long it took (see [Cloud sync](cloud-sync.md)). The cloud fits one forecast model on all of them, and every Mac computes its forecasts with the model the cloud last served it. It is deterministic: code computes it from the plan, the models and the fitted model, with no AI model involved after planning, so the same plan and fitted model always give the same numbers.
 
-**What it counts.** Everything building the plan costs: each piece's builder, each piece's reviewer and the master's work after planning (answering consults, accepting pieces, the pull request). The old per-piece estimate counted builders only, which is about half of what a commission spends.
+**What it counts.** Everything building the plan costs: each piece's builder, each piece's reviewer and the master's work after planning (answering consults, accepting pieces, the pull request). A piece's own range counts its builder only, which is about half of what a commission spends.
 
 **How a piece is priced.** Each amount is modelled on a log scale, fitted by least squares on the recorded pieces:
 
