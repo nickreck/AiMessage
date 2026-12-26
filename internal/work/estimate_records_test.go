@@ -120,7 +120,8 @@ func mergedCommission() recordWork {
 		Facts:      []factory.FactResult{{ID: "touches_auth"}, {ID: longFact}}}
 	gradeJSON, _ := json.Marshal(grade)
 	return recordWork{
-		w: store.Work{ID: "w-merged", Phase: PhaseMerged, Autonomy: 3, CreatedAt: recordsBase, ExtraRepos: []store.WorkRepo{{}}},
+		w: store.Work{ID: "w-merged", Phase: PhaseMerged, Autonomy: 3, CreatedAt: recordsBase, ExtraRepos: []store.WorkRepo{{}},
+			PolicyJSON: experimentPolicy(3, ArmMax)},
 		graph: factory.Graph{Pieces: []factory.Piece{
 			{ID: "p1", Kind: factory.KindBackend, Scope: []string{"a.go", "b/"}, Acceptance: []string{"x", "y", "z"},
 				Facts: map[string]factory.FactAnswer{"touches_auth": {Yes: true}, "new_api": {Yes: true}, "docs": {}}},
@@ -255,9 +256,9 @@ func TestEstimateRecordsTraceEveryFieldToItsSource(t *testing.T) {
 	}
 	wantComms := []wire.CommissionRecord{
 		{WorkID: "w-building", Phase: PhaseImplementing, Pieces: 2, Repos: 1, Planner: "sonnet", PlannerRatio: ratio("sonnet"), PlanGrade: 1,
-			Autonomy: "5", PlanMicros: 30_000, TotalMicros: 59_999, PlanSec: 10 * 60, ReviewRounds: 1, CreatedAt: at(60)},
+			Autonomy: "5", DiscoveryDial: PresetDials(5).Discovery, PlanDetailDial: PresetDials(5).PlanDetail, PlanMicros: 30_000, TotalMicros: 59_999, PlanSec: 10 * 60, ReviewRounds: 1, CreatedAt: at(60)},
 		{WorkID: "w-merged", Phase: PhaseMerged, Finished: true, Pieces: 4, GuessPieces: 4, Repos: 2, Planner: "opus", PlannerRatio: ratio("opus"),
-			PlanGrade: 3, Autonomy: "3", PlanMicros: 600, MasterMicros: 410, TotalMicros: 1142, PlanSec: 10 * 60, BuildSec: 68 * 60,
+			PlanGrade: 3, Autonomy: "3", DiscoveryDial: 5, PlanDetailDial: 5, DialArm: wire.DialArmMax, PlanMicros: 600, MasterMicros: 410, TotalMicros: 1142, PlanSec: 10 * 60, BuildSec: 68 * 60,
 			ForecastP50Micros: 4_250_000, ForecastLowMicros: 2_000_000, ForecastHighMicros: 8_000_000, ForecastP50Sec: 3600, ForecastP85Sec: 7200,
 			ForecastBasis: "history", PlanningP50Micros: 300_000, PlanningLowMicros: 100_000, PlanningHighMicros: 900_000,
 			PlanningP50Sec: 600, PlanningP85Sec: 1200, ReviewRounds: 7, Consults: 3, OwnerQuestions: 3, TweakRounds: 1,
@@ -450,4 +451,16 @@ func TestForecastModelsAreTheCloudsWhenItHasOne(t *testing.T) {
 			}
 		})
 	}
+}
+
+// experimentPolicy is the stored policy of a commission that was randomised into arm: Discovery and
+// Plan detail at the strictest for ArmMax, the slider's values otherwise.
+func experimentPolicy(level int, arm string) string {
+	var d *Dials
+	if arm == ArmMax {
+		d = &Dials{Discovery: MaxDial, PlanDetail: MaxDial}
+	}
+	pol := PolicyFor(level, d)
+	pol.Experiment = arm
+	return pol.Marshal()
 }

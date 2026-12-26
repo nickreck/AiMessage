@@ -170,6 +170,12 @@ type Config struct {
 	// WorkMaxBuilders is how many builder sessions of one work item run at the same time (1 to 8,
 	// default 3; 0 in a config written before the setting existed means the default).
 	WorkMaxBuilders int `json:"work_max_builders"`
+	// WorkDialExperiment is the share (0 to 1) of new commissions that are randomised into an arm of
+	// the dial experiment: "max" runs Discovery and Plan detail at their strictest, "preset" leaves
+	// them at the slider's values, so the cloud can measure whether the stricter planning pays for
+	// itself. 0, the default, turns it off. A commission whose owner set either dial is never
+	// randomised.
+	WorkDialExperiment float64 `json:"work_dial_experiment"`
 	// WorkConsultLimit is how many consults one piece's builder may send the planner before the
 	// piece is escalated to a stronger builder (1 to 100, default 4; 0 means the default).
 	WorkConsultLimit int `json:"work_consult_limit"`
@@ -300,6 +306,15 @@ func (c Config) MaxBuilders() int {
 		return DefaultWorkMaxBuilders
 	}
 	return c.WorkMaxBuilders
+}
+
+// DialExperimentShare is work_dial_experiment: the share of new commissions randomised into an arm
+// of the dial experiment, 0 (off) to 1.
+func (c Config) DialExperimentShare() float64 {
+	if c.WorkDialExperiment <= 0 || c.WorkDialExperiment != c.WorkDialExperiment {
+		return 0
+	}
+	return min(c.WorkDialExperiment, 1)
 }
 
 // ConsultLimit is work_consult_limit with its default applied.
@@ -672,6 +687,9 @@ func Validate(c *Config) error {
 	}
 	if c.WorkMaxBuilders < 0 || c.WorkMaxBuilders > 8 {
 		return fmt.Errorf("work_max_builders must be 1 to 8")
+	}
+	if c.WorkDialExperiment < 0 || c.WorkDialExperiment > 1 || c.WorkDialExperiment != c.WorkDialExperiment {
+		return fmt.Errorf("work_dial_experiment must be 0 (off) to 1")
 	}
 	if c.WorkConsultLimit < 0 || c.WorkConsultLimit > 100 {
 		return fmt.Errorf("work_consult_limit must be 1 to 100")

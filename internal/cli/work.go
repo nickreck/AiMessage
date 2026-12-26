@@ -414,6 +414,9 @@ func printWork(d daemon.WorkDetail) {
 	}
 	fmt.Printf("%s  %s\n  id %s  phase %s  autonomy %d %s  shape %s\n", w.Title, w.Repo, w.ID, state, w.Autonomy, policyName(d.Policy), orDash(w.Shape))
 	fmt.Printf("  dials: %s\n", dialSummary(d.Policy.Dials))
+	if d.Policy.Experiment != "" {
+		fmt.Printf("  dial experiment arm: %s\n", d.Policy.Experiment)
+	}
 	cost := d.Cost.Cost
 	if d.Cost.LowerBound {
 		cost += "+"
