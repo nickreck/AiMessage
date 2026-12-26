@@ -190,6 +190,9 @@ While your Mac is signed in to the Guild cloud, it also sends **the cost history
 | `est_low_micros`, `est_high_micros` | The cost range Guild estimated for it before it ran |
 | `builder_micros`, `reviewer_micros` | What its builders and reviewers cost, in millionths of a dollar |
 | `duration_sec` | Seconds from its first start to its merge (0 when it was not merged) |
+| `build_sec`, `review_sec` | The part of `duration_sec` before its builder first reported done, and the rest (review rounds, merge, CI and any waiting); 0 when unknown |
+| `diff_additions`, `diff_deletions`, `diff_files` | The lines added and removed and files changed by the commits of its builder sessions (0 when none was recorded) |
+| `first_grade`, `first_grade_mean` | How the first plan that held the piece graded it, before any regrade, revised plan or override (0 when unknown) |
 | `attempts`, `rejections`, `review_rounds`, `merge_attempts`, `consults`, `failures` | How many builder attempts, review rejections, review rounds, merge attempts, questions to the planner and failures it took |
 | `builder_usage`, `reviewer_usage` | What its builder and reviewer sessions used: `input`, `output`, `cache_read` and `cache_write` tokens, `requests`, `turns`, `tool_calls`, `tool_errors`, `lines_added`, `lines_removed` and `compactions` |
 | `finished_at` | When it finished |

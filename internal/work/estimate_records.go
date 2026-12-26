@@ -32,7 +32,7 @@ const KindPlanningEstimate = "planning_estimate"
 // kindPRSize is the size of a commission's pull request when it was merged; the daemon writes it.
 const kindPRSize = "pr_size"
 
-var recordKinds = []string{KindPieceStarted, KindPieceMerged, KindPieceFailed, KindReviewStarted, KindConsult,
+var recordKinds = []string{KindPieceStarted, KindPieceDone, KindPieceMerged, KindPieceFailed, KindReviewStarted, KindConsult,
 	KindApprovalRequest, KindApproval, KindPhase, KindOwnerQuestion, KindTweakStarted, kindPRSize}
 
 // recordCheckMachine stands in for the machine id when records are checked before they are sent.
@@ -104,6 +104,10 @@ type workLedger struct {
 	managers []store.RoleSession
 	cost     sessionCost
 	usage    map[string]store.SessionTotals
+	// commits is what each builder session committed, first the pieces as the first plan that
+	// held each graded them.
+	commits map[string]store.CommitTotals
+	first   map[string]store.WorkPiece
 }
 
 // readLedger reads a work item's ledger, sessions and what they cost and used. Any read that
@@ -135,7 +139,21 @@ func (s *Service) readLedger(w store.Work) (workLedger, error) {
 	if l.usage, err = s.Store.SessionTotals(ids); err != nil {
 		return l, fmt.Errorf("reading what the sessions used: %w", err)
 	}
+	if l.commits, err = s.Store.CommitTotals(l.builderIDs()); err != nil {
+		return l, fmt.Errorf("reading what the builders committed: %w", err)
+	}
+	if l.first, err = s.Store.FirstPieces(w.ID); err != nil {
+		return l, fmt.Errorf("reading the pieces as first planned: %w", err)
+	}
 	return l, nil
+}
+
+func (l workLedger) builderIDs() []string {
+	var ids []string
+	for _, sess := range l.builders {
+		ids = append(ids, sess...)
+	}
+	return ids
 }
 
 func (l workLedger) sessionIDs() []string {
@@ -207,12 +225,12 @@ var finishedStatus = map[string]string{
 
 // pieceIndex is a work item's piece entries by piece id.
 type pieceIndex struct {
-	firstStart, merged, review map[string]store.WorkEntry
-	consults, failures         map[string]int
+	firstStart, firstDone, merged, review map[string]store.WorkEntry
+	consults, failures                    map[string]int
 }
 
 func (l workLedger) pieceIndex() pieceIndex {
-	return pieceIndex{firstStart: firstByPiece(l.entries[KindPieceStarted]), merged: lastByPiece(l.entries[KindPieceMerged]),
+	return pieceIndex{firstStart: firstByPiece(l.entries[KindPieceStarted]), firstDone: firstByPiece(l.entries[KindPieceDone]), merged: lastByPiece(l.entries[KindPieceMerged]),
 		review: lastByPiece(l.entries[KindReviewStarted]), consults: countByPiece(l.entries[KindConsult]),
 		failures: countByPiece(l.entries[KindPieceFailed])}
 }
@@ -252,6 +270,13 @@ func (l workLedger) pieceRecord(ix pieceIndex, p factory.Piece, row store.WorkPi
 		MergeAttempts: max(row.MergeAttempts, 0), Consults: ix.consults[p.ID], Failures: ix.failures[p.ID],
 		BuilderUsage: l.usageOf(l.builders[p.ID]), ReviewerUsage: l.usageOf(l.reviews[p.ID])}
 	r.DurationSec, r.FinishedAt = ix.timing(p.ID, row, status)
+	r.BuildSec, r.ReviewSec = ix.phases(p.ID, status)
+	c := l.commitsOf(l.builders[p.ID])
+	r.DiffAdditions, r.DiffDeletions, r.DiffFiles = c.Additions, c.Deletions, c.Files
+	if first, ok := l.first[p.ID]; ok {
+		fg := storedGrade(first)
+		r.FirstGrade, r.FirstGradeMean = recordGrade(fg.Final), finite(fg.Mean)
+	}
 	return r
 }
 
@@ -268,6 +293,30 @@ func (ix pieceIndex) timing(id string, row store.WorkPiece, status string) (sec 
 		finished = *row.FinishedAt
 	}
 	return sec, finished
+}
+
+// phases splits a merged piece's time at the first time its builder reported done: build time
+// before it, review, merge and waiting after. Both are 0 when a time is missing or out of order.
+func (ix pieceIndex) phases(id, status string) (buildSec, reviewSec int64) {
+	start, okStart := ix.firstStart[id]
+	done, okDone := ix.firstDone[id]
+	if okStart && okDone && done.At.After(start.At) {
+		buildSec = int64(done.At.Sub(start.At) / time.Second)
+	}
+	if m, ok := ix.merged[id]; ok && status == wire.PieceMerged && okDone && m.At.After(done.At) {
+		reviewSec = int64(m.At.Sub(done.At) / time.Second)
+	}
+	return buildSec, reviewSec
+}
+
+// commitsOf is what the sessions committed together.
+func (l workLedger) commitsOf(ids []string) store.CommitTotals {
+	var t store.CommitTotals
+	for _, id := range uniq(ids) {
+		c := l.commits[id]
+		t.Additions, t.Deletions, t.Files = t.Additions+c.Additions, t.Deletions+c.Deletions, t.Files+c.Files
+	}
+	return t
 }
 
 // cloudTakes says whether the cloud would take the records, logging what is refused. The agent

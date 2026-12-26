@@ -110,3 +110,32 @@ func TestMergeEntryDataKeepsOtherKeysAndDeleteWorkRemovesGraphs(t *testing.T) {
 		t.Fatalf("pieces left behind: %+v", list)
 	}
 }
+
+// FirstPieces gives each piece as the first graph version that had it stored it, so a later
+// regrade does not show, and a piece added by a revised plan is as that plan graded it.
+func TestFirstPiecesAreAsTheFirstPlanGradedThem(t *testing.T) {
+	st := openTest(t)
+	save := func(version int, pieces ...WorkPiece) {
+		t.Helper()
+		if err := st.SaveGraph(WorkGraph{WorkID: "w1", Version: version, GraphJSON: "{}"}, pieces); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(1, WorkPiece{ID: "a", Grade: 2, Tier: 2})
+	save(2, WorkPiece{ID: "a", Grade: 4, Tier: 4}, WorkPiece{ID: "b", Grade: 3, Tier: 3})
+	save(3, WorkPiece{ID: "a", Grade: 5, Tier: 5}, WorkPiece{ID: "b", Grade: 1, Tier: 1})
+	other := WorkGraph{WorkID: "w2", Version: 1, GraphJSON: "{}"}
+	if err := st.SaveGraph(other, []WorkPiece{{ID: "a", Grade: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.FirstPieces("w1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got["a"].Grade != 2 || got["a"].Version != 1 || got["b"].Grade != 3 || got["b"].Version != 2 {
+		t.Fatalf("got %+v, want a as graded in version 1 (2) and b as in version 2 (3)", got)
+	}
+	if none, err := st.FirstPieces("none"); err != nil || len(none) != 0 {
+		t.Fatalf("a work item without pieces: %v %v", none, err)
+	}
+}

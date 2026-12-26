@@ -4899,6 +4899,9 @@
           "blast": {
             "type": "integer"
           },
+          "build_sec": {
+            "type": "integer"
+          },
           "builder": {
             "type": "string"
           },
@@ -4932,6 +4935,15 @@
           "depends_on": {
             "type": "integer"
           },
+          "diff_additions": {
+            "type": "integer"
+          },
+          "diff_deletions": {
+            "type": "integer"
+          },
+          "diff_files": {
+            "type": "integer"
+          },
           "duration_sec": {
             "type": "integer"
           },
@@ -4947,6 +4959,12 @@
           "finished_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "first_grade": {
+            "type": "integer"
+          },
+          "first_grade_mean": {
+            "type": "number"
           },
           "floor_grade": {
             "type": "integer"
@@ -4970,6 +4988,9 @@
             "type": "integer"
           },
           "review_rounds": {
+            "type": "integer"
+          },
+          "review_sec": {
             "type": "integer"
           },
           "reviewer": {
@@ -5019,6 +5040,7 @@
           "acceptance",
           "attempts",
           "blast",
+          "build_sec",
           "builder",
           "builder_effort",
           "builder_micros",
@@ -5029,11 +5051,16 @@
           "consults",
           "context",
           "depends_on",
+          "diff_additions",
+          "diff_deletions",
+          "diff_files",
           "duration_sec",
           "est_high_micros",
           "est_low_micros",
           "failures",
           "finished_at",
+          "first_grade",
+          "first_grade_mean",
           "floor_grade",
           "grade",
           "grade_mean",
@@ -5042,6 +5069,7 @@
           "piece_id",
           "rejections",
           "review_rounds",
+          "review_sec",
           "reviewer",
           "reviewer_effort",
           "reviewer_micros",

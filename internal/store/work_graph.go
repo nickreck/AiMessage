@@ -252,3 +252,24 @@ func (s *Store) MergeEntryData(id int64, patch map[string]any) error {
 	}
 	return tx.Commit()
 }
+
+// FirstPieces are the pieces of a work item as the first graph version that had each of them
+// stored them, by piece id: how they were graded when they were planned, before any regrade, a
+// revised plan or an override.
+func (s *Store) FirstPieces(workID string) (map[string]WorkPiece, error) {
+	rows, err := s.DB.Query(`SELECT `+pieceCols+` FROM work_pieces w WHERE work_id = ?
+		AND version = (SELECT MIN(version) FROM work_pieces WHERE work_id = w.work_id AND id = w.id)`, workID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]WorkPiece{}
+	for rows.Next() {
+		p, err := scanPiece(rows)
+		if err != nil {
+			return nil, err
+		}
+		out[p.ID] = p
+	}
+	return out, rows.Err()
+}
