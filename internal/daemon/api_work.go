@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	crand "crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -748,7 +750,9 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 		return store.Work{}, badWork("extra_repos: %s", err)
 	}
 	base := firstNonEmptyStr(req.Base, req.Branch)
-	pol := work.PolicyFor(level, req.Dials)
+	dials, arm := s.assignDialArm(cfg, level, req.Dials)
+	pol := work.PolicyFor(level, dials)
+	pol.Experiment = arm
 	workID, mgrID := id.New(), id.New()
 	files, err := saveAttachments(workID, attachmentsOf(req.Attachments))
 	if err != nil {
@@ -800,6 +804,33 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 	}
 	s.suggestLinksSoon(LinkItem{Kind: naming.LinkCommission, ID: workID, Title: title, Repo: wk.Repo}, s.workRepoKey(wk), title+"\n\n"+objective)
 	return out, err
+}
+
+// assignDialArm is the dials a new commission runs on once the dial experiment has had its say, and
+// the arm it put the commission in (work.AssignDialArm). A store that cannot be read counts as no
+// commissions yet, which only makes the first assignments less balanced.
+func (s *Server) assignDialArm(cfg config.Config, level int, d *work.Dials) (*work.Dials, string) {
+	share := cfg.DialExperimentShare()
+	var counts work.ArmCounts
+	if share > 0 {
+		works, err := s.store.ListWork(true)
+		if err != nil {
+			slog.Warn("dial experiment: counting the arms so far failed, assigning without balance", "error", err)
+		}
+		counts = work.CountArms(works, level)
+	}
+	roll := func() float64 { return float64(randUint(1<<53)) / (1 << 53) }
+	coin := func() bool { return randUint(2) == 1 }
+	return work.AssignDialArm(d, share, counts, roll, coin)
+}
+
+// randUint is a uniform number in [0, n) from the system's random source.
+func randUint(n uint64) uint64 {
+	var b [8]byte
+	if _, err := crand.Read(b[:]); err != nil {
+		return 0
+	}
+	return binary.BigEndian.Uint64(b[:]) % n
 }
 
 // checkExtraRepos refuses the extra projects of a commission request that its planner could not

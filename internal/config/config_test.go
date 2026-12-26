@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"math"
 	"net/url"
 	"os"
 	"regexp"
@@ -362,6 +363,30 @@ func TestSignInAppIsNotTheReleaseApp(t *testing.T) {
 	for _, m := range ids {
 		if string(m[1]) == DefaultCloudGitHubClientID {
 			t.Errorf("DefaultCloudGitHubClientID %q is the release automation app", DefaultCloudGitHubClientID)
+		}
+	}
+}
+
+// work_dial_experiment is a share from 0 (off, the default) to 1.
+func TestWorkDialExperimentIsAShare(t *testing.T) {
+	if Default().DialExperimentShare() != 0 {
+		t.Fatal("the experiment is on by default")
+	}
+	for _, ok := range []float64{0, 0.25, 1} {
+		c := Default()
+		c.WorkDialExperiment = ok
+		if err := Validate(&c); err != nil {
+			t.Errorf("%v refused: %v", ok, err)
+		}
+		if got := c.DialExperimentShare(); got != ok {
+			t.Errorf("share of %v is %v", ok, got)
+		}
+	}
+	for _, bad := range []float64{-0.1, 1.1, math.NaN()} {
+		c := Default()
+		c.WorkDialExperiment = bad
+		if err := Validate(&c); err == nil || !strings.Contains(err.Error(), "work_dial_experiment") {
+			t.Errorf("%v accepted: %v", bad, err)
 		}
 	}
 }

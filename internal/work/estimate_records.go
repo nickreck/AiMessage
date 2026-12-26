@@ -386,6 +386,8 @@ func (s *Service) commissionRecord(l workLedger) (wire.CommissionRecord, bool) {
 	for _, row := range l.rows {
 		c.ReviewRounds += max(row.ReviewRound, 0)
 	}
+	pol := ParsePolicy(w.PolicyJSON, w.Autonomy)
+	c.DiscoveryDial, c.PlanDetailDial, c.DialArm = pol.Dials.Discovery, pol.Dials.PlanDetail, pol.Experiment
 	l.approvedForecast(&c)
 	if e := s.PlanningEstimateOf(w.ID); e != nil {
 		c.GuessPieces, c.PlanningP50Micros, c.PlanningLowMicros, c.PlanningHighMicros = max(e.Guess, 0), e.P50Micros, e.LowMicros, e.HighMicros

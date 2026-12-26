@@ -1503,6 +1503,12 @@
           "deletions": {
             "type": "integer"
           },
+          "dial_arm": {
+            "type": "string"
+          },
+          "discovery_dial": {
+            "type": "integer"
+          },
           "finished": {
             "type": "boolean"
           },
@@ -1541,6 +1547,9 @@
             "type": "string"
           },
           "pieces": {
+            "type": "integer"
+          },
+          "plan_detail_dial": {
             "type": "integer"
           },
           "plan_grade": {
@@ -1597,6 +1606,8 @@
           "consults",
           "created_at",
           "deletions",
+          "dial_arm",
+          "discovery_dial",
           "finished",
           "finished_at",
           "forecast_basis",
@@ -1610,6 +1621,7 @@
           "owner_questions",
           "phase",
           "pieces",
+          "plan_detail_dial",
           "plan_grade",
           "plan_micros",
           "plan_sec",
@@ -1828,6 +1840,9 @@
           "work_cost_cap_usd": {
             "type": "number"
           },
+          "work_dial_experiment": {
+            "type": "number"
+          },
           "work_grading_rubric": {
             "$ref": "#/components/schemas/GradingRubric"
           },
@@ -1934,6 +1949,7 @@
           "work_autonomy",
           "work_consult_limit",
           "work_cost_cap_usd",
+          "work_dial_experiment",
           "work_loop_rounds",
           "work_manager_effort",
           "work_manager_model",
@@ -5360,6 +5376,9 @@
             "$ref": "#/components/schemas/Dials"
           },
           "discovery": {
+            "type": "string"
+          },
+          "experiment": {
             "type": "string"
           },
           "gates": {

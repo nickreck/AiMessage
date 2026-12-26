@@ -88,6 +88,10 @@ type Policy struct {
 	Dials Dials `json:"dials"`
 	// Custom says the dials were fine-tuned away from the preset of Level.
 	Custom bool `json:"custom,omitempty"`
+	// Experiment is the arm of the dial experiment the commission was randomised into (ArmMax or
+	// ArmPreset), or ArmOwner when its owner set Discovery or Plan detail while the experiment was
+	// on; empty when it is not part of one.
+	Experiment string `json:"experiment,omitempty"`
 	// ConsultGates gate the planner's answers to builders' and reviewers' questions, keyed by
 	// class. Empty (a policy stored before them) means the planner's own Gates.
 	ConsultGates map[string]Gate `json:"consult_gates,omitempty"`

@@ -22,6 +22,13 @@ const (
 	MaxRecordFacts = 64
 )
 
+// The arms of the dial experiment a commission record may name.
+const (
+	DialArmMax    = "max"
+	DialArmPreset = "preset"
+	DialArmOwner  = "owner"
+)
+
 // How a recorded piece ended.
 const (
 	PieceMerged  = "merged"
@@ -144,6 +151,12 @@ type CommissionRecord struct {
 	PlannerRatio float64 `json:"planner_ratio"`
 	PlanGrade    int     `json:"plan_grade"`
 	Autonomy     string  `json:"autonomy"`
+	// DiscoveryDial and PlanDetailDial are the strictness (1 to 5, 0 when unknown) the commission
+	// ran Discovery and Plan detail at, and DialArm the arm of the dial experiment it was
+	// randomised into (one of the DialArm words, empty when it was not part of one).
+	DiscoveryDial  int    `json:"discovery_dial"`
+	PlanDetailDial int    `json:"plan_detail_dial"`
+	DialArm        string `json:"dial_arm"`
 	// PlanMicros is what the master cost until planning ended, MasterMicros after that, and
 	// TotalMicros what the whole commission cost.
 	PlanMicros   int64 `json:"plan_micros"`
@@ -245,6 +258,14 @@ func checkCommissionRecord(c CommissionRecord) error {
 	}
 	if c.PlanGrade < 0 || c.PlanGrade > 5 {
 		return fmt.Errorf("plan grade %d, want 0 to 5", c.PlanGrade)
+	}
+	for _, d := range []int{c.DiscoveryDial, c.PlanDetailDial} {
+		if d < 0 || d > 5 {
+			return fmt.Errorf("a dial is %d, want 0 to 5", d)
+		}
+	}
+	if !slices.Contains([]string{"", DialArmMax, DialArmPreset, DialArmOwner}, c.DialArm) {
+		return fmt.Errorf("unknown dial arm %q", c.DialArm)
 	}
 	numbers := []int64{int64(c.Pieces), int64(c.GuessPieces), int64(c.Repos), c.PlanMicros, c.MasterMicros, c.TotalMicros,
 		c.PlanSec, c.BuildSec, c.ForecastP50Micros, c.ForecastLowMicros, c.ForecastHighMicros, c.ForecastP50Sec, c.ForecastP85Sec,

@@ -206,6 +206,7 @@ While your Mac is signed in to the Guild cloud, it also sends **the cost history
 | `pieces`, `guess_pieces`, `repos` | How many pieces its plan has, how many were guessed before planning, and how many repos it touches |
 | `planner`, `planner_ratio` | The planner's model, and what it costs against the reference model |
 | `plan_grade`, `autonomy` | The plan's grade and the autonomy level it ran at |
+| `discovery_dial`, `plan_detail_dial`, `dial_arm` | How strict Discovery and Plan detail were (1 to 5, 0 when unknown), and the arm of the [dial experiment](work.md#dial-experiment) it was in: `max`, `preset`, `owner`, or empty |
 | `plan_micros`, `master_micros`, `total_micros` | What planning cost, what the planner cost after that, and what the whole commission cost |
 | `plan_sec`, `build_sec` | Seconds from its creation to the end of planning, and from the plan's approval to its last piece merged (0 while building) |
 | `forecast_p50_micros`, `forecast_low_micros`, `forecast_high_micros`, `forecast_p50_sec`, `forecast_p85_sec`, `forecast_basis` | The cost and time estimate the plan was approved with, and what it was based on |
