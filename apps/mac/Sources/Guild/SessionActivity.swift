@@ -134,7 +134,7 @@ struct ActivitySection: View {
                 if i > 0 { Divider() }
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
                     if !session.extraWorktrees.isEmpty, !prs[i].str("repo").isEmpty {
-                        Text(prs[i].str("repo")).font(AppFont.meta).foregroundStyle(.secondary)
+                        Text(model.projectTitle(prs[i].str("repo"))).font(AppFont.meta).foregroundStyle(.secondary)
                     }
                     PRRow(pr: prs[i]).environmentObject(model)
                 }

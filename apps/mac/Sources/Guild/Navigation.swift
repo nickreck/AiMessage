@@ -9,8 +9,8 @@ extension NavEntry {
     /// A task: a session sent straight to an agent. Open, it is working or needs you (a question, or a result to review); closed
     /// (its pull request merged, or closed by hand) it is Done.
     init(session s: Session, titles: [String: String] = [:]) {
-        self.init(taskID: s.id, title: s.name, subtitle: [ProjectNames.joined(main: s.repo, extras: s.extraWorktrees, titles: titles), s.model].filter { !$0.isEmpty }.joined(separator: " · "),
-                  status: s.status, exited: s.exited, closed: s.closed, prState: s.prState, repo: s.repo, workAgent: s.isWorkAgent,
+        self.init(taskID: s.id, title: s.name, subtitle: [ProjectNames.joined(s.repos, titles: titles), s.model].filter { !$0.isEmpty }.joined(separator: " · "),
+                  status: s.status, exited: s.exited, closed: s.closed, prState: s.prState, repo: s.repo, extraRepos: Array(s.repos.dropFirst()), workAgent: s.isWorkAgent,
                   updated: s.lastPromptAt ?? SessionOrder.date(s.startedAt))
     }
 }
@@ -81,7 +81,7 @@ extension AppModel {
         let state = inputs.stateFilter, project = inputs.projectFilter, kind = inputs.kindFilter
         let owner = inputs.ownerFilter, person = inputs.personFilter, me = inputs.myLogin
         func projectTitle(_ name: String) -> String { ProjectNames.title(name, titles: titles) }
-        func inProject(_ e: NavEntry) -> Bool { project.isEmpty || e.repo == project }
+        func inProject(_ e: NavEntry) -> Bool { project.isEmpty || e.repos.contains(project) }
         func ownedBy(_ e: NavEntry) -> Bool { NavList.matchesOwner(e, owner: owner, person: person, me: me) }
 
         var all: [NavEntry] = []
@@ -89,7 +89,7 @@ extension AppModel {
         for work in inputs.works {
             let (item, entry) = jobEntry(work, seen: seen, titles: titles)
             all.append(entry)
-            if q.isEmpty || RequestList.matches(item, project: "", query: query, projectTitle: titles[item.project] ?? "") { searched.append(entry) }
+            if q.isEmpty || RequestList.matches(item, project: "", query: query, projectTitle: ProjectNames.joined(item.projects, titles: titles)) { searched.append(entry) }
         }
         if let fixed = fast {
             for f in fixed {

@@ -97,12 +97,16 @@ struct Session: Identifiable, Hashable {
     var workdir: String { worktree.isEmpty ? repoPath : worktree }
     var needsAttention: Bool { status == "waiting" || status == "approval" }
 
-    var subtitle: String {
-        [repo, branch, model].filter { !$0.isEmpty }.joined(separator: " · ")
+    /// Every project it changes, the main one first.
+    var repos: [String] { ProjectNames.names(main: repo, extras: extraWorktrees.map(\.repo)) }
+
+    /// Its projects (display titles), branch and model on one line.
+    func subtitle(titles: [String: String]) -> String {
+        [ProjectNames.joined(repos, titles: titles), branch, model].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     var searchText: String {
-        [name, repo, branch, tool, model, status, prompt].joined(separator: " ").lowercased()
+        [name, repos.joined(separator: " "), branch, tool, model, status, prompt].joined(separator: " ").lowercased()
     }
 
     func can(_ action: String) -> Bool { !closed && (actions.isEmpty || actions.contains(action)) }

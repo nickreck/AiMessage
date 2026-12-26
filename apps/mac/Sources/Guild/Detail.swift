@@ -142,11 +142,13 @@ struct DetailView: View {
     private var repositoryRows: [AnyView] {
         var rows: [AnyView] = []
         if !session.repo.isEmpty {
-            rows.append(AnyView(detailRow("Repository", "shippingbox") {
-                Text(session.repo)
+            let several = session.repos.count > 1
+            let paths = ([session.repoPath] + session.extraWorktrees.map(\.repoPath)).filter { !$0.isEmpty }
+            rows.append(AnyView(detailRow(several ? "Projects" : "Repository", "shippingbox") {
+                Text(ProjectNames.joined(session.repos, titles: model.projectTitles))
                     .lineLimit(1).truncationMode(.middle)
                     .textSelection(.enabled)
-                    .help(session.repoPath.isEmpty ? session.repo : session.repoPath)
+                    .help(paths.isEmpty ? session.repos.joined(separator: " + ") : paths.joined(separator: "\n"))
             }))
         }
         if !session.branch.isEmpty { rows.append(AnyView(detailRow("Branch", "arrow.triangle.branch") { branchValue })) }
@@ -314,8 +316,8 @@ struct ClosedTaskView: View {
                     Text(session.name).font(AppFont.style(.title2).bold()).lineLimit(2).textSelection(.enabled)
                     Label("Done · " + standing.label, systemImage: standing.label == "Merged" ? "checkmark.seal.fill" : "checkmark.circle")
                         .font(AppFont.label).foregroundStyle(.secondary)
-                    if !session.subtitle.isEmpty {
-                        Text(session.subtitle).font(AppFont.body).foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)
+                    if !session.subtitle(titles: model.projectTitles).isEmpty {
+                        Text(session.subtitle(titles: model.projectTitles)).font(AppFont.body).foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)
                     }
                 }
                 HStack(spacing: AppSpacing.md) {

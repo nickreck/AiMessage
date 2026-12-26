@@ -44,6 +44,8 @@ public struct RequestItem: Identifiable, Equatable, Sendable {
     public let project: String
     /// The other projects it changes, after `project`.
     public var extraProjects: [String] = []
+    /// Every project it changes, the main one first.
+    public var projects: [String] { ProjectNames.names(main: project, extras: extraProjects) }
     /// Where it stands, in words: "Building · 2 of 5 tasks", "Waiting for you", "Delivered".
     public let status: String
     /// How far along, 0 to 1; nil when there is nothing to measure (a quick fix).
@@ -169,12 +171,13 @@ public enum RequestList {
     // MARK: Ordering, filter, search
 
     /// Whether the item belongs to the project filter ("" is every project) and the search words (title and project, any case).
-    /// `projectTitle` is the display title of the item's project, so searching the name the owner sees finds it.
+    /// A project filter keeps an item that changes the project in any role. `projectTitle` is the display title of the item's
+    /// projects (all of them), so searching the name the owner sees finds it.
     public static func matches(_ item: RequestItem, project: String, query: String, projectTitle: String = "") -> Bool {
-        if !project.isEmpty && item.project != project { return false }
+        if !project.isEmpty && !item.projects.contains(project) { return false }
         let words = query.lowercased().split(whereSeparator: { $0.isWhitespace })
         if words.isEmpty { return true }
-        let hay = [item.title, item.project, projectTitle].joined(separator: " ").lowercased()
+        let hay = [item.title, item.projects.joined(separator: " "), projectTitle].joined(separator: " ").lowercased()
         return words.allSatisfy { hay.contains($0) }
     }
 
@@ -183,7 +186,7 @@ public enum RequestList {
     public static func layout(_ all: [RequestItem], project: String = "", query: String = "", earlierShown: Int = earlierPage,
                               titles: [String: String] = [:]) -> RequestListLayout {
         let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
-        let kept = all.filter { matches($0, project: project, query: query, projectTitle: titles[$0.project] ?? "") }
+        let kept = all.filter { matches($0, project: project, query: query, projectTitle: ProjectNames.joined($0.projects, titles: titles)) }
         func newest(_ a: (offset: Int, element: RequestItem), _ b: (offset: Int, element: RequestItem)) -> Bool {
             let (x, y) = (a.element.updatedAt ?? .distantPast, b.element.updatedAt ?? .distantPast)
             return x != y ? x > y : a.offset < b.offset
