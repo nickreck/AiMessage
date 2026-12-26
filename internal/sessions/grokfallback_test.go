@@ -445,8 +445,10 @@ func TestRefusedTerminalSessionRestartsOnCursorAgent(t *testing.T) {
 		return launches(e.log("cursor.argv"), "do it") == 1
 	})
 	waitUntil(t, "the record on Cursor Agent", func() bool { return e.stored(t, row.ID).AgentCLI == agents.CursorBin })
-	if !e.access.Refused() || !hasEvent(t, e.m, row.ID, "grok_fallback") {
-		t.Fatal("the refusal or the grok_fallback event is missing")
+	// The event is written after the relaunch, so Cursor Agent can be running before it is there.
+	waitUntil(t, "the grok_fallback event", func() bool { return hasEvent(t, e.m, row.ID, "grok_fallback") })
+	if !e.access.Refused() {
+		t.Fatal("the refusal is missing")
 	}
 	if launches(e.log("grok.argv"), "--model") != 0 || launches(e.log("grok.argv"), "agent") != 0 {
 		t.Fatalf("unexpected Grok Build launches: %q", e.log("grok.argv"))
