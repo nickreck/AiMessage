@@ -395,10 +395,11 @@ func historyCmd(args []string) error {
 	w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 	n := 0
 	for _, s := range body.Sessions {
-		if q != "" && !strings.Contains(strings.ToLower(s.Name+" "+s.Repo+" "+s.Prompt), q) {
+		projects := store.JoinProjects(s.RepoNames())
+		if q != "" && !strings.Contains(strings.ToLower(s.Name+" "+projects+" "+s.Prompt), q) {
 			continue
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", s.ID[:8], s.Name, s.Repo, s.Tool, s.StartedAt.Format("Jan 2 15:04"))
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", s.ID[:8], s.Name, projects, s.Tool, s.StartedAt.Format("Jan 2 15:04"))
 		n++
 	}
 	_ = w.Flush()

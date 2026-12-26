@@ -71,6 +71,16 @@ type Session struct {
 	ExtraWorktrees []SessionWorktree `json:"extra_worktrees,omitempty"`
 }
 
+// RepoNames are the names of every project the session works in, the primary one first.
+func (s Session) RepoNames() []string {
+	names := make([]string, 0, 1+len(s.ExtraWorktrees))
+	names = append(names, s.Repo)
+	for _, t := range s.ExtraWorktrees {
+		names = append(names, t.Repo)
+	}
+	return names
+}
+
 // SessionWorktree is a session's folder in one more project: the repository, its local checkout,
 // the branch and base branch the session works on there, and the worktree (or read-only scratch)
 // it works in.

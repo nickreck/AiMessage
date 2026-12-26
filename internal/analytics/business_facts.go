@@ -44,8 +44,10 @@ type minuteAct struct{ typed, viewed, agent int }
 
 // reqFact is everything the business report knows about one request (work item).
 type reqFact struct {
-	w       store.Work
-	project string
+	w store.Work
+	// project is the primary project's display title, which groups the request; projects names
+	// every project it changes, primary first ("Guild + Mobile"), for the request's own rows.
+	project, projects string
 	// typ is the request type (a guess for ended, untagged work); typeSource is planner, guessed or "".
 	typ, typeSource string
 	state           string
@@ -121,10 +123,7 @@ func loadFacts(st store.API, cfg config.Config, now time.Time) ([]*reqFact, erro
 		if err != nil {
 			return nil, err
 		}
-		f.project = w.Repo
-		if t, ok := titles[w.Repo]; ok {
-			f.project = t
-		}
+		f.nameProjects(titles)
 		// Activity of the request's sessions, plus time its request page was on screen.
 		ids := []string{"work:" + w.ID}
 		for _, s := range sess {
@@ -157,11 +156,12 @@ func storedCost(u store.Usage) (int64, bool) {
 
 // newReqFact reads what the business report and the job summaries know about one request from its
 // ledger, its pieces and its sessions' usage. sess are the request's sessions and usageBy their usage
-// rows by session id; price says what a usage row cost (false when it is not known). The project and
-// activity are the caller's to fill in.
+// rows by session id; price says what a usage row cost (false when it is not known). The projects go
+// by their names until the caller names them by title (nameProjects); the activity is the caller's
+// to fill in.
 func newReqFact(st store.API, w store.Work, entries []store.WorkEntry, sess []store.Session, usageBy map[string][]store.Usage, now time.Time, price func(store.Usage) (int64, bool)) (*reqFact, error) {
 	f := &reqFact{w: w, created: w.CreatedAt, acts: map[int64]*minuteAct{}, entries: entries}
-	f.project = w.Repo
+	f.nameProjects(nil)
 	if g, ok, err := st.LatestGraph(w.ID, 0); err == nil && ok {
 		f.pieces, _ = st.Pieces(w.ID, g.Version)
 	}
@@ -176,6 +176,18 @@ func newReqFact(st store.API, w store.Work, entries []store.WorkEntry, sess []st
 	f.readPR(st, sess)
 	f.resolveType()
 	return f, nil
+}
+
+// nameProjects labels the request with the display titles of its projects; a project without a
+// title goes by its name.
+func (f *reqFact) nameProjects(titles map[string]string) {
+	names := f.w.RepoNames()
+	for i, n := range names {
+		if t, ok := titles[n]; ok {
+			names[i] = t
+		}
+	}
+	f.project, f.projects = names[0], store.JoinProjects(names)
 }
 
 // readLedger finds when the request was delivered or cancelled, whether phases were logged and whether

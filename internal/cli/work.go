@@ -412,7 +412,7 @@ func printWork(d daemon.WorkDetail) {
 	if w.Closed {
 		state += " (closed)"
 	}
-	fmt.Printf("%s  %s\n  id %s  phase %s  autonomy %d %s  shape %s\n", w.Title, w.Repo, w.ID, state, w.Autonomy, policyName(d.Policy), orDash(w.Shape))
+	fmt.Printf("%s  %s\n  id %s  phase %s  autonomy %d %s  shape %s\n", w.Title, store.JoinProjects(w.RepoNames()), w.ID, state, w.Autonomy, policyName(d.Policy), orDash(w.Shape))
 	fmt.Printf("  dials: %s\n", dialSummary(d.Policy.Dials))
 	cost := d.Cost.Cost
 	if d.Cost.LowerBound {

@@ -528,7 +528,7 @@ func (d qualityData) topCommissions(found []*bugFact) []QualityCommission {
 		if c == nil {
 			c = &QualityCommission{WorkID: bf.b.WorkID, Project: bf.b.Repo}
 			if f := bf.feature; f != nil {
-				c.Title, c.Project = f.w.Title, f.project
+				c.Title, c.Project = f.w.Title, f.projects
 			}
 			by[bf.b.WorkID] = c
 		}
