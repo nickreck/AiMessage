@@ -17,7 +17,7 @@ Guide: [Structured work](work.md), [Quick mode](sessions.md#quick-mode)
 Click a request in the list on the left. The page is a short overview that fits on one screen: the title and a **progress band** (where it stands in words, a bar and the steps Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered) at the top, then a few small cards:
 
 - What **needs you**, answered in place, and only when something does: **Decisions** (a question card has a **You decide** button that hands the choice back to the master; a plan approval shows a summary and what changed, and can be approved or sent back with a reason) and other notices.
-- **Deliverable**: the pull request's state, its checks and the next step (for example "Next: mark it ready for review"), and the master's summary once it is delivered. The card is left out until there is something to review.
+- **Deliverable**: one row per pull request (with its project when there are several) showing its state, its checks and the next step (for example "Next: mark it ready for review"); each row opens its own panel. A summary row shows the master's report once it is delivered. The card is left out until there is something to review.
 - **The work**: one row for **What you asked for**, one for the **Plan** (its version and whether it is approved), and one row per piece with who builds it and where it stands.
 - **Spend**: "$1.20 of $5.00" with a bar.
 - Buttons for the **Agents**, the **Activity**, the **Questions** and the **Bugs**, with how many there are. **Agents** opens a list of every agent working on the request, the master first ("Master: Opus 5.5", "Builder: Sonnet 4.5 · Login endpoint · Working"); click one to see it.

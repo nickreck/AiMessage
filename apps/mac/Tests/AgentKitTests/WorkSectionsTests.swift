@@ -85,6 +85,8 @@ final class WorkSectionsTests: XCTestCase {
         for row in WorkSections.workRows(facts) { XCTAssertEqual(row.card, .work) }
         for link in WorkSections.links { XCTAssertEqual(link.card, .links) }
         XCTAssertEqual(WorkInspector.deliverables.card, .deliverable)
+        XCTAssertEqual(WorkInspector.pullRequest("x").card, .deliverable)
+        XCTAssertEqual(WorkInspector.pullRequest("x").title, "Pull request")
         XCTAssertEqual(WorkInspector.spend.card, .spend)
     }
 
@@ -113,6 +115,35 @@ final class WorkSectionsTests: XCTestCase {
         XCTAssertNil(WorkSections.keep(.inspector(.deliverables), facts))
         XCTAssertNil(WorkSections.keep(.inspector(.wholeReview), facts))
         XCTAssertEqual(WorkSections.keep(.inspector(.deliverables), WorkSectionFacts(hasSummary: true)), .inspector(.deliverables))
+    }
+
+    func testTheDeliverableRows() {
+        XCTAssertEqual(WorkSections.deliverableRows(WorkSectionFacts()), [])
+        XCTAssertEqual(WorkSections.deliverableRows(WorkSectionFacts(hasDeliverables: true)), [.deliverables], "links only")
+        XCTAssertEqual(WorkSections.deliverableRows(WorkSectionFacts(hasSummary: true)), [.deliverables], "a report only")
+        let two = WorkSectionFacts(hasDeliverables: true, pullRequestProjects: ["a", "b"])
+        XCTAssertEqual(WorkSections.deliverableRows(two), [.pullRequest("a"), .pullRequest("b")], "read pull requests replace the links row")
+        var delivered = two
+        delivered.hasSummary = true
+        XCTAssertEqual(WorkSections.deliverableRows(delivered), [.pullRequest("a"), .pullRequest("b"), .deliverables])
+        XCTAssertEqual(WorkSections.deliverableRows(WorkSectionFacts(hasDeliverables: true, pullRequestProjects: ["a"])), [.pullRequest("a")])
+    }
+
+    func testAPullRequestPanelStaysWhileItsProjectIsListed() {
+        let facts = WorkSectionFacts(hasDeliverables: true, pullRequestProjects: ["a", "b"])
+        XCTAssertEqual(WorkSections.keep(.inspector(.pullRequest("a")), facts), .inspector(.pullRequest("a")))
+        let onlyB = WorkSectionFacts(hasDeliverables: true, pullRequestProjects: ["b"])
+        XCTAssertNil(WorkSections.keep(.inspector(.pullRequest("a")), onlyB), "its project went away while another is still listed")
+        XCTAssertNil(WorkSections.keep(.inspector(.pullRequest("a")), WorkSectionFacts()))
+    }
+
+    func testTheSummaryPanelClosesOnceTheSummaryRowIsGone() {
+        let linksOnly = WorkSectionFacts(hasDeliverables: true)
+        XCTAssertEqual(WorkSections.keep(.inspector(.deliverables), linksOnly), .inspector(.deliverables))
+        let read = WorkSectionFacts(hasDeliverables: true, pullRequestProjects: ["a"])
+        XCTAssertNil(WorkSections.keep(.inspector(.deliverables), read), "the pull requests arrived and there is no report")
+        let readAndReported = WorkSectionFacts(hasDeliverables: true, hasSummary: true, pullRequestProjects: ["a"])
+        XCTAssertEqual(WorkSections.keep(.inspector(.deliverables), readAndReported), .inspector(.deliverables))
     }
 
     func testTheChatAndTheAlwaysThereInspectorsStay() {

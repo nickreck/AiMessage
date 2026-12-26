@@ -74,6 +74,8 @@ final class WorkController: ObservableObject {
     /// the ledger, the pull requests or the dismissed notice change. An inspector whose subject went away closes.
     @Published private(set) var sections: [WorkSectionID] = []
     @Published private(set) var workRows: [WorkInspector] = []
+    /// The rows of the deliverable card: one per pull request, then the summary row.
+    @Published private(set) var deliverableRows: [WorkInspector] = []
     /// The lines of the Agents panel: the master first, then every other agent once.
     @Published private(set) var agentLines: [WorkSections.AgentLine] = []
 
@@ -83,6 +85,8 @@ final class WorkController: ObservableObject {
         let next = WorkSections.visible(facts), rows = WorkSections.workRows(facts)
         if next != sections { sections = next }
         if rows != workRows { workRows = rows }
+        let deliverables = WorkSections.deliverableRows(facts)
+        if deliverables != deliverableRows { deliverableRows = deliverables }
         let lines = WorkSections.agentLines(facts)
         if lines != agentLines { agentLines = lines }
         let kept = WorkSections.keep(panel, facts)
@@ -98,6 +102,7 @@ final class WorkController: ObservableObject {
             hasNeeds: needs,
             hasDeliverables: !pullRequests.isEmpty || !detail.deliverables.isEmpty || !links.isEmpty || prFailed,
             hasSummary: WorkReport.final(feed.entries, phase: detail.work.phase) != nil,
+            pullRequestProjects: pullRequests.map(\.project),
             pieces: detail.board?.pieces.map { .init($0.id, builder: $0.builderSession, reviewer: $0.reviewerSession) } ?? [],
             agents: detail.sessions.map { .init($0.id, role: $0.role) },
             hasWholeReview: PieceReview.wholeChange(feed.entries) != nil,
@@ -263,8 +268,8 @@ final class WorkController: ObservableObject {
     }
 
     /// Fills the controller from fixed data, for the preview-only snapshot page (SnapshotFixture).
-    func seed(detail d: JSON, entries: [JSON], questions q: JSON, chat c: JSON = [:], pullRequest pr: JSON? = nil, bugs b: JSON = [:]) {
-        pullRequests = pr.flatMap(PullRequestPage.init).map { [$0] } ?? []
+    func seed(detail d: JSON, entries: [JSON], questions q: JSON, chat c: JSON = [:], pullRequests prs: [JSON] = [], bugs b: JSON = [:]) {
+        pullRequests = prs.compactMap(PullRequestPage.init)
         chat = PlannerChat(c)
         bugs = BugList(b)
         feed.merge(page: ["entries": entries, "last": Int64(entries.count)])
