@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nickreck/guild/cloudapi/forecast"
 	"github.com/nickreck/guild/internal/pricing"
 )
 
@@ -119,8 +120,8 @@ func TestCatalogPricesAliasesAndLongContext(t *testing.T) {
 }
 
 func TestOverrideKeepsTheChoiceAndEstimates(t *testing.T) {
-	cfg := DefaultConfig()
-	a := Override(req(KindBackend, 2, RiskLow, ContextMedium), "opus", "high", cfg, allAvail(), CatalogPrices{})
+	r := req(KindBackend, 2, RiskLow, ContextMedium)
+	a := Override(r, "opus", "high", table(r, CatalogPrices{}), allAvail())
 	if !a.Overridden || a.Model != "opus" || a.Effort != "high" || a.Tier != 2 || a.EstHighMicros <= 0 || a.Blocked() {
 		t.Fatalf("override: %+v", a)
 	}
@@ -216,14 +217,25 @@ func TestDefaultConfigValidates(t *testing.T) {
 	}
 }
 
+// table is the token-table estimator of a request with the default estimates.
+func table(r Request, pr Prices) TableEstimator {
+	return TableEstimator{Request: r, Estimates: DefaultEstimates(), Prices: pr}
+}
+
+// forecastOf is the forecast estimator of a request on the shipped models, priced with pr, with
+// the table as its fallback.
+func forecastOf(r Request, pr Prices) ForecastEstimator {
+	return ForecastEstimator{Models: forecast.DefaultModels(), Traits: forecast.Traits{Grade: r.Grade, Kind: string(r.Kind)},
+		Ratio: RatioFrom(pr), Fallback: table(r, pr)}
+}
+
 func chosen(model, effort string) Preference {
 	return Preference{Model: model, Effort: effort, Script: "pick"}
 }
 
 func TestRouteChosenAssignsTheChoiceAsItIs(t *testing.T) {
-	cfg := DefaultConfig()
 	r := req(KindBackend, 3, RiskLow, ContextMedium)
-	a := RouteChosen(r, chosen("opus", "high"), cfg, allAvail(), CatalogPrices{}, Budget{})
+	a := RouteChosen(r, chosen("opus", "high"), table(r, CatalogPrices{}), allAvail(), Budget{})
 	if a.Blocked() || a.Model != "opus" || a.Effort != "high" || a.Tier != 3 || a.Tool != "claude" || a.Preferred != "opus" || a.PreferredScript != "pick" {
 		t.Fatalf("a choice far from the tier still stands: %+v", a)
 	}
@@ -234,20 +246,20 @@ func TestRouteChosenAssignsTheChoiceAsItIs(t *testing.T) {
 		t.Fatalf("reason: %s", a.Reason)
 	}
 	// No effort is the tool's default.
-	if a := RouteChosen(r, Preference{Model: "haiku"}, cfg, allAvail(), CatalogPrices{}, Budget{}); a.Blocked() || a.Effort != "" || !strings.Contains(a.Reason, "the planner chose haiku/default") {
+	if a := RouteChosen(r, Preference{Model: "haiku"}, table(r, CatalogPrices{}), allAvail(), Budget{}); a.Blocked() || a.Effort != "" || !strings.Contains(a.Reason, "the planner chose haiku/default") {
 		t.Fatalf("planner's choice: %+v", a)
 	}
 }
 
 func TestRouteChosenBlocksWhenNothingWasChosen(t *testing.T) {
-	a := RouteChosen(req(KindBackend, 3, RiskLow, ContextMedium), Preference{}, DefaultConfig(), allAvail(), testPrices, Budget{})
+	r := req(KindBackend, 3, RiskLow, ContextMedium)
+	a := RouteChosen(r, Preference{}, table(r, testPrices), allAvail(), Budget{})
 	if !a.Blocked() || a.Model != "" || !strings.Contains(a.Reason, "no routing rubric chose a builder") || len(a.Considered) != 0 || a.Tier != 3 {
 		t.Fatalf("%+v", a)
 	}
 }
 
 func TestRouteChosenBlocksWhenTheChoiceCannotRun(t *testing.T) {
-	cfg := DefaultConfig()
 	r := req(KindBackend, 4, RiskLow, ContextMedium)
 	cases := []struct {
 		name   string
@@ -262,27 +274,36 @@ func TestRouteChosenBlocksWhenTheChoiceCannotRun(t *testing.T) {
 		{"over budget", allAvail(), testPrices, Budget{Limited: true}, "remaining budget"},
 	}
 	for _, c := range cases {
-		a := RouteChosen(r, chosen("opus", ""), cfg, c.av, c.pr, c.b)
+		a := RouteChosen(r, chosen("opus", ""), table(r, c.pr), c.av, c.b)
 		if !a.Blocked() || a.Model != "" || !strings.Contains(a.Reason, c.reason) || !strings.Contains(a.Reason, "so you decide") || len(a.Considered) != 1 || a.Considered[0].Eligible {
 			t.Errorf("%s: %+v", c.name, a)
 		}
 	}
 	// A budget equal to the low estimate passes.
-	free := RouteChosen(r, chosen("opus", ""), cfg, allAvail(), testPrices, Budget{})
-	if a := RouteChosen(r, chosen("opus", ""), cfg, allAvail(), testPrices, Budget{Limited: true, RemainingMicros: free.EstLowMicros}); a.Blocked() {
+	free := RouteChosen(r, chosen("opus", ""), table(r, testPrices), allAvail(), Budget{})
+	if a := RouteChosen(r, chosen("opus", ""), table(r, testPrices), allAvail(), Budget{Limited: true, RemainingMicros: free.EstLowMicros}); a.Blocked() {
 		t.Fatalf("budget equal to the low estimate must pass: %+v", a)
 	}
 }
 
 func TestPropertyRouteChosenIsDeterministicAndRespectsLimits(t *testing.T) {
+	estimators := map[string]func(Request) CostEstimator{
+		"table":    func(r Request) CostEstimator { return table(r, testPrices) },
+		"forecast": func(r Request) CostEstimator { return forecastOf(r, testPrices) },
+	}
+	for name, estimatorOf := range estimators {
+		t.Run(name, func(t *testing.T) { checkRouteChosenProperties(t, estimatorOf) })
+	}
+}
+
+func checkRouteChosenProperties(t *testing.T, estimatorOf func(Request) CostEstimator) {
 	rng := rand.New(rand.NewSource(1))
-	cfg := DefaultConfig()
 	models := []string{"", "haiku", "sonnet", "opus", "fable"}
 	for i := 0; i < 2000; i++ {
 		r, av, b := randomRequest(rng), randomAvail(rng), randomBudget(rng)
 		pick := Preference{Model: models[rng.Intn(len(models))], Effort: Efforts[rng.Intn(len(Efforts))]}
-		x := RouteChosen(r, pick, cfg, av, testPrices, b)
-		if y := RouteChosen(r, pick, cfg, av, testPrices, b); !reflect.DeepEqual(x, y) {
+		x := RouteChosen(r, pick, estimatorOf(r), av, b)
+		if y := RouteChosen(r, pick, estimatorOf(r), av, b); !reflect.DeepEqual(x, y) {
 			t.Fatalf("not deterministic for %+v:\n%+v\n%+v", r, x, y)
 		}
 		if tier, _ := DeriveTier(r); x.Tier != tier {
@@ -322,7 +343,7 @@ func TestPropertyTierIsMonotonicInGrade(t *testing.T) {
 // A piece that was sent back too often is never moved by code: the owner decides.
 func TestEscalateAlwaysBlocksAndKeepsTheRecord(t *testing.T) {
 	r := req(KindBackend, 2, RiskLow, ContextMedium)
-	a := RouteChosen(r, chosen("sonnet", "low"), DefaultConfig(), allAvail(), testPrices, Budget{})
+	a := RouteChosen(r, chosen("sonnet", "low"), table(r, testPrices), allAvail(), Budget{})
 	b := Escalate(a, "verification failed")
 	if !b.Blocked() || b.Model != "" || len(b.Escalations) != 1 || b.Escalations[0].Reason != "verification failed" || !strings.Contains(b.Reason, "you decide") {
 		t.Fatalf("%+v", b)

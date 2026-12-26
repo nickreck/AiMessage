@@ -432,8 +432,10 @@ func (s *Server) simulateRouting(w http.ResponseWriter, r *http.Request) {
 	out.ScriptsRan = len(scripts)
 	out.ScriptProblems = s.workSvc().RunRoutingScripts(scripts, &g, []factory.Grade{gr}, models)
 	piece = g.Pieces[0]
-	fr := factory.Request{Kind: kind, Grade: gr.Final, Risk: risk, Context: ctx}
-	a := factory.RouteChosen(fr, factory.PreferenceOf(piece), rc, av, prices, budget)
+	piece.Risk, piece.EstContext = risk, ctx
+	fr := factory.RequestOf(piece, gr.Final)
+	est := s.workSvc().PieceEstimator(piece, gr, work.RoutingEnv{Config: rc, Prices: prices})
+	a := factory.RouteChosen(fr, factory.PreferenceOf(piece), est, av, budget)
 	out.Request, out.Tier, out.TierSteps, out.Status = fr, a.Tier, a.TierSteps, a.Status
 	out.Model, out.Effort, out.Tool, out.Reason, out.Script = a.Model, a.Effort, a.Tool, a.Reason, a.PreferredScript
 	out.Candidates, out.Assignment = a.Considered, a

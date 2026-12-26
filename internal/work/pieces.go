@@ -278,11 +278,11 @@ func (s *Service) RouteForStart(w store.Work, gx *ExecGraph, row store.WorkPiece
 	if b.Limited {
 		b.RemainingMicros = max(b.RemainingMicros-runningReserve(gx.Rows, row.ID), 0)
 	}
-	req := factory.RequestOf(piece, row.Grade)
+	req, est := factory.RequestOf(piece, row.Grade), s.PieceEstimator(piece, storedGrade(row), env)
 	if row.Overridden && row.Model != "" {
-		return factory.Override(req, row.Model, row.Effort, env.Config, env.Avail, env.Prices), nil
+		return factory.Override(req, row.Model, row.Effort, est, env.Avail), nil
 	}
-	return factory.RouteChosen(req, factory.PreferenceOf(piece), env.Config, env.Avail, env.Prices, b), nil
+	return factory.RouteChosen(req, factory.PreferenceOf(piece), est, env.Avail, b), nil
 }
 
 // ClaimPiece is the one place a builder is decided on: under the work item's lock the piece goes
