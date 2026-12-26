@@ -61,3 +61,35 @@ func TestSessionTotalsOfNoIDsIsEmpty(t *testing.T) {
 		}
 	}
 }
+
+// A session's transcript facts are keyed by its agent's own id ("claude:<provider session>"), not
+// by the Guild id: they must still count for the Guild session, and only for the one that owns
+// that provider session.
+func TestSessionTotalsReachFactsKeyedByTheProviderSession(t *testing.T) {
+	s := openTest(t)
+	for _, sess := range []Session{
+		{ID: "g1", Name: "builder", Tool: "claude", ProviderSession: "p1", Status: "done", StartedAt: usageBase},
+		{ID: "g2", Name: "other", Tool: "claude", ProviderSession: "p2", Status: "done", StartedAt: usageBase},
+		{ID: "g3", Name: "no provider", Tool: "claude", Status: "done", StartedAt: usageBase},
+	} {
+		if err := s.SaveSession(sess); err != nil {
+			t.Fatal(err)
+		}
+	}
+	facts := []Fact{
+		{Bucket: 1, SessionID: "claude:p1", Turns: 3, ToolCalls: 9, LinesAdded: 40, LinesRemoved: 4, Compactions: 1},
+		{Bucket: 2, SessionID: "claude:p1", Turns: 2, LinesAdded: 2},
+		{Bucket: 1, SessionID: "claude:p2", Turns: 500},
+	}
+	if err := s.AddFacts("f", true, facts); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.SessionTotals([]string{"g1", "g3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := SessionTotals{Turns: 5, ToolCalls: 9, LinesAdded: 42, LinesRemoved: 4, Compactions: 1}
+	if len(got) != 1 || got["g1"] != want {
+		t.Fatalf("got %+v, want only g1: %+v", got, want)
+	}
+}

@@ -11,7 +11,7 @@ type SessionTotals struct {
 	Turns, ToolCalls, ToolErrors, LinesAdded, LinesRemoved, Compactions int64
 }
 
-// SessionTotals is what each of the sessions used, read in one query per table. A session with no
+// SessionTotals is what each of the sessions used, read in a few queries per table. A session with no
 // usage events and no facts is left out.
 func (s *Store) SessionTotals(ids []string) (map[string]SessionTotals, error) {
 	out := map[string]SessionTotals{}
@@ -31,14 +31,24 @@ func (s *Store) SessionTotals(ids []string) (map[string]SessionTotals, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading the usage of sessions: %w", err)
 	}
-	err = s.sumBySession(`SELECT session_id, SUM(turns), SUM(tool_calls), SUM(tool_errors), SUM(lines_added),
-		SUM(lines_removed), SUM(compactions)
-		FROM facts WHERE session_id IN (SELECT value FROM json_each(?)) GROUP BY session_id`, list, out,
-		func(t *SessionTotals) []any {
+	// The transcript facts are keyed by the agent's own id ("claude:<provider session>") when they
+	// are read from its transcript, so they reach a Guild session through its provider session;
+	// facts keyed by the Guild id itself count too.
+	for _, q := range []string{
+		`SELECT session_id, SUM(turns), SUM(tool_calls), SUM(tool_errors), SUM(lines_added),
+			SUM(lines_removed), SUM(compactions)
+			FROM facts WHERE session_id IN (SELECT value FROM json_each(?)) GROUP BY session_id`,
+		`SELECT s.id, SUM(f.turns), SUM(f.tool_calls), SUM(f.tool_errors), SUM(f.lines_added),
+			SUM(f.lines_removed), SUM(f.compactions)
+			FROM sessions s JOIN facts f ON f.session_id = s.tool || ':' || s.provider_session
+			WHERE s.provider_session != '' AND s.id IN (SELECT value FROM json_each(?)) GROUP BY s.id`,
+	} {
+		err = s.sumBySession(q, list, out, func(t *SessionTotals) []any {
 			return []any{&t.Turns, &t.ToolCalls, &t.ToolErrors, &t.LinesAdded, &t.LinesRemoved, &t.Compactions}
 		})
-	if err != nil {
-		return nil, fmt.Errorf("reading the facts of sessions: %w", err)
+		if err != nil {
+			return nil, fmt.Errorf("reading the facts of sessions: %w", err)
+		}
 	}
 	return out, nil
 }
