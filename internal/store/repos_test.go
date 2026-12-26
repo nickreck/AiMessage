@@ -86,3 +86,53 @@ func TestPRRepo(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkRepoNamesListsThePrimaryFirst(t *testing.T) {
+	cases := []struct {
+		extras []WorkRepo
+		want   []string
+	}{
+		{nil, []string{"guild"}},
+		{[]WorkRepo{{Repo: "guild-mobile", Base: "main"}}, []string{"guild", "guild-mobile"}},
+		{[]WorkRepo{{Repo: "guild-mobile"}, {Repo: "guild-cloud"}}, []string{"guild", "guild-mobile", "guild-cloud"}},
+	}
+	for _, c := range cases {
+		w := Work{Repo: "guild", Base: "master", ExtraRepos: c.extras}
+		if got := w.RepoNames(); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("RepoNames() with extras %+v = %q, want %q", c.extras, got, c.want)
+		}
+	}
+}
+
+func TestSessionRepoNamesListsThePrimaryFirst(t *testing.T) {
+	cases := []struct {
+		extras []SessionWorktree
+		want   []string
+	}{
+		{nil, []string{"guild"}},
+		{[]SessionWorktree{{Repo: "guild-mobile", Branch: "b"}}, []string{"guild", "guild-mobile"}},
+		{[]SessionWorktree{{Repo: "guild-mobile"}, {Repo: "guild-cloud"}}, []string{"guild", "guild-mobile", "guild-cloud"}},
+	}
+	for _, c := range cases {
+		s := Session{Repo: "guild", ExtraWorktrees: c.extras}
+		if got := s.RepoNames(); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("RepoNames() with extras %+v = %q, want %q", c.extras, got, c.want)
+		}
+	}
+}
+
+func TestJoinProjects(t *testing.T) {
+	cases := []struct {
+		names []string
+		want  string
+	}{
+		{[]string{"guild"}, "guild"},
+		{[]string{"guild", "guild-mobile"}, "guild + guild-mobile"},
+		{[]string{"Guild", "Mobile app", "Cloud"}, "Guild + Mobile app + Cloud"},
+	}
+	for _, c := range cases {
+		if got := JoinProjects(c.names); got != c.want {
+			t.Errorf("JoinProjects(%q) = %q, want %q", c.names, got, c.want)
+		}
+	}
+}

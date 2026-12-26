@@ -368,7 +368,7 @@ func projectLabel(facts []*reqFact, repo string) string {
 // row is the request's line in the list: totals over its whole life.
 func (f *reqFact) row() BusinessRequest {
 	o, a := f.owner(time.Unix(0, 0), now0)
-	r := BusinessRequest{ID: f.w.ID, Title: f.w.Title, Project: f.project, Type: f.typ, TypeLabel: store.WorkTypeLabel(f.typ), TypeSource: f.typeSource,
+	r := BusinessRequest{ID: f.w.ID, Title: f.w.Title, Project: f.projects, Type: f.typ, TypeLabel: store.WorkTypeLabel(f.typ), TypeSource: f.typeSource,
 		State: f.state, StartedAt: f.created.UTC().Format(time.RFC3339), LeadTimeSec: int(math.Round(f.leadTime().Seconds())),
 		OwnerSec: o, AgentSec: a, SpendUSD: round(sumStages(f.spend(time.Unix(0, 0), now0)), 2), PRURL: f.prURL, PRNumber: f.prNumber, PRMerged: f.prMerged}
 	if f.state == StateDelivered {
