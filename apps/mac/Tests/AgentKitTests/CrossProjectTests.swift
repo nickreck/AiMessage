@@ -257,9 +257,9 @@ final class CrossProjectTests: XCTestCase {
     }
 
     func testSortByProjectUsesJoinedTitle() {
-        let sorted = NavList.sorted([entry("two", "app", extras: ["mobile"]), entry("solo", "mobile"), entry("one", "app")],
+        let sorted = NavList.sorted([entry("a-two", "app", extras: ["mobile"]), entry("solo", "mobile"), entry("b-one", "app")],
                                     by: .project, repoTitle: { self.titles[$0] ?? $0 })
-        XCTAssertEqual(sorted.map(\.id), ["solo", "one", "two"], "iPhone app, Mac app, Mac app + iPhone app")
+        XCTAssertEqual(sorted.map(\.id), ["solo", "b-one", "a-two"], "iPhone app, Mac app, Mac app + iPhone app; the name only breaks ties")
     }
 
     func testRequestSearchFindsExtraProjectByNameAndTitle() throws {
