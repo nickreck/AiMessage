@@ -9,7 +9,10 @@ public enum WorkSectionID: String, CaseIterable, Hashable, Sendable {
 
 /// What the inspector on the right of the commission page shows: the full view behind one overview row or card.
 public enum WorkInspector: Hashable, Sendable {
+    /// The deliverable card's summary row: the links the ledger recorded and the master's final report.
     case deliverables
+    /// One pull request, by its project; opened from its own row on the deliverable card.
+    case pullRequest(String)
     /// What the owner asked for, as it was written.
     case request
     case plan
@@ -28,7 +31,7 @@ public enum WorkInspector: Hashable, Sendable {
     /// The overview card the target is opened from, so the section keys and the page agree on where it sits.
     public var card: WorkSectionID {
         switch self {
-        case .deliverables: return .deliverable
+        case .deliverables, .pullRequest: return .deliverable
         case .request, .plan, .piece, .wholeReview: return .work
         case .spend: return .spend
         case .agents, .agent, .activity, .questions, .bugs: return .links
@@ -45,6 +48,7 @@ public enum WorkInspector: Hashable, Sendable {
     public var title: String {
         switch self {
         case .deliverables: return "Deliverable"
+        case .pullRequest: return "Pull request"
         case .request: return "What you asked for"
         case .plan: return "Plan"
         case .piece: return "Piece"
@@ -103,6 +107,8 @@ public struct WorkSectionFacts: Equatable, Sendable {
     public var hasDeliverables: Bool
     /// The master's closing report.
     public var hasSummary: Bool
+    /// The projects whose pull request the daemon has read, in order, the main project first.
+    public var pullRequestProjects: [String]
     /// The board's pieces, in board order; empty before the master has made a board.
     public var pieces: [Piece]
     /// The sessions of the commission, in the detail's order.
@@ -111,11 +117,12 @@ public struct WorkSectionFacts: Equatable, Sendable {
     public var hasWholeReview: Bool
     public var readOnly: Bool
 
-    public init(hasNeeds: Bool = false, hasDeliverables: Bool = false, hasSummary: Bool = false, pieces: [Piece] = [],
+    public init(hasNeeds: Bool = false, hasDeliverables: Bool = false, hasSummary: Bool = false, pullRequestProjects: [String] = [], pieces: [Piece] = [],
                 agents: [Agent] = [], hasWholeReview: Bool = false, readOnly: Bool = false) {
         self.hasNeeds = hasNeeds
         self.hasDeliverables = hasDeliverables
         self.hasSummary = hasSummary
+        self.pullRequestProjects = pullRequestProjects
         self.pieces = pieces
         self.agents = agents
         self.hasWholeReview = hasWholeReview
@@ -143,6 +150,14 @@ public enum WorkSections {
         rows += facts.pieces.map { .piece($0.id) }
         if facts.hasWholeReview { rows.append(.wholeReview) }
         return rows
+    }
+
+    /// The rows of the deliverable card: one per pull request the daemon has read, then a row for the links the
+    /// ledger recorded (while there are no pull requests) and the master's closing report.
+    public static func deliverableRows(_ facts: WorkSectionFacts) -> [WorkInspector] {
+        let pullRequests = facts.pullRequestProjects.map(WorkInspector.pullRequest)
+        let needsSummaryRow = facts.hasSummary || (pullRequests.isEmpty && facts.hasDeliverables)
+        return needsSummaryRow ? pullRequests + [.deliverables] : pullRequests
     }
 
     /// One line of the Agents panel: a session and the pieces it builds or reviews, in board order.
@@ -178,7 +193,8 @@ public enum WorkSections {
     public static func keep(_ panel: WorkPanel?, _ facts: WorkSectionFacts) -> WorkPanel? {
         guard let target = panel?.inspector else { return panel }
         switch target {
-        case .deliverables: return visible(facts).contains(.deliverable) ? panel : nil
+        case .deliverables: return deliverableRows(facts).contains(.deliverables) ? panel : nil
+        case .pullRequest(let project): return facts.pullRequestProjects.contains(project) ? panel : nil
         case .piece(let id): return facts.pieces.contains { $0.id == id } ? panel : nil
         case .agent(let id): return facts.agents.contains { $0.id == id } ? panel : nil
         case .wholeReview: return facts.hasWholeReview ? panel : nil
