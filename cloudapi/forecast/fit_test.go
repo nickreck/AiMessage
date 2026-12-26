@@ -72,8 +72,8 @@ func TestSelectPicksKindEffortWhereCostDependsOnKind(t *testing.T) {
 	if m.Builder.Features != FeatureKindEffort || m.Builder.Basis != BasisHistory || m.Builder.N != 120 {
 		t.Errorf("builder %+v, scores %+v", m.Builder, scores)
 	}
-	if len(scores) != len(parts)*len(featureSets) {
-		t.Errorf("%d scores, want every set of every part", len(scores))
+	if len(scores) != len(parts)*(len(featureSets)+1) {
+		t.Errorf("%d scores, want every set and the rubric formula of every part", len(scores))
 	}
 	if err := Valid(m); err != nil {
 		t.Errorf("a selected model is not valid: %v", err)

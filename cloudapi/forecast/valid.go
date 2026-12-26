@@ -6,17 +6,18 @@ import (
 )
 
 // Valid checks models that came over the network before they are used: every piece model on a
-// known feature set with one coefficient per feature (and one more, the price ratio's, for the
-// builder), every commission model on [1, log pieces], every number finite, every Sigma above 0,
-// no N below 0, and every Basis BasisHistory or BasisDefaults.
+// known feature set, or on FeatureTerms with terms that pass CheckTerms, with one coefficient per
+// feature (and one more, the price ratio's, for the builder), every commission model on
+// [1, log pieces] without terms, every number finite, every Sigma above 0, no N below 0, and every
+// Basis BasisHistory or BasisDefaults.
 func Valid(m Models) error {
 	for _, p := range parts {
 		lm := *p.model(&m)
-		fs, ok := lookupFeatureSet(lm.Features)
-		if !ok {
-			return fmt.Errorf("%s: unknown feature set %q", p.name, lm.Features)
+		vector, err := vectorOf(lm)
+		if err != nil {
+			return fmt.Errorf("%s: %w", p.name, err)
 		}
-		if err := validModel(lm, fs.size()+p.extra); err != nil {
+		if err := validModel(lm, len(vector(Traits{}))+p.extra); err != nil {
 			return fmt.Errorf("%s: %w", p.name, err)
 		}
 	}
@@ -25,8 +26,8 @@ func Valid(m Models) error {
 		lm   LogModel
 	}{{"master", m.Master}, {"plan_cost", m.PlanCost}, {"plan_time", m.PlanTime}} {
 		name, lm := c.name, c.lm
-		if lm.Features != "" {
-			return fmt.Errorf("%s: a commission model has no feature set, got %q", name, lm.Features)
+		if lm.Features != "" || len(lm.Terms) > 0 {
+			return fmt.Errorf("%s: a commission model has no feature set or terms, got %q %q", name, lm.Features, lm.Terms)
 		}
 		if err := validModel(lm, len(sizeFeatures(1))); err != nil {
 			return fmt.Errorf("%s: %w", name, err)

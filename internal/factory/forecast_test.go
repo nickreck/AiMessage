@@ -3,6 +3,7 @@ package factory
 import (
 	"maps"
 	"math"
+	"reflect"
 	"testing"
 
 	"github.com/nickreck/guild/cloudapi/forecast"
@@ -45,16 +46,16 @@ func TestRatioFromMeasuresAgainstTheReferenceModel(t *testing.T) {
 
 func TestTraitsOf(t *testing.T) {
 	p := Piece{Kind: KindUI, Grade: 2, Facts: map[string]FactAnswer{"a": {Yes: true}, "b": {}, "c": {Yes: true}}}
-	g := Grade{Final: 4, Categories: []CategoryScore{{ID: "blast_radius", Score: 3}, {ID: "security", Score: 5}}}
+	g := Grade{Final: 4, Categories: []CategoryScore{{ID: "blast_radius", Score: 3}, {ID: "security", Score: 5}},
+		Facts: []FactResult{{ID: "touches_ui", SetBy: "planner"}, {ID: "adds_route", SetBy: "code"}, {ID: "touches_ui", SetBy: "code"}}}
 	got := TraitsOf(p, g, "high")
 	want := forecast.Traits{Grade: 4, Yes: 2, Blast: 3, Specificity: Specificity(p, g), Kind: "ui", Effort: "high",
-		Categories: map[string]int{"blast_radius": 3, "security": 5}}
-	if got.Grade != want.Grade || got.Yes != want.Yes || got.Blast != want.Blast || got.Specificity != want.Specificity ||
-		got.Kind != want.Kind || got.Effort != want.Effort || !maps.Equal(got.Categories, want.Categories) {
+		Categories: map[string]int{"blast_radius": 3, "security": 5}, Facts: []string{"adds_route", "touches_ui"}}
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
-	if ungraded := TraitsOf(p, Grade{}, ""); ungraded.Grade != 2 || ungraded.Blast != 1 || ungraded.Categories != nil {
-		t.Errorf("without a grade the piece's own grade counts and there are no categories: %+v", ungraded)
+	if ungraded := TraitsOf(p, Grade{}, ""); ungraded.Grade != 2 || ungraded.Blast != 1 || ungraded.Categories != nil || ungraded.Facts != nil {
+		t.Errorf("without a grade the piece's own grade counts and there are no categories or facts: %+v", ungraded)
 	}
 }
 
