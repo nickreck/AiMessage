@@ -57,8 +57,12 @@ struct WorkInspectorPanel: View {
             switch target {
             case .deliverables:
                 VStack(alignment: .leading, spacing: AppSpacing.section) {
-                    WorkDeliverablesSection(controller: controller, detail: detail)
+                    if controller.pullRequests.isEmpty { DeliverableCard(controller: controller, detail: detail) }
                     WorkFinalReport(controller: controller, detail: detail)
+                }
+            case .pullRequest(let project):
+                if let pr = controller.pullRequests.first(where: { $0.project == project }) {
+                    WorkProjectPullRequest(controller: controller, pr: pr, several: controller.pullRequests.count > 1)
                 }
             case .request: WorkRequestCard(detail: detail)
             case .plan: PlanCard(controller: controller, detail: detail, readOnly: readOnly, open: true)

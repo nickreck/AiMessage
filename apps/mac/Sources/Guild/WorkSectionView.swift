@@ -25,39 +25,60 @@ struct WorkSectionView: View {
     // MARK: Deliverable
 
     private var deliverable: some View {
-        let lines = deliverableLines
-        let prFailed = !detail.work.isReadOnly && WorkNeeds.items(detail.openItems).contains(where: PieceDecisions.isPRFailed)
-        let report = WorkReport.final(controller.feed.entries, phase: detail.work.phase)
-        return WorkSection(title: "Deliverable") {
-            WorkOverviewRow(controller: controller, target: .deliverables) {
-                VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                    if prFailed && lines.isEmpty {
-                        Label("The pull request could not be opened. Nothing was lost.", systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(theme.wait)
-                    }
-                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                        VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                            HStack(spacing: AppSpacing.sm) {
-                                Text(line.title).font(AppFont.label)
-                                TonePill(text: line.state, tone: tone(line.state))
-                            }
-                            if let checks = line.checks { Text(checks).font(AppFont.meta).foregroundStyle(.secondary) }
-                            if let next = line.next { Text(next).font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                        }
-                    }
-                    if let report {
-                        Label {
-                            Text(ActivityText.plain(report.body.isEmpty ? report.title : report.body)).lineLimit(2)
-                        } icon: { Image(systemName: "flag.checkered").foregroundStyle(theme.good) }
-                    }
+        WorkSection(title: "Deliverable") {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(controller.deliverableRows.enumerated()), id: \.element) { i, row in
+                    if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
+                    WorkOverviewRow(controller: controller, target: row) { deliverableRow(row) }
                 }
             }
         }
     }
 
-    /// One line per pull request the daemon has read; before that, the ones the detail names, then the links the ledger recorded.
-    private var deliverableLines: [WorkDeliverableLine] {
-        if !controller.pullRequests.isEmpty { return controller.pullRequests.map(WorkDeliverableLine.init) }
+    @ViewBuilder
+    private func deliverableRow(_ row: WorkInspector) -> some View {
+        switch row {
+        case .pullRequest(let project):
+            if let pr = controller.pullRequests.first(where: { $0.project == project }) {
+                deliverableLine(WorkDeliverableLine(pr), project: controller.pullRequests.count > 1 ? model.projectTitle(project) : nil)
+            }
+        default:
+            summaryRow
+        }
+    }
+
+    private var summaryRow: some View {
+        let lines = controller.pullRequests.isEmpty ? fallbackLines : []
+        let prFailed = !detail.work.isReadOnly && WorkNeeds.items(detail.openItems).contains(where: PieceDecisions.isPRFailed)
+        let report = WorkReport.final(controller.feed.entries, phase: detail.work.phase)
+        return VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            if prFailed && lines.isEmpty {
+                Label("The pull request could not be opened. Nothing was lost.", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(theme.wait)
+            }
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in deliverableLine(line, project: nil) }
+            if let report {
+                Label {
+                    Text(ActivityText.plain(report.body.isEmpty ? report.title : report.body)).lineLimit(2)
+                } icon: { Image(systemName: "flag.checkered").foregroundStyle(theme.good) }
+            }
+        }
+    }
+
+    private func deliverableLine(_ line: WorkDeliverableLine, project: String?) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            HStack(spacing: AppSpacing.sm) {
+                Text(line.title).font(AppFont.label)
+                TonePill(text: line.state, tone: tone(line.state))
+            }
+            if let project { Text(project).font(AppFont.meta).foregroundStyle(.secondary) }
+            if let checks = line.checks { Text(checks).font(AppFont.meta).foregroundStyle(.secondary) }
+            if let next = line.next { Text(next).font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+        }
+    }
+
+    /// Until the daemon has read the pull requests: the ones the detail names, then the links the ledger recorded.
+    private var fallbackLines: [WorkDeliverableLine] {
         if !detail.deliverables.isEmpty { return detail.deliverables.map(WorkDeliverableLine.init) }
         return Deliverables.from(sessions: detail.sessions.map(\.json), entries: controller.feed.entries)
             .map { WorkDeliverableLine(title: $0.label, state: "Ready for your review", checks: nil, next: nil) }
@@ -111,7 +132,7 @@ struct WorkSectionView: View {
                     TonePill(text: review.verdictText, tone: ReviewText.tone(review.verdict))
                 }
             }
-        case .deliverables, .agents, .agent, .spend, .activity, .questions, .bugs:
+        case .deliverables, .pullRequest, .agents, .agent, .spend, .activity, .questions, .bugs:
             EmptyView()
         }
     }

@@ -1,35 +1,8 @@
 import AgentKit
 import SwiftUI
 
-/// What the commission delivered: its pull requests, one block per project and headed by the projects when there
-/// are several, or the links the ledger recorded until the daemon has read them.
-struct WorkDeliverablesSection: View {
-    @EnvironmentObject var model: AppModel
-    @ObservedObject var controller: WorkController
-    let detail: WorkDetail
-
-    var body: some View {
-        if controller.pullRequests.isEmpty {
-            // Before the daemon has answered, or when it cannot: the link the ledger recorded.
-            DeliverableCard(controller: controller, detail: detail)
-        } else {
-            VStack(alignment: .leading, spacing: AppSpacing.section) {
-                if controller.pullRequests.count > 1 {
-                    Text("Deliverables").font(AppFont.section)
-                    Text("Projects: " + ProjectNames.joined(controller.pullRequests.map(\.project), titles: model.projectTitles))
-                        .font(AppFont.body).foregroundStyle(.secondary)
-                }
-                ForEach(controller.pullRequests, id: \.project) { pr in
-                    WorkProjectPullRequest(controller: controller, pr: pr, several: controller.pullRequests.count > 1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
 /// One project's pull request: what GitHub shows of it, and what the owner may do next (Mend, ready for review, merge).
-private struct WorkProjectPullRequest: View {
+struct WorkProjectPullRequest: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
     let pr: PullRequestPage

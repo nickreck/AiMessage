@@ -35,7 +35,7 @@ public struct FixturePageRequest: Equatable, Sendable {
     public let open: Bool
     /// The state of the pull request the page draws ("fixture:request:pr:<variant>"); empty for the default one.
     public let variant: String
-    /// The inspector to open ("fixture:request:inspect:<name>", e.g. plan, piece, agent, deliverables, spend, activity,
+    /// The inspector to open ("fixture:request:inspect:<name>", e.g. plan, piece, agent, deliverables, pr, spend, activity,
     /// questions, bugs, request or review); empty for none.
     public let inspect: String
 

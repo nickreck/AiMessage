@@ -183,6 +183,7 @@ enum SnapshotFixture {
         case "agents": return .agents
         case "agent": return c.detail?.sessions.first.map { .agent($0.id) }
         case "deliverables": return .deliverables
+        case "pr": return c.pullRequests.first.map { .pullRequest($0.project) }
         case "spend": return .spend
         case "activity": return .activity
         case "questions": return .questions
@@ -263,16 +264,27 @@ enum SnapshotFixture {
              "data": ["piece": "", "integration": true, "round": 1, "verdict": "changes_requested", "summary": "The tasks fit together, but the login screen does not call the new endpoint yet.",
                       "findings": [["severity": "major", "file": "Sources/Login.swift", "line": 55, "what": "The screen still posts to /v1/session.", "fix": "Post to /v1/login."]] as [JSON]] as JSON],
         ]
-        c.seed(detail: detail, entries: entries, questions: questions(all: false), chat: chat, pullRequest: pullRequest(variant: pullRequestVariant), bugs: bugs)
+        c.seed(detail: detail, entries: entries, questions: questions(all: false), chat: chat, pullRequests: pullRequests(variant: pullRequestVariant), bugs: bugs)
     }
 
     /// The pull request of the request: a draft whose checks fail, with a labelled description, comments and two Mend runs.
-    /// Which state of the pull request "fixture:request:pr:<variant>" draws: green, review, merge, tweak or stale.
+    /// Which state of the pull request "fixture:request:pr:<variant>" draws: green, review, merge, tweak, stale or projects.
     static var pullRequestVariant = ""
+
+    /// The pull requests the page draws: one in the state `variant` names, or for "projects" two, one per project.
+    static func pullRequests(variant: String) -> [JSON] {
+        guard variant == "projects" else { return [pullRequest(variant: variant)] }
+        var api = pullRequest(variant: "review")
+        api.overlay(["project": "api", "number": 17, "url": "https://github.com/acme/api/pull/17", "title": "Add the login route",
+                     "head": "guild/login-api", "labels": ["minor"], "mend_runs": [] as [JSON]])
+        var main = pullRequest(variant: "")
+        main.overlay(["project": "storefront"])
+        return [main, api]
+    }
 
     /// The pull request in one of its states: the default (draft, failing checks), "green" (draft ready), "review" (in review,
     /// Merge offered), "merge" (a merge waiting for GitHub), "tweak" (a tweak round builds on the branch: Mend and Merge wait)
-    /// and "stale" (the last refresh failed).
+    /// and "stale" (the last refresh failed). "projects" is not a state: `pullRequests(variant:)` draws two pull requests.
     static func pullRequest(variant: String) -> JSON {
         var pr = basePullRequest
         let waiting: JSON = ["entry_id": 9, "at": "2026-12-18T11:30:00Z", "state": "BLOCKED", "reason": "A required check has not passed yet."]

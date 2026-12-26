@@ -16,7 +16,7 @@ This page describes what exists now: hardening (loop guard, cost cap), planning 
 
 ### Several projects
 
-In the Mac app, **Also change** next to the project in the start box (Home and the New commission sheet) adds the other projects. The work list shows every project of a commission joined with " + ". The Deliverables section has one block for each project (its own description, Next step and Mend), headed "Projects: A + B", and its Ready, Merge and Mend act on that project's pull request. A commission in one project looks as before.
+In the Mac app, **Also change** next to the project in the start box (Home and the New commission sheet) adds the other projects. The work list shows every project of a commission joined with " + ". The Deliverable card lists one row per project's pull request, naming the project; each row opens its own panel with that pull request's description, Next step and Mend, and its Ready, Merge and Mend act on that project's pull request. Once the master has delivered, a summary row opens the report. A commission in one project looks as before.
 
 One commission can change several projects at once, for example a change to the Mac app that the iPhone app and the cloud service then use. You pick the projects when you start it: the first is the **main project** (`repo` and `base`, as for any commission) and the others are its **extra projects** (`extra_repos`, each with its own `base`). A commission in one project works exactly as before.
 
