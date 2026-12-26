@@ -206,13 +206,13 @@ func fitCommissions(comms []CommissionSample, out *Models) {
 			planTime = append(planTime, c.PlanTime.Seconds())
 		}
 	}
-	var sizes candidate
+	var noFeatureSet candidate
 	if len(master.x) >= MinForecastCommissions {
-		fitInto(&out.Master, master, sizes)
+		fitInto(&out.Master, master, noFeatureSet)
 	}
 	if len(plan.x) >= MinForecastCommissions {
-		fitInto(&out.PlanCost, plan, sizes)
-		fitInto(&out.PlanTime, observations{x: plan.x, y: planTime}, sizes)
+		fitInto(&out.PlanCost, plan, noFeatureSet)
+		fitInto(&out.PlanTime, observations{x: plan.x, y: planTime}, noFeatureSet)
 	}
 }
 
